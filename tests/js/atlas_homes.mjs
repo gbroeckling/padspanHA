@@ -425,6 +425,51 @@ await tryCase("idle", async () => {
   } finally { globalThis.MutationObserver = MO; }
 });
 
+await tryCase("full", async () => {
+  // Full screen keeps every control reachable on every form, by one rule (review D-5): what the arrangement has is laid
+  // over the box the full-screen view covers, columns on a desk or a wall, rows at its foot on a phone; at rest again,
+  // the CSS's own places.
+  const MM = globalThis.matchMedia;
+  const run = async (phone) => {
+    globalThis.matchMedia = (q) => ({ matches: phone && /max-width:600px/.test(q), addEventListener() {}, removeEventListener() {} });
+    const k = card(newView());
+    await settle();
+    const box = phone ? { left: 0, top: 0, right: 390, bottom: 844, width: 390, height: 844 } : { left: 300, top: 50, right: 1280, bottom: 900, width: 980, height: 850 };
+    const vw = globalThis.innerWidth, vh = globalThis.innerHeight;
+    globalThis.innerWidth = phone ? 390 : 1280; globalThis.innerHeight = phone ? 844 : 900;
+    k.c.getBoundingClientRect = () => box;
+    k.c.getRootNode = () => ({ host: { getBoundingClientRect: () => box }, querySelector: () => null });
+    // This screen → Full screen, as a person presses it (atlas_screen.js: the map over the panel where the browser's full
+    // screen is not to be had, here).
+    click(byAttr(k.c, "data-home", "screen")[0]);
+    click(byAttr(byAttr(k.c, "data-homes-panel", "screen")[0], "data-homes-act", "full")[0]);
+    await flush(6);
+    check("full", k.c.classList.contains("lv-alone"), "full screen on");
+    const rail = byAttr(k.c, "data-homes-rail")[0], edge = byAttr(k.c, "data-homes-edge")[0];
+    Object.defineProperty(rail, "offsetHeight", { configurable: true, value: 76 });
+    Object.defineProperty(rail, "offsetWidth", { configurable: true, value: 88 });
+    Object.defineProperty(edge, "offsetHeight", { configurable: true, value: 58 });
+    k.c._psHomes.place();
+    const st = (n) => ({ position: n.style.position, left: n.style.left, right: n.style.right, top: n.style.top, bottom: n.style.bottom, width: n.style.width, z: n.style.zIndex });
+    const r = st(rail), e = st(edge);
+    if (phone) {
+      check("full", r.position === "fixed" && r.left === "0px" && r.bottom === "0px" && r.width === "390px" && Number(r.z) > 45, { phone: true, rail: r });
+      check("full", e.position === "fixed" && e.left === "0px" && e.bottom === "76px" && e.width === "390px" && Number(e.z) > 45, { phone: true, edge: e });
+    } else {
+      check("full", r.position === "fixed" && r.left === "300px" && r.top === "50px" && Number(r.z) > 45, { rail: r });
+      check("full", e.position === "fixed" && e.right === "12px" && Number(e.z) > 45, { edge: e });
+    }
+    // Back at rest (Leave full screen): the inline places go, the CSS's own come back.
+    click(byAttr(k.c, "data-home", "screen")[0]);
+    click(byAttr(byAttr(k.c, "data-homes-panel", "screen")[0], "data-homes-act", "full")[0]);
+    await flush(6);
+    k.c._psHomes.place();
+    check("full", !rail.style.position && !rail.style.left && !rail.style.bottom && !edge.style.position, { rest: [st(rail), st(edge)] });
+    globalThis.innerWidth = vw; globalThis.innerHeight = vh;
+  };
+  try { await run(false); await run(true); } finally { globalThis.matchMedia = MM; }
+});
+
 await tryCase("everything", async () => {
   // Every control the rail layout offers (its rail and every drawer, run here, never a list typed out) has a control in
   // the regrouped arrangement; every line the panels are handed is drawn (none without a home); ⇕ Explode among them.

@@ -5059,11 +5059,13 @@ export function buildLightsMapCard(hostIn){
   // across the map's bottom, and on the right ⛶ below it. Read each time the card is drawn: none of it is laid out as
   // this card is built.
   const cornerFoot = (right) => {
-    if (la3dOn()) return 64;
+    // The regrouped arrangement's rows laid over the map's foot (a phone in full screen: atlas_homes.js rows): above them.
+    const rows = HOMES && view.homesRows > 0 ? view.homesRows + 12 : 0;
+    if (la3dOn()) return Math.max(64, rows);
     const row = WALL && sceneRow && sceneRow.el && sceneRow.el.parentNode === mapCard ? Number(sceneRow.el.offsetHeight) || 0 : 0;
     // Clear of ⛶ by 12 px, at ⛶'s own height (32 with a mouse, 44 where the screen is touched: they touched at 0 px).
     const full = right ? robotFull() : null;
-    return Math.max(full ? (Number(full.offsetHeight) || 32) + 12 : 0, row);
+    return Math.max(full ? (Number(full.offsetHeight) || 32) + 12 : 0, row, rows);
   };
   const robotFoot = () => cornerFoot(true);
   // The stage's foot below the screen (a tall house at 100 %): ⛶ waits at the panel's bottom right, and the card above it.
@@ -7341,6 +7343,8 @@ export function buildLightsMapCard(hostIn){
       walls: () => { const h = H3(); return h ? h.walls() : null; },
       camera: () => { const h = H3(); return h ? { tilted: () => h.angle("iso"), top: () => h.angle("top"), turn: () => h.angle("turn") } : null; },
       layers, scenes, screen, menuRows,
+      // The rows laid over the map's foot (a phone in full screen), px: the robovac's and the visitors' cards above them.
+      rows: (b) => { const v = Math.max(0, Math.round(Number(b) || 0)); if ((view.homesRows || 0) === v) return; view.homesRows = v; cornersMount(); },
       // What the edge column covers of the stage, measured where it is placed: the flat map fitted again when it changed.
       free: (f) => {
         const next = { r: Math.max(0, Math.round(Number(f && f.r) || 0)), w: Math.round(Number(f && f.w) || 0), h: Math.round(Number(f && f.h) || 0) };

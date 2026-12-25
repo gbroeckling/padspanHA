@@ -684,32 +684,19 @@ const DIAL_CLEAR = 14 + 72 + 20, DIAL_UNDER = 14 + (72 - 40) / 2;
 // over the list (the list is in the cover's own layer, so the banner can't be
 // put between them): where they overlap, the list's box is cut out of it,
 // for the eye and for a tap.
-// The Atlas regrouped (views/atlas_homes.js, p.homes): its rail, edge, foot row, panel and menus come over the cover too,
-// in the cover's box (a wall's zoom taken off, --wall-ctl), so full screen keeps every home in reach and This screen's
-// "Leave full screen" in sight. A phone's rail and edge are rows at the cover's foot.
-const homesCoverCss = (c, railW = 0) => {
-  const px = (v) => `calc(${Math.round(v)}px / var(--wall-ctl, 1))`, vw = window.innerWidth || 0, vh = window.innerHeight || 0;
-  const L = c.left, T = c.top, W = c.width, H = c.height, R = Math.max(0, vw - L - W), B = Math.max(0, vh - T - H);
-  return `
-.lv-mapcard > .lv-homes-rail{position:fixed!important;left:${px(L)};top:${px(T)};bottom:auto;height:${px(H)};z-index:${COVER_TOP_Z}}
-.lv-mapcard > .lv-homes-edge{position:fixed!important;left:auto;right:${px(R + 12)};top:${px(T + DIAL_CLEAR)}!important;z-index:${COVER_TOP_Z}}
-.lv-mapcard > .lv-homes-foot{position:fixed!important;left:calc(${px(L + 12)} + var(--lv-rail-w))!important;top:auto!important;bottom:${px(B + 84)}!important;z-index:${COVER_TOP_Z}}
-.lv-mapcard > .lv-homes-panel{position:fixed!important;left:calc(${px(L)} + var(--lv-rail-w));top:${px(T)}!important;height:${px(H)}!important;bottom:auto!important;z-index:${COVER_TOP_Z + 1}}
+// The Atlas regrouped (views/atlas_homes.js, p.homes): it lays its rail, edge, foot row and panel over the cover itself,
+// on every form (its fullPlace, measured: review D-5); here the view starts right of its rail where that is a column down
+// the left, and ends above its rows where they are rows at the foot (a phone: rowsH, as at rest the view leaves room for
+// them), so its own People and Motion line and scene row stay in sight; and its menus are over the cover.
+const homesCoverCss = (c, railW = 0, rowsH = 0) => `
 .lv-homes-menu{z-index:${COVER_TOP_Z + 2}}
-.la3d.la3d-cover.la3d-homes{left:${Math.round(L + railW)}px!important;width:${Math.round(W - railW)}px!important}
-@media(max-width:600px){
-  .lv-mapcard > .lv-homes-rail{top:auto;bottom:${px(B)};width:${px(W)};height:var(--lv-rail-h)}
-  .lv-mapcard > .lv-homes-edge{right:auto;left:${px(L)};width:${px(W)};top:auto!important;bottom:calc(${px(B)} + var(--lv-rail-h) + 4px)}
-  .lv-mapcard > .lv-homes-foot{left:${px(L + 12)}!important;bottom:calc(${px(B + 132)} + var(--lv-rail-h))!important}
-  .lv-mapcard > .lv-homes-panel{left:${px(L)};height:auto!important;top:auto!important;bottom:calc(${px(B + 64)} + var(--lv-rail-h))!important}
-  .la3d.la3d-cover.la3d-homes{left:${Math.round(L)}px!important;width:${Math.round(W)}px!important}
-}`;
-};
-const coverCss = (c, dial, cut, homes = false, railW = 0) => `.lv-vacation{z-index:${COVER_TOP_Z}}
+.la3d.la3d-cover.la3d-homes{left:${Math.round(c.left + railW)}px!important;width:${Math.round(c.width - railW)}px!important${
+  rowsH > 0 ? `;height:${Math.round(Math.max(120, c.height - rowsH))}px!important` : ""}}`;
+const coverCss = (c, dial, cut, homes = false, railW = 0, rowsH = 0) => `.lv-vacation{z-index:${COVER_TOP_Z}}
 :host([data-la3d-menu]) .lv-mapcard > .lv-vacation.lv-vacation{z-index:${COVER_TOP_Z}${cut ? `;clip-path:${cut}` : ""}}
 .lv-emerg{position:fixed;z-index:${COVER_TOP_Z};top:${Math.round(c.top + 14)}px;right:${Math.round(Math.max(0, (window.innerWidth || 0) - c.left - c.width) + 14)}px}${
   dial ? `
-.la3d .la3d-solo{top:${DIAL_CLEAR}px;right:${DIAL_UNDER}px}` : ""}${homes ? homesCoverCss(c, railW) : ""}`;
+.la3d .la3d-solo{top:${DIAL_CLEAR}px;right:${DIAL_UNDER}px}` : ""}${homes ? homesCoverCss(c, railW, rowsH) : ""}`;
 const CSS_PANEL = `.lv-hero > .lv-hint{display:none}
 @media (max-width:600px){.lv-emerg-label.on{max-width:32px;width:32px;padding:0;justify-content:center}
   .lv-emerg-label.on .lv-emerg-label-tx{display:none}.lv-emerg-label.on .lv-emerg-label-ic{display:inline-flex}}`;
@@ -1453,10 +1440,16 @@ function createSlot(slotKey){
     const rn = root.getRootNode ? root.getRootNode() : null, scope = rn && rn.querySelector ? rn : document;
     const vac = menuOpen() ? scope.querySelector(".lv-mapcard > .lv-vacation") : null;
     dialOn = !!scope.querySelector(".lv-emerg");
-    // The regrouped Atlas's rail, as wide as it is drawn (a column down the left; a phone's row takes no width).
+    // The regrouped Atlas's rail, as wide as it is drawn (a column down the left; a phone's row takes no width), and its
+    // rows at the foot (a phone's edge, foot row and rail): their height.
     const rail = homesOn ? scope.querySelector(".lv-homes-rail:not(.hidden)") : null, rr = rail && rail.getBoundingClientRect ? rail.getBoundingClientRect() : null;
     const railW = rr && rr.height > rr.width ? rr.width : 0;
-    if (coverStyle) coverStyle.textContent = coverCss(c, dialOn, vac ? cutOut(vac, root.querySelectorAll(".la3d-show, .la3d-menu, .la3d-where")) : null, homesOn, railW);
+    let rowsH = 0;
+    if (homesOn && rr && rr.width > rr.height) for (const n of scope.querySelectorAll(".lv-homes-edge, .lv-homes-foot, .lv-homes-rail:not(.hidden)")) {
+      const b = n.getBoundingClientRect ? n.getBoundingClientRect() : null;
+      if (b && b.width > b.height && b.height > 0 && getComputedStyle(n).display !== "none") rowsH += b.height;
+    }
+    if (coverStyle) coverStyle.textContent = coverCss(c, dialOn, vac ? cutOut(vac, root.querySelectorAll(".la3d-show, .la3d-menu, .la3d-where")) : null, homesOn, railW, rowsH);
   }
   /** `el`'s clip-path with each of `over`'s boxes cut out of it (even-odd), or null when none overlaps it. */
   function cutOut(el, over){
@@ -5237,8 +5230,15 @@ function createSlot(slotKey){
     const wall = onWallPage(root), rot = wall ? root.getRootNode().host.getAttribute("data-wall-rotate") : null;
     // The map alone: the bar, the tip and the chips are stepping aside (their fade may not have ended): only the rain line stays.
     const els = [...root.querySelectorAll(wall ? ".la3d-tip, .la3d-mchip, .la3d-wet, .la3d-pchip, .psc-row" : bare ? ".la3d-wet" : ".la3d-tip, .la3d-mchip, .la3d-wet, .la3d-bar, .la3d-rchips:not(.la3d-rcompact)")];
-    // The regrouped Atlas's foot row (Walls ▾, the angles) over the view's foot: it never fades, so its room is kept.
-    if (homesOn) { const rn = root.getRootNode ? root.getRootNode() : null, ft = rn && rn.querySelector ? rn.querySelector(".lv-homes-foot") : null; if (ft) els.push(ft); }
+    // The regrouped Atlas's foot row (Walls ▾, the angles) and, where they are rows over the view (a phone in full
+    // screen), its edge and rail: they never fade, so their room is kept (a row under the view counts nothing).
+    if (homesOn) {
+      const rn = root.getRootNode ? root.getRootNode() : null;
+      for (const sel of [".lv-homes-foot", ".lv-homes-edge", ".lv-homes-rail"]) {
+        const n = rn && rn.querySelector ? rn.querySelector(sel) : null, b = n && n.getBoundingClientRect ? n.getBoundingClientRect() : null;
+        if (b && (sel === ".lv-homes-foot" || b.width > b.height)) els.push(n);
+      }
+    }
     for (const el of els) {
       const r = el.getBoundingClientRect && el.getBoundingClientRect();
       if (!r || !(r.height > 0) || !(r.width > 0) || getComputedStyle(el).visibility === "hidden") continue;

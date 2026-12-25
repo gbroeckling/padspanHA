@@ -51,7 +51,7 @@ def run():
     return _node("atlas_homes.mjs", _WWW)
 
 
-@pytest.mark.parametrize("case", ["layout", "rail", "layers", "edge", "screen", "scenes", "press", "tip", "homes", "everything", "perm", "fit", "idle"])
+@pytest.mark.parametrize("case", ["layout", "rail", "layers", "edge", "screen", "scenes", "press", "tip", "homes", "everything", "perm", "fit", "idle", "full"])
 def test_the_atlas_regrouped(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1, ensure_ascii=False)[:4000]
 
@@ -358,6 +358,21 @@ def test_live_aboard_going_home_by_itself_puts_the_panel_away():
     lm = _src("views/lights_map.js")
     homes = _between(lm, "  if (HOMES && _HOMES) {", "  cornersMount();")
     assert "la3dCloseDrawer = () => { if (homes && homes.isOpen) homes.close(); };" in homes
+
+
+def test_full_screen_is_one_rule_and_the_phone_edge_one_row():
+    """The review's D-5 and Choice 7: the per-form full-screen CSS (which lost to the phone's row rules, so the rail sat
+    at its old place and the edge under the drawing) is gone from atlas_homes.js and Live Aboard's cover; the arrangement
+    lays itself over the box the full-screen view covers (fullPlace), and the 3D view ends above a phone's rows. A
+    phone's edge is one row that never wraps, Walls ▾ and the angles their own row (as on a desk)."""
+    hm = _src("views/atlas_homes.js")
+    assert ".lv-mapcard.lv-alone > .lv-homes-" not in hm and "function fullPlace(box, k){" in hm
+    assert "edge.replaceChildren(...parts);\n    foot.replaceChildren(...fparts);" in hm
+    phone_edge = re.search(r"\.lv-mapcard\.lv-display\.lv-homes:not\(\.lv-wall\) > \.lv-homes-edge\{[^}]*\}", hm).group(0)
+    assert "flex-wrap:nowrap" in phone_edge
+    la = _src("views/live_aboard.js")
+    cover = la[la.index("const homesCoverCss = "):la.index("const coverCss = ")]
+    assert ".lv-homes-rail{" not in cover and ".lv-homes-edge{" not in cover and "@media" not in cover and "rowsH > 0" in cover
 
 
 def test_each_home_word_has_one_translation_wherever_the_atlas_loads_it():

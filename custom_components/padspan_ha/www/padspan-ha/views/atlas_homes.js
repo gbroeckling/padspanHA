@@ -199,16 +199,9 @@ const CSS = `
 .lv-homes-mx{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;color:#94a3b8}
 .lv-homes-mhead{padding:8px 10px 2px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#8fb3a2}
 .lv-homes-mnote{padding:4px 10px;font-size:12px;color:#94a3b8}
-/* Full screen on the flat map (atlas_screen.js: the stage covers the panel, .lv-alone and its --lv-al-* box): the rail and
-   the edge come along over it, as the alarm dial and the sign do. */
-.lv-mapcard.lv-alone > .lv-homes-rail{position:fixed!important;left:var(--lv-al-l);top:var(--lv-al-t);bottom:auto;height:var(--lv-al-h);z-index:47}
-.lv-mapcard.lv-alone > .lv-homes-edge{position:fixed!important;right:auto;left:calc(var(--lv-al-l) + var(--lv-al-w) - 168px);top:calc(var(--lv-al-t) + 112px)!important;z-index:47}
-.lv-mapcard.lv-alone > .lv-homes-panel{position:fixed;left:calc(var(--lv-al-l) + var(--lv-rail-w));top:var(--lv-al-t)!important;height:var(--lv-al-h)!important;z-index:48}
-.lv-mapcard.lv-alone > .lv-homes-menu,.lv-homes-menu{z-index:49}
-@media(max-width:600px){
-  .lv-mapcard.lv-alone > .lv-homes-rail{top:auto!important;bottom:0;height:var(--lv-rail-h)!important;width:var(--lv-al-w)}
-  .lv-mapcard.lv-alone > .lv-homes-edge{position:fixed!important;left:var(--lv-al-l);width:var(--lv-al-w);top:auto!important;bottom:calc(var(--lv-rail-h) + 4px);z-index:47}
-}
+/* Full screen (the flat map's, atlas_screen.js, or Live Aboard's cover): the rail, the edge, the foot row and a panel are
+   laid over the box it covers by place() (fullPlace), on every form; a menu is over every cover. */
+.lv-homes-menu{z-index:49}
 :host([data-wall]) .lv-homes-edge,:host([data-wall]) .lv-homes-foot,:host([data-wall]) .lv-homes-panel,:host([data-wall]) .lv-homes-menu{zoom:var(--wall-ctl,var(--wall-ui,1))}
 @media(max-width:600px){
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-rail:not(.hidden){position:relative;inset:auto;width:auto;height:var(--lv-rail-h);flex-direction:row;
@@ -222,10 +215,15 @@ const CSS = `
      its left has the floor badges, so the edge is a row in the card's flow under the map, above the rail's row: the
      floors folded into one button, Flat | 3D, − Fit +, Go to. Nothing of it lies over the map. */
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge{position:relative;inset:auto;top:auto!important;width:auto;flex-direction:row;
-    flex-wrap:wrap;justify-content:center;gap:8px;padding:6px 4px;z-index:auto}
-  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-btn{padding:0 8px;width:auto}
-  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-seg > button{white-space:nowrap;padding:0 8px}
-  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-floor{min-width:52px;justify-content:center}
+    flex-wrap:nowrap;justify-content:space-between;align-items:center;gap:6px;padding:6px 6px;z-index:auto}
+  /* One row (the review's Choice 7: Go to ▾ wrapped alone onto a second): the boxes as tight as their 44 px targets
+     and the 8 px between them let them be. */
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge > .lv-homes-box{flex:none}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge :is(.lv-homes-floors,.lv-homes-seg){padding:0}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-btn{padding:0 8px;width:auto;white-space:nowrap}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-seg > button{white-space:nowrap;padding:0 6px}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-floor{min-width:44px;justify-content:center;padding:0 6px;gap:4px}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-foot{position:relative;inset:auto;justify-content:center;padding:0 6px 6px;z-index:auto}
   /* Live Aboard leaves room for the rail layout's row on a phone (its .lv-rail ~ .la3d rule); here the rows come after
      the view, so the same room is left for them (the edge's row and the rail's, as measured: --lv-homes-rows). */
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .la3d{width:100%;margin-left:0;height:calc(100vh - 175px - var(--lv-homes-rows, 136px))}
@@ -528,7 +526,8 @@ export function mountHomes(card, h0){
     const T = h.screen();
     const acts = d("div", "lv-homes-acts");
     for (const a of T.actions) {
-      const b = btn("lv-homes-act", a.words, () => { if (a.closes !== false) close(); a.act(); }, a.title || null);
+      // Full screen in or out comes a moment later (the browser's, Live Aboard's cover): placed again as it does.
+      const b = btn("lv-homes-act", a.words, () => { if (a.closes !== false) close(); a.act(); settle(); }, a.title || null);
       if (a.title) b.removeAttribute("aria-label");
       b.setAttribute("data-homes-act", a.id);
       acts.appendChild(b);
@@ -695,8 +694,8 @@ export function mountHomes(card, h0){
     g.setAttribute("aria-haspopup", "menu");
     gbox.appendChild(g);
     parts.push(gbox);
-    // 3D: Walls ▾ and the camera's angles, in a row at the map's foot (on a phone, in the edge's row under the view:
-    // nothing of the arrangement lies over a 390 px view, whose People and Motion line and floor tags sit low).
+    // 3D: Walls ▾ and the camera's angles, in a row at the map's foot (on a phone, a row of its own under the view,
+    // above the edge's: nothing of the arrangement lies over a 390 px view, whose People and Motion line sits low).
     const W = h.walls(), C = h.camera();
     const fparts = [];
     if (W) {
@@ -718,8 +717,9 @@ export function mountHomes(card, h0){
       cb.appendChild(s);
       fparts.push(cb);
     }
-    if (h.phone()) { edge.replaceChildren(...parts, ...fparts); foot.replaceChildren(); }
-    else { edge.replaceChildren(...parts); foot.replaceChildren(...fparts); }
+    // The edge's controls in its column (a phone's one row), Walls ▾ and the angles in the foot row on every form.
+    edge.replaceChildren(...parts);
+    foot.replaceChildren(...fparts);
     foot.style.display = foot.children.length ? "" : "none";
     edge.style.display = h.view.railHidden ? "none" : "";
     if (h.view.railHidden) foot.style.display = "none";
@@ -738,11 +738,70 @@ export function mountHomes(card, h0){
     const r = la.getBoundingClientRect();
     return r.width > 0 && r.height > 0 ? { r, la } : null;
   }
+  /** Full screen (review D-5): the box the full-screen view covers, the panel's own (the whole screen in full screen,
+   *  the panel's box where a kiosk shows the map alone over it), or null at rest. The flat map's: the card .lv-alone
+   *  (atlas_screen.js); Live Aboard's: its view .la3d-cover. */
+  function fullBox(){
+    const L = laBox();
+    if (!card.classList.contains("lv-alone") && !(L && L.la.classList.contains("la3d-cover"))) return null;
+    const rn = card.getRootNode ? card.getRootNode() : null, ph = rn && rn.host && rn.host.getBoundingClientRect ? rn.host.getBoundingClientRect() : null;
+    const win = doc.defaultView || (typeof window !== "undefined" ? window : {}), vw = win.innerWidth || 0, vh = win.innerHeight || 0;
+    if (!ph || !(vw > 0)) return null;
+    const left = Math.max(0, ph.left), top = Math.max(0, ph.top);
+    return { left, top, right: vw, bottom: vh, width: vw - left, height: vh - top };
+  }
+  const FULL_KEYS = ["position", "left", "right", "top", "bottom", "width", "height", "maxHeight", "zIndex", "background"];
+  let fullWas = false;
+  /** One rule for every form: in full screen what the arrangement has is laid over the box (fixed, over the cover and
+   *  the alarm dial's layer), as at rest in the card: a column down its left and one at its right on a desk or a wall
+   *  (the foot row along its foot), rows at its foot on a phone (the edge's above the rail's, the foot row above
+   *  both); a panel beside the rail (a phone's sheet above the rows). Back at rest, the CSS's own places again. */
+  function fullPlace(box, k){
+    const win = doc.defaultView || (typeof window !== "undefined" ? window : {}), vw = win.innerWidth || box.right, vh = win.innerHeight || box.bottom;
+    const set = (n, o, z, zoomed) => {
+      if (!n) return;
+      const f = zoomed ? k : 1;
+      n.style.position = "fixed";
+      for (const key of ["left", "right", "top", "bottom", "width", "height", "maxHeight"])
+        n.style[key] = o[key] === undefined ? "" : typeof o[key] === "number" ? `${Math.round(o[key] / f)}px` : o[key];
+      n.style.zIndex = String(z);
+    };
+    if (h.phone()) {
+      const railH = h.view.railHidden ? 0 : (rail.offsetHeight || 76), edgeH = edge.offsetHeight || 60, footH = foot.style.display === "none" ? 0 : (foot.offsetHeight || 0);
+      // In the order they have at rest under the map: the edge, the foot row (3D), the rail; on the page's own ground
+      // (the 3D view ends above them, as at rest).
+      set(rail, { left: box.left, width: box.width, bottom: vh - box.bottom, top: "auto" }, 47, false);
+      set(foot, { left: box.left, width: box.width, bottom: vh - box.bottom + railH, top: "auto" }, 47, true);
+      set(edge, { left: box.left, width: box.width, bottom: vh - box.bottom + railH + footH, top: "auto" }, 47, true);
+      for (const n of [edge, foot]) n.style.background = "#060e09";
+      const rows = railH + edgeH + footH;
+      // The robovac's button and the visitors' card stand above the rows (the card's cornerFoot), never under them.
+      if (typeof h.rows === "function") h.rows(rows);
+      if (panel) {
+        const keep = Math.max(88, ...[rectOf(".lv-emerg-dial"), rectOf('[data-robot-atlas="open-card"]')].filter(Boolean).map(q => box.right - q.left)) + 8;
+        set(panel, { left: box.left, right: keep, bottom: vh - box.bottom + rows, top: "auto", maxHeight: box.height - rows - 8 }, 48, true);
+      }
+      return;
+    }
+    const railW = h.view.railHidden ? 0 : (rail.offsetWidth || 0);
+    set(rail, { left: box.left, top: box.top, height: box.height, bottom: "auto" }, 47, false);
+    // The foot row: over the cover too, where place() puts it along the view's foot (in the window's coordinates).
+    if (foot.style.display !== "none") { foot.style.position = "fixed"; foot.style.zIndex = "47"; }
+    const dial = rectOf(".lv-emerg-dial");
+    set(edge, { left: "auto", right: vw - box.right + 12, top: Math.max(box.top + 12, dial ? dial.bottom + 12 : 0) }, 47, true);
+    if (panel) set(panel, { left: box.left + railW, top: box.top, height: box.height, bottom: "auto" }, 48, true);
+  }
   function place(){
     if (!card.isConnected || typeof card.getBoundingClientRect !== "function") return;
-    const c = card.getBoundingClientRect(), k = kOf();
-    if (!(c.width > 0)) return;
-    const vh = (doc.defaultView && doc.defaultView.innerHeight) || c.bottom;
+    const c0 = card.getBoundingClientRect(), k = kOf();
+    if (!(c0.width > 0)) return;
+    const vh = (doc.defaultView && doc.defaultView.innerHeight) || c0.bottom;
+    const full = fullBox();
+    if (full) { fullPlace(full, k); fullWas = true; }
+    else if (fullWas) { fullWas = false; for (const n of [rail, edge, foot, panel]) if (n) for (const key of FULL_KEYS) n.style[key] = ""; }
+    if ((!full || !h.phone()) && typeof h.rows === "function") h.rows(0);
+    // Where things are measured from: the card at rest, the window in full screen (what is laid over the cover is fixed).
+    const c = full ? { left: 0, top: 0, right: full.right, bottom: full.bottom, width: full.right, height: full.bottom } : c0;
     const L = laBox();
     const shows = L ? L.r : (rectOf(".lv-stage") || c);
     const bottom = Math.min(shows.bottom, vh, c.bottom);
@@ -751,16 +810,16 @@ export function mountHomes(card, h0){
     // A phone's edge is a row in the card's flow under the map (the CSS), the floors always folded; the 3D view leaves
     // room for it and the rail's row.
     if (h.phone()) {
-      edge.style.top = "";
+      if (!full) edge.style.top = "";
       if (!compact) { compact = true; paintEdge(); }
-      const rows = `${Math.round((edge.offsetHeight || 0) + (h.view.railHidden ? 0 : (rail.offsetHeight || 0)))}px`;
+      const rows = `${Math.round((edge.offsetHeight || 0) + (foot.style.display === "none" ? 0 : (foot.offsetHeight || 0)) + (h.view.railHidden ? 0 : (rail.offsetHeight || 0)))}px`;
       if (typeof card.style.setProperty === "function" && card.style.getPropertyValue("--lv-homes-rows") !== rows) card.style.setProperty("--lv-homes-rows", rows);
     }
     const top = h.phone() ? top0 : Math.max(top0, dial ? dial.bottom + 12 : top0);
     const floor = robo && robo.top > top ? robo.top - 8 : bottom - 8;          // 8 px clear of the robovac's button
     if (!h.phone()) {
       if (compact && !compactAt) compact = false;
-      edge.style.top = `${(top - c.top) / k}px`;
+      if (!full) edge.style.top = `${(top - c.top) / k}px`;
       // The floors folded into one button where the list does not fit between the dial and the robovac.
       const need = edge.scrollHeight || 0;
       const wantCompact = need > 0 && top + need * k > floor;
@@ -771,7 +830,7 @@ export function mountHomes(card, h0){
       }
     }
     // The foot row (3D): above Live Aboard's bar (its scene row), left of the robovac, clear of the visitors.
-    if (foot.style.display !== "none" && L) {
+    if (foot.style.display !== "none" && L && !h.phone()) {
       const bar = L.la.querySelector(".la3d-bar"), br = bar && bar.getBoundingClientRect ? bar.getBoundingClientRect() : null;
       const barTop = br && br.height > 0 ? br.top : L.r.bottom - 10;
       const fw = (foot.scrollWidth || 0) * k, fh = (foot.offsetHeight || 52) * k;
@@ -790,7 +849,7 @@ export function mountHomes(card, h0){
       foot.style.top = `${(p[1] - c.top) / k}px`;
       foot.style.bottom = "auto";
     }
-    placePanel();
+    if (!full) placePanel();
     freeNow();
   }
   /** What the edge column covers of the flat map's stage (its right, px; 0 on a phone, whose edge is a row under the
@@ -833,6 +892,9 @@ export function mountHomes(card, h0){
       card.style.setProperty("--lv-homes-sheet-h", `${Math.max(200, Math.round(c.height - b - 8))}px`);
     }
   }
+  /** Placed again over the next moments (a short series of timers, each let go when it has run): what an action set
+   *  off (full screen in or out) lands a moment later. */
+  function settle(){ for (const ms of [120, 400, 900, 1600]) setTimeout(() => { if (card.isConnected) place(); }, ms); }
   let placeAsked = false;
   function paintSoon(){
     if (placeAsked) return;
