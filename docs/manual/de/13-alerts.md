@@ -11,7 +11,7 @@ wie du es ein- oder ausschaltest.
 | Ein Alarm wegen eines Wasserlecks, Rauch, Gas oder Kohlenmonoxid | Ein rotes Banner auf jedem PadSpan-Bildschirm; der Raum bekommt im Atlas einen roten Ring | Immer an |
 | Deine Alarmanlage löst aus (die Alarmzentrale in Home Assistant) | Dasselbe rote Banner auf jedem PadSpan-Bildschirm, und auf dem Notfallknopf im Atlas | Immer an, in jeder Ausgabe |
 | Eine offen gelassene Tür, oder ein offenes Fenster im Regen | Der Raum bekommt im Atlas einen gelben Ring; ein Banner auf einem Wandbildschirm | **Einstellungen → Atlas → Atlas — Mapped Light Control → Alert pulse** |
-| Der Urlaubsmodus endet oder wird ausgeschaltet | Eine Home-Assistant-Benachrichtigung, und die Ziele unter **Wohin Alarme gehen** | Immer, solange der Urlaubsmodus genutzt wird |
+| Der Urlaubsmodus endet oder wird ausgeschaltet | Eine Home-Assistant-Benachrichtigung, dorthin, wohin deine Follow-Hinweise gehen, und an die Ziele, die unter **Wohin Alarme gehen** hinzugefügt sind | Immer, solange der Urlaubsmodus genutzt wird |
 | Ein Gast kommt, geht oder betritt einen Raum, den er nicht betreten soll | Dein Handy oder eine Home-Assistant-Benachrichtigung | Wenn du einen Gast-Tag verleihst |
 | Gestern zu Hause: wer kam und ging, Gäste, die am längsten leeren Räume, brennende Lichter | Dein Handy oder eine Home-Assistant-Benachrichtigung, jeden Morgen | **Einstellungen → Ortung → Handys und Gast-Tags → Gestern zu Hause** (aus, bis du es einschaltest) |
 | Eine Nachricht für eine einzelne Person, auf der Karte geschrieben (Nachricht an eine Person) | Ein Lautsprecher in dem Raum, in dem sie ist, sonst ihr Handy | **Einstellungen → Ortung → Handys und Gast-Tags → Nachricht an eine Person** (aus, bis du es einschaltest; PadSpan Pro) |
@@ -69,12 +69,17 @@ Sie sagen dir, wenn ein Gerät von Raum zu Raum geht, nach Hause kommt oder geht
 1. Öffne **Folgen** und wähle das Gerät unter **Tag zum Folgen wählen**.
 2. Unter der Karte des Geräts findest du **Bewegungsalarme**.
 3. Wähle unter **Senden an**, wohin die Alarme gehen. Jede Zeile ist ein Ziel:
-   - **Dein Handy**: Wähle es in der Liste (das notify-Ziel der Companion App). Eine Adresse ist
-     nicht nötig.
-   - **E-Mail**: Wähle deinen Maildienst und gib unter **Adresse, an die er mailt (optional)** die
-     Adresse ein, wenn es nicht seine eigene Liste ist. Nur die Dienste SMTP und Gmail von Home
-     Assistant nehmen eine Adresse; eine SMTP-notify-Entität mailt nur an ihre eigene. Eine Adresse
-     für etwas anderes (ein Handy, eine Gruppe) wird beim Speichern abgelehnt, mit dem Grund.
+   - **Dein Handy** (oder ein anderes notify-Ziel): Wähle es in der Liste. Eine Adresse ist nicht
+     nötig.
+   - **Eine E-Mail-Adresse**: Lass die Liste auf **Wähle, wohin gesendet wird** und tippe die Adresse
+     unter **oder eine E-Mail-Adresse**. Dein Maildienst sendet sie: Beim Senden nimmt PadSpan den
+     ersten SMTP- oder Gmail-Dienst von Home Assistant (oder die SMTP-Entität, die dieses Postfach ist),
+     der sie annimmt. Die Adresse bekommt den Hinweis, nicht der Dienst; ist ein Maildienst weg und ein
+     anderer da, wird sie trotzdem gemailt. Ohne jeden Maildienst sagt das Speichern das.
+   - **Ein Ziel mit einer Adresse daneben** gibt diesem Ziel die Adresse, wie früher gespeicherte
+     Alarme. Für eine neue Zeile braucht das einen Maildienst oder eine Gruppe mit einem darin; für
+     ein Handy sagt das Speichern, die Adresse in eine eigene Zeile zu setzen. Eine Zeile von vor dem
+     Update bleibt, wie sie ist.
    - **Noch ein Ziel hinzufügen** sendet an mehrere. Eine Adresse ist ein Ziel mehr, zusätzlich zu
      den anderen, nie stattdessen.
 
@@ -99,15 +104,33 @@ Was die Nachrichten sagen:
 **Alarme auf Automatisch vor 0.38.375.** Automatisch hat bei jedem Alarm neu entschieden, wer ihn
 bekommt: das erste notify-Ziel mit „mail“ oder „smtp“ im Namen, sonst das erste, das es gab, und eine
 daneben eingetippte Adresse nach eigenen Regeln. Wer ihn bekam, konnte sich also ändern, wenn ein
-notify-Ziel dazukam, umbenannt oder entfernt wurde. Beim Update hat PadSpan jeden solchen Alarm mit
-den Zielen gespeichert, an die er damals ging, und das Formular zeigt sie mit **PadSpan hat das beim
-Update gewählt: Dorthin gingen sie bis dahin. Du kannst es ändern.** Niemand Neues bekommt ihn, und
-niemand verliert ihn. Eine Adresse, an die nichts in Home Assistant mailen konnte, bekam nie etwas,
-und das Formular sagt das. Ein Alarm, dessen Raumwechsel nie gesendet wurden (keine Adresse, kein
-Ziel), sendet sie weiter nicht: **Bei jedem Raumwechsel melden** bleibt aus. Gab es beim Update gar
-kein notify-Ziel in Home Assistant, gibt es nichts zu speichern: Diese Alarme senden wie zuvor
-nichts und werden bei einem späteren Start gespeichert, sobald es eines gibt. Eine Seite, die noch
-von vor dem Update offen ist, sagt beim Speichern, dass sie neu geladen werden muss.
+notify-Ziel dazukam, umbenannt oder entfernt wurde. Nach dem Update speichert PadSpan jeden solchen
+Alarm einmal mit den Zielen, an die er ging:
+
+- **Nicht sofort.** Es wartet, bis Home Assistant fertig gestartet ist, PadSpans Dateien geladen sind,
+  keine Integration, die ein notify-Ziel geben kann, noch eingerichtet wird oder es erneut versucht,
+  und keine SMTP-notify-Entität nicht verfügbar ist; dann liest es das Haus zweimal im Abstand einer
+  Minute und speichert nur, wenn beide Male dasselbe herauskommt. Es zählt jedes notify-Ziel, das das
+  Haus hat, auch eines ohne Zustand. Bis dahin geht jeder Alarm und jeder Hinweis genau dorthin, wohin
+  0.38.374 ihn schickte, und das Formular sagt das. Bleibt eine SMTP-Entität nicht verfügbar, wartet es
+  weiter, und die Einstellungen nennen sie.
+- **Dann für immer.** Das Formular zeigt die Ziele mit **PadSpan hat das beim Update gewählt: Dorthin
+  gingen sie bis dahin. Du kannst es ändern.** Niemand Neues bekommt ihn, und niemand verliert ihn.
+  Eine Adresse, an die nichts mailen konnte, bekam nie etwas, und das Formular sagt das. Ein Haus ganz
+  ohne notify-Ziel wird auf niemanden gespeichert: Seine Alarme senden wie zuvor nichts, und ein
+  später hinzugefügtes Ziel wird nie für sie gewählt. Du wählst.
+- **Nie gesendete Raumwechsel bleiben ungesendet.** Ein Alarm ohne Adresse und ohne Ziel schickte
+  seine Raumwechsel nie. **Bei jedem Raumwechsel melden** bleibt angehakt, das Formular sagt, dass
+  sie an niemanden gehen, und Speichern schickt sie an seine Ziele.
+- **Scheitert das erste Ziel, springt nichts ein.** Früher wurden das nächste Ziel und dann die alte
+  Wahl versucht.
+- **Die Felder, die ein älteres PadSpan liest, werden nie überschrieben**, also schickt 0.38.360 an
+  dieselben Ziele, solange das Haus dasselbe ist. Ein Alarm, den du mit mehreren Zielen speicherst,
+  geht unter 0.38.360 nur an das erste, und eine Adresse in eigener Zeile geht dort nach seinem
+  Automatisch.
+
+Eine Seite, die noch von vor dem Update offen ist, sagt beim Speichern, dass sie neu geladen werden
+muss.
 
 Ein paar Regeln:
 
@@ -200,15 +223,18 @@ Leak alarm still on**, und **PadSpan: Leak alarm ended**, sobald er trocken meld
 ausschalten unter **Einstellungen → Atlas → Atlas — Mapped Light Control**. Die Benachrichtigung ist
 auf Englisch.
 
-Sie geht an die Ziele unter **Wohin Alarme gehen**, direkt unter dem Schalter (ein Administrator
-wählt sie, mit denselben Zeilen wie bei einem Alarm in Folgen, und **Speichern**). Der Hinweis zum
-Beacon des Saugroboters und der des Urlaubsmodus gehen auch dorthin. Ist niemand gewählt, oder kann
-keines der Ziele ihn nehmen (nicht verfügbar, abgelehnt, weg), erscheint er in den eigenen
-Benachrichtigungen von Home Assistant, die nur dein Haushalt sieht, und die Einstellungen bitten dich
-zu wählen. Nichts anderes springt ein. Vor 0.38.375 gingen Alarme dorthin, wohin deine Alarme aus
-Folgen gingen, und ohne solche an das Ziel, das Automatisch wählte. Beim Update hat PadSpan genau diese
-Ziele unter **Wohin Alarme gehen** gespeichert, mit einer Zeile, die das sagt. Eine neue Installation
-beginnt ohne gewähltes Ziel. Einen Alarm in Folgen zu ändern, ändert nicht mehr, wohin Alarme gehen.
+Sie geht dorthin, wohin deine Follow-Hinweise gehen (bis zu fünf davon), gelesen, wenn der Alarm
+auslöst: Ein in Folgen geändertes Handy bekommt den nächsten. **Einstellungen → Atlas → Atlas —
+Mapped Light Control → Wohin Alarme gehen**, unter dem Schalter, zeigt diese Ziele, und **Außerdem
+senden an** fügt eigene hinzu (ein Administrator, mit **Speichern**). Der Hinweis zum Beacon des
+Saugroboters und der des Urlaubsmodus gehen denselben Weg. Hatten deine Follow-Hinweise kein Ziel,
+gingen Alarme vor 0.38.375 an das Ziel, das Automatisch wählte: PadSpan speichert es einmal, wie
+oben, und die Einstellungen zeigen es mit **PadSpan hat das beim Update gewählt** und **Entfernen**.
+Es gilt nur, solange kein Follow-Hinweis ein Ziel hat, und nie für den Urlaubsmodus. Eine neue
+Installation hat dort niemanden. Ist niemand da, oder kann keines der Ziele ihn nehmen, erscheint er
+in den eigenen Benachrichtigungen von Home Assistant, die nur dein Haushalt sieht, und die
+Einstellungen bitten dich zu wählen. Ein Alarm, der so gezeigt wurde, während PadSpans Dateien noch
+luden, geht an seine Ziele, sobald sie gespeichert sind. Nichts anderes springt ein.
 
 Die Benachrichtigung läuft über PadSpan. Für einen Alarm, der dich auch erreichen muss, wenn PadSpan
 nicht läuft, nimm zusätzlich eine Home-Assistant-Automation direkt auf dem Sensor.
@@ -295,8 +321,9 @@ Der Urlaubsmodus (PadSpan Pro oder das Add-on Urlaubsmodus & Voreinstellungen) s
   carries on with the routine it was using.“ Ein Zurücksetzen auf Werkseinstellungen sagt das
   ebenfalls.
 
-Der Hinweis ist eine Home-Assistant-Benachrichtigung und geht außerdem an die Ziele unter
-**Einstellungen → Atlas → Atlas — Mapped Light Control → Wohin Alarme gehen**.
+Der Hinweis ist eine Home-Assistant-Benachrichtigung und geht außerdem dorthin, wohin deine
+Follow-Hinweise gehen, und an die Ziele, die unter **Einstellungen → Atlas → Atlas — Mapped Light
+Control → Wohin Alarme gehen** hinzugefügt sind.
 
 `binary_sensor.padspan_vacation_mode` und das Ereignis `padspan_ha_vacation_mode` gibt es für deine
 eigenen Automationen.

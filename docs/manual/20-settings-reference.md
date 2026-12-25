@@ -199,7 +199,8 @@ folding heading on that tab.
 | Atlas — Mapped Light Control: Draw lit lights in their own colour on the Atlas | off | on or off | Lit lights in the colour they report. Off: amber. | `atlas_live_colours` |
 | Atlas — Mapped Light Control: Alert pulse | off | on or off | Rings an opening left open, or open in the rain, and names the worst alert. | `atlas_alert_pulse` |
 | Atlas — Mapped Light Control: Notify when a leak, smoke, gas or CO alarm goes off | on | on or off | Sends one notification when the alarm latches and one when it clears, to the places chosen under Where alarms go. | `emergency_notify` |
-| Atlas — Mapped Light Control: Where alarms go | empty |  | The places alarms, the robovac's beacon notice and Vacation Mode turned off go to, each a notify target and the address a mail service mails; an administrator's. Nobody chosen: Home Assistant's own notification. A house from before 0.38.375 got the places they went to then, once. | `notice_targets` |
+| Atlas — Mapped Light Control: Where alarms go | empty |  | Places an administrator adds for alarms, the robovac's beacon notice and Vacation Mode turned off, besides the places the Follow alerts are saved to send to: each a notify target, or an address a mail service mails. | `notice_targets` |
+| Atlas — Mapped Light Control: Where alarms go | empty |  | The old pick saved once at the update for alarms and the robovac's beacon notice in a house whose Follow alerts have no place (never Vacation Mode); empty: nobody. It can only be removed. | `notice_fallback` |
 | Atlas — Mapped Light Control: Not counted as leak sensors | empty |  | Moisture sensors an administrator marked "Not a leak sensor": they never make a leak alarm. Listed with the ones left out by themselves; Count it again puts one back. | `leak_not_sensors` |
 | Atlas — Mapped Light Control: Counted as leak sensors by choice | empty |  | Moisture sensors an administrator counts as leak sensors whatever the rain sensor rules say (Count it as a leak sensor). Back to automatic puts one back. | `leak_count_anyway` |
 | Atlas — Mapped Light Control: Heatmap chip on the Atlas (temperature, humidity, CO₂) | off | on or off | A Heatmap chip on the Atlas: rooms coloured by their own sensors. Pro or the Climate & air quality add-on. | `atlas_heatmap_enabled` |
@@ -413,7 +414,6 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | `atlas_weather_rain_wet_since` | 0 |  | When the Outdoor weather rain sensor last turned wet, so one stuck on wet for hours is ignored. |
 | `excluded_since` | empty |  | When each receiver left out of positioning was switched off, and which ones to keep off without a reminder. |
 | `zigbee_twins_told` | empty |  | The Zigbee devices in two integrations you were told about, once each. |
-| `notice_targets_at_update` | empty |  | The places PadSpan saved for the house's notices at the update to 0.38.375, so Settings can say it picked them. |
 | `lights_showcase_seen` | off |  | Showcase has been on here. |
 | `wled_teams` | empty |  | WLED devices that act as one light. |
 | `power_teams_colour` | empty |  | A power team's colour set by hand today, when the team keeps one for the day, so a restart keeps it too. |

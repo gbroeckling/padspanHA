@@ -75,9 +75,9 @@ to turn it on or off.</p>
   <tr><td>A device changes room, arrives home or leaves</td><td>Your phone or email</td><td>Follow → <b>Movement Alerts</b></td></tr>
   <tr><td>A leak, smoke, gas or carbon monoxide alarm</td><td>A red banner on every PadSpan screen; the room rings red on the Atlas</td><td>Always on</td></tr>
   <tr><td>Your house alarm going off (Home Assistant's alarm panel)</td><td>The same red banner on every PadSpan screen, and on the Atlas's emergency button</td><td>Always on, in every edition</td></tr>
-  <tr><td>The same alarm, and when it clears</td><td>The places chosen under <b>Where alarms go</b> (your phone or email)</td><td>On by default: <b>Settings → Atlas → Atlas — Mapped Light Control → Notify when a leak, smoke, gas or CO alarm goes off</b></td></tr>
+  <tr><td>The same alarm, and when it clears</td><td>Where your Follow alerts go, and the places added under <b>Where alarms go</b></td><td>On by default: <b>Settings → Atlas → Atlas — Mapped Light Control → Notify when a leak, smoke, gas or CO alarm goes off</b></td></tr>
   <tr><td>A door left open, or a window open in the rain</td><td>The room rings amber on the Atlas; a banner on a wall screen</td><td><b>Settings → Atlas → Atlas — Mapped Light Control → Alert pulse</b></td></tr>
-  <tr><td>Vacation Mode ends or is turned off</td><td>A Home Assistant notification, and the places chosen under <b>Where alarms go</b></td><td>Always, while Vacation Mode is used</td></tr>
+  <tr><td>Vacation Mode ends or is turned off</td><td>A Home Assistant notification, where your Follow alerts go, and the places added under <b>Where alarms go</b></td><td>Always, while Vacation Mode is used</td></tr>
   <tr><td>A guest arrives, leaves, or goes into a room they shouldn't</td><td>Your phone, or a Home Assistant notification</td><td>When you lend a guest tag</td></tr>
   <tr><td>Yesterday at home: who came and went, guests, the rooms empty longest, lights left on</td><td>Your phone, or a Home Assistant notification, each morning</td><td><b>Settings → Tracking → Phones and guest tags → Yesterday at home</b> (off unless you turn it on)</td></tr>
   <tr><td>A message for one person, typed on the map (Tell a person)</td><td>A speaker in the room they are in, or else their phone</td><td><b>Settings → Tracking → Phones and guest tags → Tell a person</b> (off unless you turn it on; PadSpan Pro)</td></tr>
@@ -130,11 +130,15 @@ can't see what happens after Home Assistant has taken the message, on the way to
 <li><p>Under the device's card, find <b>Movement Alerts</b>.</p></li>
 <li><p>Choose where alerts go, under <b>Send to</b>. Each row is one place:</p>
 <ul>
-<li><b>Your phone</b>: pick it in the list (the Companion app's notify target). No address is needed.</li>
-<li><b>Email</b>: pick your mail service, and type the address it mails in <b>Address it mails
-(optional)</b> if that is not its own list. Only Home Assistant's SMTP and Gmail services can be
-given an address; an SMTP notify entity mails its own address only. An address given to anything
-else (a phone, a group) is refused when you save, in words that say why.</li>
+<li><b>Your phone</b> (or any other notify target): pick it in the list. No address is needed.</li>
+<li><b>An email address</b>: leave the list on <b>Pick where to send</b> and type the address in <b>or an
+email address</b>. Your mail service sends it: when the alert goes, PadSpan uses the first of Home
+Assistant's SMTP or Gmail services (or the SMTP entity that is that mailbox) that takes it. The
+address is the one told, not the service, so it is still mailed when one mail service is down
+and another is up. With no mail service at all, saving says so.</li>
+<li><b>A target with an address beside it</b> tells that target the address, as alerts saved before did.
+For a new row this needs a mail service, or a group with one in it; for a phone, saving says to put
+the address on a row of its own. A row saved before the update is kept as it is, whatever it is.</li>
 <li><b>Add another place</b> sends to more than one. An address is one more place, told as well as the
 others, never instead of them.</li>
 </ul>
@@ -158,14 +162,30 @@ why (unavailable, not found in Home Assistant).</p></li>
 <p><b>Alerts set to Auto-detect before 0.38.375.</b> Auto-detect worked out whom to tell each time an
 alert was sent: the first notify target with "mail" or "smtp" in its name, else the first there was,
 and an address typed beside it by its own rules. So who was told could change when a notify target
-was added, renamed or removed. At the update, PadSpan saved each such alert with the places it was
-going to then, and the form shows them with <b>PadSpan picked this when it was updated: it is where
-these went until then. You can change it.</b> Nobody new is told and nobody stops being told. An
-address that nothing in Home Assistant could mail was never told, and the form says so. An alert whose
-room changes were never sent (no address and no target) keeps them unsent: its <b>Alert on every room
-change</b> is left unticked. With no notify target in Home Assistant at all at the update, there is
-nothing to save: those alerts send nothing, as before, and are worked out at a later start once there
-is one. A page still open from before the update says to reload it when you save.</p>
+was added, renamed or removed. After the update PadSpan saves each such alert with the places it
+was going to, once:</p>
+<ul>
+<li><b>Not at once.</b> It waits until Home Assistant has finished starting, PadSpan's files are loaded, no
+integration that may give a notify target is still setting up or retrying, and no SMTP notify entity
+is unavailable; then it reads the house twice a minute apart and saves only when both readings agree.
+It counts every notify target the house has, also one whose integration has not given it a state yet.
+Until it has saved them, every alert and notice goes exactly where 0.38.374 sent it, and the form
+says so. An SMTP entity that stays unavailable keeps it waiting, and Settings names it.</li>
+<li><b>Then for good.</b> The form shows the places with <b>PadSpan picked this when it was updated: it is
+where these went until then. You can change it.</b> Nobody new is told and nobody stops being told. An
+address that nothing could mail was never told, and the form says so. A house with no notify target
+at all is saved to nobody: alerts send nothing, as before, and a target added later is never picked
+for them. You pick.</li>
+<li><b>Room changes never sent stay unsent.</b> An alert with no address and no target never sent its room
+changes. It keeps <b>Alert on every room change</b> ticked, the form says its room changes go to
+nobody, and saving it sends them to its places.</li>
+<li><b>If the first place fails, nothing stands in.</b> Before, the next target, then the old pick, were
+tried.</li>
+<li><b>The fields an older PadSpan reads are never rewritten</b>, so going back to 0.38.360 sends to the
+same places while the house is the same. An alert you save with several places sends only to the
+first one on 0.38.360, and an address on its own row there goes by its Auto-detect.</li>
+</ul>
+<p>A page still open from before the update says to reload it when you save.</p>
 <p>Some rules:</p>
 <ul>
 <li><b>At most one room-change alert a minute for each device.</b> A move inside that minute isn't lost:
@@ -246,15 +266,19 @@ moment, it comes when Home Assistant starts again. Deleting the sensor sends not
 <li><b>One if it is still on after 2 days</b>: <b>PadSpan: Leak alarm still on</b>, when the sensor still
 reads wet (or gives no reading) at the end of the 2 days. Then <b>PadSpan: Leak alarm ended</b> once
 it reads dry, or <b>cleared</b> when someone resets it. Never twice, even across restarts.</li>
-<li><b>Where it goes</b>: to the places chosen under <b>Where alarms go</b>, just below the switch (an
-administrator chooses them, with the same rows as a Follow alert, and <b>Save</b>). The robovac's
-beacon notice and Vacation Mode's notice go there too. With nobody chosen, or when none of them can
-take it (unavailable, refused, gone), it shows in Home Assistant's own notifications, which only
-your household sees, and Settings asks you to pick. Nothing else ever stands in.</li>
-<li><b>Before 0.38.375</b> alarms went where your Follow alerts went, and with none set to the target
-Auto-detect picked. At the update PadSpan saved exactly those places under <b>Where alarms go</b>, with
-a line saying it picked them. A new install starts with nobody chosen. Changing a Follow alert
-later no longer changes where alarms go.</li>
+<li><b>Where it goes</b>: where your Follow alerts are set to send (up to five of them), read when the
+alarm goes off, so a phone changed in Follow gets the next one. <b>Settings → Atlas → Atlas — Mapped
+Light Control → Where alarms go</b>, below the switch, shows those places, and <b>Also send them to</b>
+adds places of your own (an administrator's, with <b>Save</b>). The robovac's beacon notice goes the same
+way, and so does Vacation Mode's notice.</li>
+<li><b>A house whose Follow alerts have no place</b>: before 0.38.375 its alarms went to the target
+Auto-detect picked. PadSpan saves that target once, as above, and Settings shows it with <b>PadSpan
+picked this when it was updated</b> and <b>Remove</b>. It is used only while no Follow alert has a place,
+never for Vacation Mode (which had none). A new install has nobody there.</li>
+<li>With nobody to send to, or when none of them can take it (unavailable, refused, gone), it shows in
+Home Assistant's own notifications, which only your household sees, and Settings asks you to pick.
+An alarm shown that way while PadSpan's files were still loading is sent to its places once they
+are saved. Nothing else ever stands in.</li>
 <li>An alarm that latched before this notification existed, or while it was off, sends nothing when
 it clears.</li>
 </ul>
@@ -326,8 +350,8 @@ which app or browser: "Vacation Mode was turned off Nov 21, 18:40 by Alex from t
 nobody meant to, turn it back on in Whole House Presets: within 3 weeks it carries on with the
 routine it was using." A Factory Reset says so too.</li>
 </ul>
-<p>The notice is a Home Assistant notification, and goes as well to the places chosen under <b>Settings
-→ Atlas → Atlas — Mapped Light Control → Where alarms go</b>.</p>
+<p>The notice is a Home Assistant notification, and goes as well where your Follow alerts go and to the
+places added under <b>Settings → Atlas → Atlas — Mapped Light Control → Where alarms go</b>.</p>
 <p><code>binary_sensor.padspan_vacation_mode</code> and the <code>padspan_ha_vacation_mode</code> event are there for your
 own automations.</p>
 <h2 id="guest-notices">Guest notices</h2>
