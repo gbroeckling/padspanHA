@@ -1001,6 +1001,8 @@ const W_EVENT = {
   "house3d_help:views:wall": "Live Aboard: How it works from Views ▾, on a wall", "house3d_help:views:touch": "Live Aboard: How it works from Views ▾, by touch",
   "house3d_help:views:mouse": "Live Aboard: How it works from Views ▾, with a mouse", "house3d_help:show:wall": "Live Aboard: How it works from the ⋯ list, on a wall",
   "house3d_help:show:touch": "Live Aboard: How it works from the ⋯ list, by touch", "house3d_help:show:mouse": "Live Aboard: How it works from the ⋯ list, with a mouse",
+  "house3d_help:homes:wall": "Live Aboard: How it works from This screen (regrouped Atlas), on a wall", "house3d_help:homes:touch": "Live Aboard: How it works from This screen (regrouped Atlas), by touch",
+  "house3d_help:homes:mouse": "Live Aboard: How it works from This screen (regrouped Atlas), with a mouse",
   "house3d_wall_draw:high": "Wall: every pixel, always",
   "house3d_wall_draw:high_still": "Wall: every pixel, less while moving",
   "house3d_wall_draw:high_capped": "Wall: about 1440p, always",

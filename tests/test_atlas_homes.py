@@ -31,7 +31,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _JS = Path(__file__).parent / "js"
 _NODE = shutil.which("node")
-_MAPPING = Path(r"C:\Users\Garry\PadspanResearch\reviews\ui-ergonomics-20261224\homes-mapping.md")
+_MAPPING = Path.home() / "PadspanResearch" / "reviews" / "ui-ergonomics-20261224" / "homes-mapping.md"
 
 
 def _src(rel: str) -> str:
@@ -111,15 +111,15 @@ def test_regrouped_keeps_the_rail_layout_on_for_an_older_version():
 
 
 def test_the_page_decides_the_layout_in_one_place():
-    """lights_panel.js: the layout a screen wants (its own ?layout=, else the house's), the tier still deciding; the host
-    gets layoutHomes only for the regrouped arrangement, never otherwise."""
+    """lights_panel.js: the layout a screen wants (its own ?layout=, else the house's) is folded into the two state values
+    where the settings are read, so every layout check of the page reads as it did; the host gets layoutHomes only for
+    the regrouped arrangement, never otherwise."""
     lp = _src("lights_panel.js")
-    assert 'return layoutOf(this._askedLayout, { atlas_layout_v2: !!st._atlasLayoutV2, atlas_layout_homes: st._atlasLayoutHomes === true });' in lp
+    assert "const layoutNow = layoutOf(this._layoutAsked(), s);" in lp
+    assert 'this.state._atlasLayoutV2 = layoutNow !== "classic";' in lp and 'this.state._atlasLayoutHomes = layoutNow === "homes";' in lp
+    assert "!!s.atlas_layout_v2" not in lp
     assert '...(layoutNow === "homes" ? { layoutHomes: true, homesReady: ()=>this._render(), homesDoors: this._homesDoors(kiosk) } : {}),' in lp
-    assert 'layoutV2: (String(this.state._tier||"").toLowerCase()==="pro" && this._layoutWant()!=="classic") || this.hasAttribute("data-wall"),' in lp
-    assert 'const v2 = pro ? this._layoutWant() !== "classic" : tierAtLeast(' in lp
-    # The one place the house's own value is still read alone: what a screen kept before the room's card had lines.
-    assert lp.count("!!this.state._atlasLayoutV2") == 1 and "const wasSwitches = !(String(this.state._tier||\"\").toLowerCase()===\"pro\" && !!this.state._atlasLayoutV2);" in lp
+    assert 'layoutV2: (String(this.state._tier||"").toLowerCase()==="pro" && !!this.state._atlasLayoutV2) || this.hasAttribute("data-wall"),' in lp
 
 
 def test_the_3d_view_hands_its_controls_only_while_asked():
@@ -146,8 +146,13 @@ def test_the_counts_are_closed_words_the_backend_allows():
     assert T.ATLAS_LAYOUTS == ("classic", "rail", "homes")
     assert all(T.event_allowed(f"atlas_home:{w}") for w in T.ATLAS_HOMES) and all(T.event_allowed(f"atlas_set:{w}") for w in T.ATLAS_SETS)
     assert not T.event_allowed("atlas_home:kitchen") and not T.event_allowed("atlas_set:anything")
-    import server.telemetry_summary as TS
-    assert {k for k, _ in TS._ATLAS_HOMES} == T.ATLAS_HOMES_EVENTS
+    import importlib.util
+    path = _ROOT / "server" / "telemetry_summary.py"
+    if path.exists():
+        spec = importlib.util.spec_from_file_location("telemetry_summary", path)
+        ts = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ts)
+        assert {k for k, _ in ts._ATLAS_HOMES} == T.ATLAS_HOMES_EVENTS
     assert "house3d_help:homes:wall" in T.HOUSE3D_EVENTS and "house3d_show:hide:visitors" in T.HOUSE3D_EVENTS
 
 

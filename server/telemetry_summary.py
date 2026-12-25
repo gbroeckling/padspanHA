@@ -1107,7 +1107,7 @@ def compass_card_section(reports: list[dict]) -> list[str]:
 _BAR_BUTTONS = tuple(f"house3d_bar:{w}" for w in ("cut", "up", "down", "glass", "roof", "floor_up", "floor", "floor_down", "all",
                                                   "explode", "walk", "iso", "top", "turn", "fit", "views", "walls_menu", "view_menu",
                                                   "full", "plan_3d", "plan"))
-_HOW_IT_WORKS = tuple(f"house3d_help:{f}:{k}" for f in ("views", "show") for k in ("wall", "touch", "mouse"))
+_HOW_IT_WORKS = tuple(f"house3d_help:{f}:{k}" for f in ("views", "show", "homes") for k in ("wall", "touch", "mouse"))
 
 
 def la3d_bar_section(reports: list[dict]) -> list[str]:

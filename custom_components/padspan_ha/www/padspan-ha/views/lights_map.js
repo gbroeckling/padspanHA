@@ -4990,15 +4990,17 @@ export function buildLightsMapCard(hostIn){
   };
   let visitorsEl = null;
   const visitorsMount = () => {
-    const vc = host.visitorsCard ? host.visitorsCard.node({ on: DISPLAY && !(HOMES && flatShow("visitors") === false), wall: !!host.wall, foot: () => cornerFoot(false), pin: robotPin,
+    const vc = host.visitorsCard ? host.visitorsCard.node({ on: DISPLAY, wall: !!host.wall, foot: () => cornerFoot(false), pin: robotPin,
       left: railClear }) : null;
-    if (visitorsEl && visitorsEl !== vc && visitorsEl.parentNode) visitorsEl.parentNode.removeChild(visitorsEl);
-    if (vc) { const home = robotHome(); if (vc.parentNode !== home) home.appendChild(vc); }
-    visitorsEl = vc;
+    // The regrouped arrangement's Visitors line unticked on this screen: not placed (the card itself is as ever).
+    const shown = HOMES && flatShow("visitors") === false ? null : vc;
+    if (visitorsEl && visitorsEl !== shown && visitorsEl.parentNode) visitorsEl.parentNode.removeChild(visitorsEl);
+    if (shown) { const home = robotHome(); if (shown.parentNode !== home) home.appendChild(shown); }
+    visitorsEl = shown;
     pinWatch();
     // A map card mounted before it is on the page measures no rail yet: placed again once it is there.
-    if (vc && mapCard.isConnected === false && typeof requestAnimationFrame === "function") {
-      requestAnimationFrame(() => { if (mapCard.isConnected && visitorsEl === vc) visitorsMount(); });
+    if (shown && mapCard.isConnected === false && typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => { if (mapCard.isConnected && visitorsEl === shown) visitorsMount(); });
     }
   };
   // Both lower corners, wherever the map is built, drawn again or flipped between flat and 3D.
@@ -5764,12 +5766,8 @@ export function buildLightsMapCard(hostIn){
   }
 
   // The zoom's presses (the ⚙ drawer's − 100% +, the regrouped arrangement's − Fit +): in Live Aboard its camera.
-  const zoomFit = () => {
-    if (la3dDo(s => s.zoom("fit"))) return;
-    // Edgecut on (the owner, 2026-11-24: moved, then Fit, and it forgot Edgecut): its own frame again, centred.
-    if (edgecutOn()) { view.zoomByHand = false; view.edgecut = false; edgecut(); return; }
-    view.zoom = 1.0; applyZoom(true);
-  };
+  // zoomFit is the middle button's own handler (below).
+  let zoomFit = null;
   const zoomOut = () => {
     if (la3dDo(s => s.zoom("out"))) return;
     view.zoom = Math.max(0.4, Math.round((view.zoom - 0.1) * 10) / 10);
@@ -6189,7 +6187,12 @@ export function buildLightsMapCard(hostIn){
   // While Live Aboard shows they drive its camera: 100% is its whole-house
   // fit, and the middle says its zoom against that fit. One set of presses, the ⚙ drawer's and the regrouped
   // arrangement's map edge alike (zoomFit, zoomOut, zoomIn).
-  const zoomMid = el("button", { title: t("Reset zoom"), onclick: () => zoomFit() }, zoomPct());
+  const zoomMid = el("button", { title: t("Reset zoom"), onclick: zoomFit = () => {
+    if (la3dDo(s => s.zoom("fit"))) return;
+    // Edgecut on (the owner, 2026-11-24: moved, then Fit, and it forgot Edgecut): its own frame again, centred.
+    if (edgecutOn()) { view.zoomByHand = false; view.edgecut = false; edgecut(); return; }
+    view.zoom = 1.0; applyZoom(true);
+  } }, zoomPct());
   zoomLbl = zoomMid;
   ctrlRow.appendChild(el("span", { class: "lv-zoomseg" }, [
     el("button", { title: t("Zoom out"), onclick: () => zoomOut() }, "−"),
@@ -6578,7 +6581,7 @@ export function buildLightsMapCard(hostIn){
     if (cam) { isoDiv.scrollLeft = cam.sl; isoDiv.scrollTop = cam.st; }
     for (const b of chips.querySelectorAll("button")) if (b._floorIdx !== undefined) b.classList.toggle("on", b._floorIdx === idx);
   };
-  // Find active (the same press wherever it is): to the first device doing something, a tripped sensor first, then a
+  // The Find active press (one, wherever it is): to the first device doing something, a tripped sensor first, then a
   // lit light; in Live Aboard the camera flies there.
   const findActive = () => {
     const pick = allLights.find(l => l.isMotion && l.state === "on") || allLights.find(l => l.state === "on");
@@ -6633,7 +6636,9 @@ export function buildLightsMapCard(hostIn){
     if (sortedLevels.length > 1) {
       if (host.onClassFilter) bar.appendChild(SEP());
       const floorIdx = (z) => isoPos.findIndex(p => p === z);
-      const switchTo = (idx) => floorPick(idx, bar);
+      const switchTo = (idx) => {
+        floorPick(idx, bar);
+      };
       const mk = (label, idx, act) => {
         const b = el("button", {
           class: "lv-chipbtn floor" + (view.focusIdx === idx ? " on" : ""),
@@ -6705,12 +6710,12 @@ export function buildLightsMapCard(hostIn){
   // Review 2026-11-11: its buttons go where the 3D look's go (live_aboard_show.js goShow), shown only where they
   // can; a line is offered only where it can do something (lights to tap, floors to fade), as the 3D list's are.
   const flatSlot = host.screen && host.screen.slot;
-  const flatOpts = (M, more = []) => {
+  const flatOpts = (M) => {
     const sc = () => (sceneRow && host.scenes ? scenesNow() : null), hp = host.house3d || {};
     const canGo = (where) => (where === "scene_new" || where === "audio_setup" || hp.admin === true) && M.canGoTo(where, hp.goTo, sc(), audioSetup());
     const tapLights = () => Object.keys((host.model && host.model.light_positions_m) || {}).some(eid => isTapLight(eid, (host.lightsByEid || {})[eid]));
     return { prefs: _laPrefs, slot: flatSlot,
-      lines: () => ["light_taps", "other_floors", "edgecut", "puzzle", ...(host.roomControls ? ["room_controls"] : []), ...(host.roomLines || []), ...(scanLoad ? ["scan_furniture"] : []), ...(sc() ? ["scenes"] : []), ...more],
+      lines: () => ["light_taps", "other_floors", "edgecut", "puzzle", ...(host.roomControls ? ["room_controls"] : []), ...(host.roomLines || []), ...(scanLoad ? ["scan_furniture"] : []), ...(sc() ? ["scenes"] : [])],
       ready: () => {
         const s = sc(), out = {};
         if (s && !s.tiles.length) out.scenes = M.setupLine("scenes", s.admin, typeof s.add === "function", null, s.kiosk);
@@ -7259,7 +7264,7 @@ export function buildLightsMapCard(hostIn){
       const holding = !!(homes && homes.isOpen);
       if (next.model !== hostIn.model || next.floors !== hostIn.floors || next.view !== view) return holding;
       // A wall whose shape changed (turned, resized): arranged again, in a new card.
-      if (!holding && WALL && _fitWall(lightsHostForTier(next), view, next.floors || [])) return false;
+      if (WALL && _fitWall(lightsHostForTier(next), view, next.floors || [])) return false;
       const h = lightsHostForTier(next), a = _cardAlerts(h), h3n = _cardH3(h), lg = legendOf(h, h3n);
       if (!holding && sigOf(h, a.alerts, lg.key) !== keep.sig) return false;
       hostIn = next; host = h; h3 = h3n;

@@ -16,7 +16,7 @@
 //
 // This file draws the arrangement only. Every action is the host's (lights_map.js hands them in: the same functions the
 // rail and classic layouts call, and Live Aboard's own through its slot), every tick is a line of the per-screen list
-// (live_aboard_show.js: the same keys, kept where they always were), and nothing here is kept but plain words on the
+// (the 3D view's ⋯ list module: the same keys, kept where they always were), and nothing here is kept but plain words on the
 // host's view (which panel is open, the rail hidden): never a node (a card the poll drops leaves nothing behind).
 // Loaded only where a screen shows this arrangement (lights_map.js host.layoutHomes); off, it is never asked for.
 
@@ -34,7 +34,7 @@ export const HOMES = [
 export const HOME_NAMES = HOMES.map(h => h[0]);
 export const SET_NAMES = ["everyday", "lights", "comfort", "security", "cleaning", "everything"];
 
-/** Each line of the per-screen list (live_aboard_show.js SHOW_ITEMS, its key unchanged) in its home: [home, group].
+/** Each line of the per-screen list (its SHOW_ITEMS, the key unchanged) in its home: [home, group].
  *  Glass walls and the roof are Walls ▾ on the map's edge (3D). */
 export const LINE_HOMES = {
   lights: ["layers", "lights"], glow: ["layers", "lights"], strips: ["layers", "lights"], fans: ["layers", "lights"],
