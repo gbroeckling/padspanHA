@@ -708,10 +708,17 @@ def shown_token(what: Any) -> str:
     return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
+OLD_PAGE_MESSAGE = "This page is from before PadSpan was updated. Reload the page, then press again. Nothing was changed."
+
+
 def same_as_shown(shown: Any, what: Any) -> None:
     """The one check every such press makes, before anything is written: refused ("changed", nothing done) unless what
-    the press works out now is what the card showed (`shown`, the card's shown_token); a press that says nothing shown
-    is refused the same way."""
+    the press works out now is what the card showed (`shown`, the card's shown_token). A press with no `shown` at all
+    comes from a page loaded before the presses sent it (the review of batch 2): refused the same way, in words that say
+    to reload ("old_page"), as the panel's bar says when its page is older than PadSpan; so every command whose press
+    asks this takes `shown` as optional, never as a required field Home Assistant would refuse in its own words."""
+    if shown is None:
+        raise Refused("old_page", OLD_PAGE_MESSAGE)
     if not isinstance(shown, str) or shown != shown_token(what):
         raise Refused("changed", "What the card showed has changed since. Look at it again, then press again. Nothing was changed.")
 
@@ -1982,7 +1989,7 @@ _ROOM = vol.All(str, vol.Length(min=1, max=120))
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/scan_rescan_take", vol.Required("map_id"): str, vol.Required("room"): _ROOM,
-                                  vol.Required("shown"): vol.All(str, vol.Length(max=64)),
+                                  vol.Optional("shown"): vol.All(str, vol.Length(max=64)),
                                   vol.Optional("accept_turn", default=False): bool, vol.Optional("turn_deg"): vol.Coerce(float)})
 @websocket_api.require_admin
 @websocket_api.async_response

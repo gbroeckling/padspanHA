@@ -495,7 +495,7 @@ def test_move_and_its_undo_are_refused_when_the_server_now_works_out_another_tha
     before, n = json.dumps([mdl.data, ms.data, cal.data], sort_keys=True, default=str), len(_backups(tmp_path))
     for shown in (pair["shown"], "", None):
         out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper", **({} if shown is None else {"shown": shown}))
-        assert out["ok"] is False and out["code"] == "changed", shown
+        assert out["ok"] is False and out["code"] == ("old_page" if shown is None else "changed"), shown
     assert json.dumps([mdl.data, ms.data, cal.data], sort_keys=True, default=str) == before and len(_backups(tmp_path)) == n, "nothing written, no backup"
     (now,) = _call(FS.ws_floor_stack_check, h, conn)["pairs"]
     assert now["shown"] != pair["shown"] and now["suggest"]["shift_m"] == pytest.approx([-0.2, 0.0], abs=0.03)
@@ -530,7 +530,50 @@ def test_one_token_rule_for_every_press():
     what = {"turn": 0.0, "shift": [-0.4, 0.0]}
     assert SH.shown_token(what) == SH.shown_token(json.loads(json.dumps(what))) and len(SH.shown_token(what)) == 16
     SH.same_as_shown(SH.shown_token(what), what)
-    for shown in (None, "", SH.shown_token({**what, "shift": [-0.41, 0.0]})):
+    for shown in ("", 7, SH.shown_token({**what, "shift": [-0.41, 0.0]})):
         with pytest.raises(SH.Refused) as err:
             SH.same_as_shown(shown, what)
         assert err.value.code == "changed"
+    with pytest.raises(SH.Refused) as err:                   # nothing shown at all: a page from before the update
+        SH.same_as_shown(None, what)
+    assert err.value.code == "old_page" and "Reload the page" in str(err.value)
+
+
+def test_a_press_from_a_page_older_than_the_update_is_answered_in_words(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The review of batch 2, C2: a tab open since before the update presses Move, Undo or Take without `shown`. Every
+    command whose press asks same_as_shown takes `shown` as optional (Home Assistant answered a required one with its
+    raw "required key not provided"), and the press is refused in words that say to reload the page, nothing written:
+    the same refusal as "changed", which the old page shows as the server words it (its card shows a message it has no
+    words of its own for)."""
+    # The schemas, read from the code: no websocket command requires `shown`.
+    for p in sorted(_PKG.glob("*.py")):
+        for node in ast.walk(ast.parse(p.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "websocket_command" and node.args \
+                    and isinstance(node.args[0], ast.Dict):
+                for key in node.args[0].keys:
+                    if isinstance(key, ast.Call) and getattr(key.func, "attr", "") == "Required" \
+                            and isinstance(key.args[0], ast.Constant):
+                        assert key.args[0].value != "shown", (p.name, "a page from before the update cannot send it")
+    from tests.test_floor_stack import _house as stack_house
+    from tests.test_floor_stack import _move
+    h, conn, mdl, ms, cal = stack_house(monkeypatch, tmp_path, disk)
+    before, n = json.dumps([mdl.data, ms.data, cal.data], sort_keys=True, default=str), len(_backups(tmp_path))
+    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    assert out["ok"] is False and out["code"] == "old_page" and out["message"] == SH.OLD_PAGE_MESSAGE, out
+    assert json.dumps([mdl.data, ms.data, cal.data], sort_keys=True, default=str) == before and len(_backups(tmp_path)) == n
+    assert _move(h, conn, floor_id="upper")["ok"] is True
+    led = copy.deepcopy(mdl.data[FS.LEDGER])
+    out = _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")
+    assert out["ok"] is False and out["code"] == "old_page" and out["message"] == SH.OLD_PAGE_MESSAGE, out
+    assert mdl.data[FS.LEDGER] == led, "nothing undone"
+
+
+def test_a_take_from_a_page_older_than_the_update_is_answered_in_words(monkeypatch, tmp_path, disk):  # noqa: F811
+    from tests.test_scan_history import _house, _scan, _upload
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _upload(h, conn, _scan())
+    sid = _upload(h, conn, _scan(4.3, back_door=True))["map"]["id"]
+    geo, n = json.dumps(mdl.room_geometry_m(), sort_keys=True), len(_backups(tmp_path))
+    out = _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room="Kitchen")
+    assert out["ok"] is False and out["code"] == "old_page" and out["message"] == SH.OLD_PAGE_MESSAGE
+    assert json.dumps(mdl.room_geometry_m(), sort_keys=True) == geo and len(_backups(tmp_path)) == n, "nothing written"

@@ -1240,7 +1240,7 @@ async def ws_floor_stack_preview(hass: HomeAssistant, connection, msg) -> None:
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/floor_stack_move", vol.Required("floor_id"): _FLOOR,
-                                  vol.Required("shown"): _SHOWN, vol.Optional("accept_warning", default=False): bool})
+                                  vol.Optional("shown"): _SHOWN, vol.Optional("accept_warning", default=False): bool})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_floor_stack_move(hass: HomeAssistant, connection, msg) -> None:
@@ -1253,7 +1253,7 @@ async def ws_floor_stack_move(hass: HomeAssistant, connection, msg) -> None:
     await _answer(connection, msg, work)
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/floor_stack_undo", vol.Required("floor_id"): _FLOOR, vol.Required("shown"): _SHOWN})
+@websocket_api.websocket_command({"type": "padspan_ha/floor_stack_undo", vol.Required("floor_id"): _FLOOR, vol.Optional("shown"): _SHOWN})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_floor_stack_undo(hass: HomeAssistant, connection, msg) -> None:
