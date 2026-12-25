@@ -844,19 +844,19 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
             await st.async_free_basics_3d_once()
         except Exception:  # noqa: BLE001 - a failed save never blocks the settings read
             _quiet_error("ws_settings:free_basics_3d_once")
-    settings = _get_settings(hass, connection)
+    reply = {
+        "settings": _get_settings(hass, connection),
+        "cpu_pinning_supported": PresenceCoordinator.cpu_pinning_supported(),
+    }
     # Where alarms go (Settings' box, alert_recipients.notices_view), read with the settings so the box asks nothing
     # when it is drawn: for an administrator only (it names targets and addresses); anyone else is told who sets it.
     if getattr(getattr(connection, "user", None), "is_admin", False) is True:
         try:
             from .alert_recipients import notices_view  # noqa: PLC0415
-            settings["_notices"] = notices_view(hass)
+            reply["settings"]["_notices"] = notices_view(hass)
         except Exception:  # noqa: BLE001 — the box says it is reading them
             _quiet_error("ws_settings:notices_view")
-    connection.send_result(msg["id"], {
-        "settings": settings,
-        "cpu_pinning_supported": PresenceCoordinator.cpu_pinning_supported(),
-    })
+    connection.send_result(msg["id"], reply)
 
 
 @websocket_api.websocket_command(
