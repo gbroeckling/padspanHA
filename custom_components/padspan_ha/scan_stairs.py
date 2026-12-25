@@ -127,14 +127,12 @@ def _allowed(hass: HomeAssistant) -> bool:
 
 def _measured(hass: HomeAssistant, m: dict[str, Any], floor_id: str) -> dict[str, float]:
     """A scan of several storeys: each other storey's height over the one drawn, as the scan itself measured it, by the
-    floor of the house it goes on (scan_history.other_storeys: by order, from the floor the scan is on now): {floor id:
-    metres}. {} for a scan of one storey, or one whose storeys are each on their own zero (no height said). The records'
+    floor of the house it goes on (scan_history.other_storeys, storey_floors' rule, from the floor the scan is on now):
+    {floor id: metres}. {} for a scan of one storey, or one whose storeys are each on their own zero (no height said). The records'
     store is loaded first (_records)."""
     from . import scan_history as SH  # noqa: PLC0415
-    rec = None
-    for r in SH._stored(SH._hist(hass)).values():  # noqa: SLF001 — the scan's record (its storeys), read only
-        if isinstance(r, dict) and r.get("map_id") == m["id"] and isinstance(r.get("level"), dict):
-            rec = r
+    rec = SH.record_of(hass, m["id"])                  # the scan's own record, in force (scan_history.in_force)
+    rec = rec if rec is not None and isinstance(rec.get("level"), dict) else None
     me = rec["level"].get("elevation_m") if rec else None
     if not isinstance(me, (int, float)):
         return {}
