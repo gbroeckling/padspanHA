@@ -6254,6 +6254,8 @@ export function buildLightsMapCard(hostIn){
     onclick: async () => {
       // Live Aboard showing: its camera, kept in its Views.
       if (la3dDo(s => s.saveView())) return;
+      // It saves the view every screen opens with: in the regrouped Atlas's This screen it says so and asks first (C-5).
+      if (HOMES && !saveAsk.ask("save", t("Yes, save it for every screen"))) return;
       saveBtn.disabled = true;
       try {
         await host.saveView();
@@ -6284,6 +6286,7 @@ export function buildLightsMapCard(hostIn){
     },
   }, t("Reset view"));
   const resetAsk = twoTap(resetBtn, t("Reset view"));
+  const saveAsk = twoTap(saveBtn, t("Save view"));
   if (!DISPLAY) {
     layoutTarget.appendChild(saveBtn);
     layoutTarget.appendChild(resetBtn);
@@ -6448,10 +6451,14 @@ export function buildLightsMapCard(hostIn){
       class: "lv-act primary",
       title: t("Apply this preset's Theme, Automorph, other Showcase settings and layout (Floor / Spacing / L-R)"),
     }, t("Apply"));
-    // One tap (a quick button, 2026-09-11): another look undoes it. What the server answered is said.
+    // One tap (a quick button, 2026-09-11): another look undoes it. What the server answered is said. In the regrouped
+    // Atlas it sits in This screen, whose lines change this screen only: there it says it is the whole house's and asks
+    // first (review C-5).
+    const lookAsk = twoTap(lookApply, t("Apply"));
     lookApply.addEventListener("click", async () => {
       const p = presets.find((x) => x.name === presetSel.value);
       if (!p) { flashPreset(t("Pick a preset first")); return; }
+      if (HOMES && !lookAsk.ask(p.name, t("Yes, change the house's look"))) return;
       const r = await presetStatus.run(() => presetStore(flashPreset, host.onApplyPreset, p.values, () => true));
       if (r.stored) flashPreset(t("Applied ✓"));
       else barRefused(flashPreset, "look_apply", t("Not applied: {why}", { why: r.why }));
@@ -6511,7 +6518,7 @@ export function buildLightsMapCard(hostIn){
       presetStatus.paint(delPaint);
       presetBar.appendChild(delBtn);
     }
-    presetSel.addEventListener("change", () => { if (!presetStatus.busy()) flashPreset("", 0); });
+    presetSel.addEventListener("change", () => { lookAsk.disarm(); if (!presetStatus.busy()) flashPreset("", 0); });
     presetBar.appendChild(presetStatus.node);
 
     presetBars.push({ key: "look", label: t("Look"), node: presetBar });
@@ -7314,6 +7321,8 @@ export function buildLightsMapCard(hostIn){
       const b = a.querySelector(flatFullOn() && !fs ? ".lv-alone-solo" : ".lv-alone-full");
       if (b) b.click();
     };
+    // A line in This screen whose controls reach the whole house (its head says only this screen changes).
+    const reach = (words) => el("div", { class: "lv-homes-reach", "data-homes-reach": "house" }, [el("b", {}, t("Whole house")), el("span", {}, words)]);
     const screen = () => {
       const h = H3();
       const lp = (presetBars.find(b => b.key === "look") || {}).node || null;
@@ -7330,11 +7339,13 @@ export function buildLightsMapCard(hostIn){
                 pick: (fn) => stopClick(() => { fn(); repaint(); }) });
               sec.appendChild(list);
             } else if (h3) sec.appendChild(el("div", { class: "lv-homes-note" }, t("The look Live Aboard wears on this screen is picked here while 3D shows.")));
-            if (lp) sec.appendChild(lp);
+            // The saved looks change the house's look on every screen: said where they stand (review C-5), and they ask first.
+            if (lp) sec.append(reach(t("Saved looks change the house's look on every screen.")), lp);
           } : null,
           layout: (sec) => {
             if (layoutGroup.children.length) sec.appendChild(layoutGroup);
-            if (!WALL) sec.appendChild(el("div", { class: "lv-homes-acts" }, [saveBtn, resetBtn, saveLbl]));
+            // Save view and Reset view set the view every screen opens with (both ask first).
+            if (!WALL) sec.append(reach(t("Save view and Reset view set the view every screen opens with.")), el("div", { class: "lv-homes-acts" }, [saveBtn, resetBtn, saveLbl]));
           },
         },
         actions: [

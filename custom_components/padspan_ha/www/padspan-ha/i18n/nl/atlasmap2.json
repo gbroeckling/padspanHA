@@ -51,5 +51,9 @@
 "Icon rail": "Pictogrambalk",
 "Regrouped (try it)": "Opnieuw ingedeeld (probeer het)",
 "Atlas layout": "Indeling van de Atlas",
-"The Atlas's layout on the house's screens: the same choice as Settings → Atlas → Atlas layout": "De indeling van de Atlas op de schermen van het huis: dezelfde keuze als in Instellingen → Atlas → Indeling van de Atlas"
+"The Atlas's layout on the house's screens: the same choice as Settings → Atlas → Atlas layout": "De indeling van de Atlas op de schermen van het huis: dezelfde keuze als in Instellingen → Atlas → Indeling van de Atlas",
+"Yes, change the house's look": "Ja, de look van het huis wijzigen",
+"Yes, save it for every screen": "Ja, opslaan voor elk scherm",
+"Saved looks change the house's look on every screen.": "Opgeslagen looks wijzigen de look van het huis op elk scherm.",
+"Save view and Reset view set the view every screen opens with.": "„Save view” en „Reset view” bepalen de weergave waarmee elk scherm opent."
 }

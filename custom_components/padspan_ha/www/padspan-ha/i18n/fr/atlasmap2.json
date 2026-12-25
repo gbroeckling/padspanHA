@@ -51,5 +51,9 @@
 "Icon rail": "Barre d'icônes",
 "Regrouped (try it)": "Regroupée (essayer)",
 "Atlas layout": "Disposition de l'Atlas",
-"The Atlas's layout on the house's screens: the same choice as Settings → Atlas → Atlas layout": "La disposition de l'Atlas sur les écrans de la maison : le même choix que dans Paramètres → Atlas → Disposition de l'Atlas"
+"The Atlas's layout on the house's screens: the same choice as Settings → Atlas → Atlas layout": "La disposition de l'Atlas sur les écrans de la maison : le même choix que dans Paramètres → Atlas → Disposition de l'Atlas",
+"Yes, change the house's look": "Oui, changer l'aspect de la maison",
+"Yes, save it for every screen": "Oui, l'enregistrer pour chaque écran",
+"Saved looks change the house's look on every screen.": "Les aspects enregistrés changent l'aspect de la maison sur chaque écran.",
+"Save view and Reset view set the view every screen opens with.": "« Save view » et « Reset view » fixent la vue avec laquelle chaque écran s'ouvre."
 }

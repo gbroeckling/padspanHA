@@ -257,5 +257,9 @@
 "Icon rail": "Symbolleiste",
 "Regrouped (try it)": "Neu geordnet (ausprobieren)",
 "Atlas layout": "Atlas-Anordnung",
-"The Atlas's layout on the house's screens: the same choice as Settings → Atlas → Atlas layout": "Die Anordnung des Atlas auf den Bildschirmen des Hauses: dieselbe Wahl wie in Einstellungen → Atlas → Atlas-Anordnung"
+"The Atlas's layout on the house's screens: the same choice as Settings → Atlas → Atlas layout": "Die Anordnung des Atlas auf den Bildschirmen des Hauses: dieselbe Wahl wie in Einstellungen → Atlas → Atlas-Anordnung",
+"Yes, change the house's look": "Ja, den Look des Hauses ändern",
+"Yes, save it for every screen": "Ja, für jeden Bildschirm speichern",
+"Saved looks change the house's look on every screen.": "Gespeicherte Looks ändern den Look des Hauses auf jedem Bildschirm.",
+"Save view and Reset view set the view every screen opens with.": "Ansicht speichern und Ansicht zurücksetzen legen die Ansicht fest, mit der jeder Bildschirm öffnet."
 }

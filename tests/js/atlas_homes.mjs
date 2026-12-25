@@ -343,6 +343,37 @@ await tryCase("homes", async () => {
   check("homes", !rows.includes("visitors") && rows.length === SHOW.SHOW_ITEMS.length - 1, rows.length);
 });
 
+await tryCase("reach", async () => {
+  // This screen's head says only this screen changes; what in it reaches the whole house says so and asks first
+  // (review C-5): the saved looks' Apply and Save view (Reset view always asked).
+  let applied = 0, saved = 0;
+  const k = card(newView(), { showcase: true, showcasePresets: [{ name: "Cozy", values: {} }], onApplyPreset: async () => { applied++; return {}; },
+    saveView: async () => { saved++; } });
+  await settle();
+  click(byAttr(k.c, "data-home", "screen")[0]);
+  const P = () => byAttr(k.c, "data-homes-panel", "screen")[0];
+  const reach = byAttr(P(), "data-homes-reach", "house").map(n => n.textContent);
+  check("reach", reach.length === 2 && reach.every(w => w.startsWith("Whole house")), reach);
+  const bar = P()._all().find(n => typeof n.className === "string" && n.className.includes("lv-presetbar"));
+  const sel = bar && bar._all().find(n => n.localName === "select");
+  const apply = bar && bar._all().find(n => n.localName === "button" && n.textContent === "Apply");
+  if (sel) { sel.value = "Cozy"; }
+  // (Only the short timers run between the taps: the shim runs every timer at once, the two-tap's own 10 s too.)
+  click(apply);
+  await flush(2, 100);
+  check("reach", applied === 0 && apply && /Yes, change the house's look/.test(apply.textContent), [applied, apply && apply.textContent]);
+  click(apply);
+  await flush(4);
+  check("reach", applied === 1, applied);
+  const save = P()._all().find(n => n.localName === "button" && n.textContent === "Save view");
+  click(save);
+  await flush(2, 100);
+  check("reach", saved === 0 && /Yes, save it for every screen/.test(save.textContent), [saved, save && save.textContent]);
+  click(save);
+  await flush(4);
+  check("reach", saved === 1, saved);
+});
+
 await tryCase("own", async () => {
   // A screen's own lines are kept beside the sets (review C-2): with ticks of its own (no set's), "My own" is marked;
   // picking a set never destroys them and "My own" brings them back; each set says what it is in one line.

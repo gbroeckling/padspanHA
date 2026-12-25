@@ -182,6 +182,9 @@ const CSS = `
 .lv-homes-door{display:flex;align-items:center;min-height:44px;padding:0 6px;border-radius:10px;font-weight:600;font-size:14px;color:#7dd3fc}
 .lv-homes-door:hover,.lv-homes-door:focus-visible{background:rgba(125,211,252,.1)}
 .lv-homes-note{padding:4px 6px;font-size:12px;color:#94a3b8;line-height:1.4}
+.lv-homes-reach{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;margin:6px 2px 2px;padding:6px 8px;border-radius:8px;font-size:12px;line-height:1.4;
+  color:#fde68a;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.28)}
+.lv-homes-reach b{font-weight:800;letter-spacing:.02em}
 .lv-homes-tip{margin:8px 0 2px;padding:8px 10px;border-radius:10px;background:rgba(82,183,136,.08);border:1px solid rgba(82,183,136,.25);
   font-size:13px;line-height:1.4;color:#cbd5e1;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .lv-homes-tip > span{flex:1 1 240px;min-width:0}
