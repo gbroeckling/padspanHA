@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -157,60 +156,17 @@ def test_the_radio_model_run_judges_the_links_only_while_on(monkeypatch):
     assert "connections" not in out and not called
     out = fr.work([], SimpleNamespace(), ROOMS, [], frozenset(), "lines", links=[{"a": "x"}])
     assert out["connections"]["why"] == "better" and called == [[{"a": "x"}]]
-    assert out["connections"]["poll"] == {"fingerprints": False, "prefer_fingerprints": False, "forest": False,
-                                          "floor_loss": False}
-
-
-def test_the_test_is_told_what_the_live_vote_reads_beside_a_reading(monkeypatch):
-    """fabric_refresh.live_poll reads what presence_coordinator._smooth_room reads: the receivers' rooms, the fingerprint
-    match from KNN_MIN_POINTS points, preferred only with positioning_pick_better and the fingerprints found better,
-    the random forest where chosen and trained, adaptive_floor_detection."""
-    from custom_components.padspan_ha.presence_rules import KNN_MIN_POINTS
-    hass, mdl = _hass(monkeypatch, on=True)
-    mdl.get_scanner_mappings = lambda: ({"s1": "Hall"}, {"s1": "g"})
-    cal = SimpleNamespace(data={"points": [{}] * (KNN_MIN_POINTS - 1)}, rf_trained=True)
-    hass.data[DOMAIN][DATA_CALIBRATION] = cal
-    coord = SimpleNamespace(hass=hass, _preferred_method="knn")
-    st = hass.data[DOMAIN][DATA_SETTINGS].data
-    p = fr.live_poll(coord)
-    assert p.source_area == {"s1": "Hall"} and p.source_floor == {"s1": "g"} and not p.fingerprints and not p.forest
-    cal.data["points"].append({})
-    st.update(positioning_algorithm="rf", adaptive_floor_detection=True)
-    p = fr.live_poll(coord)
-    assert p.fingerprints and p.forest and p.floor_loss and not p.prefer_fingerprints
-    st["positioning_pick_better"] = True
-    assert fr.live_poll(coord).prefer_fingerprints and fr.live_poll(coord, mappings=False).source_area == {}
 
 
 def test_links_changed_since_they_were_judged_are_judged_again(monkeypatch):
     links = rg.merge(None, rg.derive(rg.House(ROOMS, FLOORS, META), openings=OPENINGS))[0]
     hass, _mdl = _hass(monkeypatch, on=True, stored=links)
-    poll = {"fingerprints": False, "prefer_fingerprints": False, "forest": False, "floor_loss": False}
-    verdict = {"sig": rg.signature(links["links"]), "vote": [8, 5], "use": True, "poll": dict(poll)}
-    hass.data[DOMAIN][DATA_CALIBRATION] = SimpleNamespace(data={"radio": {"connections": verdict}})
-    coord = SimpleNamespace(hass=hass, update_interval=timedelta(seconds=5))
-    hass.data[DOMAIN][DATA_SETTINGS].data["room_change_delay_s"] = 40
-    assert fr._connections_judged(coord)
-    hass.data[DOMAIN][DATA_SETTINGS].data["room_change_delay_s"] = 90         # another Room Change Delay: replayed again
-    assert not fr._connections_judged(coord)
-    hass.data[DOMAIN][DATA_SETTINGS].data["room_change_delay_s"] = 40
-    # What the vote reads beside a reading changed (here the fingerprint match preferred by the owner's choice): the
-    # spots' polls are other polls, judged again. Back as it was: the verdict stands.
-    hass.data[DOMAIN][DATA_SETTINGS].data["positioning_pick_better"] = True
-    coord._preferred_method = "knn"
-    assert not fr._connections_judged(coord)
-    coord._preferred_method = "spatial"
-    assert fr._connections_judged(coord)
-    # A verdict from v0.38.370 to 372 has no "poll": the test that made it replayed no spot's poll, so it is not this
-    # test's answer, and is judged again. It stays in use until the new answer is in (room_connections.usable).
-    del verdict["poll"]
-    assert not fr._connections_judged(coord)
-    assert RC.usable(hass) is not None
-    verdict["poll"] = dict(poll)
+    hass.data[DOMAIN][DATA_CALIBRATION] = SimpleNamespace(data={"radio": {"connections": {"sig": rg.signature(links["links"])}}})
+    assert fr._connections_judged(hass)
     links["links"][0]["enabled"] = False
-    assert not fr._connections_judged(coord)
+    assert not fr._connections_judged(hass)
     hass.data[DOMAIN][DATA_SETTINGS].data["positioning_room_connections"] = False
-    assert fr._connections_judged(coord)                                      # off: nothing to judge
+    assert fr._connections_judged(hass)                                       # off: nothing to judge
     assert fr.moved_on({"connections": {"use": False}}, {"connections": {"use": True}}, False)
 
 

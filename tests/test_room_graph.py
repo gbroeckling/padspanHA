@@ -433,121 +433,16 @@ def test_faster_than_a_person_runs_is_no_walk():
 
 # ── the house's own test ────────────────────────────────────────────────────────────────────────────────────────────
 
-def test_replay_takes_a_move_as_the_live_vote_does():
-    """A plain room is a spot whose solved position is in the room it votes for: live, a far move then needs only the
-    majority (presence_rules.votes_needed), one spot. A spot given as (the room it votes for, the room its solved
-    position is in) whose solved position is elsewhere, or in no room, makes a far move wait for the whole window: a
-    second spot. Near moves take the majority either way."""
+def test_replay_holds_a_far_move_until_the_next_spot_agrees():
     lvl = {("A", "B"): "near", ("A", "C"): "far", ("A", "D"): "see"}.get
-
-    def level(a, b):
-        return lvl((a, b), "near")
-    assert rg.replay(["A", "B"], level) == ["A", "B"]
-    assert rg.replay(["A", "C", "A"], level) == ["A", "C", "A"]
-    assert rg.replay(["A", "D", "D"], level) == ["A", "D", "D"]
-    assert rg.replay(["", "A", "", "C", "C"], lambda a, b: "far") == ["", "A", "A", "C", "C"]
-    # The solved position in no room, or in another room: the far move waits a spot, the near one does not.
-    for solved in ("", "A", "B"):
-        assert rg.replay(["A", ("C", solved), "A"], level) == ["A", "A", "A"]
-        assert rg.replay(["A", ("C", solved), ("C", solved)], level) == ["A", "A", "C"]
-        assert rg.replay(["A", ("D", solved), ("D", solved)], level) == ["A", "A", "D"]
-        assert rg.replay(["A", ("B", solved)], level) == ["A", "B"]
-    # A floor change in its first minute asks one vote more than the majority, so the whole window: a second spot.
-    # Later it is the far rule's, the majority. With a window of one vote there is nothing more to ask.
-    def floors(a, b):
-        return False, True
-    assert rg.replay(["A", "C", "C"], level, times=[0.0, 10.0, 20.0], crossing=floors) == ["A", "A", "C"]
-    assert rg.replay(["A", "C", "A"], level, times=[0.0, 70.0, 80.0], crossing=floors) == ["A", "C", "C"]
-    assert rg.replay(["A", "C"], level, vote=(1, 1), times=[0.0, 10.0], crossing=floors) == ["A", "C"]
-
-
-def test_the_houses_test_and_the_live_vote_ask_one_rule_for_the_votes_a_move_needs():
-    """One function says how many votes a move needs, for the live vote and for the replay, so they cannot drift: many
-    random moves, the solved position in the new room, in the room shown, in a third room or in none, each taken by
-    the replay at the spot that function's answer gives (one spot carries a window's majority, two in a row the whole
-    window). And neither keeps a table of steps of its own; each names a poll's room by the same functions."""
-    import inspect
-    import random
-
-    from custom_components.padspan_ha import presence_coordinator as pc
-    from custom_components.padspan_ha import presence_rules as pr
-    assert pc.votes_needed is pr.votes_needed and rg.votes_needed is pr.votes_needed
-    live, test = inspect.getsource(pc.PresenceCoordinator._smooth_room), inspect.getsource(rg.judge)
-    assert "votes_needed(" in live and "votes_needed(" in inspect.getsource(rg.replay) and not hasattr(rg, "NEED")
-    for fn in ("spatial_margin(", "room_scores(", "scored_room(", "fingerprint_room("):
-        assert fn in live and fn in test, fn
-    rnd = random.Random(20261224)
-    agreed = {True: 0, False: 0}
-    for _ in range(4000):
-        delay, poll = rnd.choice((0.0, 10.0, 20.0, 40.0, 90.0, 300.0)), rnd.choice((1.0, 5.0, 10.0, 30.0))
-        vote = pr.vote_size(delay, poll)
-        level = rnd.choice(rg.LEVELS)
-        outdoor, floor_change = rnd.random() < 0.2, rnd.random() < 0.3
-        dwell = rnd.choice((5.0, 29.0, 31.0, 59.0, 61.0, 119.0, 121.0, 600.0))
-        solved = rnd.choice(("B", "", "A", "C"))
-        need = pr.votes_needed(*vote, far=level in rg.FAR, outdoor=outdoor, floor_change=floor_change, dwell_s=dwell,
-                               solved_agrees=solved == "B")
-        agreed[solved == "B"] += 1
-        spots = 1 if need <= vote[1] else 2
-        got = rg.replay(["A", ("B", solved), ("B", solved)], lambda a, b, lv=level: lv, vote=vote,
-                        times=[0.0, dwell, dwell + 1.0], crossing=lambda a, b, c=(outdoor, floor_change): c)
-        assert got.index("B") == spots, (vote, level, outdoor, floor_change, dwell, solved, need)
-    assert min(agreed.values()) > 500
-
-
-def test_the_graph_wins_where_the_solved_position_is_right_and_loses_where_it_is_wrong():
-    """Built from the rule: live, the graph changes a move only when the solved position is not in the room the vote
-    goes to. The Atrium is near the Kitchen by the 8 m rule and far by the graph. A spot whose vote says the Atrium
-    while its solved position is in the Kitchen: where the phone is in the Kitchen (the solved position right), the
-    graph holds it there and wins; where the phone is in the Atrium (the solved position wrong), the graph holds it
-    back and loses. Where the solved position agrees with the vote, neither."""
-    def old(a, b):
-        return "near"
-
-    def new(a, b):
-        return "far" if {a, b} == {"Kitchen", "Atrium"} else "near"
-
-    def sitting(true, spots):
-        return [[(t, sp, 60.0 * i) for i, (t, sp) in enumerate(zip(true, spots))]]
-    pulled = ("Atrium", "Kitchen")
-    right = rg.compare(sitting(["Kitchen"] * 5, ["Kitchen", pulled, "Kitchen", pulled, "Kitchen"]), old, new)
-    assert (right["won"], right["lost"]) == (2, 0)
-    wrong = rg.compare(sitting(["Kitchen", "Atrium", "Atrium", "Atrium"], ["Kitchen", pulled, pulled, pulled]), old, new)
-    assert (wrong["won"], wrong["lost"]) == (0, 1)
-    agrees = rg.compare(sitting(["Kitchen"] * 5, ["Kitchen", "Atrium", "Kitchen", "Atrium", "Kitchen"]), old, new)
-    assert agrees["won"] == agrees["lost"] == 0
-
-
-def test_votes_needed_is_the_live_vote_as_it_was():
-    """The live vote's steps moved into presence_rules.votes_needed unchanged: every case against the gate as it read
-    before (presence_coordinator._smooth_room's _gate, v0.38.372)."""
-    import random
-
-    from custom_components.padspan_ha import presence_rules as pr
-
-    def before(votes, thr, distant, outdoor, cross_floor, dwell, agrees):
-        if outdoor:
-            return votes if not agrees else thr
-        if cross_floor and dwell < 60.0:
-            return votes if not agrees else min(votes, thr + 1)
-        if dwell < 30.0 or distant:
-            return votes if not agrees else thr
-        if cross_floor and dwell < 120.0:
-            return min(votes, thr + 1)
-        return thr
-    rnd = random.Random(7)
-    for _ in range(20000):
-        window = rnd.randint(1, 60)
-        votes, thr = rnd.randint(1, window), window // 2 + 1
-        args = (rnd.random() < 0.5, rnd.random() < 0.2, rnd.random() < 0.3, rnd.uniform(0.0, 200.0), rnd.random() < 0.5)
-        assert pr.votes_needed(votes, thr, far=args[0], outdoor=args[1], floor_change=args[2], dwell_s=args[3],
-                               solved_agrees=args[4]) == before(votes, thr, *args)
-    assert pr.vote_size(40.0, 5.0) == (8, 5) and pr.vote_size(0.0, 5.0) == (1, 1) and pr.vote_size(30.0, 10.0) == (3, 2)
+    assert rg.replay(["A", "B"], lambda a, b: lvl((a, b), "near")) == ["A", "B"]
+    assert rg.replay(["A", "C", "A"], lambda a, b: lvl((a, b), "near")) == ["A", "A", "A"]
+    assert rg.replay(["A", "C", "C"], lambda a, b: lvl((a, b), "near")) == ["A", "A", "C"]
+    assert rg.replay(["A", "D", "D"], lambda a, b: lvl((a, b), "near")) == ["A", "A", "D"]
+    assert rg.replay(["", "A", "", "C", "C"], lambda a, b: "far") == ["", "A", "A", "A", "C"]
 
 
 def _spots(n, true_rooms, guesses, who="phone"):
-    """n spots of one sender a minute apart. A guess is the room the solver placed the spot in (its loudest receiver's
-    room too), or (the solver's room, "" none, and its loudest receiver's room)."""
     return [{"id": f"p{i}", "device_id": who, "collected_at": f"2026-12-01T10:{i:02d}:00+00:00", "x_m": 1, "y_m": 1}
             for i in range(n)], [(f"p{i}", t, g) for i, (t, g) in enumerate(zip(true_rooms, guesses))]
 
@@ -557,13 +452,7 @@ def _spots(n, true_rooms, guesses, who="phone"):
 APART = {**ROOMS, "Atrium": _sq(9, 0, 12, 10, "g")}
 
 
-def _live(geometry, **kw):
-    """One receiver in each room (rx_<room>), on its room's floor."""
-    return rg.LivePoll(source_area={f"rx_{r}": r for r in geometry},
-                       source_floor={f"rx_{r}": g["floor_id"] for r, g in geometry.items()}, **kw)
-
-
-def _judge(monkeypatch, own, robot=(), links=None, geometry=APART, outdoor=None, live=None):
+def _judge(monkeypatch, own, robot=(), links=None, geometry=APART, outdoor=None):
     from custom_components.padspan_ha import fabric_judge as fj
 
     pts = [p for p, _r in own] + [p for p, _r in robot]
@@ -571,26 +460,18 @@ def _judge(monkeypatch, own, robot=(), links=None, geometry=APART, outdoor=None,
 
     def fake(points, site, room_at, *, each, **kw):
         for name, (pid, true, guess) in rows:
-            solved, heard = guess if isinstance(guess, tuple) else (guess, guess)
-            # Heard loudest by its room's receiver, by 40 dB: room scoring's room past any margin.
-            rx = {f"rx_{r}": -50.0 if r == heard else -90.0 for r in geometry}
-            each(name, {"ids": [pid], "sender": "x", "rx": rx, "x_m": 1, "y_m": 1, "floor_id": "g"}, true, "g",
-                 (0, 0) if solved else None, solved)
+            each(name, {"ids": [pid], "sender": "x"}, true, "g", (0, 0), guess)
     monkeypatch.setattr(fj, "judge", fake)
     site = SimpleNamespace(positions={})
     return rg.judge([p for ps in pts for p in ps], site, geometry, links if links is not None else rg.merge(None, _derived())[0]["links"], kind="lines",
-                    outdoor=outdoor, live=live if live is not None else _live(geometry))
+                    outdoor=outdoor)
 
 
-NO_ROOM_ATRIUM = ("", "Atrium")      # the solved position in no room (between rooms), the Atrium's receiver loudest
-
-
-def test_judge_uses_the_graph_where_it_is_clearly_better(monkeypatch):
-    # The phone sits in the kitchen; one spot in two its solved position is in no room and the Atrium's receiver is the
-    # loudest (5 m off: near by the 8 m rule, two rooms away by the graph). Live, that poll votes by room scoring, the
-    # solved position not agreeing: the old rule follows it to the Atrium, the graph holds the kitchen.
+def test_judge_uses_the_graph_only_where_it_is_clearly_better(monkeypatch):
+    # The phone sits in the kitchen; one spot in two is guessed in the atrium (5 m off: near by the 8 m rule, two rooms
+    # away by the graph). The old rule follows each guess; the graph holds the kitchen.
     true = ["Kitchen"] * 30
-    guesses = ["Kitchen", NO_ROOM_ATRIUM] * 15
+    guesses = ["Kitchen", "Atrium"] * 15
     res = _judge(monkeypatch, [_spots(30, true, guesses)])
     assert res["why"] == "better" and res["use"] is True and res["by"] == "own"
     assert res["after"] > res["before"] and res["won"] > res["lost"] and res["changes_after"] < res["changes_before"]
@@ -598,50 +479,19 @@ def test_judge_uses_the_graph_where_it_is_clearly_better(monkeypatch):
 
 
 def test_judge_keeps_the_old_rule_where_the_graph_only_slows_real_moves(monkeypatch):
-    # The phone really goes kitchen → atrium and stays, its solved position in no room: the graph makes it wait a spot,
-    # and wins nothing.
+    # The phone really goes kitchen → atrium and stays: the graph makes it wait a spot, and wins nothing.
     true = ["Kitchen"] * 2 + ["Atrium"] * 3 + ["Kitchen"] * 2 + ["Atrium"] * 3
-    guesses = [("", r) for r in true]
-    res = _judge(monkeypatch, [_spots(10, true, guesses), _spots(10, true, guesses, "tag")])
+    res = _judge(monkeypatch, [_spots(10, true, true), _spots(10, true, true, "tag")])
     assert res["why"] == "kept" and res["use"] is False and res["lost"] > 0
-
-
-def test_judge_credits_the_graph_with_nothing_where_the_solved_position_agrees(monkeypatch):
-    # The same sittings, every spot's solved position in the room it votes for: live a far move then takes the usual
-    # votes with the graph as without it, so the graph neither wins nor loses (the week review's B8: the replay had
-    # held such moves a spot and called the graph better on wins that never happen live).
-    true = ["Kitchen"] * 30
-    res = _judge(monkeypatch, [_spots(30, true, ["Kitchen", "Atrium"] * 15)])
-    assert res["by"] == "own" and res["why"] == "kept" and res["use"] is False
-    assert res["won"] == res["lost"] == 0 and res["after"] == res["before"] and res["changes_after"] == res["changes_before"]
-    moving = ["Kitchen"] * 2 + ["Atrium"] * 3 + ["Kitchen"] * 2 + ["Atrium"] * 3
-    res = _judge(monkeypatch, [_spots(10, moving, moving), _spots(10, moving, moving, "tag")])
-    assert res["won"] == res["lost"] == 0
-
-
-def test_judge_gives_no_vote_where_live_asks_what_cannot_be_had(monkeypatch):
-    """The random forest (trained on the spot itself) and adaptive learning's loss between floors as learned then
-    cannot be worked out for a test spot: where live would ask them, the spot gives no vote, as before, and the graph
-    is credited with nothing there."""
-    spots = [_spots(30, ["Kitchen"] * 30, ["Kitchen", NO_ROOM_ATRIUM] * 15)]
-    assert _judge(monkeypatch, spots, live=_live(APART, fingerprints=True, forest=True))["won"] == 0
-    # A receiver placed on another floor than its room's, with the learned loss on: not had. Without one: as live.
-    odd = _live(APART, floor_loss=True)
-    odd.source_floor["rx_Atrium"] = "u"
-    assert _judge(monkeypatch, spots, live=odd)["won"] == 0
-    assert _judge(monkeypatch, spots, live=_live(APART, floor_loss=True))["won"] > 0
-    # Nothing known of the receivers: a spot in no room gives no vote, the test as it was before it read polls.
-    assert _judge(monkeypatch, spots, live=rg.LivePoll())["won"] == 0
 
 
 def test_judge_takes_a_move_into_or_out_of_the_outdoors_as_the_vote_does(monkeypatch):
     # A deck of the house (positioning_outdoor_rooms) 4 m off the hall, no wall shared, its door to the living room; the
-    # phone sits in the hall and one spot in two its solved position is in no room and the deck's receiver loudest.
-    # The vote's outdoor rule takes that move before the graph is asked (every vote): the graph is credited with
-    # nothing there.
+    # phone sits in the hall and one spot in two is guessed on the deck. The vote's outdoor rule takes that move before
+    # the graph is asked (every vote): the graph is credited with nothing there.
     geometry = {"Hall": _sq(0, 0, 4, 4, "g"), "Deck": _sq(-3, 0, -1, 4, "g"), "Living": _sq(-3, 4, 4, 10, "g")}
     links = [rg._link("door", "Hall", "Living", "g", "g", "owner", "o1"), rg._link("door", "Deck", "Living", "g", "g", "owner", "o2")]
-    spots = [_spots(30, ["Hall"] * 30, ["Hall", ("", "Deck")] * 15)]
+    spots = [_spots(30, ["Hall"] * 30, ["Hall", "Deck"] * 15)]
     plain = _judge(monkeypatch, spots, links=links, geometry=geometry)
     assert plain["use"] is True and (plain["won"], plain["lost"]) == (15, 0)          # the deck taken for a room
     res = _judge(monkeypatch, spots, links=links, geometry=geometry, outdoor=frozenset({"Deck"}))
@@ -659,14 +509,14 @@ def test_clearly_better_is_an_exact_sign_test():
 
 def test_judge_four_won_none_lost_is_not_enough(monkeypatch):
     true = ["Kitchen"] * 12
-    guesses = ["Kitchen", "Kitchen", NO_ROOM_ATRIUM] * 4                           # four spots only the graph gets
+    guesses = ["Kitchen", "Kitchen", "Atrium"] * 4                                  # four spots only the graph gets
     res = _judge(monkeypatch, [_spots(12, true, guesses)])
     assert (res["won"], res["lost"]) == (4, 0) and res["why"] == "kept" and res["use"] is False
 
 
 def test_the_robovacs_spots_are_judged_without_the_links_of_its_own_tracks(monkeypatch):
     # The atrium is known on its floor only through the robovac's crossings: its own spots cannot judge that link.
-    true, guesses = ["Kitchen"] * 30, ["Kitchen", NO_ROOM_ATRIUM] * 15
+    true, guesses = ["Kitchen"] * 30, ["Kitchen", "Atrium"] * 15
     links = rg.merge(None, rg.derive(_house(), openings=OPENINGS, crossings=CROSS))[0]["links"]
     assert any(lk["from"].startswith("crossing:") for lk in links)
     robot = _judge(monkeypatch, [], robot=[_spots(30, true, guesses, "robot")], links=links)
@@ -705,8 +555,7 @@ def test_judge_with_too_few_moves_says_so(monkeypatch):
 def test_judge_sittings_split_on_time_and_sender():
     rows = [("a", 0.0, "Hall", "Hall"), ("a", 60.0, "Hall", "Kitchen"), ("a", 60.0 + rg.SEQ_GAP_S + 1, "Hall", "Hall"),
             ("b", 30.0, "Living", "Living")]
-    assert rg._sittings(rows) == [[("Hall", "Hall", 0.0), ("Hall", "Kitchen", 60.0)], [("Hall", "Hall", 60.0 + rg.SEQ_GAP_S + 1)],
-                                  [("Living", "Living", 30.0)]]
+    assert rg._sittings(rows) == [[("Hall", "Hall"), ("Hall", "Kitchen")], [("Hall", "Hall")], [("Living", "Living")]]
 
 
 # ── one model: every number is one PadSpan already uses for the same question, or the cited one ─────────────────────
@@ -730,9 +579,7 @@ def test_each_number_is_held_to_its_source():
     assert abs(rg.ODDS - 0.5 * math.erfc(fc.SIGMAS / math.sqrt(2))) < 0.003   # floor_choice's bar, made exact
     assert rg.CLEANS_MIN == vf.NO_ROOM_OUTINGS
     assert fj.OWN_MIN and fj.ROBOT_MIN                  # judge() asks as many spots as the radio model's test
-    from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
-    assert rg.POLL_S == DEFAULT_SETTINGS["presence_poll_interval_s"]     # the replay's vote where it is not told one
-    assert rg.FAR == {"far", "see"}
+    assert rg.NEED["far"] == rg.NEED["see"] == 2 and rg.NEED["near"] == rg.NEED["divider"] == 1
 
 
 def test_no_room_or_house_is_named_in_the_rules():

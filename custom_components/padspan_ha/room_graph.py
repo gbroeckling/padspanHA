@@ -40,9 +40,8 @@ move falls with each door in between, and never reaches zero):
   divider  near, every link there an open-plan divider: no quick change on a lead alone, since the quick change reads a
            strong lead as a wall now between the device and the room shown, and a divider is no wall
   far      both rooms have links on their floor, none between them, and their outlines share less than TOUCH_MIN_M of
-           wall (two rooms drawn touching may well be open to each other, drawn or not): the step the vote has always
-           asked of a far room (presence_rules.votes_needed: every vote in the window, the majority where the solved
-           position is in the new room)
+           wall (two rooms drawn touching may well be open to each other, drawn or not): every vote in the window, the
+           step the vote has always asked of a far room
   see      only a loft link between them (seen into, never walked), or faster than SPEED_MS along the way. The vote takes
            it as far: what else could set it apart (the solved position no second opinion) is nothing the house's test
            can measure, so it is not done.
@@ -59,14 +58,13 @@ derived from, door_sensors(); its reading the one the map's walls take, confirme
 (_resolve_door_attenuation: materials.opening_open, a 2-poll debounce) and turned by the wall's own Invert
 (materials.as_read; covers never); the delay from when that confirmed reading began, the state's last change; only a
 contact sensor or a door, garage door or gate cover, door_like()). A pair whose only walkable links are such doors is
-"far" while they stay shut, touching or not: the vote's own far step and nothing more, so steady evidence still moves
-a person through; while it holds a move back nothing is learned. A door tied to no sensor,
+"far" while they stay shut, touching or not: the vote's own far step, every vote in the window, and nothing more, so
+steady evidence still moves a person through; while it holds a move back nothing is learned. A door tied to no sensor,
 or one whose sensor reads neither open nor shut (unavailable), stays walkable. Off, level() is what it always was.
 
 No room and no house is special-cased: the levels come from the links' kinds and the hops alone, and the steps are the
-vote's own (presence_rules.votes_needed, which the replay calls too). Whether a house uses it is learnt from that
-house: judge() replays both rules over its own spots and it is used only where clearly better (fabric_refresh.py
-asks, as for the floor choice).
+vote's own. Whether a house uses it is learnt from that house: judge() replays both rules over its own spots and it is
+used only where clearly better (fabric_refresh.py asks, as for the floor choice).
 """
 
 from __future__ import annotations
@@ -74,13 +72,9 @@ from __future__ import annotations
 import hashlib
 import math
 from collections import Counter, deque
-from typing import Any, Callable, NamedTuple
+from typing import Any, Callable
 
 from .const import OUTDOOR_FLOOR_NAMES
-from .presence_rules import (
-    KNN_SAYS, ROOM_CHANGE_DELAY_DEFAULT_S, fingerprint_room, room_scores, scored_room, scoring_margin_db, spatial_margin,
-    vote_size, votes_needed,
-)
 
 KEY = "room_connections"
 VERSION = 1
@@ -110,30 +104,9 @@ SEQ_GAP_S = 1200.0              # one sender's spots this close in time are one 
 ODDS = 0.025                    # clearly better: an exact one-sided sign test of spots won against spots lost at this
 #                                 chance or less (the two-sided 5 %; floor_choice's two standard errors stand for 2.3 %,
 #                                 but on a handful of spots that normal bar lets 4 won 0 lost through, a 1 in 16 chance)
-FAR = frozenset({"far", "see"})  # the levels the vote takes as far ("see" needs what "far" does)
-POLL_S = 5.0                    # a new install's poll (settings_store presence_poll_interval_s)...
-VOTE = vote_size(ROOM_CHANGE_DELAY_DEFAULT_S, POLL_S)   # ...and its room vote, where judge() is not told the house's
-
-
-class LivePoll(NamedTuple):
-    """What the live vote reads, beside a reading, to name one poll's room: judge() works out each test spot's poll as
-    live would have had it, by the code live uses (presence_rules: Path A's margin, the fingerprint match's room, room
-    scoring and its margin). None of it: a spot whose solved position is in no room gives no vote, as before.
-
-      source_area, source_floor  the receivers' rooms and floors (ModelStore.get_scanner_mappings), for room scoring
-      fingerprints     live asks the fingerprint match (presence_rules.KNN_MIN_POINTS calibration points or more)
-      prefer_fingerprints  positioning_pick_better with the fingerprints found better: theirs over a solved room
-      forest           the match is the random forest (positioning_algorithm rf, trained): trained on the spot itself,
-                       its answer for a spot it never saw cannot be had, so where live would ask it the spot gives no vote
-      floor_loss       adaptive_floor_detection: room scoring takes adaptive learning's loss for a receiver placed on
-                       another floor than its room's, as learned at the time, which cannot be had either: a spot whose
-                       vote would come from room scoring with such a receiver heard gives none"""
-    source_area: dict | None = None
-    source_floor: dict | None = None
-    fingerprints: bool = False
-    prefer_fingerprints: bool = False
-    forest: bool = False
-    floor_loss: bool = False
+# judge(): spots in a row a move needs, one spot standing for one vote window: the vote's own steps (a majority; every
+# vote in the window). "see" needs what "far" does, as in the vote.
+NEED = {"near": 1, "divider": 1, "far": 2, "see": 2}
 
 
 # ── the data ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1090,43 +1063,19 @@ def old_level(geometry: dict, cs: dict[str, tuple[float, float]]) -> Callable[[s
     return lvl
 
 
-def _as_named(spot: Any, _shown: str) -> tuple[str, str]:
-    """A spot given as its votes already: a room (a solved position in the room it votes for), or (the room it votes
-    for, the room its solved position is in, "" none)."""
-    return (spot, spot) if isinstance(spot, str) else (spot[0], spot[1])
-
-
-def replay(spots: list[Any], level_of: Callable[[str, str], str], *, vote: tuple[int, int] = VOTE,
-           times: list[float] | None = None, crossing: Callable[[str, str], tuple[bool, bool]] | None = None,
-           named: Callable[[Any, str], tuple[str, str]] = _as_named) -> list[str]:
-    """The room shown after each spot of one sitting, by the live vote's own rule for the votes a move needs
-    (presence_rules.votes_needed), one spot standing for one vote window: a spot's room is the window's majority, two
-    in a row the whole window. So a move is taken at the first spot of its run where it needs no more than the
-    majority, at the second where it needs more.
-
-    named(spot, shown): what the live vote has of the spot's poll with that room shown, (the room it votes for, the
-    room its solved position is in: "" none). Whether the solved position is in the room the move is to is what lets
-    a far move through on the majority live, and it is measured per spot, never assumed (judge(): from the spot's own
-    reading, by the code live uses). level_of(a, b): the move's level (far where FAR); crossing(a, b): (outdoors
-    crossed, floor changed), as the vote reads them; vote: the house's (window, majority); times: each spot's time,
-    for how long the room shown has stood (none: longer than any rule asks about)."""
-    window, majority = vote
-    shown, since, run, n, out = "", None, "", 0, []
-    for i, spot in enumerate(spots):
-        t = times[i] if times else None
-        g, solved = named(spot, shown)
+def replay(guesses: list[str], level_of: Callable[[str, str], str]) -> list[str]:
+    """The room shown after each spot of one sitting: a move is taken once its room is guessed NEED[level] spots in a
+    row (the vote's window, one spot a window)."""
+    shown, run, n, out = "", "", 0, []
+    for g in guesses:
         if g and g != shown:
             if not shown:
-                shown, since, run, n = g, t, "", 0
+                shown, run, n = g, "", 0
             else:
                 n = n + 1 if run == g else 1
                 run = g
-                outdoor, floor_change = crossing(shown, g) if crossing else (False, False)
-                need = votes_needed(window, majority, far=level_of(shown, g) in FAR, outdoor=outdoor,
-                                    floor_change=floor_change, solved_agrees=bool(solved) and solved == g,
-                                    dwell_s=t - since if t is not None and since is not None else 999.0)
-                if n >= (1 if need <= majority else 2):
-                    shown, since, run, n = g, t, "", 0
+                if n >= NEED.get(level_of(shown, g), 1):
+                    shown, run, n = g, "", 0
         else:
             run, n = "", 0
         out.append(shown)
@@ -1152,22 +1101,19 @@ def _runs(rows: list[tuple[str, float, Any]]) -> list[list[Any]]:
     return out
 
 
-def _sittings(rows: list[tuple[str, float, str, Any]]) -> list[list[tuple[str, Any, float]]]:
-    """rows (sender, time, true room, spot) as sittings, each in time order: [(true, spot, time), ...]."""
-    return _runs([(who, t, (true, spot, t)) for who, t, true, spot in rows])
+def _sittings(rows: list[tuple[str, float, str, str]]) -> list[list[tuple[str, str]]]:
+    """rows (sender, time, true room, guessed room) as sittings, each in time order: [(true, guess), ...]."""
+    return _runs([(who, t, (true, guess)) for who, t, true, guess in rows])
 
 
-def compare(sittings: list[list[tuple[str, Any, float]]], old: Callable, new: Callable, *, vote: tuple[int, int] = VOTE,
-            crossing: Callable[[str, str], tuple[bool, bool]] | None = None,
-            named: Callable[[Any, str], tuple[str, str]] = _as_named) -> dict[str, int]:
-    """Both rules over the same sittings (replay, with the house's vote, the moves' crossings and each spot's poll as
-    live has it): moves (spots after a sitting's first), each rule's rooms right and room changes, and the spots only
-    the new rule had right (won) or only the old (lost)."""
+def compare(sittings: list[list[tuple[str, str]]], old: Callable, new: Callable) -> dict[str, int]:
+    """Both rules over the same sittings: moves (spots after a sitting's first), each rule's rooms right and room changes,
+    and the spots only the new rule had right (won) or only the old (lost)."""
     out = {"moves": 0, "before": 0, "after": 0, "won": 0, "lost": 0, "changes_before": 0, "changes_after": 0}
     for s in sittings:
-        spots, times = [g for _t, g, _w in s], [w for _t, _g, w in s]
-        a, b = (replay(spots, rule, vote=vote, times=times, crossing=crossing, named=named) for rule in (old, new))
-        for i, (true, _g, _w) in enumerate(s):
+        guesses = [g for _t, g in s]
+        a, b = replay(guesses, old), replay(guesses, new)
+        for i, (true, _g) in enumerate(s):
             if i == 0 or not true:
                 continue
             out["moves"] += 1
@@ -1198,8 +1144,7 @@ def _clear(won: int, lost: int) -> bool:
 
 def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, kind: str, readings: list[dict] | None = None,
           excluded: frozenset[str] = frozenset(), room_at: Callable[[float, float, str], str] | None = None,
-          outdoor: frozenset[str] | None = None, vote: tuple[int, int] = VOTE,
-          live: LivePoll | None = None) -> dict[str, Any]:
+          outdoor: frozenset[str] | None = None) -> dict[str, Any]:
     """Is the graph better than the 8 m rule in this house? Each spot of the house's own (the owner's, the robovac's)
     is guessed by the solver with a model that never saw it or its neighbours (fabric_judge.judge, the floor by its two
     loudest receivers as positions take it), the spots of one sender (a robovac's clean) put in time order, and both
@@ -1211,17 +1156,7 @@ def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, k
     short), since spots picked one by one leave a sitting's neighbours far apart in time, which the replay would take
     for one vote window after the next. outdoor: the house's outdoor rooms the vote reads (positioning_outdoor_rooms;
     an Outside floor's rooms are outdoors always): a move into or out of the outdoors is far by both rules, as the
-    vote's outdoor rule decides it (every vote) before the graph is asked. vote: the house's room vote (window,
-    majority: presence_rules.vote_size), replayed by the live vote's own rule (replay).
-
-    Each spot's poll is what live would have had from that spot's reading (live: LivePoll): the room its solved
-    position is in (held for the room shown inside Path A's margin), and the room it votes for: the fingerprint
-    match's where live asks it and the solved position is in no room (or the match is preferred), held out as the
-    solver is (heldout.HeldOutMatch); else the solved room; else room scoring's. So "the solved position agrees", which
-    lets a far move through on the majority live, is measured per spot: the graph is judged where it matters live,
-    on the polls whose solved position is elsewhere or in no room. What live adds after these (the signal map, sensor
-    fusion, adaptive learning's tie-break, Still things stay, Unsure) reads the house's state at the time, and is not
-    replayed, as before."""
+    vote's outdoor rule decides it (every vote) before the graph is asked."""
     import random  # noqa: PLC0415
     from datetime import datetime  # noqa: PLC0415
 
@@ -1235,11 +1170,6 @@ def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, k
     def crosses(a: str, b: str) -> bool:
         """presence_coordinator._is_outdoor_room on one side only."""
         return (a in out_rooms or is_outdoor(floor_at.get(a))) != (b in out_rooms or is_outdoor(floor_at.get(b)))
-
-    def crossing(a: str, b: str) -> tuple[bool, bool]:
-        """(outdoors crossed, floor changed), as the vote reads a move."""
-        fa, fb = floor_at.get(a), floor_at.get(b)
-        return crosses(a, b), bool(fa and fb and fa != fb)
 
     def old(a: str, b: str) -> str:
         return "far" if crosses(a, b) else plain(a, b)
@@ -1275,68 +1205,16 @@ def judge(points: list[dict], site: Any, geometry: dict, links: list[dict], *, k
         return sorted(out)
 
     rows: dict[str, list] = {"own": [], "robot": []}
-    # room_at: the lookup live positions name rooms with (fabric_judge.rooms; positioning_innermost_room's).
-    room_at = room_at or fj.rooms(geometry)
-    live = live or LivePoll()
-    source_area, source_floor = live.source_area or {}, live.source_floor or {}
-    known = set(geometry or {}) | set(source_area.values())
-    floor_rooms: dict[str, dict] = {}
-    for n, g in (geometry or {}).items():
-        if isinstance(g, dict):
-            floor_rooms.setdefault(str(g.get("floor_id") or "main"), {})[n] = g
-    match = None
-    if live.fingerprints and not live.forest:
-        from .heldout import HeldOutMatch  # noqa: PLC0415
-        match = HeldOutMatch(points or [], excluded, site)
 
-    def each(name: str, v: dict, true_room: str, on: str, got: Any, room: str) -> None:
+    def each(name: str, v: dict, true_room: str, _on: str, _got: Any, room: str) -> None:
         st = stamp(v)
-        if not st:
-            return
-        knn = ""
-        if match is not None:
-            k = match.locate(v["rx"], match.held_out(v["x_m"], v["y_m"], v["floor_id"], ids=v.get("ids") or ()))
-            knn = fingerprint_room(k, room_at)
-            if not (knn and float((k or {}).get("confidence") or 0.0) >= KNN_SAYS and knn in known):
-                knn = ""
-        rows[name].append((*st, true_room, (room, (got[0], got[1], on) if got else None, knn, dict(v["rx"]))))
+        if st:
+            rows[name].append((*st, true_room, room))
 
-    def is_out(r: str) -> bool:
-        return r in out_rooms or is_outdoor(floor_at.get(r))
-
-    def adjust(shown: str) -> Callable[[str, str, float], float]:
-        def f(_src: str, r: str, rssi: float) -> float:
-            # The outdoors' handicap from a room shown indoors (another floor's loss is live.floor_loss's: not had).
-            return rssi - 15.0 if shown and not is_out(shown) and is_out(r) else rssi
-        return f
-
-    def margin(best: str, shown: str) -> float:
-        fb, fs = floor_at.get(best, ""), floor_at.get(shown, "")
-        cb, cc = cs.get(best), cs.get(shown)
-        return scoring_margin_db(fb, fs, outdoor_rooms_on=bool(out_rooms), outdoor_differs=is_out(best) != is_out(shown),
-                                 apart_m=math.dist(cb, cc) if cb and cc and fb == fs else None)
-
-    def named(spot: tuple, shown: str) -> tuple[str, str]:
-        """The spot's poll with `shown` shown, as presence_coordinator._smooth_room names it: (vote, solved room)."""
-        solved, at, knn, rx = spot
-        if at is not None and shown and spatial_margin(floor_rooms.get(str(at[2] or "main")) or {}, solved, shown,
-                                                       at[0], at[1]) is not None:
-            solved = shown
-        if live.forest and (not solved or live.prefer_fingerprints):
-            return "", solved               # the random forest's answer: not had
-        if knn and (not solved or live.prefer_fingerprints):
-            return knn, solved
-        if solved:
-            return solved, solved
-        if live.floor_loss and any(source_floor.get(src) and floor_at.get(source_area.get(src) or "")
-                                   and source_floor[src] != floor_at[source_area[src]] for src in rx):
-            return "", solved               # adaptive learning's loss between floors, as learned then: not had
-        return scored_room(room_scores(rx.items(), source_area, adjust(shown)), shown, margin) or "", solved
-
-    fj.judge(points, site, room_at, readings=readings, kinds=(kind,), excluded=excluded,
+    # room_at: the lookup live positions name rooms with (fabric_judge.rooms; positioning_innermost_room's).
+    fj.judge(points, site, room_at or fj.rooms(geometry), readings=readings, kinds=(kind,), excluded=excluded,
              floor_of=floor_of, each=each, pick=pick)
-    res = {name: compare(_sittings(r), old, new[name], vote=vote, crossing=crossing, named=named)
-           for name, r in rows.items()}
+    res = {name: compare(_sittings(r), old, new[name]) for name, r in rows.items()}
     out: dict[str, Any] = {"use": False, "why": "too_few", "by": None, "sig": signature(links)}
     own_min, robot_min = fj.OWN_MIN, fj.ROBOT_MIN       # the radio model's test asks as many of each set
     by = "own" if res["own"]["moves"] >= own_min else "robot" if res["robot"]["moves"] >= robot_min else None
