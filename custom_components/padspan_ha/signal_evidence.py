@@ -22,7 +22,7 @@ import math
 from collections.abc import Callable, Iterable
 
 from .calibration_store import contact, is_beacon_auto_point, is_robot_point, receiver_at
-from .robot_beacon_score import dock_ok, refused
+from .robot_beacon_score import dock_kept, refused
 from .signal_map import Evidence
 
 WINDOW_S = 6.0
@@ -88,16 +88,16 @@ def from_clean(wins: list[tuple[float, float, Evidence]], ok: Callable[[float, f
 def from_stands(records: Iterable[dict], outings: dict, answers: dict, floors: dict[str, int], whole: set[str]) -> list[Evidence]:
     """The program's stands, and its dock readings. whole: the cleans kept whole, whose stands are in them already. A room
     reading (robot_beacon.ROOM_READ_M2) is a drive round a small room, no stand: its clean's file has it as the drive it
-    was. A reading of a clean (a dock reading after one too) only where its rule allows it (robot_beacon_score.refused);
-    a night dock reading is no clean's."""
+    was. A reading of a clean only where its rule allows it (robot_beacon_score.refused), a dock reading only by the
+    dock readings' (dock_kept)."""
     out: list[Evidence] = []
     for r in records:
         tr, oid = r.get("truth") or {}, str(r.get("outing") or "")
-        if (oid or r.get("kind") != "dock") and refused(r, outings, answers):
+        dock = r.get("kind") == "dock"
+        if dock and not dock_kept(r, outings, answers):
             continue
-        dock = r.get("kind") == "dock" and dock_ok(r) and not r.get("tag_off")
-        if not dock and (r.get("kind") not in ("pause", "still") or r.get("room_read") or oid in whole
-                         or float(tr.get("dock_m") or 9.0) < DOCK_M):
+        if not dock and (refused(r, outings, answers) or r.get("kind") not in ("pause", "still") or r.get("room_read")
+                         or oid in whole or float(tr.get("dock_m") or 9.0) < DOCK_M):
             continue
         if tr.get("floor_id") not in floors or not all(isinstance(tr.get(k), (int, float)) for k in ("x_m", "y_m")):
             continue

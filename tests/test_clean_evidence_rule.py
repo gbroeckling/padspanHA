@@ -12,17 +12,16 @@ kept from a live model to make a score possible."""
 
 from __future__ import annotations
 
-import ast
-from pathlib import Path
 
+from custom_components.padspan_ha import location_truth as LT
 from custom_components.padspan_ha import robot_beacon as rb
 from custom_components.padspan_ha import robot_beacon_score as S
 from custom_components.padspan_ha import robot_beacon_tighten as T
 from custom_components.padspan_ha import signal_evidence as se
 from custom_components.padspan_ha import vacuum_findings as vf
+from tests.code_walk import Code, sources
 from tests.robot_beacon_world import FLOOR, ROOMS, outing, pause
 
-CC = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
 T0 = 1_796_000_000.0
 FLOORS = {FLOOR: 0}
 
@@ -125,6 +124,18 @@ def test_a_dock_reading_after_a_clean_whose_tag_came_off_is_no_reading_of_the_ta
     assert len(se.from_stands([dock], {"bo_1": {**CAME_OFF, "came_off": False}}, {}, FLOORS, set())) == 1
     night = {**dock, "outing": None, "when": "night"}
     assert len(se.from_stands([night], {}, {}, FLOORS, set())) == 1, "a night reading is no clean's"
+    # Every reader of dock readings by the one rule (S.dock_kept): the map, the location checks and the card's dock
+    # count give the same answer, for a fall shown, the owner's No, the alarm standing and a map check failed.
+    fine = {**CAME_OFF, "came_off": False, "tag": {}}
+    for outs, answers, r, kept in (({"bo_1": fine}, {}, dock, True), ({"bo_1": CAME_OFF}, {}, dock, False),
+                                   ({"bo_1": fine}, {"bo_1": {"on": False}}, dock, False),
+                                   ({"bo_1": fine}, {}, {**dock, "tag_off": True}, False),
+                                   ({"bo_1": {**fine, "frame": "moved"}}, {}, dock, False), ({}, {}, night, True)):
+        recs = [r, *outs.values(), *({"kind": "answer", "outing": k, "ts": 1.0, **a} for k, a in answers.items())]
+        assert S.dock_kept(r, outs, answers) is kept
+        assert bool(se.from_stands([r], outs, answers, FLOORS, set())) is kept
+        assert bool(LT.robovac_checks(recs, lambda t: "d")) is kept
+        assert S.results([r], outs, answers, [], FLOOR, ROOMS, None)["dock"]["n"] == int(kept)
 
 
 # ── held out ─────────────────────────────────────────────────────────────────
@@ -179,31 +190,124 @@ def test_no_live_map_holds_the_clean_it_grades():
 
 # ── the readers, found by walking the code ───────────────────────────────────
 
-def _calls(fn: ast.AST) -> set[str]:
-    out = set()
-    for n in ast.walk(fn):
-        if isinstance(n, ast.Call):
-            f = n.func
-            out.add(f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", ""))
+# From the DATA (tests/code_walk.py): a reading's record has its place in "truth" (robot_beacon_store's pause, still and
+# dock records), a clean's file its bins in "bin_s" (robot_signal), and both are loaded by async_records and read_sync.
+# The review of 2026-12-24: the walk before looked for callers of tag_ok and of two helpers, so a reader that asked
+# nothing at all (signal_evidence.from_clean until 2026-12-24) passed it.
+DATA = {"truth", "bin_s"}
+LOAD = {"async_records", "read_sync"}
+RULE = {"refused", "drive_rule", "scorable", "why_not", "dock_kept"}
+
+# Every function that reads a clean's records or file without asking the rule itself. A new one fails here until it
+# asks, or is put here with its reason.
+RAW = {
+    # The program itself, writing what it read.
+    "robot_beacon.py:_write_pause": "writes the record",
+    "robot_beacon.py:_write_still": "writes the record",
+    "robot_beacon.py:_write_restart": "writes the record",
+    "robot_beacon.py:_dock_reading": "writes the record",
+    "robot_signal.py:record": "writes the clean's file",
+    "robot_signal.py:tail": "the last seconds of the clean going, for the screen",
+    "ws_robot_beacon.py:ws_robot_beacon_signal": "a clean's file for the screen, read only",
+    "robot_beacon.py:_write_outing": "the clean's own end: writes its record; the floor's readings' places lay its survey "
+                                     "cells apart from them (spacing, no evidence)",
+    "robot_beacon.py:_plan_ctx": "the floor's readings' places, for the plan's spacing (no evidence)",
+    "robot_beacon.py:_as_watched": "a reading as the tag watch takes it: the watch is what judges the tag",
+    "robot_beacon.py:_dock_check": "night dock readings, no clean's: the tag watch's own check, with no alarm standing",
+    "robot_beacon.py:_settle_rows": "the owner's answers only, to word rows an older version wrote",
+    # The points from cleans: their own bookkeeping, of readings _todo let through (_point_why asks refused).
+    "robot_beacon.py:pause_stop": "a reading made into a point's readings, for readings _todo let through",
+    "robot_beacon.py:pause_off_m": "PadSpan's error at a reading, for the slider on readings _todo let through",
+    "robot_beacon.py:_survey_near": "a part of the points' rule (the survey cells _point_why keeps clear of)",
+    "robot_beacon.py:_paired": "pairs a clean's readings with the points they made, by place (take-back, Undo)",
+    "robot_beacon.py:_take_back": "takes out a clean's own points whose readings its tag words say are not proven: the "
+                                  "rule's tag test for a clean shown off, on the words as they stand at its end",
+    "robot_beacon.py:_recover_points": "a clean recovered after a restart: its ids, for the take-back",
+    # The rule's own module: the parts of the rule and the scores built on it.
+    "robot_beacon_score.py:gates": "a part of the rule: one reading's own gates",
+    "robot_beacon_score.py:_drift_ok": "a part of the rule: one reading's own gates",
+    "robot_beacon_score.py:dock_ok": "a part of the rule: a dock reading's own gates (dock_kept)",
+    "robot_beacon_score.py:held_out": "a part of the rule: the points' survey (refused)",
+    "robot_beacon_score.py:wobble_m": "the robovac's own position wobble in its pauses: the robovac's, whatever its tag did",
+    "robot_beacon_score.py:_txy": "the place of a reading a score chose by the rule",
+    "robot_beacon_score.py:score": "an answer against the place of a reading its caller chose by the rule",
+    "robot_beacon_score.py:raw_answer": "its references are refs_of's (scorable), its query a scored survey record",
+    # Not a reading of the tag on the robovac.
+    "capture_replay.py:replay": "another truth: an operator's room label in a recorded trace",
+    "capture_replay.py:score_replay": "another truth: an operator's room label in a recorded trace",
+    "room_connections.py:_crossings": "the robovac's own tracks between rooms (outing records, their frame held: "
+                                      "vacuum_findings.tracks), no reading of the tag",
+    "house_shape.py:stairs_polls": "a floor check: a robovac never leaves its floor in a clean, so a tag that fell off "
+                                   "lies on the floor it is checked against",
+    "fabric_refresh.py:_cleans": "hands them to the stairs gate's floor check (house_shape.stairs_polls)",
+}
+
+# Readers that take the rule through one function that asks it (checked: each refers to it, and it asks).
+VIA = {
+    "robot_beacon.py:_todo": "robot_beacon.py:_point_why",
+    "robot_beacon.py:_add_points": "robot_beacon.py:_todo",
+    "robot_beacon.py:_earlier": "robot_beacon.py:_todo",
+    "robot_beacon_score.py:scoreboard": "robot_beacon_score.py:_cells",
+    "robot_beacon_score.py:results": "robot_beacon_score.py:scoreboard",
+    "ws_robot_beacon.py:ws_robot_beacon_results": "robot_beacon_score.py:results",
+    "cleanup.py:_inputs": "vacuum_findings.py:beacon_points",
+    "fabric_refresh.py:_readings": "vacuum_findings.py:beacon_points",
+    "location_truth_store.py:async_make": "location_truth_store.py:work",
+    "location_truth_store.py:work": "location_truth.py:robovac_checks",
+    "ws_vacuum.py:_found_now": "vacuum_findings.py:found",
+    "vacuum_findings.py:found": "vacuum_findings.py:beacon_points",
+    "signal_locator.py:_async_refresh": "signal_locator.py:_build",
+    "robot_tighten.py:async_rebuild": "robot_beacon_tighten.py:heldout",
+    "robot_tighten.py:async_status": "robot_beacon_tighten.py:heldout",
+    "robot_beacon_tighten.py:heldout": "robot_beacon_tighten.py:_rows",
+}
+
+# What a clean's file is turned into, handed on to callers that ask (checked: each refers to it and asks).
+HANDED = {
+    "signal_evidence.py:windows": "a clean's file in windows, every one: from_clean keeps what drive_rule allows",
+    "robot_tighten.py:_inputs": "the readings for the room corrections as loaded, handed on to robot_beacon_tighten",
+}
+
+
+def _judge(srcs: dict[str, str]) -> dict[str, list[str]]:
+    return Code(srcs).judge(lambda f: bool(f.consts & DATA or (f.names | f.attrs) & LOAD),
+                            lambda f: bool((f.names | f.attrs) & RULE), RAW, VIA, HANDED)
+
+
+def test_every_reader_of_a_cleans_records_or_file_asks_the_rule_or_says_why_not():
+    assert _judge(sources()) == {"unlisted": [], "stale": [], "via": [], "handed": []}
+
+
+# signal_evidence.from_clean as it was at 09cebea38, before this rule: it read a clean's whole file and asked nothing.
+FROM_CLEAN_BEFORE = """
+def from_clean(rec: dict, floor: int, dock: tuple[float, float] | None) -> list[Evidence]:
+    \"\"\"One clean's file as evidence, or [] where its map check failed (its places would be wrong).\"\"\"
+    track, rows, rx = rec.get("track") or [], rec.get("rows") or [], rec.get("rx") or []
+    if rec.get("frame") != "ok" or len(track) < 2 or not rows:
+        return []
+    bin_s, out, win = float(rec.get("bin_s") or 2.0), [], {}
+    for b, got in rows:
+        w = win.setdefault(int(b * bin_s // WINDOW_S), {})
+        for i, n, mean in got:
+            if 0 <= i < len(rx) and n > 0:
+                a = w.setdefault(rx[i], [0, 0.0])
+                a[0] += n
+                a[1] += n * mean
+    for k, w in sorted(win.items()):
+        at = place_at(track, (k + 0.5) * WINDOW_S)
+        if at is None or len(w) < MIN_RX or (dock and math.dist(at, dock) < DOCK_M):
+            continue
+        out.append((at[0], at[1], floor, TAG_HEIGHT_M, {r: s / n for r, (n, s) in w.items()}, DRIVE_SD, str(rec.get("outing") or "")))
     return out
+"""
 
 
-def _functions():
-    for path in sorted(CC.glob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for n in ast.walk(tree):
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                yield path.name, n
-
-
-def test_no_reader_of_a_clean_asks_the_tag_past_the_one_rule():
-    """tag_ok is one part of the rule: a reader asks refused (or scorable, a score's own, built on the same parts)."""
-    past = [f"{m}:{fn.name}" for m, fn in _functions() if m != "robot_beacon_score.py" and "tag_ok" in _calls(fn)]
-    assert past == [], past
-
-
-def test_whoever_reads_a_cleans_file_as_evidence_asks_its_rule():
-    readers = [(m, fn) for m, fn in _functions() if "windows" in _calls(fn) and m != "signal_evidence.py"]
-    assert readers, "the signal map reads cleans' files"
-    for m, fn in readers:
-        assert {"drive_rule", "from_clean"} <= _calls(fn), f"{m}:{fn.name}"
+def test_the_walk_finds_the_reader_the_week_review_found():
+    """The original bug: a reader of a clean's file that asked nothing. The walk before this one passed it."""
+    srcs = sources()
+    srcs["signal_evidence.py"] += FROM_CLEAN_BEFORE
+    assert _judge(srcs)["unlisted"] == ["signal_evidence.py:from_clean"]
+    # And a caller of what a file is turned into that asks nothing.
+    srcs = sources()
+    srcs["signal_evidence.py"] += "\n\ndef evidence_of(rec):\n    return [e for _a, _b, e in windows(rec, 0, None)]\n"
+    assert _judge(srcs)["handed"] == ["signal_evidence.py:evidence_of -> signal_evidence.py:windows"]

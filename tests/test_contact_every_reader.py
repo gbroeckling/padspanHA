@@ -12,17 +12,13 @@ so a new reader either asks the rule or says why it reads them raw."""
 
 from __future__ import annotations
 
-import ast
-from pathlib import Path
-
 from custom_components.padspan_ha import heldout as HO
 from custom_components.padspan_ha import presence_rules as PR
 from custom_components.padspan_ha import receiver_contact as RC
 from custom_components.padspan_ha import room_walk as RW
 from custom_components.padspan_ha import vacuum_findings as vf
+from tests.code_walk import Code, sources
 from tests.test_receiver_contact import AT, POS, SPOTS, _check, _every_consumer, _pt, _site, _store
-
-CC = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
 
 
 def _checked(db: float) -> dict:
@@ -94,8 +90,6 @@ RAW = {
     "calibration_store.py:async_prune_one_scanner_auto_points": "storage: a pinned beacon's prune",
     "calibration_store.py:async_remove_scanner": "storage: a receiver's readings removed",
     "calibration_store.py:path_loss_lines": "which receivers are heard; each line is fit_path_loss's, which asks",
-    "calibration_store.py:_readings_to_map": "a point's fingerprint: every caller masks it (knn_locate, _loo_inputs, "
-                                              "heldout, floor_choice)",
     "calibration_store.py:_rf_oob_accuracy": "the forest's own training points: distance_points (_async_train_rf)",
     "calibration_store.py:compute_model": "the receivers' sample counts for the screen",
     "calibration_store.py:compute_beacon_profiles": "a beacon's reach and spread for the screen",
@@ -107,18 +101,14 @@ RAW = {
     "presence_coordinator.py:_smooth_room": "a debug line of the receivers heard",
     "presence_coordinator.py:_inject_beacon_calibration": "writes a pinned beacon's point",
     "presence_coordinator.py:inject_immediate_calibration": "writes a point",
-    "presence_rules.py:indoor_coverage_floor": "handed distance_points by its caller (presence_coordinator)",
     "radio_check.py:check": "the receivers' names only",
     "radio_model.py:merged": "joins a pinned beacon's copies; visits and row, which read them, ask",
-    "random_forest.py:train": "handed distance_points (calibration_store._async_train_rf)",
-    "room_walk.py:room_signatures": "handed distance_points by summarize's caller (ws_calibration)",
     "snapshot_builder.py:ws_live_snapshot": "counts for the screen",
     "vacuum_findings.py:find_mistakes": "the robovac's own points (a verifier check is none)",
     "vacuum_findings.py:beacon_points": "the Beacon program's records, no calibration point",
     "vacuum_findings.py:_relative": "the robovac's own points (find_mistakes)",
     "vacuum_findings.py:operation": "the robovac's own points (find_mistakes)",
     "vacuum_findings.py:packets": "the robovac's own points (find_mistakes)",
-    "vacuum_findings.py:_fingerprint": "a fingerprint: _pulls masks a point's contact on both sides (_match)",
     "vacuum_import.py:async_walk": "makes a run's points to store",
     "vacuum_use.py:stop_point": "makes a robovac stop's point to store",
     "vacuum_use.py:stops_as_points": "the robovac's room runs' stops, no calibration point",
@@ -131,39 +121,72 @@ RAW = {
     "ws_vacuum.py:ws_vacuum_cal_pending_accept": "storage",
 }
 
+# What a point's readings are turned into (a fingerprint, a summary) or handed to, by callers that ask the rule (checked:
+# every function that refers to one asks, or is listed itself). Until 2026-12-24 these were on RAW with the claim
+# unchecked, and the walk passed the random forest's training on every check's contact reading.
+HANDED = {
+    "calibration_store.py:_readings_to_map": "a point's fingerprint: its callers mask it",
+    "presence_rules.py:indoor_coverage_floor": "handed distance_points by its caller (presence_coordinator)",
+    "random_forest.py:train": "handed distance_points (calibration_store._async_train_rf)",
+    "room_walk.py:room_signatures": "handed its points by summarize",
+    "room_walk.py:summarize": "handed its points by its caller (ws_calibration: distance_points)",
+    "vacuum_findings.py:_fingerprint": "a fingerprint: _pulls masks a point's contact on both sides (_match)",
+}
 
-def _readers() -> dict[str, bool]:
-    """{module:function: whether it asks the rule} for each function that reads a point's readings itself (a nested
-    function is its own)."""
-    out = {}
-    for path in sorted(CC.glob("*.py")):
-        for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            reads = asks = False
-            todo = list(ast.iter_child_nodes(fn))
-            while todo:
-                n = todo.pop()
-                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    continue
-                if isinstance(n, ast.Constant) and n.value == "scanner_readings" or \
-                        isinstance(n, ast.Attribute) and n.attr == "_readings_to_map":
-                    reads = True
-                if isinstance(n, ast.Name) and n.id in RULE or isinstance(n, ast.Attribute) and n.attr in RULE:
-                    asks = True
-                todo.extend(ast.iter_child_nodes(n))
-            if reads:                            # two of one name in a module: raw if either is
-                key = f"{path.name}:{fn.name}"
-                out[key] = asks and out.get(key, True)
-    return out
+
+def _judge(srcs: dict[str, str]) -> dict[str, list[str]]:
+    """The walk (tests/code_walk.py) from the data: a function that touches "scanner_readings" or a point's fingerprint
+    (_readings_to_map) reads a point's readings."""
+    return Code(srcs).judge(lambda f: "scanner_readings" in f.consts or "_readings_to_map" in f.attrs,
+                            lambda f: bool((f.names | f.attrs) & RULE), RAW, {}, HANDED)
 
 
 def test_every_reader_of_a_points_readings_asks_the_rule_or_says_why_not():
-    raw = {k for k, asks in _readers().items() if not asks}
-    assert raw - set(RAW) == set(), "reads points past the contact rule: ask it (distance_point(s)), or say why here"
-    assert set(RAW) - raw == set(), "no longer reads them raw: take it off the list"
+    got = _judge(sources())
+    assert got["unlisted"] == [], "reads points past the contact rule: ask it (distance_point(s)), or say why here"
+    assert got["stale"] == [], "no longer reads them raw: take it off the list"
+    assert got["handed"] == [], "is handed points or a fingerprint and asks nothing: ask the rule, or say why here"
     # The models and scores the review named ask it themselves.
-    asks = {k for k, a in _readers().items() if a}
+    c = Code(sources())
+    asks = {k for k, fs in c.fns.items() if all((f.names | f.attrs) & RULE for f in fs)}
     assert {"calibration_store.py:fit_path_loss", "calibration_store.py:knn_locate", "calibration_store.py:_loo_inputs",
             "heldout.py:evaluate", "heldout.py:fit_terms", "radio_model.py:visits", "signal_evidence.py:from_points",
             "radio_check.py:_fp"} <= asks
+
+
+# Two readers as they were at 09cebea38, before the rule reached them: the random forest trained on every point as
+# stored, and the room walk's summary compared rooms by them.
+TRAIN_BEFORE = """
+async def _async_train_rf(self) -> None:
+    seen = self._rf_changes
+    rf = RandomForestLocator()
+    pts = list(self.data.get("points", []))
+    metre_pts = [p for p in pts if p.get("x_m") is not None] if len(pts) >= 4 else []
+    if len(metre_pts) >= 4:
+        await self.hass.async_add_executor_job(
+            rf.train, metre_pts, self.excluded_sources()
+        )
+    if seen >= self._rf_trained_at:
+        self._rf, self._rf_trained_at = rf, seen
+"""
+ROOM_WALK_BEFORE = """
+async def ws_calibration_room_walk_preview(hass: HomeAssistant, connection, msg) -> None:
+    from . import room_walk as _rw  # noqa: PLC0415
+    if not _room_walk_on(hass):
+        connection.send_error(msg["id"], "off", "Walk a room is off in Settings")
+        return
+    cal = await _get_cal_store(hass)
+    excluded = cal.excluded_sources()
+    polls = _rw.clean_polls(msg["polls"], excluded)
+    connection.send_result(msg["id"], _rw.summarize(polls, str(msg["room"])[:120], cal.list_points(), excluded))
+"""
+
+
+def test_the_walk_finds_the_readers_the_week_review_found():
+    """The walk before this one passed both: neither touches a point's readings itself, and what each hands them to was
+    listed with its caller's word for it."""
+    srcs = sources()
+    srcs["calibration_store.py"] += TRAIN_BEFORE
+    srcs["ws_calibration.py"] += ROOM_WALK_BEFORE
+    assert _judge(srcs)["handed"] == ["calibration_store.py:_async_train_rf -> random_forest.py:train",
+                                      "ws_calibration.py:ws_calibration_room_walk_preview -> room_walk.py:summarize"]

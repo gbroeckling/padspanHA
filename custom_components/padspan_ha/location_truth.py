@@ -67,9 +67,9 @@ def _check(day: str, source: str, floor_ok: bool, room_ok: bool | None, err: flo
 
 def robovac_checks(records: list[dict], day_of: Callable[[float], str]) -> list[dict]:
     """The Beacon program's readings as checks, each by its own gates: a pause or a still only when the program counts
-    it (robot_beacon_score.scorable), a dock reading by the dock's (dock_ok). A dock reading needs no proof of its own
-    that the tag is on (nothing moved to prove it by), so one taken with the fell-off alarm standing, or after a clean
-    it came off in or whose map check failed, is left out. A reading PadSpan gave no answer for is no check."""
+    it (robot_beacon_score.scorable), a dock reading by the dock readings' one rule (dock_kept: not with the fell-off
+    alarm standing, nor after a clean its tag came off in, the owner said No for, or whose map check failed). A reading
+    PadSpan gave no answer for is no check."""
     data, outings, answers = S.split(records)
     out = []
     for r in data:
@@ -77,8 +77,7 @@ def robovac_checks(records: list[dict], day_of: Callable[[float], str]) -> list[
         if not isinstance(tr.get("x_m"), (int, float)) or not isinstance(tr.get("y_m"), (int, float)):
             continue
         if r.get("kind") == "dock":
-            o = outings.get(r.get("outing") or "")
-            if r.get("tag_off") or not S.dock_ok(r) or (o is not None and (o.get("came_off") or o.get("frame") != "ok")):
+            if not S.dock_kept(r, outings, answers):
                 continue
         elif not S.scorable(r, outings, answers):
             continue

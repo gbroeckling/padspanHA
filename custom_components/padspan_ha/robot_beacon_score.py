@@ -231,9 +231,12 @@ def why_not(rec: dict, outings: dict, answers: dict) -> str | None:
 
 # ── What of a clean may be used: THE rule, for every reader of a clean ────────
 # The signal map (signal_evidence: a clean's whole drive, its stands, its dock readings), the calibration points made
-# from cleans (robot_beacon._point_why) and the robot's spots the Cleanup card, the receiver check and the fabric's test
-# read (vacuum_findings.beacon_points) all ask here, so a reader added later gets the rule by asking, not by copying it
-# (the week's review, 2026-12-22: the signal map's whole cleans missed "came off").
+# from cleans (robot_beacon._point_why), the robot's spots the Cleanup card, the receiver check and the fabric's test
+# read (vacuum_findings.beacon_points), and every reader of dock readings (dock_kept: the map, the location checks, the
+# card's dock count) all ask here, so a reader added later gets the rule by asking, not by copying it (the week's review,
+# 2026-12-22: the signal map's whole cleans missed "came off"; 2026-12-24: the location checks kept their own copy for
+# dock readings, which missed the owner's No). tests/test_clean_evidence_rule.py walks the code from the records' and
+# the cleans' files' own fields, so a function that reads them either asks here or says why it need not.
 #
 # Held out, one meaning for every model and score: what a score grades is in no model that gave the graded answer, and
 # nothing is kept from a live model to make a score possible (the review of 2026-12-24: a distance round the survey
@@ -648,9 +651,18 @@ def dock_ok(rec: dict) -> bool:
             and (rec.get("robot") or {}).get("status1", "docked") == "docked")
 
 
-def _dock(records: list[dict], floor_id: str) -> dict:
+def dock_kept(rec: dict, outings: dict, answers: dict) -> bool:
+    """A dock reading as one of the tag on the robovac at its dock, THE rule for every reader of dock readings (the signal
+    map, the location checks, the card's dock count): its own gates (dock_ok), not taken while the fell-off alarm stood
+    ("tag_off"), and, one taken after a clean, only where that clean's readings may be used (refused: not after a clean
+    whose tag came off or the owner said No for, whose map check failed, or that is not written). A dock reading needs no
+    proof of its own that the tag is on (nothing moved to prove it by). A night dock reading is no clean's."""
+    return dock_ok(rec) and not rec.get("tag_off") and not (rec.get("outing") and refused(rec, outings, answers))
+
+
+def _dock(records: list[dict], outings: dict, answers: dict, floor_id: str) -> dict:
     docks = sorted((r for r in records or () if r.get("kind") == "dock"
-                    and (r.get("truth") or {}).get("floor_id") == floor_id and dock_ok(r)),
+                    and (r.get("truth") or {}).get("floor_id") == floor_id and dock_kept(r, outings, answers)),
                    key=lambda r: float(r.get("ts") or 0))
     right = 0
     for r in docks:
@@ -710,7 +722,7 @@ def results(records: list[dict], outings: dict, answers: dict, survey: list[dict
     out.update({
         "truncation": trunc,
         "settle_s": {"p50": _r(quantile(settles, 0.5), 1), "n": len(settles)},
-        "dock": _dock(records, floor_id),
+        "dock": _dock(records, outings, answers, floor_id),
         "cells": rows,
         "outlines": outlines,
         "dock_xy": [float(dock_xy[0]), float(dock_xy[1])] if dock_xy else None,
