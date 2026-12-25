@@ -93,6 +93,9 @@ function _freePlace(card, self, w, h, area, places, avoid = _AVOID){
   }
   return null;
 }
+// The newest map card's placer, asked again as the window changes: one listener for the page, never one a card.
+let _placeOnResize = null;
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") window.addEventListener("resize", () => { if (_placeOnResize) _placeOnResize(); });
 // The one way a card or sheet is put up and closed (dialog_keys.js showCard, closeButton): inside the Atlas page where
 // it is open (a wall's scale, turn and full screen reach it), the same ✕, a tap outside, Escape, the focus back.
 // Without the module, on the body as before, closed by a tap on its backdrop.
@@ -6592,13 +6595,9 @@ export function buildLightsMapCard(hostIn){
   // controls come (they are drawn a moment after it), and as the window changes.
   if (DISPLAY || classWord) {
     const later = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f) => setTimeout(f, 0);
-    later(() => placeOverlays());
+    later(() => { if (mapCard.isConnected) _placeOnResize = placeOverlays; placeOverlays(); });
     for (const ms of [800, 2500]) setTimeout(() => placeOverlays(), ms);
     la3dPaints.push(() => placeOverlays());
-    if (typeof window !== "undefined" && window.addEventListener) {
-      const onResize = () => { if (!mapCard.isConnected) { window.removeEventListener("resize", onResize); return; } placeOverlays(); };
-      window.addEventListener("resize", onResize);
-    }
   }
   /** The overlays laid on the map by rule (_freePlace), never over a control of either view: first the hidden rail's
    *  word beside its › (shown only where it covers nothing), then the "Showing: … only" sign, the first free place

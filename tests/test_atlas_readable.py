@@ -71,7 +71,7 @@ def test_one_wall_scale_for_every_card():
         assert '"1.35"' not in _src(rel) and "/ 1.35)" not in _src(rel), rel
     dk = _src("views/dialog_keys.js")
     assert '".ps-card{--ps-z:1;zoom:var(--ps-z)}.ps-card.ps-wall{--ps-z:max(1.35,var(--wall-ui,1))}"' in dk
-    assert 'if (page && page.hasAttribute("data-wall")) box.classList.add("ps-wall");' in dk
+    assert 'if (onWall(inLayer && !onBody ? inLayer : root && root.host ? root : from)) box.classList.add("ps-wall");' in dk
     lp = _src("lights_panel.js")
     # The page's card layer, in a shadow root of its own, not as the panel's Overview (moved between its redraws).
     assert 'layer.setAttribute("data-ps-cards", "");' in lp and 'layer.attachShadow({ mode:"open" });' in lp
@@ -89,7 +89,7 @@ def test_the_emergency_card_and_the_robovac_card_close_as_the_others():
     assert "cards:KEYS, from:this.shadowRoot" in lp
     rc = _src("views/robovac_card.js")
     assert "import(`./dialog_keys.js" not in rc
-    assert 'if (K) o.release = K.showCard(sheet, { overlay, close: closeRobovacCard, from: api.from || null });' in rc
+    assert 'if (K) o.release = K.showCard(sheet, { overlay, close: closeRobovacCard, from: api.from || null, modal: false });' in rc
 
 
 def test_escape_puts_the_drawers_away_held_again_in_place():
@@ -107,10 +107,10 @@ def test_finger_sizes_follow_touch_not_the_screen_width():
     assert 'window.matchMedia("(any-pointer: coarse)")' in lp
     assert 'if(!!(mq && mq.matches) || this.hasAttribute("data-wall")) this.setAttribute("data-touch", "");' in lp
     css = _src("styles.css")
-    assert ":host([data-touch]) :is(.lv-drawer,.lv-hero,.lv-coach,.lv-vacation,.lv-filter-sign,.lv-tablecard,.lv-alone-anchor)" in css
+    assert ":host([data-touch]) :is(.lv-drawer,.lv-toolbar,.lv-presetbar,.lv-layerbar,.lv-hero,.lv-coach,.lv-vacation,.lv-filter-sign,.lv-tablecard,.lv-alone-anchor)" in css
     assert "min-height:44px;min-width:44px;box-sizing:border-box;font-size:max(12px,1em)}" in css
     assert ":host([data-touch]) .lv-railword{font-size:12px}" in css and ":host([data-touch]) .lv-railbtn{min-height:48px}" in css
-    assert ".lv-mapcard.lv-display.lv-wall .lv-railbtn{min-height:56px}" in css
+    assert ":host(:not([data-app])) .lv-mapcard.lv-display.lv-wall .lv-railbtn{min-height:56px}" in css
     assert ":host([data-touch]) .lv-zoomseg{gap:8px;" in css
     # The stage, the legend and the drawers make room for the rail as wide as its words need.
     assert ".lv-mapcard.lv-display .lv-stage{border-radius:0;border:none;width:calc(100% - var(--lv-rail-w));margin-left:var(--lv-rail-w);" in css

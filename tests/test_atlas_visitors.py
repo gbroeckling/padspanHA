@@ -128,5 +128,5 @@ def test_the_map_mounts_it_at_the_lower_left_where_the_robot_card_sits() -> None
     assert "const cornersMount = () => { robotMount(); visitorsMount(); };" in lm and "la3dPaints.push(cornersMount);" in lm
     assert lm.count("cornersMount();") == 2          # as the map card is built, and on a kept card's refresh
     # The left corner keeps clear of a wall's scene row and Live Aboard's bar, not of ⛶ (at the right).
-    assert "return Math.max(right && robotFull() ? 44 : 0, row);" in lm
+    assert "return Math.max(full ? (Number(full.offsetHeight) || 32) + 12 : 0, row);" in lm
     assert 'c.card.style.setProperty("--lv-pin-l",' in _src("views/atlas_screen.js")
