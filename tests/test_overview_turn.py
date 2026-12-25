@@ -10,9 +10,10 @@ each press turns the house a quarter about its own middle through the one frame 
 walls, names, devices, trails, the badges and the Heat and Signal-distortion overlays all turn together, and a tap
 still lands in the room it is on. His decision by form: kept in this browser at once (localStorage), never in the
 map's shared Save or Reset; so the layout every screen shares is set at 0° (Gap, L/R, Save, Reset and Fit to screen
-greyed while turned, review A1), and a turned map stands its floors further apart where one would hide the rooms below
-(display only, review B1). A wall draws it unturned. Pure Live (Live Tracker) shows the Overview's map, turned the same
-way, and flies to the spot on the map it shows.
+greyed while turned, review A1), and a turned map draws its floors at the Gap nearest the saved one where none hides
+the rooms below, never one that hides more than the saved Gap (display only, reviews B1 and B). A wall draws it
+unturned. Pure Live (Live Tracker) shows the Overview's map, turned the same way, and flies to the spot on the map it
+shows.
 
 tests/js/overview_turn.mjs runs the real Overview and the real Pure Live on a house of three storeys.
 """
@@ -30,8 +31,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _NODE = shutil.which("node")
 
-_PARTS = ["found:", "unturned:", "press:", "cycle:", "readable:", "lock:", "scale:", "layers:", "empty:", "tap:", "trails:",
-          "fit:", "kept:", "invalid:", "wall:", "purelive:"]
+_PARTS = ["found:", "unturned:", "press:", "cycle:", "readable:", "spacing:", "lock:", "slab:", "scale:", "layers:", "empty:", "tap:",
+          "trails:", "fit:", "kept:", "invalid:", "wall:", "purelive:"]
 
 
 @pytest.fixture(scope="module")

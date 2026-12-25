@@ -12,10 +12,16 @@
 //              every room is drawn where that turned frame (iso_lights.fabricFrame's turn) puts it, at the turned
 //              view's own Gap
 //   cycle      four presses draw exactly what was drawn before the first (where names stood is laid out afresh)
-//   readable   turned, the saved L/R kept and the Gap raised only as far as needed: no more of the rooms below hidden
-//              than Fit to screen allows (atlas_fit's limits), on a house with a set-back upper floor; never saved
-//   lock       turned, Gap, L/R, Save, Reset and Fit to screen are greyed in the row with a note (the layout is set at
-//              0°); unturned, as ever; a turn never writes the layout or the sliders
+//   readable   turned, the saved L/R kept and the Gap moved only as far as needed, up or down: no more of the rooms
+//              below hidden than Fit to screen allows (atlas_fit's limits), on a house with a set-back upper floor;
+//              never saved, the Gap's figure the one drawn
+//   spacing    floors that do not overlap in metres, turned, hide nothing past those limits; a scattered house where no
+//              Gap clears never hides more than its saved Gap would; on random houses, the nearest clear Gap, or the
+//              least hiding one, never more than the saved Gap
+//   lock       turned, Gap, L/R, Save, Reset and Fit to screen greyed and dimmed in the row, their tooltips saying why,
+//              ⟳ 90° lit, nothing added to the row; a Save or Reset still saving stays greyed when the house is turned
+//              meanwhile; unturned, as ever; a turn never writes the layout or the sliders
+//   slab       the floors' slabs keep their depth at the Gap drawn
 //   scale      a turned house is drawn no larger a metre than unturned, and still fits the width
 //   layers     turned, the receivers, the signal wall, the room names, the devices (at their spot and at a spot in
 //              their room), the outdoor areas and each storey's badge (at its left corner) are where the turned
@@ -136,8 +142,12 @@ const helpers = { el, esc, pill: (t) => el("span", {}, String(t ?? "")), HELP: {
   helpBtn: () => el("button", {}, "?"), scannerAddrs: () => new Set(), isScanner: () => false };
 const actions = { renderRooms: () => {}, renderNav: () => {}, callWS: async () => ({}), wsCall: async () => ({}),
   calibrationGet: async () => ({ points: calPts }), followedHas: (a) => FOLLOWED.has(String(a || "").toUpperCase()),
-  settingsSet: async (o) => { writes.push(o); return {}; }, showObjectDetail: (o) => { opened.push(o); } };
+  settingsSet: async (o) => { writes.push(o); if (hold) await hold.wait; return {}; }, showObjectDetail: (o) => { opened.push(o); },
+  openModal: (title, body) => { sheet = body; }, closeModal: () => {} };
 const opened = [];
+// A write held until released (a Save or Reset still saving), and the last sheet opened (Reset asks in one).
+let hold = null, sheet = null;
+const holdWrites = () => { let release; hold = { wait: new Promise((r) => { release = r; }) }; return () => { const h = hold; hold = null; release(); return h; }; };
 const ctx = new Proxy({
   hass: { states: {}, connection: { sendMessagePromise: async () => ({}) } }, state,
   helpers: new Proxy(helpers, { get: (t, k) => (k in t ? t[k] : recorder()) }),
@@ -156,8 +166,8 @@ async function mount(){
   const btn = (attr) => made.find(n => n.localName === "button" && n.getAttribute && n.getAttribute(attr) !== null);
   const byText = (re) => made.find(n => n.localName === "button" && re.test(String(n.textContent || "")));
   const range = (min) => made.find(n => n.type === "range" && String(n.min) === String(min));
-  const note = made.find(n => n.getAttribute && n.getAttribute("data-ov-turn-note") !== null);
-  return { svgHost, turn: btn("data-ov-turn"), fit: btn("data-ov-fit"), byText, made, section, gap: range(60), lr: range(-520), note,
+  const gap = range(60), gapLbl = gap && gap.parentNode.children[gap.parentNode.children.indexOf(gap) + 1];
+  return { svgHost, turn: btn("data-ov-turn"), fit: btn("data-ov-fit"), byText, made, section, gap, gapLbl, lr: range(-520),
            save: byText(/^Save$/), reset: byText(/^Reset$/) };
 }
 const svgOf = (m) => { const h = m.svgHost(); return h ? h.innerHTML : ""; };
@@ -183,13 +193,21 @@ function read(svg){
 // The house turned, at spacing 0 (atlas_fit's measure); the Gap a turned map is drawn at: the saved one, or the least
 // at which no room below hides past Fit's limits at the saved L/R; unturned, the saved one.
 const shapesAt = (turn) => FIT.floorShapes(ISO.fabricFrame(MODEL, MODEL.floors, 0, 0, turn), 0, 0);
-const drawnGap = (turn, fg = FG, hg = HG) => (turn ? Math.max(fg, FIT.leastSpacing(shapesAt(turn), hg)) : fg);
+const drawnGap = (turn, fg = FG, hg = HG) => (turn ? FIT.nearestClearSpacing(shapesAt(turn), hg, { from: fg }) : fg);
 const frameAt = (turn, fg = drawnGap(turn), hg = HG) => ISO.fabricFrame(MODEL, MODEL.floors, fg, hg, turn);
 const within = (h) => h.share <= FIT.HIDDEN_MAX && h.worst <= FIT.ROOM_HIDDEN_MAX;
-// The row's layout controls greyed (turned) or not, the note shown with them.
-const locked = (m) => [m.gap, m.lr, m.save, m.reset, m.fit].every(n => n && n.disabled === true) && !!m.note && m.note.style.display !== "none"
-  && m.note.textContent === "Layout is set at 0°";
-const unlocked = (m) => [m.gap, m.lr, m.save, m.reset, m.fit].every(n => n && n.disabled !== true) && !!m.note && m.note.style.display === "none";
+const worse = (a, b) => a.share > b.share || (a.share === b.share && a.worst > b.worst);
+// No clear Gap nearer the saved one than g (of two as near, the larger is taken).
+const nearest = (sh, g, from = FG, hg = HG) => { for (let v = FIT.SPACING.min; v <= FIT.SPACING.max; v += FIT.SPACING.step) {
+  const d = Math.abs(v - from), dg = Math.abs(g - from);
+  if ((d < dg || (d === dg && v > g)) && within(FIT.hiddenAt(sh, v, hg))) return false; } return true; };
+// The row's layout controls greyed and dimmed (turned), their tooltips saying why, ⟳ 90° lit; or as ever. No note.
+const LOCK_TIP = "The layout is set at 0°: turn the house back to change it";
+const lit = (m) => /border-color:\s*#4ade80/.test(m.turn.style.cssText);
+const locked = (m) => [m.gap, m.lr, m.save, m.reset, m.fit].every(n => n && n.disabled === true && n.title === LOCK_TIP && String(n.style.opacity) === "0.45")
+  && lit(m) && m.turn.title.includes(LOCK_TIP) && !m.made.some(n => n.getAttribute && n.getAttribute("data-ov-turn-note") !== null);
+const unlocked = (m) => [m.gap, m.lr, m.save, m.reset, m.fit].every(n => n && n.disabled !== true && n.title !== LOCK_TIP && !n.style.opacity)
+  && !lit(m) && m.turn.title === "Turn the house a quarter" && m.gapLbl.textContent === String(state._overviewFloorGap);
 const zOf = (f, room) => f.rooms.find(r => r.room === room).z;
 const zOfFloor = (f, fid) => f.levelOf(fid);
 // Every indoor room drawn where frame f puts its corners.
@@ -218,7 +236,7 @@ try {
     state._overviewTurn === 0 && kept() === null && roomsAt(r0, frameAt(0)), { turn: state._overviewTurn, kept: kept() });
 
   // ── press ──
-  check("lock: unturned, Gap, L/R, Save, Reset and Fit to screen as ever, no note", unlocked(m));
+  check("lock: unturned, Gap, L/R, Save, Reset and Fit to screen as ever, ⟳ 90° not lit", unlocked(m));
   const drawn = { 0: svg0 };
   for (const want of [90, 180, 270, 0]) {
     await click(m.turn);
@@ -234,8 +252,16 @@ try {
       check(`readable: at ${want}° no more of the rooms below hidden than Fit to screen allows, at the saved L/R`,
         within(h) && !within(FIT.hiddenAt(sh, FG, HG)) && roomsAt(r, ISO.fabricFrame(MODEL, MODEL.floors, g, HG, want)),
         { g, share: h.share, worst: h.worst, savedShare: FIT.hiddenAt(sh, FG, HG).share });
-      check(`readable: at ${want}° the Gap raised only as far as needed`, g === FG || !within(FIT.hiddenAt(sh, g - FIT.SPACING.step, HG)), g);
-      check(`lock: at ${want}° Gap, L/R, Save, Reset and Fit to screen greyed, the note shown`, locked(m));
+      check(`readable: at ${want}° the Gap moved only as far as needed (no clear Gap nearer the saved one)`, nearest(sh, g), g);
+      check(`readable: at ${want}° the Gap's figure is the one drawn, said to be the turned view's`,
+        m.gapLbl.textContent === (g === FG ? String(FG) : `${g} ⟳`)
+        && (g === FG || m.gapLbl.title === `Drawn at ${g} while the house is turned (saved: ${FG})`), m.gapLbl.textContent);
+      check(`lock: at ${want}° Gap, L/R, Save, Reset and Fit to screen greyed and dimmed with their reason, ⟳ 90° lit`, locked(m));
+      // Each room's slab hangs 18 units down at any Gap (overview.js slabWZ, from the Gap drawn), set back L/R's share.
+      const faces = [...svg.matchAll(/<polygon points="([^"]+)" fill="#0d2318" fill-opacity="0.35" stroke="none"\/>/g)]
+        .map(x => x[1].trim().split(/\s+/).map(q => q.split(",").map(Number)));
+      check(`slab: at ${want}° every room's slab is 18 units deep at the Gap drawn (${g})`, faces.length > 0
+        && faces.every(f => near([f[2][0] - f[1][0], f[2][1] - f[1][1]], [-18 * HG / g, 18], 1)), faces.slice(0, 2));
     } else check("lock: back at 0°, the layout's controls as ever", unlocked(m));
     check(`readable: at ${want}° the turned view's Gap is never saved: the layout and the sliders untouched`,
       state._overviewFloorGap === FG && state._overviewHorizGap === HG && m.gap.value === String(FG) && m.lr.value === String(HG)
@@ -390,6 +416,23 @@ try {
   await click(m.save);
   check("fit: Save writes the layout and nothing about the turn", writes.length === 1 && !Object.keys(writes[0]).some(k => /turn/i.test(k))
     && writes[0].overview_iso_floor_gap === b0.floorGap, writes);
+  // A Save or a Reset still saving when the house is turned: greyed when it is done, as the rest.
+  let release = holdWrites();
+  m.save.click(); await flush(1);
+  await click(m.turn);                                      // 90, the Save still saving
+  release(); await new Promise(res => globalThis._realSetTimeout(res, 0)); await flush();   // its write lands, then the rest of its press
+  check("lock: a Save still saving when the house is turned stays greyed once it is done", m.save.disabled === true, m.save.disabled);
+  while (state._overviewTurn !== 0) await click(m.turn);
+  sheet = null; m.reset.click(); await flush();
+  const resetYes = sheet && sheet.querySelectorAll("button").find(n => n.getAttribute("data-ov-reset-yes") !== null);
+  release = holdWrites();
+  if (resetYes) resetYes.click(); await flush(1);
+  await click(m.turn);                                      // 90, the Reset still saving
+  release(); await new Promise(res => globalThis._realSetTimeout(res, 0)); await flush();   // its write lands, then the rest of its press
+  check("lock: a Reset still saving when the house is turned stays greyed once it is done", !!resetYes && m.reset.disabled === true, { yes: !!resetYes, disabled: m.reset.disabled });
+  while (state._overviewTurn !== 0) await click(m.turn);
+  state._overviewFloorGap = b0.floorGap; state._overviewHorizGap = b0.horizGap; m.gap.value = String(b0.floorGap); m.lr.value = String(b0.horizGap);
+  writes.length = 0;
   // Turned it is greyed (a browser gives a greyed button no press); its measure is the house unturned at any turn: a
   // press that came anyway sets the unturned layout, never one for the turned house (here another).
   state._overviewFloorGap = FG; state._overviewHorizGap = HG; m.gap.value = String(FG); m.lr.value = String(HG);
@@ -409,7 +452,7 @@ try {
   m = await mount();
   check("kept: after a reload (a new page's state) it opens turned as this browser keeps it",
     state._overviewTurn === 90 && kept() === "90" && roomsAt(read(svgOf(m)), frameAt(90)), state._overviewTurn);
-  check("kept: opened turned, the layout's controls greyed with the note", locked(m));
+  check("kept: opened turned, the layout's controls greyed with their reason, ⟳ 90° lit", locked(m));
   state._overviewFloorGap = FG; state._overviewHorizGap = HG; state._overviewIsoFocusIdx = 0;
 
   // ── invalid ──
@@ -461,8 +504,60 @@ try {
       !!e.outline && !!e.right && !!e.left && T[1] === Math.min(...e.outline.map(q => q[1])) && Rt[0] === Math.max(...e.outline.map(q => q[0]))
       && B[1] === Math.max(...e.outline.map(q => q[1])) && L[0] === Math.min(...e.outline.map(q => q[0]))
       && near(e.right[0], Rt, 0) && near(e.right[1], B, 0) && near(e.left[0], L, 0) && near(e.left[1], B, 0), e);
+    // Its lower face: each of its corners straight under the top corner it belongs to (one shift for all, 18 down).
+    const dRB = [e.right[2][0] - B[0], e.right[2][1] - B[1]], dRT = [e.right[3][0] - Rt[0], e.right[3][1] - Rt[1]];
+    const dLB = [e.left[2][0] - B[0], e.left[2][1] - B[1]], dLL = [e.left[3][0] - L[0], e.left[3][1] - L[1]];
+    check(`empty: at ${turn}° the empty storey's lower corners sit under its own top corners`,
+      [dRT, dLB, dLL].every(d => near(d, dRB, 1)) && Math.abs(dRB[1] - 18) <= 1, { dRB, dRT, dLB, dLL });
   }
   state.model = modelWas;
+
+  // ── spacing ──
+  // Two storeys as the reviewer found them (atlas_fit.nearestClearSpacing, from the saved 260 / -60): floors that do
+  // not overlap in metres, the upper beside the main one, turned 270°; and scattered wings where no Gap from 60 to 420
+  // clears, turned 180°. The first clear Gap from 60, kept no lower than the saved one, drew 260 (13.5% hidden) and 420
+  // (more hidden than 260) on them.
+  const two = (main, upper) => ({ floors: [{ id: "main", name: "Main", level: 0 }, { id: "upper", name: "Upper", level: 1 }],
+    room_geometry_m: Object.fromEntries([...main.map((pts, i) => [`M${i}`, { type: "poly", floor_id: "main", points_m: pts }]),
+                                         ...upper.map((pts, i) => [`U${i}`, { type: "poly", floor_id: "upper", points_m: pts }])]) });
+  const beside = two([R(0, 0, 8, 6)], [R(0, 9, 8, 15)]);
+  const wings = two([R(11, 1, 14, 6), R(19, 16, 24, 18), R(15, 19, 21, 26), R(5, 16, 11, 19)], [R(3, 14, 5, 18), R(3, 5, 6, 12)]);
+  const firstClearUp = (sh, fg, hg) => { for (let v = 60; v <= 420; v += 10) if (within(FIT.hiddenAt(sh, v, hg))) return Math.max(fg, v); return 420; };
+  const drawnOn = async (house, turn) => {
+    state.model = house; globalThis.localStorage.setItem("padspan_ov_turn", String(turn)); reload();
+    state._overviewFloorGap = 260; state._overviewHorizGap = -60;
+    const r = read(svgOf(await mount())), sh = FIT.floorShapes(ISO.fabricFrame(house, house.floors, 0, 0, turn), 0, 0);
+    const g = FIT.nearestClearSpacing(sh, -60, { from: 260 });
+    const drawnAtG = ISO.fabricFrame(house, house.floors, g, -60, turn).rooms.every(rm => r.rooms[rm.room]
+      && rm.pts.every((pt, i) => near(r.rooms[rm.room][i], rounded(ISO.fabricFrame(house, house.floors, g, -60, turn).iso(pt[0], pt[1], rm.z)), 0)));
+    return { g, sh, drawnAtG, h: FIT.hiddenAt(sh, g, -60), saved: FIT.hiddenAt(sh, 260, -60), old: FIT.hiddenAt(sh, firstClearUp(sh, 260, -60), -60) };
+  };
+  const bes = await drawnOn(beside, 270);
+  check("spacing: two storeys that don't overlap in metres, turned 270° at 260 / -60, hide nothing past Fit's limits",
+    bes.drawnAtG && within(bes.h) && !within(bes.saved) && !within(bes.old) && within(FIT.hiddenAt(FIT.floorShapes(ISO.fabricFrame(beside, beside.floors, 0, 0, 0), 0, 0), 260, -60)),
+    { g: bes.g, h: bes.h, saved: bes.saved, old: bes.old });
+  const wng = await drawnOn(wings, 180);
+  check("spacing: scattered wings where no Gap clears never hide more than the saved Gap would (here less)",
+    wng.drawnAtG && !worse(wng.h, wng.saved) && worse(wng.saved, wng.h) && worse(wng.old, wng.saved)
+    && (() => { for (let v = 60; v <= 420; v += 10) if (within(FIT.hiddenAt(wng.sh, v, -60))) return false; return true; })(), { g: wng.g, h: wng.h, saved: wng.saved, old: wng.old });
+  state.model = modelWas;
+  // On seeded random two-storey houses turned a quarter, a half and three quarters: the saved Gap when it is clear,
+  // else the nearest clear one, else the one hiding least; never one that hides more than the saved Gap.
+  let seed = 20261224, odd = [];
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  const corner = (k) => R(Math.round(rnd() * k), Math.round(rnd() * k), 0, 0);
+  for (let i = 0; i < 80; i++) {
+    const k = 4 + rnd() * 26, rooms = (n) => Array.from({ length: n }, () => { const [[x, y]] = corner(k); return R(x, y, x + 2 + Math.round(rnd() * 8), y + 2 + Math.round(rnd() * 8)); });
+    const house = two(rooms(1 + Math.floor(rnd() * 4)), rooms(1 + Math.floor(rnd() * 3)));
+    for (const turn of [90, 180, 270]) {
+      const sh = FIT.floorShapes(ISO.fabricFrame(house, house.floors, 0, 0, turn), 0, 0), g = FIT.nearestClearSpacing(sh, -60, { from: 260 });
+      const h = FIT.hiddenAt(sh, g, -60), saved = FIT.hiddenAt(sh, 260, -60);
+      let anyClear = false; for (let v = 60; v <= 420; v += 10) if (within(FIT.hiddenAt(sh, v, -60))) anyClear = true;
+      if (worse(h, saved) || (within(saved) && g !== 260) || (anyClear && (!within(h) || !nearest(sh, g, 260, -60)))) odd.push({ i, turn, g, h, saved });
+    }
+  }
+  check("spacing: on 240 random turned houses the Gap drawn is the saved one when clear, else the nearest clear, never hiding more than the saved",
+    odd.length === 0, odd.slice(0, 3));
   globalThis.localStorage.setItem("padspan_ov_turn", "90");
   reload();
 

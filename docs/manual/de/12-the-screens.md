@@ -88,13 +88,14 @@ Was du siehst, hängt davon ab, wie weit die Einrichtung ist:
   im Platz unter der Karte auf diesem Bildschirm am größten gezeichnet wird, wie der Atlas es auf
   einem Wanddisplay tut; **Speichern** behält es, **Zurücksetzen** geht zurück auf 150 und 0.
 - **⟳ 90°** dreht das Haus mit jedem Druck um ein Viertel, damit du es von einer anderen Seite
-  siehst; alles auf der Karte dreht sich mit. Dieser Browser behält die Drehung sofort (dieser PC
-  oder dieses Handy, auch nach einem Neustart); andere Bildschirme behalten ihre eigene. Die
-  Anordnung, die alle Bildschirme teilen, wird bei 0° eingestellt: Solange das Haus gedreht ist, sind
-  **Abstand**, **L/R**, **Speichern**, **Zurücksetzen** und **An Bildschirm anpassen** ausgegraut
-  („Anordnung wird bei 0° eingestellt“), und wo eine Etage die Räume darunter verdecken würde, stellt
-  die gedrehte Ansicht die Etagen weiter auseinander, ohne das zu speichern. Ein Wandbildschirm zeigt
-  das Haus immer ungedreht.
+  siehst; alles auf der Karte dreht sich mit, und der Knopf bleibt hervorgehoben, solange das Haus
+  gedreht ist. Dieser Browser behält die Drehung sofort (dieser PC oder dieses Handy, auch nach einem
+  Neustart); andere Bildschirme behalten ihre eigene. Die Anordnung, die alle Bildschirme teilen, wird
+  bei 0° eingestellt: Solange das Haus gedreht ist, sind **Abstand**, **L/R**, **Speichern**,
+  **Zurücksetzen** und **An Bildschirm anpassen** ausgegraut (ihre Hinweise sagen, warum). Wo eine
+  Etage die Räume darunter verdecken würde, zeichnet die gedrehte Ansicht die Etagen im nächsten
+  Abstand, der keine verdeckt, ohne ihn zu speichern, und **Abstand** zeigt diese Zahl, mit ⟳
+  markiert. Ein Wandbildschirm zeigt das Haus immer ungedreht.
 
 **Einfach** hält es kurz: das Häkchen **Ruhig**, die Zahl der Räume, Objekte, Empfänger und
 Kalibrierpunkte, die Karte **Dein Handy verfolgen** und unter **Dein Zuhause** die Karte des Hauses.

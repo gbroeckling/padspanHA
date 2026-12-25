@@ -171,17 +171,18 @@ function _ovKeptTurn(){
 function _ovKeepTurn(deg){
   try { localStorage.setItem(_OV_TURN_KEY, String(deg)); } catch (_) { /* no storage: kept for this page load only */ }
 }
-// The Gap a turned map is drawn at (display only, never saved): the saved one, or more where a floor would hide the
-// rooms below past Fit to screen's own limits at the saved L/R (atlas_fit.leastSpacing; shapesOf: the house turned,
-// at spacing 0). Worked out once per house, turn and L/R. Unturned: the saved Gap.
-const _ovLeastGap = new WeakMap();   // model -> Map("turn|L/R" -> least Gap)
+// The Gap a turned map is drawn at (display only, never saved): the saved one while no floor hides the rooms below past
+// Fit to screen's own limits at the saved L/R, else the clear Gap nearest it, up or down, else the one that hides least;
+// never one that hides more than the saved Gap (atlas_fit.nearestClearSpacing; shapesOf: the house turned, at spacing
+// 0). Worked out once per house, turn, Gap and L/R. Unturned: the saved Gap.
+const _ovTurnGaps = new WeakMap();   // model -> Map("turn|Gap|L/R" -> the Gap drawn)
 function _ovTurnedGap(model, turn, fg, hg, shapesOf){
   if (!turn || !FIT || !model || typeof model !== "object") return fg;
-  let byTurn = _ovLeastGap.get(model);
-  if (!byTurn) _ovLeastGap.set(model, byTurn = new Map());
-  const key = `${turn}|${hg}`;
-  if (!byTurn.has(key)) byTurn.set(key, FIT.leastSpacing(shapesOf(), hg));
-  return Math.max(fg, byTurn.get(key));
+  let byTurn = _ovTurnGaps.get(model);
+  if (!byTurn) _ovTurnGaps.set(model, byTurn = new Map());
+  const key = `${turn}|${fg}|${hg}`;
+  if (!byTurn.has(key)) byTurn.set(key, FIT.nearestClearSpacing(shapesOf(), hg, { from: fg }));
+  return byTurn.get(key);
 }
 
 /** Pro, with Settings → UI Structure → "Overview shows the Atlas" on. */
@@ -1097,10 +1098,10 @@ export function renderClassic(ctx, opts){
     // got to — a low Gap left the floors piled on one another — and the
     // slider again did nothing. Same rooms and storeys for any gap: only
     // where they land moves.
-    // Turned, the map is drawn at its own Gap, never saved (_ovTurnedGap): the saved L/R, and the floors at least as
-    // far apart as hides no room below past Fit to screen's own limits. Gap and L/R are set for the house unturned (the
-    // layout, Save and Reset are everyone's), and a turn can bring a set-back floor over the rooms below. Unturned, and
-    // on a wall, the layout's own Gap.
+    // Turned, the map is drawn at its own Gap, never saved (_ovTurnedGap): the saved L/R, and the Gap nearest the saved
+    // one at which no floor hides the rooms below past Fit to screen's own limits. Gap and L/R are set for the house
+    // unturned (the layout, Save and Reset are everyone's), and a turn can bring one floor over another's rooms.
+    // Unturned, and on a wall, the layout's own Gap.
     let _drawFG = _ovFG;
     const _frameAtGaps = () => {
       _drawFG = _ovTurnedGap(ctx.state.model, _turnNow(), _ovFG, _ovHG, () => FIT.floorShapes(_frameAt(0, 0), 0, 0));
@@ -2951,33 +2952,37 @@ export function renderClassic(ctx, opts){
     ovTurnBtn.title = t("Turn the house a quarter");
     ovTurnBtn.textContent = "⟳ 90°";
     // While turned, the layout every screen shares is set at 0° (the owner's pick: the turn is this browser's view,
-    // Save and Reset the shared layout): Gap, L/R, Save, Reset and Fit to screen stay in the row, greyed, with a note,
-    // so a turned view never writes its layout for everyone (review A1: a turned Fit, saved, hid rooms unturned).
-    const ovTurnNote = document.createElement("span");
-    ovTurnNote.setAttribute("data-ov-turn-note", "");
-    ovTurnNote.style.cssText = "color:#94a3b8;font-size:11px";
-    ovTurnNote.textContent = t("Layout is set at 0°");
+    // Save and Reset the shared layout): Gap, L/R, Save, Reset and Fit to screen stay in the row, greyed and dimmed
+    // (the panel's buttons keep their colours when disabled), their tooltips saying why, so a turned view never writes
+    // its layout for everyone (review A1: a turned Fit, saved, hid rooms unturned). ⟳ 90° is lit while the house is
+    // turned, and the Gap's figure is the one drawn (the slider and the setting keep the saved one). Nothing is added to
+    // the row: a note there pushed its last buttons onto a second line and the map down. Unturned, as ever.
+    const _lockTip = t("The layout is set at 0°: turn the house back to change it");
+    const _tips = new Map([ovGapSlider, ovHorizSlider, ovSaveBtn, ovResetBtn, ovFitBtn].map(n => [n, n.title]));
     const _syncTurnLock = () => {
       const turned = !!_turnNow();
-      // Dimmed too: the panel's buttons keep their colours when disabled. Unturned, as they always were.
-      for (const n of [ovGapSlider, ovHorizSlider, ovSaveBtn, ovResetBtn, ovFitBtn]) { n.disabled = turned; n.style.opacity = turned ? "0.45" : ""; }
-      ovTurnNote.style.display = turned ? "" : "none";
+      for (const [n, tip] of _tips) { n.disabled = turned; n.style.opacity = turned ? "0.45" : ""; n.title = turned ? _lockTip : tip; }
+      // The figure drawn, marked as the turn's (⟳, as the lit button), in the label's own width; the tooltip says it.
+      const moved = turned && _drawFG !== ctx.state._overviewFloorGap;
+      ovGapLbl.textContent = moved ? `${_drawFG} ⟳` : String(ctx.state._overviewFloorGap);
+      ovGapLbl.title = moved ? t("Drawn at {n} while the house is turned (saved: {saved})", { n: _drawFG, saved: ctx.state._overviewFloorGap }) : "";
+      ovTurnBtn.style.cssText = "padding:1px 6px;font-size:11px" + (turned ? ";background:#0f2a1a;border-color:#4ade80;color:#a7f3d0" : "");
+      ovTurnBtn.title = turned ? `${t("Turn the house a quarter")}. ${_lockTip}` : t("Turn the house a quarter");
     };
     _syncTurnLock();
     ovTurnBtn.addEventListener("click", ()=>{
       ctx.state._overviewTurn = (ctx.state._overviewTurn + 90) % 360;
       _ovKeepTurn(ctx.state._overviewTurn);
       ctx.state._ovMarkMemo = {};
-      _syncTurnLock();
       _regap();
+      _syncTurnLock();
       _rebuildIso(_getFocusZ(ctx.state._overviewIsoFocusIdx));
     });
-    for (const n of [gapUnit, lrUnit, ovSaveBtn, ovResetBtn, ovFitBtn, ovTurnBtn, ovTurnNote, ovSaveLbl]) n.classList.add("ov-wall-hide");
+    for (const n of [gapUnit, lrUnit, ovSaveBtn, ovResetBtn, ovFitBtn, ovTurnBtn, ovSaveLbl]) n.classList.add("ov-wall-hide");
     ctrlRow.appendChild(ovSaveBtn);
     ctrlRow.appendChild(ovResetBtn);
     ctrlRow.appendChild(ovFitBtn);
     ctrlRow.appendChild(ovTurnBtn);
-    ctrlRow.appendChild(ovTurnNote);
     ctrlRow.appendChild(ovSaveLbl);
     ctrlRow.appendChild(roomToggleBtn);
 
