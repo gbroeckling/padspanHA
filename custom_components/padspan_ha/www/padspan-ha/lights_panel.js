@@ -1127,17 +1127,27 @@ class PadSpanLightsApp extends HTMLElement {
   // (kiosk): only Refresh, which leaves nothing.
   _homesDoors(kiosk){
     const admin = this._isAdmin(), basic = this._basicMode();
-    const go = (path)=>{ try { window.location.assign(path); } catch (_) { /* stays here */ } };
     return {
-      settings: admin && !basic && !kiosk ? ()=>go("/padspan-ha?view=settings&tab=atlas") : null,
+      settings: admin && !basic && !kiosk ? ()=>this._goPanel({ view:"settings", tab:"atlas" }) : null,
       builder: admin && !basic && !kiosk ? ()=>this._gotoBuilder(null) : null,
-      panel: kiosk ? null : ()=>go("/padspan-ha"),
-      refresh: ()=>{ this._regStore.reg=null; this._boot().then(()=>this._render()); },
-      ha: HA_SIDEBAR && !kiosk ? { label: ()=>HA_SIDEBAR.haLabel(this._hass), toggle: ()=>{
-        const word = HA_SIDEBAR.toggleHaSidebar(this, this._hass);
-        if(this.state._telemetryOn && this._hass) Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:word })).catch(()=>{});
-      } } : null,
+      panel: kiosk ? null : ()=>{ try { window.location.assign("/padspan-ha"); } catch (_) { /* stays here */ } },
+      refresh: ()=>this._refresh(),
+      ha: HA_SIDEBAR && !kiosk ? { label: ()=>HA_SIDEBAR.haLabel(this._hass), toggle: ()=>this._toggleHa() } : null,
     };
+  }
+  // The header's ↻ Refresh (and This screen's): the registry read again and the page drawn anew.
+  _refresh(){ this._regStore.reg=null; this._boot().then(()=>this._render()); }
+  // The header's Hide HA / Show HA (and This screen's): Home Assistant's sidebar, counted while the report is on.
+  _toggleHa(){
+    const word = HA_SIDEBAR.toggleHaSidebar(this, this._hass);
+    if(this.state._telemetryOn && this._hass) Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:word })).catch(()=>{});
+  }
+  // The PadSpan panel on one of its screens, its card scrolled to (panel.js reads ?view=, ?tab= and ?part=): the ⋯
+  // list's links and "Set it up" (house3d.goTo), and This screen's Whole-house settings ›.
+  _goPanel(where){
+    const q = new URLSearchParams({ view: String(where.view), tab: String(where.tab) });
+    if (where.part) q.set("part", String(where.part));
+    try { window.location.assign(`/padspan-ha?${q.toString()}`); } catch (_) { /* stays here */ }
   }
   // Audio on this screen: the ⋯ list's "Audio" (key room_controls), ticked per screen, where the screen has the list
   // (_screenLines: a wall's too, as its map's speakers follow, lights_map.js roomControlsOn); else Settings → Atlas →
@@ -1560,13 +1570,8 @@ class PadSpanLightsApp extends HTMLElement {
       // hidden, this is the way back from the Atlas. Not on a phone, where
       // the sidebar is a drawer anyway (styles.css #haSide).
       ...(HA_SIDEBAR ? [this._haBtn = el("button",{class:"lv-act",id:"haSide","aria-pressed":String(HA_SIDEBAR.haHidden(this._hass)),
-        title:t("Hide or show Home Assistant's sidebar, on this browser only"),onclick:()=>{
-          const word = HA_SIDEBAR.toggleHaSidebar(this, this._hass);
-          if(this.state._telemetryOn && this._hass) Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:word })).catch(()=>{});
-        }}, HA_SIDEBAR.haLabel(this._hass))] : []),
-      el("button",{class:"lv-act",onclick:()=>{
-        this._regStore.reg=null; this._boot().then(()=>this._render());
-      }},t("\u21bb Refresh")),
+        title:t("Hide or show Home Assistant's sidebar, on this browser only"),onclick:()=>this._toggleHa()}, HA_SIDEBAR.haLabel(this._hass))] : []),
+      el("button",{class:"lv-act",onclick:()=>this._refresh()},t("\u21bb Refresh")),
     ]));
     // While the one-time tip below is up it says all of this and more: the
     // header's line waits (hidden, still kept in step) until "Got it".
@@ -1915,11 +1920,7 @@ class PadSpanLightsApp extends HTMLElement {
         // the PadSpan panel on that tab, its card scrolled to (panel.js reads
         // ?view=, ?tab= and ?part=). Not in Basic, where those are expert
         // screens, and never on a wall (kiosk), which would be left there.
-        goTo: this._basicMode() || kiosk ? null : (t)=>{
-          const q = new URLSearchParams({ view: String(t.view), tab: String(t.tab) });
-          if (t.part) q.set("part", String(t.part));
-          try { window.location.assign(`/padspan-ha?${q.toString()}`); } catch (_) { /* stays here */ }
-        },
+        goTo: this._basicMode() || kiosk ? null : (t)=>this._goPanel(t),
         kiosk,
         // The iPhone app's page (_app): kiosk, but not a wall (live_aboard.js wallScreen, lights_map.js).
         app: this._app(),

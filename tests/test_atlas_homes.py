@@ -337,6 +337,13 @@ def test_no_second_copy_of_what_the_old_layouts_already_do():
     hom = _between(hm, "  function openMenu(anchor, items, side){", "\n  }\n")
     assert "h.menuRows(m, items, {" in hom and "for (const it of items)" not in hom
     assert "menuRows(list, h.lookItems(), {" in homes and 'role: "radio"' not in homes
+    # This screen's doors out are the header's own presses and the ⋯ list's way to Settings → Atlas.
+    lp = _src("lights_panel.js")
+    doors = _between(lp, "  _homesDoors(kiosk){", "\n  }\n")
+    assert "refresh: ()=>this._refresh()," in doors and "toggle: ()=>this._toggleHa()" in doors
+    assert 'this._goPanel({ view:"settings", tab:"atlas" })' in doors and "toggleHaSidebar" not in doors and "_boot()" not in doors
+    assert 'onclick:()=>this._toggleHa()}' in lp and 'onclick:()=>this._refresh()},t("\\u21bb Refresh")' in lp
+    assert "goTo: this._basicMode() || kiosk ? null : (t)=>this._goPanel(t)," in lp
 
 
 def test_each_home_word_has_one_translation_wherever_the_atlas_loads_it():
