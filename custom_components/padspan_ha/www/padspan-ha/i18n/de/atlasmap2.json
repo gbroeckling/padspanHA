@@ -209,5 +209,18 @@
 "Live Aboard stopped with an error.": "Live Aboard wurde mit einem Fehler angehalten.",
 "Live Aboard's files didn't arrive.": "Die Dateien von Live Aboard sind nicht angekommen.",
 "Tap to try again.": "Tippen, um es noch einmal zu versuchen.",
-"Trying again by itself in {n} minutes. Tap to try now.": {"one": "Neuer Versuch von selbst in 1 Minute. Tippen, um es jetzt zu versuchen.", "other": "Neuer Versuch von selbst in {n} Minuten. Tippen, um es jetzt zu versuchen."}
+"Trying again by itself in {n} minutes. Tap to try now.": {"one": "Neuer Versuch von selbst in 1 Minute. Tippen, um es jetzt zu versuchen.", "other": "Neuer Versuch von selbst in {n} Minuten. Tippen, um es jetzt zu versuchen."},
+"No answer from Home Assistant yet": "Noch keine Antwort von Home Assistant",
+"the server did not take the change": "der Server hat die Änderung nicht übernommen",
+"Not applied: {why}": "Nicht angewendet: {why}",
+"Yes, replace it": "Ja, ersetzen",
+"Not saved: {why}": "Nicht gespeichert: {why}",
+"Yes, delete it": "Ja, löschen",
+"Not deleted: {why}": "Nicht gelöscht: {why}",
+"Vacation Mode not turned on: {why}": "Vacation Mode nicht eingeschaltet: {why}",
+"Nothing saved: no light or fan could be read right now": "Nichts gespeichert: gerade ließ sich kein Licht und kein Ventilator lesen",
+"Yes, reset it for every screen": "Ja, für jeden Bildschirm zurücksetzen",
+"Saving…": "Wird gespeichert…",
+"Yes, replace it ({n} unavailable)": "Ja, ersetzen ({n} nicht verfügbar)",
+"Set ✓ — saved the first {n} of {of} devices": "Gesetzt ✓ — die ersten {n} von {of} Geräten gespeichert"
 }

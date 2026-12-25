@@ -59,7 +59,6 @@
 "Could not save the Vacation Mode option: {why}": "Die Option für Vacation Mode ließ sich nicht speichern: {why}",
 "Could not disable Vacation Mode: {why}": "Vacation Mode ließ sich nicht ausschalten: {why}",
 "Could not change the intensity: {why}": "Die Intensität ließ sich nicht ändern: {why}",
-"Could not apply the preset: {why}": "Das Preset ließ sich nicht anwenden: {why}",
 "Act on this one instead — it's under the marker on top": "Stattdessen dieses nehmen — es liegt unter der obersten Markierung",
 "Could not save the type override: {why}": "Die Typvorgabe ließ sich nicht speichern: {why}",
 "Something went wrong. Try again.": "Etwas ist schiefgegangen. Versuch es noch einmal.",

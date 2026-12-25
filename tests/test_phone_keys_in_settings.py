@@ -93,7 +93,8 @@ def test_every_reply_that_carries_the_settings_says_who_asked():
         src = f.read_text(encoding="utf-8")
         assert '"settings": _get_settings(hass)' not in src, f.name
         seen += src.count('"settings": _get_settings(hass, connection)')
-    assert seen == 7
+    # 9: with the preset bars' preset_save and preset_delete (ws_settings.py, 2026-12-24).
+    assert seen == 9
 
 
 def _decorators(name: str) -> list[str]:
