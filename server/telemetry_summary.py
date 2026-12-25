@@ -935,10 +935,9 @@ def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list
 
 # A receiver that goes quiet keeps its reading (telemetry.QUIET_RECEIVERS_EVENTS, 2026-12-25, only while
 # positioning_quiet_receivers is on): a reading kept because its receiver heard no device, past the grace that would
-# have dropped it; a faint receiver's rise no longer taken as a move; the signal map's reading taking a held reading.
+# have dropped it; the signal map's reading taking a held reading.
 # Beside them the installs with the switch on (features.quiet_receivers).
 _QUIET_RECEIVERS = (("quiet_receivers:kept", "readings kept, receiver heard nothing"),
-                    ("quiet_receivers:not_moved", "faint rises not taken as a move"),
                     ("quiet_receivers:map_held", "map readings with a held one"))
 
 

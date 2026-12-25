@@ -4,10 +4,10 @@
 """A receiver that goes quiet keeps its reading (positioning_quiet_receivers, off by default).
 
 What ended the reading of the receiver beside a still device was evidence that said nothing about where the device
-was: the receiver's own silence when it heard no device at all (it reports in bursts, or drops out), a faint receiver's
-swing taken as the device moving, and the signal map, which keeps no reading past 10 s. One rule in one place
-(PresenceCoordinator._what_ends_a_hold): a reading stands until there is evidence about the device. Off, every poll is
-as before; the fixture is one phone's polls cut from a recording, receivers renamed, with origin/main's floor per poll.
+was: the receiver's own silence when it heard no device at all (it reports in bursts, or drops out), and the signal
+map, which keeps no reading past 10 s. One rule in one place (PresenceCoordinator._quiet_receivers): such a receiver's
+readings stand while its silence is no longer than it usually is, and the map reads them too. Off, every poll is as
+before; the fixture is one phone's polls cut from a recording, receivers renamed, with origin/main's floor per poll.
 """
 
 from __future__ import annotations
@@ -72,34 +72,22 @@ def test_on_the_phone_beside_a_receiver_that_goes_quiet_stays_on_its_floor() -> 
     on, _ = _replay(True)
     n = len(fx["polls"])
     # Today 328 of 420 polls upstairs from its receivers: each of the near receiver's long silences put it downstairs
-    # (6 times). With the choice 384, 3 times: the first long silence comes before the receiver's habit is known.
+    # (6 times). With the choice 359, 5 times: the first long silences come before the receiver's habit is known, and
+    # those beyond five minutes are let go. (This is the receivers' own pick; the signal map, which the live house
+    # mostly shows, is where the choice does most: see the review's numbers.)
     assert off.count("upper") == 328
-    assert on.count("upper") >= 380, on.count("upper")
+    assert on.count("upper") >= 355, on.count("upper")
     flips = lambda s: sum(1 for a, b in zip(s, s[1:]) if a != b)   # noqa: E731
     assert flips(on) < flips(off)
     assert on.count("upper") / n > off.count("upper") / n
 
 
-def test_off_the_rule_is_todays() -> None:
+def test_off_no_silence_is_set_aside() -> None:
     c = _coord(False)
     c._note_quiet_receivers({"a"})
-    assert c._what_ends_a_hold("K", {"a": -55.0, "b": -90.0}, {"b": -78.0}, {"b": 3.2}, 10.0) == (True, frozenset())
-    assert c._what_ends_a_hold("K", {"a": -55.0}, {}, {}, 10.0) == (False, frozenset())
+    c._note_quiet_receivers(set())
+    assert c._quiet_receivers({"a": -55.0, "b": -90.0}, {"b": -88.0}, False, 10.0) == frozenset()
     assert c._rx_quiet == {} and c._held_for_map == {}
-
-
-def test_a_rise_at_a_faint_receiver_is_no_move_but_one_near_the_loudest_is() -> None:
-    """The case it was built for: the receiver beside a phone held at -61, a receiver a room away rising from -92 to -80
-    (3.2 sigma of its 3.75 dB): 19 dB below the loudest, far more than its 3 sigma, so it is its own swing. Others at -75
-    to -81 make it second loudest: that is no closer to the phone."""
-    c = _coord(True)
-    c._note_quiet_receivers({"near", "far", "mid", "pack"})
-    ema = {"near": -61.0, "pack": -78.0, "mid": -81.0, "far": -92.0}
-    assert c._what_ends_a_hold("K", ema, {"far": -80.0}, {"far": 3.2}, 10.0)[0] is False
-    assert c._what_ends_a_hold("K", ema, {"mid": -62.0}, {"mid": 5.0}, 10.0)[0] is True        # as near as the loudest
-    assert c._what_ends_a_hold("K", ema, {"far": -50.0}, {"far": 10.0}, 10.0)[0] is True       # louder than it
-    assert "quiet_not_moved" in c._stay_did
-    assert c._what_ends_a_hold("K", {}, {}, {}, 10.0) == (False, frozenset())     # a device nothing hears
 
 
 def test_a_receivers_silence_is_its_own_only_as_long_as_its_habit() -> None:
@@ -112,13 +100,33 @@ def test_a_receivers_silence_is_its_own_only_as_long_as_its_habit() -> None:
     assert c._rx_quiet_long["q"] == 5.0
     for i in range(1, 16):                   # quiet again: kept up to 2.5 times its longest, 13 polls
         c._note_quiet_receivers({"x"})
-        assert ("q" in c._what_ends_a_hold("K", ema, {"x": -80.0}, {}, 10.0)[1]) is (i <= 13), i
+        assert ("q" in c._quiet_receivers(ema, {"x": -80.0}, False, 10.0)) is (i <= 13), i
     c2 = _coord(True)                        # one that never went quiet before is judged as today
     c2._note_quiet_receivers({"q", "x"})
     c2._note_quiet_receivers({"x"})
-    assert c2._what_ends_a_hold("K", ema, {"x": -80.0}, {}, 10.0)[1] == frozenset()
-    # ...and a move ends every hold, a quiet receiver's too
-    assert c._what_ends_a_hold("K", ema, {"x": -50.0}, {"x": 7.0}, 10.0) == (True, frozenset())
+    assert c2._quiet_receivers(ema, {"x": -80.0}, False, 10.0) == frozenset()
+    # ...a move ends every hold, a quiet receiver's too; one heard this poll is not quiet; nothing heard, nothing held
+    assert c._quiet_receivers(ema, {"x": -50.0}, True, 10.0) == frozenset()
+    assert c._quiet_receivers(ema, {"q": -56.0, "x": -80.0}, False, 10.0) == frozenset()
+    assert c._quiet_receivers({}, {}, False, 10.0) == frozenset()
+
+
+def test_a_quiet_receivers_reading_neither_ages_nor_decays_but_grows_less_sure() -> None:
+    """In the smoothing itself: q reported once, then heard no device for eight polls (its habit allows them). Off its
+    reading decays past its grace; on it stands at what was heard, its miss count does not grow, its doubt does."""
+    got = {}
+    for on in (False, True):
+        c = _coord(on)
+        c._note_quiet_receivers({"q", "x"})
+        c._rx_quiet_long = {"q": 10.0} if on else {}
+        c._smooth_room("K", "DEV", {"DEV": {"q": -55.0, "x": -80.0}}, {"q": "", "x": ""}, 6, 4, {}, set(), now=0.0)
+        p0 = c._kalman_p["DEV"]["q"]
+        for k in range(1, 9):
+            c._note_quiet_receivers({"x"})
+            c._smooth_room("K", "DEV", {"DEV": {"x": -80.0}}, {"q": "", "x": ""}, 6, 4, {}, set(), now=10.0 * k)
+        got[on] = (c._ema_rssi["DEV"].get("q"), c._silence_miss["DEV"].get("q"), c._kalman_p["DEV"].get("q", 0) > p0)
+    assert got[True] == (-55.0, None, True)
+    assert got[False][0] is None or got[False][0] < -70.0
 
 
 def test_the_map_reading_takes_a_held_reading_only_where_it_has_nothing() -> None:

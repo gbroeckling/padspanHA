@@ -866,7 +866,6 @@ const W_EVENT = {
   "parked_outside:area": "Parked things outside: moved a chosen thing to the outdoor area",
   "parked_outside:no_room": "Parked things outside: moved a chosen thing to no room (no outdoor area)",
   "quiet_receivers:kept": "Quiet receivers: a reading kept because its receiver heard no device, past the grace that would have dropped it",
-  "quiet_receivers:not_moved": "Quiet receivers: a faint receiver's rise no longer taken as the device moving",
   "quiet_receivers:map_held": "Quiet receivers: the signal map's reading took a held reading",
   "floor_choice:better": "Floor choice: the house's own test says it is better",
   "floor_choice:kept": "Floor choice: no better here, so not used",

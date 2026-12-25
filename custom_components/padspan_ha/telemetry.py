@@ -174,10 +174,9 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         moved to the house's Outside area, or to no room in a house with none
         (PARKED_OUTSIDE_EVENTS); never a device, a name or a room
     a receiver that goes quiet keeps its reading, only while it is on: how
-        often a reading was kept because its receiver heard no device, a faint
-        receiver's rise no longer ended the held readings, and the signal map
-        took a held reading (QUIET_RECEIVERS_EVENTS); never a device, a
-        receiver or a room
+        often a reading was kept because its receiver heard no device, and
+        the signal map took a held reading (QUIET_RECEIVERS_EVENTS); never a
+        device, a receiver or a room
     the week's location changes: moves learned, flickers and days learning
         was held back; receivers the check named by two tests or one strong
         one, and those only one test doubted; the location line, the
@@ -2138,13 +2137,11 @@ RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({"radar_distance:placed", "rad
 # env.parked_things, read from the settings when the report is built. Counts only, never a device, a name or a room.
 PARKED_OUTSIDE_WORDS: tuple[str, ...] = ("area", "no_room")
 PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in PARKED_OUTSIDE_WORDS)
-# A receiver that goes quiet keeps its reading (presence_coordinator._what_ends_a_hold, positioning_quiet_receivers,
+# A receiver that goes quiet keeps its reading (presence_coordinator._quiet_receivers, positioning_quiet_receivers,
 # 2026-12-25), only while it is on, of the house's own devices: a poll a receiver's reading was kept because the receiver
-# heard no device at all, past the grace today's rule would have let it go by (kept); a rise past the noise at a receiver
-# fainter than the device's two loudest, which today's rule took as a move that ended every held reading (not_moved); and
-# the signal map's reading taking a reading the smoothing held (map_held). Counts only, never a device, a receiver or a
-# room.
-QUIET_RECEIVERS_WORDS: tuple[str, ...] = ("kept", "not_moved", "map_held")
+# heard no device at all, past the grace today's rule would have let it go by (kept); and the signal map's reading taking
+# a reading the smoothing held (map_held). Counts only, never a device, a receiver or a room.
+QUIET_RECEIVERS_WORDS: tuple[str, ...] = ("kept", "map_held")
 QUIET_RECEIVERS_EVENTS: frozenset[str] = frozenset(f"quiet_receivers:{w}" for w in QUIET_RECEIVERS_WORDS)
 # What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
 # review all these changes in opt in"). Beside health's pos_room_changes and env.location_truth, which say whether it got
@@ -2734,7 +2731,7 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "closed_doors_are_walls": "closed_doors",
     # Parked things outside show as Outside (2026-12-21, off by default): on only.
     "positioning_parked_outside": "parked_outside",
-    # A receiver that goes quiet keeps its reading (presence_coordinator._what_ends_a_hold, 2026-12-25, off by default): on only.
+    # A receiver that goes quiet keeps its reading (presence_coordinator._quiet_receivers, 2026-12-25, off by default): on only.
     "positioning_quiet_receivers": "quiet_receivers",
     # 0.38.167: Calibration's Walk a room tab (on by default since 2026-11-22).
     "calibration_room_walk": "room_walk",

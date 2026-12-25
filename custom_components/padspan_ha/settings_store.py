@@ -234,9 +234,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # 2026-12-16, off by default: devices followed on a map of what each receiver hears where, where enough was measured
     # (signal_locator.py); elsewhere, and off, everything is what it was.
     "positioning_signal_map": False,
-    # 2026-12-25, off by default: a receiver's last reading of a device stands until there is evidence about the device;
-    # one that hears no device at all (in bursts, or down) keeps its readings, a faint receiver's swing is no move, and
-    # the signal map reads what the smoothing holds (presence_coordinator._what_ends_a_hold).
+    # 2026-12-25, off by default: a receiver that hears no device at all (it reports in bursts, or is down) keeps its
+    # readings, as long as its silences usually last, and the signal map reads what the smoothing holds
+    # (presence_coordinator._quiet_receivers).
     "positioning_quiet_receivers": False,
     # 2026-12-21 (House mapping hard cases), three choices of their own, each used only where this house's own test
     # finds it better (house_shape.py). floor_loss: a floor is charged only where the path crosses one, not through a
