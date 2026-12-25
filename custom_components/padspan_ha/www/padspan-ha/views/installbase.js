@@ -836,6 +836,7 @@ const W_SHOW_LINE = {
   trails: "trails", codes: "device codes", furniture: "furniture", devices: "devices in furniture", scan_furniture: "furniture from scans", stairs: "stairs",
   room_names: "room names", room_outlines: "room outlines", room_row: "room chips along the top", floor_outlines: "floor outlines", other_floors: "other floors, faded", edgecut: "Edgecut", puzzle: "Puzzle pieces", room_controls: "audio", robot_vacuum: "robovac card", robot_button: "robovac button", emergency_button: "emergency lighting button", glass_walls: "glass walls", roof: "the roof",
   rain: "rain and snow", theme: "theme colours", forest: "forest trees", energy: "energy", ripple_links: "Ripple's radio links",
+  visitors: "visitors card",
 };
 const W_EVENT = {
   stale_receivers_listed: "Opened the stale-receiver list (Mapping › Line up floors)",
@@ -1006,6 +1007,8 @@ const W_EVENT = {
   "house3d_help:views:wall": "Live Aboard: How it works from Views ▾, on a wall", "house3d_help:views:touch": "Live Aboard: How it works from Views ▾, by touch",
   "house3d_help:views:mouse": "Live Aboard: How it works from Views ▾, with a mouse", "house3d_help:show:wall": "Live Aboard: How it works from the ⋯ list, on a wall",
   "house3d_help:show:touch": "Live Aboard: How it works from the ⋯ list, by touch", "house3d_help:show:mouse": "Live Aboard: How it works from the ⋯ list, with a mouse",
+  "house3d_help:homes:wall": "Live Aboard: How it works from This screen (regrouped Atlas), on a wall", "house3d_help:homes:touch": "Live Aboard: How it works from This screen (regrouped Atlas), by touch",
+  "house3d_help:homes:mouse": "Live Aboard: How it works from This screen (regrouped Atlas), with a mouse",
   "house3d_wall_draw:high": "Wall: every pixel, always",
   "house3d_wall_draw:high_still": "Wall: every pixel, less while moving",
   "house3d_wall_draw:high_capped": "Wall: about 1440p, always",

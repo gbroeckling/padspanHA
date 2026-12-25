@@ -100,7 +100,8 @@ GROUPS: dict[str, tuple[str, ...]] = {
                "views/ripple_links.js",
                # Tell a person (2026-12-06): its sheet, opened from a person's card on the map.
                "views/tell.js"),
-    "atlasmap": ("views/lights_map.js",),
+    # The Atlas regrouped (2026-12-25): the five homes beside the map they arrange.
+    "atlasmap": ("views/lights_map.js", "views/atlas_homes.js"),
     "atlasmap2": ("views/lights_map.js#atlasmap2",),
     # Where your house is (2026-12-22): the card a hold on Live Aboard's compass opens.
     "aboard": ("views/live_aboard.js", "views/live_aboard_where.js"),

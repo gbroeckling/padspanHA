@@ -72,7 +72,6 @@
 "After sunset": "Nach Sonnenuntergang",
 "Same as Settings ({look})": "Wie in den Einstellungen ({look})",
 "Settings → Atlas → Live Aboard's Look, and the Atlas's Showcase theme": "Einstellungen → Atlas → Look von Live Aboard, und das Showcase-Design des Atlas",
-"Forget \"{name}\"": "„{name}“ vergessen",
 "How Live Aboard works": "So funktioniert Live Aboard",
 "Got it": "Verstanden",
 "The full guide: everything Live Aboard does, and building in Edit": "Die ganze Anleitung: alles, was Live Aboard kann, und das Bauen in „Bearbeiten“",
@@ -245,5 +244,10 @@
 "Tap its floor: all its lights on or off. Hold for its list; hold, then drag up or down, to dim them. Tap its name for its panel.": "Tippe auf seinen Boden: alle Lichter an oder aus. Halten zeigt seine Liste; halten und dann nach oben oder unten ziehen dimmt sie. Tippe auf seinen Namen für seine Übersicht.",
 "Tap its name, or its floor away from the buttons, for its lights.": "Tippe auf seinen Namen oder auf seinen Boden abseits der Tasten für seine Lichter.",
 "▲ and ▼ change the floor; All is in View ▾. Tap the floor's name for everything on it; over the whole house, tap a floor's tag to see it alone.": "▲ und ▼ wechseln die Etage; Alle steht unter Ansicht ▾. Tippe auf den Namen der Etage für alles darauf; über dem ganzen Haus tippe auf das Schild einer Etage, um sie allein zu sehen.",
-"In the bar, or in View ▾: drag the stick, or W A S D or the arrows, to walk; drag to look. ✕ Stop walking ends it.": "In der Leiste oder unter Ansicht ▾: Zieh den Stick oder nimm W A S D oder die Pfeiltasten, um zu gehen; Ziehen schaut umher. ✕ Gehen beenden hört auf."
+"In the bar, or in View ▾: drag the stick, or W A S D or the arrows, to walk; drag to look. ✕ Stop walking ends it.": "In der Leiste oder unter Ansicht ▾: Zieh den Stick oder nimm W A S D oder die Pfeiltasten, um zu gehen; Ziehen schaut umher. ✕ Gehen beenden hört auf.",
+"Home view": "Startansicht",
+"Set as home": "Als Start setzen",
+"◎ Find active": "◎ Aktive finden",
+"Saved views": "Gespeicherte Ansichten",
+"Rooms": "Räume"
 }

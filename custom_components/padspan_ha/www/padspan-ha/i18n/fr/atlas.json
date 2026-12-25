@@ -173,5 +173,10 @@
 "And {n} more.": "Et {n} de plus.",
 "Ripple's links couldn't be read just now.": "Les liaisons de Ripple n’ont pas pu être lues pour l’instant.",
 "Ripple's radio links": "Liaisons radio de Ripple",
-"On the map, a line between the two switches of each Ripple link, bright while it senses motion. Only a drawing: nothing about who is where changes.": "Sur la carte, une ligne entre les deux interrupteurs de chaque liaison Ripple, vive tant qu’elle détecte un mouvement. Ce n’est qu’un dessin : rien ne change sur qui est où."
+"On the map, a line between the two switches of each Ripple link, bright while it senses motion. Only a drawing: nothing about who is where changes.": "Sur la carte, une ligne entre les deux interrupteurs de chaque liaison Ripple, vive tant qu’elle détecte un mouvement. Ce n’est qu’un dessin : rien ne change sur qui est où.",
+"Classic": "Classique",
+"Icon rail": "Barre d'icônes",
+"Regrouped (try it)": "Regroupée (essayer)",
+"Atlas layout": "Disposition de l'Atlas",
+"For every screen of the house. Icon rail: the rail of icons down the map's left side. Regrouped: Layers, Scenes, Announce and This screen down the left, the floors and zoom on the map's right edge. One screen can try a layout alone with ?layout=homes (or rail, classic) in its address. Saves as soon as you pick.": "Pour chaque écran de la maison. Barre d'icônes : la barre d'icônes à gauche de la carte. Regroupée : Calques, Scènes, Annonce et Cet écran à gauche, les étages et le zoom sur le bord droit de la carte. Un écran peut essayer une disposition seul avec ?layout=homes (ou rail, classic) dans son adresse. Enregistré dès que vous choisissez."
 }

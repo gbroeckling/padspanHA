@@ -539,5 +539,7 @@
 "Keep editing": "Weiter bearbeiten",
 "Stay here": "Hier bleiben",
 "Your changes to this figure are not saved yet.": "Deine Änderungen an dieser Figur sind noch nicht gespeichert.",
-"The safety backup couldn't be made, so no calibration point was removed.": "Die Sicherheitskopie ließ sich nicht anlegen, daher wurde kein Kalibrierpunkt entfernt."
+"The safety backup couldn't be made, so no calibration point was removed.": "Die Sicherheitskopie ließ sich nicht anlegen, daher wurde kein Kalibrierpunkt entfernt.",
+"Visitors": "Besucher",
+"Who is visiting now, and the room each is in, at the map's lower left": "Wer gerade zu Besuch ist und in welchem Raum, unten links auf der Karte"
 }

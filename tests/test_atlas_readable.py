@@ -169,7 +169,7 @@ def test_neighbours_and_ticks_keep_apart_on_touch():
     """B3: the robovac's corner clears ⛶ at ⛶'s own height (they touched at 0 px once ⛶ grew to 44); the index's row
     buttons 8 px apart. B4: a tick's label is its target."""
     js = _src("views/lights_map.js")
-    assert "return Math.max(full ? (Number(full.offsetHeight) || 32) + 12 : 0, row);" in js
+    assert "return Math.max(full ? (Number(full.offsetHeight) || 32) + 12 : 0, row, rows);" in js
     assert 'return el("label", { class: "lv-vac-check" }, [c]);' in js
     css = _src("styles.css")
     assert ":host([data-touch]) label:has(> input[type=checkbox]){" in css and ":host([data-touch]) .lv-table td.lv-map > :is(button,.lv-act){margin:4px}" in css

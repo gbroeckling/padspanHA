@@ -71,9 +71,11 @@ def test_one_list_the_shared_component_on_display_cards_only() -> None:
     its own on the window or the document."""
     raw = (_VIEWS / "lights_map.js").read_text(encoding="utf-8")
     assert raw.count("createShowMenu(") == 1 and "M.createShowMenu({ root: mapCard, button: more," in raw
-    assert "...M.flatMenu({ prefs: _laPrefs, slot: flatSlot," in raw
-    rail = raw[raw.index("  if (DISPLAY) {\n    // The slim rail"):raw.index("    mapCard.appendChild(rail);")]
-    assert "const flatSlot = host.screen && host.screen.slot;" in rail and "rail.appendChild(more);" in rail
+    # The flat list's options are one function the rail's ⋯ and the regrouped Atlas's panels both call (flatOpts).
+    assert "...M.flatMenu(flatOpts(M))" in raw and "return { prefs: _laPrefs, slot: flatSlot," in raw
+    assert "const flatSlot = host.screen && host.screen.slot;" in raw
+    rail = raw[raw.index("  if (DISPLAY && !HOMES) {\n    // The slim rail"):raw.index("    mapCard.appendChild(rail);")]
+    assert "rail.appendChild(more);" in rail
     assert rail.index("rail.appendChild(more);") < rail.index("rail.appendChild(railToggle);")   # before ‹ in the rail, drawn after it (order)
     assert "order:99" in rail
     assert "window.addEventListener" not in rail and "document.addEventListener" not in rail
@@ -94,8 +96,9 @@ def test_the_flat_lines_are_exactly_what_the_flat_map_reads() -> None:
     # The robot vacuum's card (2026-11-27): the map draws it at its lower right, flat and in 3D (robotOn); and its round
     # button (2026-11-30, robotButtonOn), on its own line. Ripple's radio links (2026-12-22, #108): drawn by the map alone
     # (rippleOn), in its underlay.
+    # The visitors' card (2026-12-25): a line of the regrouped Atlas's only (views/atlas_homes.js), read by the map (visitorsMount).
     assert read | sheet == flat == {"scenes", "light_taps", "other_floors", "scan_furniture", "edgecut", "puzzle", "room_controls", "energy",
-                                    "robot_vacuum", "robot_button", "ripple_links", *sheet}, (read, flat)
+                                    "robot_vacuum", "robot_button", "ripple_links", "visitors", *sheet}, (read, flat)
     lp = _code(_VIEWS.parent / "lights_panel.js")
     assert 'return { audio: this._roomControlsOn(), shades: on("room_shades", this.state._shadesOn),' in lp
     assert 'climate: this._addon("climate") && on("room_climate", this.state._thermostatsOn) };' in lp

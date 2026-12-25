@@ -240,6 +240,8 @@ folding heading on that tab.
 | Wall screens: Calmer 3D at night | off | on or off | While the wall is dimmed, rain, fans and other moving things in the 3D house move about 10 times a second. | `wall_night_low_fps` |
 | Overview — the Atlas as your main map: Show the Atlas as Overview | off | on or off | Pro: the Overview shows the Atlas; the classic Overview is under Live Tracker. | `overview_atlas` |
 | 📣 Open screens: List open screens, and let Home Assistant reload them and show announcements | off | on or off | Off by default. Open PadSpan pages are listed; padspan_ha.reload_screens and padspan_ha.announce reach them. | `screens_remote_enabled` |
+| Atlas layout | on | on or off | One of the two keys of the one choice Atlas layout (Classic, Icon rail or Regrouped; Mapping → Atlas builder offers the same, Pro): off is Classic, on is Icon rail or Regrouped. Wall screens use the rail layout. | `atlas_layout_v2` |
+| Atlas layout | off | on or off | The other key of Atlas layout: on, with the key above on, is Regrouped (Layers, Scenes, Announce, This screen, and the map's edge); off, Classic or Icon rail. Off for every house until chosen. | `atlas_layout_homes` |
 
 ### Settings → UI Structure
 
@@ -295,7 +297,6 @@ Settings PadSpan keeps for a control on another screen. Each is saved when you u
 | Manage → Beacon Characteristics | Beacon Signal Profiles: Beacon profiles | on | on or off | Shows or hides the beacon profiles report. | `beacon_profiling_enabled` |
 | Manage → Beacon Characteristics | Beacon Signal Profiles | empty | a list | Beacons left out of calibration tuning. | `beacon_tune_disabled` |
 | Manage → Beacon Characteristics | Beacon Signal Profiles | empty | a mapping | Beacons moved to another model group. | `beacon_group_overrides` |
-| Mapping → Atlas builder | Classic layout | on | on or off | On: the Atlas's new layout (wall screens need it). Off: the classic layout. | `atlas_layout_v2` |
 | Mapping → Atlas builder | Showcase | off | on or off | Bright Pro, Pro or the Looks pack add-on: the Atlas's presentation look. | `lights_showcase` |
 | Mapping → Atlas builder | Showcase: Theme | `classic` | `classic`, `cinematic_glass`, `neo_hud`, `ambient_premium`, `dataviz_precision`, `organic_bioluminescent`, `material_you`, `neon_precision`, `luxury_realestate`, `wabi_sabi`, `hygge`, `aurora`, `automotive_hud`, `art_deco`, `swiss_style`, `bauhaus`, `holographic`, `retro_futurism`, `obsidian_noir`, `west_coast_forest` | Showcase's theme. | `lights_showcase_theme` |
 | Mapping → Atlas builder | Showcase: Fit room | off | on or off | Never draws a light bigger than its room. Bright Pro, Pro or the Advanced smart lighting add-on. | `lights_fit_rooms` |

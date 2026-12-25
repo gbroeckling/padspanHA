@@ -95,8 +95,9 @@ def _badly_stamped(name: str, src: str) -> list[str]:
 _HANDED_DOWN = {"views/live_aboard_furnish.js": ["`./${file}${stamp}`"]}
 # The 3D code asked again after its download failed (graphics review item 4, G4: lights_map.js _laLoad): a browser keeps
 # a failed module per address, so the retry is asked under `?b=<stamp>&retry=n` on purpose (_laQ), as panel.js does for
-# the sample house. Only on that failure path, and the Plans list asks for it at the same address.
-_RETRIED = {"views/lights_map.js": ["`./live_aboard.js${_laQ()}`", "`./live_aboard.js${_laQ()}`"]}
+# the sample house. Only on that failure path, and the Plans list asks for it at the same address. The regrouped Atlas's
+# own file the same way (homesModule, review D-1: a wall whose arrangement did not arrive gets it back by itself).
+_RETRIED = {"views/lights_map.js": ["`./atlas_homes.js${_retryQ(_homesTry)}`", "`./live_aboard.js${_laQ()}`", "`./live_aboard.js${_laQ()}`"]}
 # The page's stamp from a 3D file's own query (see the header).
 _NO_RETRY = '.replace(/[?&]retry=\\d+/, "")'
 
