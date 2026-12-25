@@ -5278,8 +5278,7 @@ function createSlot(slotKey){
    *  the rail or its "› Controls" where they lie over it (at rest the rail is beside the view, and a phone's rows are
    *  under it: none of those), as {left, top, right, bottom} px of the view. The house's frame keeps clear of exactly
    *  these boxes, not of the strips they stand in (frameFor; the owner's rule: a screen-filling view fills edge to
-   *  edge). While a wall is idle its foot row has faded with the bar (lights_panel.js, data-wall-active): the house may
-   *  use its room then (homesWatch frames it again as the row comes and goes). */
+   *  edge). A box counts whether its control shows or has faded (a wall's idle): the frame never moves with a fade. */
   function homesBoxes(){
     if (!homesOn || !root || !canvas || typeof root.getBoundingClientRect !== "function") return [];
     const rn = root.getRootNode ? root.getRootNode() : null, scope = rn && rn.querySelector ? rn : document;
@@ -5288,46 +5287,37 @@ function createSlot(slotKey){
     const r0 = root.getBoundingClientRect(), rot = onWallPage(root) ? rn.host.getAttribute("data-wall-rotate") : null;
     const out = [];
     for (const n of scope.querySelectorAll(".lv-homes-edge, .lv-homes-foot, .lv-homes-rail:not(.hidden), .lv-homes-rail.hidden > .lv-homes-show")) {
-      if (homesIdle === true && n.classList.contains("lv-homes-foot")) continue;
       const r = n.getBoundingClientRect ? n.getBoundingClientRect() : null;
       if (!r || !(r.width > 0) || !(r.height > 0)) continue;
       // A wall turned by its link: these are the turned boxes, the page's top along a side of the screen (as uiPad).
       const b = rot === "90" ? { left: r.top - r0.top, right: r.bottom - r0.top, top: r0.right - r.right, bottom: r0.right - r.left }
         : rot === "270" ? { left: r0.bottom - r.bottom, right: r0.bottom - r.top, top: r.left - r0.left, bottom: r.right - r0.left }
         : { left: r.left - r0.left, right: r.right - r0.left, top: r.top - r0.top, bottom: r.bottom - r0.top };
+      b.name = n.classList.contains("lv-homes-show") ? "show" : n.classList.contains("lv-homes-rail") ? "rail" : n.classList.contains("lv-homes-foot") ? "foot" : "edge";
       if (b.right > 0 && b.left < W && b.bottom > 0 && b.top < H) out.push(b);
     }
     return out;
   }
   const HOMES_CLEAR = 8;                                     // px the house keeps clear of a regrouped control's box
-  let homesIdle = null, homesMo = null;                      // a wall's idle as the house was last framed for (homesWatch)
-  /** A wall's idle fade takes the regrouped Atlas's foot row away with the bar, and a touch brings both back (the same
-   *  attribute, data-wall-active, wall_mode.js's one timer): framed whole as it was, the house is framed again for the
-   *  room the row leaves or takes. A camera moved by hand, a room, a person are left as they are. */
-  function homesWatch(){
-    if (homesMo || !homesOn || !root || !onWallPage(root) || typeof MutationObserver === "undefined") return;
-    const h = hostEl();
-    if (!h) return;
-    homesIdle = !h.hasAttribute("data-wall-active");
-    const mo = new MutationObserver(guard(() => {
-      const idle = !h.hasAttribute("data-wall-active");
-      if (idle === homesIdle) return;
-      const ready = !!(camera && canvas && house) && !failed && !walking() && !cam.needsFit && !edgecutOn();
-      const at = cam.fly ? cam.fly.to : cam, pts = ready ? visiblePoints() : null;
-      const was = pts ? frameFor(at.theta, at.phi, pts) : null;     // as it was framed, the row as it was
-      homesIdle = idle;
-      wallPivot = null;
-      if (!was) return;
-      const now = frameFor(at.theta, at.phi, pts), tol = 1e-3 * Math.max(1, was.radius);
-      const same = (a, b) => Math.abs(a.radius - b.radius) <= tol && a.target.distanceTo(b.target) <= tol;
-      if (!same(at, was) || same(now, was)) return;
-      const moved = cam.moved;
-      flyTo(now, false);
-      cam.moved = moved;                                     // still the house's own frame, not a hand's
-    }));
-    mo.observe(h, { attributes: true, attributeFilter: ["data-wall-active"] });
-    homesMo = mo;
-    observers.push(() => { mo.disconnect(); homesMo = null; homesIdle = null; });
+  const steadyMemo = new Map();                             // frameFor's steady choice of boxes, by the geometry it was made for
+  let steadySeen = null;                                     // the last choice made: [{box, under}] (_state, for the harness)
+  /** What a tap reaches under box `b` (px of the view) with the camera framing `f` (fillBand's, about `c` along right
+   *  and up, from `dir`): Live Aboard's own picking (a light, a device, a sensor, a chip, a name, a room's floor, indoors
+   *  or out) on an 8 px grid over the box, as words ("?" where it can't tell: kept clear). The caller puts the camera back. */
+  function tappableUnder(c, right, up, dir, f, b){
+    const r0 = root && root.getBoundingClientRect ? root.getBoundingClientRect() : null;
+    if (!r0 || !house || failed || (onWallPage(root) && hostEl().getAttribute("data-wall-rotate"))) return ["?"];
+    const target = c.clone().addScaledVector(right, f.x).addScaledVector(up, f.y);
+    camera.position.copy(target).addScaledVector(dir, f.r);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+    const seen = new Set();
+    for (let x = b.left; x <= b.right; x += 8) for (let y = b.top; y <= b.bottom; y += 8) {
+      const cx = r0.left + Math.min(x, b.right), cy = r0.top + Math.min(y, b.bottom), room = roomAtScreen(cx, cy), hit = pickAt(cx, cy);
+      if (room) seen.add(`room:${room.r.name}`);
+      if (hit) seen.add(String(hit.hit.key));
+    }
+    return [...seen];
   }
   /** A frame's middle moved so what it frames sits in the middle of what `side` leaves clear: right of it (something
    *  at the side) or under it (a sheet at the bottom), by half of what is covered, at the frame's distance. */
@@ -5370,12 +5360,31 @@ function createSlot(slotKey){
     if (band) {
       // Sides as above, off a wall; clear of the regrouped Atlas's controls by their boxes (HOMES_CLEAR px round each),
       // the walls' runs handed too (pts.outline) so no wall passes across a box between two corners.
-      const sideK = onWallPage(root) ? 1 - WALL_CLEAR : 1 / 1.08, M = HOMES_CLEAR;
-      const notches = W ? boxes.map(b => ({ u0: 2 * (b.left - M) / W - 1, u1: 2 * (b.right + M) / W - 1, v0: 1 - 2 * (b.bottom + M) / pad.H, v1: 1 - 2 * (b.top - M) / pad.H })) : [];
-      const fp = notches.length && typeof pts.outline === "function" ? pts.outline() : pts;
-      const f = HOUSE.fillBand(fp.map((q) => { const o = q.clone().sub(c); return [o.dot(right), o.dot(up), o.dot(dir)]; }), th, tv,
-                               1 - 2 * pad.top / pad.H - WALL_CLEAR, -1 + 2 * pad.bottom / pad.H + WALL_CLEAR,
-                               sideK, sideK, notches);
+      const sideK = onWallPage(root) ? 1 - WALL_CLEAR : 1 / 1.08, M = HOMES_CLEAR, top = 1 - 2 * pad.top / pad.H - WALL_CLEAR, bottom = -1 + 2 * pad.bottom / pad.H + WALL_CLEAR;
+      const notch = (b) => ({ u0: 2 * (b.left - M) / W - 1, u1: 2 * (b.right + M) / W - 1, v0: 1 - 2 * (b.bottom + M) / pad.H, v1: 1 - 2 * (b.top - M) / pad.H });
+      const fp = (boxes.length && W && typeof pts.outline === "function" ? pts.outline() : pts).map((q) => { const o = q.clone().sub(c); return [o.dot(right), o.dot(up), o.dot(dir)]; });
+      const fit = (bs) => HOUSE.fillBand(fp, th, tv, top, bottom, sideK, sideK, W ? bs.map(notch) : []);
+      // ONE steady frame: clear of every control's box, unless the box covers nothing a tap reaches at the frame that
+      // doesn't keep clear of it (steadyBoxes). Decided by the geometry (the view's size, the house drawn, the angle, the
+      // boxes' places), kept for it, never by a control fading or coming back: a first touch on a wall only wakes it.
+      let keep = boxes;
+      if (boxes.length && W) {
+        const key = [W, pad.H, shellSig, topElev, theta.toFixed(4), phi.toFixed(4), pts.length, boxes.map(b => [b.left, b.top, b.right, b.bottom].map(Math.round).join(",")).join(";")].join("|");
+        let ids = steadyMemo.get(key);
+        if (!ids) {
+          const seen = [];
+          ids = HOUSE.steadyBoxes(boxes.map((_, i) => i), (is) => fit(is.map(i => boxes[i])), (g, i) => {
+            const under = tappableUnder(c, right, up, dir, g, boxes[i]);
+            seen.push({ box: boxes[i].name, under });
+            return under.length > 0;
+          });
+          steadySeen = seen;
+          if (steadyMemo.size > 32) steadyMemo.clear();
+          steadyMemo.set(key, ids);
+        }
+        keep = ids.map(i => boxes[i]);
+      }
+      const f = fit(keep);
       if (Number.isFinite(f.x + f.y + f.r)) {
         c.addScaledVector(right, f.x).addScaledVector(up, f.y);
         need = Math.max(2, f.r);
@@ -7994,7 +8003,6 @@ function createSlot(slotKey){
         mapOnly = p.mapOnly === true;
         homesOn = p.homes === true;
         if (root) root.classList.toggle("la3d-homes", homesOn);
-        homesWatch();
         // Its basics no longer experimental where the host says so (editions.js house3dTier).
         experimental = p.experimental !== false;
         if (panelCss) panelCss.textContent = mapOnly ? CSS_PANEL : "";
@@ -8068,7 +8076,7 @@ function createSlot(slotKey){
     // A window on it, for the harness and for poking at it from the console.
     _state(){
       return { failed, error: firstError ? firstError.from : null, lost: !!lost, profile: quality.profile, measuring: quality.measuring, measured: { ...quality.measured }, wallMoves, wallCapped, frames, wallMode, topElev,
-               cam: { theta: cam.theta, phi: cam.phi, radius: cam.radius, target: cam.target.toArray(), moved: cam.moved },
+               cam: { theta: cam.theta, phi: cam.phi, radius: cam.radius, target: cam.target.toArray(), moved: cam.moved }, steady: steadySeen,
                sun: sunNow ? { ...sunNow, intensity: sun.intensity, sky: hemi.intensity, dir: sunDir.toArray() } : null, bearing, rose: roseDeg,
                north: { stored: storedBearing, preview: northPreview, hold: northHold ? northHold.b : null,
                         pill: !!(pill && pill.classList.contains("on")), spinning: !!spin, where: whereCard ? whereCard.state() : null },

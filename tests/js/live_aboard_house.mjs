@@ -355,6 +355,36 @@ tryCase("fillBand: boxes over the screen (the regrouped Atlas's controls): nothi
   const same = H.fillBand(pts2, tanH, tanV, top, bottom, side, side, []), was = H.fillBand(pts2, tanH, tanV, top, bottom, side);
   check("fillBand: no boxes, the same fit", same.r === was.r && same.x === was.x && same.y === was.y, { same, was });
 });
+tryCase("fillBand: one steady frame, clear of a control only where it would cover something a tap reaches", () => {
+  // The coordinator's rule (2026-12-25): the foot row at the lower left. A house whose centred frame leaves that corner
+  // empty keeps the centred frame (the row lies over nothing); the same house with a light in that corner gets the
+  // frame that clears the row. steadyBoxes decides from the geometry alone (live_aboard.js frameFor, coversTappable).
+  const tanV = Math.tan(20 * Math.PI / 180), tanH = tanV * 2, top = 0.72, bottom = -0.95, side = 0.95, eps = 1e-6;
+  const foot = { u0: -1, u1: -0.42, v0: -1, v1: -0.74 };
+  const outline = (ring) => { const out = [];
+    ring.forEach((a, i) => { const b = ring[(i + 1) % ring.length], k = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5);
+      for (let j = 0; j < k; j++) out.push([a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k, 0]); });
+    return out; };
+  const decide = (house, taps) => {
+    const fit = (ids) => H.fillBand(house, tanH, tanV, top, bottom, side, side, ids.map(() => foot));
+    const under = (f, p) => { const u = (p[0] - f.x) / ((f.r - p[2]) * tanH), v = (p[1] - f.y) / ((f.r - p[2]) * tanV);
+      return u > foot.u0 + eps && u < foot.u1 - eps && v > foot.v0 + eps && v < foot.v1 - eps; };
+    const keep = H.steadyBoxes(["foot"], fit, (f) => [...house, ...taps].some(p => under(f, p)));
+    return { keep, f: fit(keep), centred: fit([]), under };
+  };
+  // A diamond, as the Atlas's angle draws a house: its lower-left corner empty.
+  const plain = decide(outline([[-8, 0], [0, -3], [8, 0], [0, 3]]), []);
+  check("fillBand: steady: an empty corner keeps the centred frame", plain.keep.length === 0 && plain.f.r === plain.centred.r && plain.f.x === plain.centred.x, plain);
+  // The same with a room filling that corner and a light in it.
+  const light = [-7.6, -2.85, 0], house2 = outline([[-8, 0], [-8, -3], [0, -3], [8, 0], [0, 3]]);
+  const lit = decide(house2, [light]);
+  check("fillBand: steady: a light under the row at the centred frame: the clearing frame, the light clear of the row",
+    lit.under(lit.centred, light) && lit.keep.join() === "foot" && !lit.under(lit.f, light) && lit.f.r > lit.centred.r - 1e-9,
+    { centredUnder: lit.under(lit.centred, light), keep: lit.keep, f: lit.f, centred: lit.centred });
+  // The same answer every time for the same geometry (it never depends on a control fading).
+  const again = decide(house2, [light]);
+  check("fillBand: steady: the same geometry, the same frame", again.f.r === lit.f.r && again.f.x === lit.f.x && again.f.y === lit.f.y, { again, lit });
+});
 tryCase("quality: the profiles are the plan's table", () => {
   const { low, high } = H.QUALITY_PROFILES;
   check("quality: the profiles are the plan's table", low.lamps === 4 && high.lamps === 8 && !low.shadows && high.shadows

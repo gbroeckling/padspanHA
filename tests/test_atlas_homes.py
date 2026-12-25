@@ -443,22 +443,28 @@ def test_the_3d_house_keeps_clear_of_the_controls_boxes_not_of_strips():
     whole foot of the view and never faded, and the column as a whole strip plus the wall's own clear. Now Live Aboard's
     frame keeps clear of exactly the boxes the arrangement's controls cover (homesBoxes: the edge column, the foot row,
     the rail or its "› Controls" where they lie over the view), with HOMES_CLEAR px round each, by the band fit
-    (live_aboard_house.js fillBand's boxes; tests/js/live_aboard_house.mjs holds what it does); and on a wall the foot
-    row fades with the bar by the wall's one attribute (lights_panel.js), the house framed again as it comes and goes."""
+    (live_aboard_house.js fillBand's boxes; tests/js/live_aboard_house.mjs holds what it does). The coordinator's rule
+    after: ONE steady frame, clear of every box unless it covers nothing a tap reaches at the frame that doesn't keep
+    clear of it (steadyBoxes, Live Aboard's own picking), decided by the geometry and kept for it; a box counts whether
+    its control shows or has faded, and nothing frames the house again on a fade or a wake (the first touch on a wall
+    only wakes it). On a wall the foot row fades with the bar (lights_panel.js's one rule). tests/test_atlas_homes_wall.py
+    holds it in a real browser."""
     la = _src("views/live_aboard.js")
     pad = _between(la, "  function uiPad(){", "  const WALL_CLEAR = ")
     assert "lv-homes" not in pad.replace("(The regrouped Atlas's rail, edge column and foot row are not strips", "")
     assert "homesSide" not in la and "beside(g, hs)" not in la
+    assert "homesWatch" not in la and "homesIdle" not in la, "nothing frames the house again on a fade or a wake"
     frame = _between(la, "  function frameFor(theta, phi, pts, side = null){", "  function isoAngle(){")
-    assert "const boxes = band ? homesBoxes() : []" in frame and "sideK, sideK, notches);" in frame and "pts.outline()" in frame
+    assert "const boxes = band ? homesBoxes() : []" in frame and "pts.outline()" in frame
+    assert "HOUSE.steadyBoxes(" in frame and "steadyMemo.get(key)" in frame and "const f = fit(keep);" in frame
+    key = frame[frame.index("const key = ["):frame.index('].join("|");')]
+    assert "shellSig" in key and "pad.H" in key and "theta" in key and "wall-active" not in key
     assert "onWallPage(root) || homesBoxes().length > 0" in la
     boxes = _between(la, "  function homesBoxes(){", "  const HOMES_CLEAR = ")
     assert '".lv-homes-edge, .lv-homes-foot, .lv-homes-rail:not(.hidden), .lv-homes-rail.hidden > .lv-homes-show"' in boxes
-    assert 'homesIdle === true && n.classList.contains("lv-homes-foot")' in boxes
-    watch = _between(la, "  function homesWatch(){", "  /** A frame's middle moved")
-    assert 'attributeFilter: ["data-wall-active"]' in watch and "flyTo(now, false);" in watch and "cam.moved = moved;" in watch
-    assert "homesOn = p.homes === true;\n        if (root) root.classList.toggle(\"la3d-homes\", homesOn);\n        homesWatch();" in la
+    assert "wall-active" not in boxes and "opacity" not in boxes, "a faded control's box still counts"
+    under = _between(la, "  function tappableUnder(", "  /** A frame's middle moved")
+    assert "roomAtScreen(cx, cy)" in under and "pickAt(cx, cy)" in under, "Live Aboard's own picking says what a tap reaches"
     lp = _src("lights_panel.js")
     assert ".psc-atlas .psc-scroll, .lv-alone-anchor > button, .lv-homes-foot\"," in lp
     assert ":host([data-wall]:not([data-wall-active])) .lv-homes-foot{opacity:0;pointer-events:none}" in lp
-    assert "setTimeout" not in watch, "no second timer: the wall's own idle"

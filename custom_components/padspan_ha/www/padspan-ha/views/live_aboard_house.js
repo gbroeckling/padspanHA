@@ -1335,6 +1335,22 @@ export function fillBand(pts, tanH, tanV, top, bottom, side, right = side, boxes
   return { x: (s.x0 + s.x1) / 2, y: (s.y0 + s.y1) / 2, r: hi };
 }
 
+/**
+ * Which controls' boxes a steady frame keeps clear of (the regrouped Atlas, live_aboard.js frameFor): every one, unless
+ * it covers nothing a tap reaches at the frame that does not keep clear of it (then it may lie over that empty corner,
+ * as the rail layout's bar lies over the view's foot). One by one, in order: ids, the boxes' names; fit(ids) the frame
+ * keeping clear of those; covers(frame, id) whether anything tappable lies under that box at that frame. Decided from
+ * the geometry alone, so the frame never changes when a control fades or comes back.
+ */
+export function steadyBoxes(ids, fit, covers){
+  let keep = ids.slice();
+  for (const id of ids) {
+    const rest = keep.filter(x => x !== id);
+    if (!covers(fit(rest), id)) keep = rest;
+  }
+  return keep;
+}
+
 // ── Lights: what each one is ─────────────────────────────────────────────────
 // The Atlas's shapes (its override, else what the name says) name a family;
 // Live Aboard draws a light as the real thing (docs: section 4 of the
