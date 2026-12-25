@@ -307,6 +307,29 @@ def test_every_bar_button_and_views_row_of_live_aboard_has_a_home():
             assert provider[home], (key, home)
 
 
+def _between(src: str, start: str, end: str) -> str:
+    i = src.index(start)
+    return src[i:src.index(end, i)]
+
+
+def test_no_second_copy_of_what_the_old_layouts_already_do():
+    """The review's E-1 (the owner's rule: no duplicate code, extend what exists): the device-type chips, the floor list
+    and the way a ⋯ line is drawn (already drifted once: no title, a wall's brief, the perm tick, D-6) are one function
+    each, called by the old layouts and the regrouped arrangement alike."""
+    lm = _src("views/lights_map.js")
+    bar = _between(lm, "  const layerBar = () => {", "  let layer = null;")
+    homes = _between(lm, "  if (HOMES && _HOMES) {", "  cornersMount();")
+    assert "classChips()" in bar and "floorList()" in bar
+    assert "kinds: classChips()" in homes and "floorList()" in homes
+    assert "lightClasses()" not in homes and "floorAggregate(" not in homes and "floorNameAtLevel(" not in homes
+    show = _src("views/live_aboard_show.js")
+    menu = _between(show, "export function createShowMenu(v){", "\n}\n")
+    assert "showRow(doc, r, {" in menu and 'd("button", "la3d-stick")' not in menu
+    hm = _src("views/atlas_homes.js")
+    assert "L.row(doc, r, {" in hm and '"lv-homes-tick"' in hm and 'd("button", "lv-homes-tick")' not in hm
+    assert "row: _showList ? _showList.showRow : null" in homes
+
+
 def test_each_home_word_has_one_translation_wherever_the_atlas_loads_it():
     """i18n.js merges the lights panel's groups as they come: a word in two groups with two translations reads as either.
     The rail's and the edge's words have one translation each."""

@@ -6638,6 +6638,30 @@ export function buildLightsMapCard(hostIn){
     all.some(l => l.isAir && l.device_class === "carbon_dioxide") && "co2",
   ].filter(Boolean) : []);
   const heatKinds = heatKindsOf(host, allLights);
+  // The device classes this house has, as chips (☰'s and the classic layer row's, the regrouped arrangement's Show only
+  // one kind): each with its count and title; the lit one pressed again is All. [] where the host has no filter.
+  const classChips = () => {
+    if (!host.onClassFilter) return [];
+    const present = new Set(allLights.map(l => lightClassOf(l)));
+    const cur = host.classFilter || "all";
+    return lightClasses().filter(([cls]) => cls === "all" || present.has(cls)).map(([cls, label]) => ({
+      cls, label, on: cur === cls,
+      n: cls === "all" ? allLights.length : allLights.filter(l => lightClassOf(l) === cls).length,
+      title: cls === "all" ? t("Every device class") : t("Show {what} — the rest dim and stop taking taps", { what: LIGHT_CLASS_LOWER[cls]() }),
+      pick: () => host.onClassFilter(cls === cur && cls !== "all" ? "all" : cls),
+    }));
+  };
+  // Each floor, bottom first (the floor chips', the regrouped arrangement's floor picker): its place among the focus
+  // positions (idx), its name (the one the slider names: floorIdAtLevel; matching x.level gave "L1 · 0 on" on a real
+  // install, review round 13) and what is on and moving there.
+  const floorList = () => sortedLevels.map((z) => {
+    const fid = floorIdAtLevel(_frame, host.model, floors, z);
+    const f = fid ? floors.find(x => String(x.id) === fid) : null;
+    const agg = fid ? floorAggregate(allLights, host.model, floorIdsOnSlab(_frame, host.model, floors, z))
+      : { lightsOn: 0, fansOn: 0, motionActive: 0 };
+    return { z, idx: isoPos.findIndex(p => p === z), name: floorNameAtLevel(_frame, host.model, floors, z) || (f ? (f.name || `L${z}`) : `L${z}`),
+             on: agg.lightsOn + agg.fansOn, motion: agg.motionActive };
+  });
   // Built as one part (a kept card builds it again when what it shows
   // changed: the key is everything its el() calls made).
   const layerBar = () => {
@@ -6654,22 +6678,12 @@ export function buildLightsMapCard(hostIn){
       }, [cur ? "♨ " + LBL[cur] : t("♨ Heatmap")]));
       if (host.onClassFilter || sortedLevels.length > 1) bar.appendChild(SEP());
     }
-    if (host.onClassFilter) {
-      const present = new Set(allLights.map(l => lightClassOf(l)));
-      const cur = host.classFilter || "all";
-      for (const [cls, label] of lightClasses()) {
-        if (cls !== "all" && !present.has(cls)) continue;
-        const n = cls === "all" ? allLights.length : allLights.filter(l => lightClassOf(l) === cls).length;
-        bar.appendChild(el("button", {
-          class: "lv-chipbtn" + (cur === cls ? " on" : ""),
-          title: cls === "all" ? t("Every device class") : t("Show {what} — the rest dim and stop taking taps", { what: LIGHT_CLASS_LOWER[cls]() }),
-          onclick: () => host.onClassFilter(cls === cur && cls !== "all" ? "all" : cls),
-        }, [label, el("span", { class: "lv-chipn" }, String(n))]));
-      }
+    for (const c of classChips()) {
+      bar.appendChild(el("button", { class: "lv-chipbtn" + (c.on ? " on" : ""), title: c.title, onclick: c.pick },
+        [c.label, el("span", { class: "lv-chipn" }, String(c.n))]));
     }
     if (sortedLevels.length > 1) {
       if (host.onClassFilter) bar.appendChild(SEP());
-      const floorIdx = (z) => isoPos.findIndex(p => p === z);
       const switchTo = (idx) => {
         floorPick(idx, bar);
       };
@@ -6684,17 +6698,7 @@ export function buildLightsMapCard(hostIn){
         return b;
       };
       bar.appendChild(mk("All", 0, null));
-      for (const z of sortedLevels) {
-        // The same floor the slider names (floorIdAtLevel) — matching x.level
-        // gave "L1 · 0 on" on a real install (review round 13).
-        const fid = floorIdAtLevel(_frame, host.model, floors, z);
-        const f = fid ? floors.find(x => String(x.id) === fid) : null;
-        const onSlab = floorIdsOnSlab(_frame, host.model, floors, z);
-        const agg = fid ? floorAggregate(allLights, host.model, onSlab)
-          : { lightsOn: 0, fansOn: 0, motionActive: 0 };
-        bar.appendChild(mk(floorNameAtLevel(_frame, host.model, floors, z) || (f ? (f.name || `L${z}`) : `L${z}`), floorIdx(z),
-          { on: agg.lightsOn + agg.fansOn, motion: agg.motionActive }));
-      }
+      for (const F of floorList()) bar.appendChild(mk(F.name, F.idx, { on: F.on, motion: F.motion }));
       // Find active — scroll the drawing to the first device that is doing
       // something (a tripped sensor first, then a lit light).
       bar.appendChild(el("button", { class: "lv-act", title: t("Scroll to the first tripped sensor or lit light"),
@@ -7097,25 +7101,17 @@ export function buildLightsMapCard(hostIn){
         if ((heatKinds.includes(host.heatmap) ? host.heatmap : null) !== want) host.onHeatmap(want);
       }
     };
-    const kinds = () => {
-      if (!host.onClassFilter) return [];
-      const present = new Set(allLights.map(l => lightClassOf(l))), cur = host.classFilter || "all";
-      return lightClasses().filter(([c]) => c === "all" || present.has(c)).map(([cls, label]) => ({ cls, label, on: cur === cls,
-        n: cls === "all" ? allLights.length : allLights.filter(l => lightClassOf(l) === cls).length,
-        title: cls === "all" ? t("Every device class") : t("Show {what} — the rest dim and stop taking taps", { what: LIGHT_CLASS_LOWER[cls]() }) }));
-    };
     const stopClick = (fn) => (e) => { if (e && e.stopPropagation) e.stopPropagation(); fn(e); };
     const repaint = () => { if (homes) homes.paint(homesHost()); };
     const layers = () => {
       const M = _showList, over = showOver(), heat = heatKinds.includes(host.heatmap) ? host.heatmap : null;
       const hp = host.house3d || {};
-      return { rows: lineRows(), toggle: (r) => { toggleLine(r); repaint(); }, setup: setupLine, go: goLine, canGo: canGoLine,
+      return { rows: lineRows(), row: _showList ? _showList.showRow : null, toggle: (r) => { toggleLine(r); repaint(); }, setup: setupLine, go: goLine, canGo: canGoLine,
         // The ⋯ list's feature tip (views/tips.js menuTip, the host's): none on a wall (the host hands none there).
         tip: typeof hp.tip === "function" && hp.kiosk !== true && !WALL ? (keys) => hp.tip(keys) : null,
         key: [heat, heatKinds, abSet.atlas_3d_people === true, abSet.atlas_3d_tags === true, host.classFilter || "all"],
         setNow: M ? HM.setNow(over, { ...M.resolveShown(over, houseVals()), furniture: furnOn() }, heat, firstHeat()) : null,
-        applySet, kinds: kinds(),
-        pickKind: (cls) => { const cur = host.classFilter || "all"; host.onClassFilter(cls === cur && cls !== "all" ? "all" : cls); },
+        applySet, kinds: classChips(),
         extra: {
           lights: WALL ? null : (sec) => sec.appendChild(el("button", { class: "lv-homes-door", type: "button", "data-homes-index": "",
             onclick: stopClick(() => { const rn = mapCard.getRootNode ? mapCard.getRootNode() : null, tc = rn && rn.querySelector ? rn.querySelector(".lv-tablecard") : null;
@@ -7195,7 +7191,7 @@ export function buildLightsMapCard(hostIn){
       const h = H3();
       const lp = (presetBars.find(b => b.key === "look") || {}).node || null;
       const fullOn = h && h.fullOn ? h.fullOn() : flatFullOn();
-      return { rows: lineRows(), toggle: (r) => { toggleLine(r); repaint(); }, setup: setupLine, go: goLine, canGo: canGoLine,
+      return { rows: lineRows(), row: _showList ? _showList.showRow : null, toggle: (r) => { toggleLine(r); repaint(); }, setup: setupLine, go: goLine, canGo: canGoLine,
         key: [h && h.lookItems ? h.lookItems().map(it => (it ? [it.text, it.on, it.head, it.note, it.seg ? it.seg.map(x => [x.text, x.on]) : null] : null)) : null,
               fullOn, !!h, WALL, layoutGroup.children.length],
         extra: {
@@ -7242,13 +7238,9 @@ export function buildLightsMapCard(hostIn){
       announce: (host.railActions || [])[0] ? () => host.railActions[0].onclick() : null,
       floors: () => (sortedLevels.length > 1 ? {
         at: Array.isArray(isoPos[view.focusIdx]) ? -1 : view.focusIdx,
-        items: sortedLevels.map((z, i) => {
-          const fid = floorIdAtLevel(_frame, host.model, floors, z);
-          const agg = fid ? floorAggregate(allLights, host.model, floorIdsOnSlab(_frame, host.model, floors, z)) : { lightsOn: 0, fansOn: 0, motionActive: 0 };
-          const name = floorNameAtLevel(_frame, host.model, floors, z) || `L${z}`, dot = { on: agg.lightsOn + agg.fansOn, motion: agg.motionActive };
-          return { idx: isoPos.findIndex(q => q === z), n: i + 1, color: LAYER_PAL[i % LAYER_PAL.length], name, dot,
-                   title: `${name} · ${t("{n} on", { n: dot.on })}${dot.motion ? " · " + t("{n} motion", { n: dot.motion }) : ""}` };
-        }).reverse() } : null),
+        // The floor chips' list (floorList), top first, each with its numbered badge in its plate's colour.
+        items: floorList().map((F, i) => ({ idx: F.idx, n: i + 1, color: LAYER_PAL[i % LAYER_PAL.length], name: F.name, dot: { on: F.on, motion: F.motion },
+          title: `${F.name} · ${t("{n} on", { n: F.on })}${F.motion ? " · " + t("{n} motion", { n: F.motion }) : ""}` })).reverse() } : null),
       pickFloor: (idx) => { if (la3dOn()) la3dFocus(idx); else floorPick(idx); },
       la3d: h3 ? { on: () => la3dOn(), why: () => la3dWhyNot(), pick: (on) => pick3d(on), retry: () => la3dRetry() } : null,
       zoom: { out: zoomOut, fit: zoomFit, in: zoomIn, pct: () => { const sl = la3dOn() ? la3dSlot() : null; return sl ? `${sl.zoomPct()}%` : zoomPct(); } },

@@ -425,41 +425,17 @@ export function mountHomes(card, h0){
     into.appendChild(s);
     return s;
   };
-  /** One line of the per-screen list: its tick, its words and explanation (on every screen), where it acts when that
-   *  is not the view showing, its link and its "not set up" note. */
-  const lineRow = (into, r, toggle, setup, go, canGo) => {
-    const row = d("div", "lv-homes-row");
-    row.setAttribute("data-line", r.key);
-    const tick = d("button", "lv-homes-tick");
-    tick.type = "button";
-    tick.setAttribute("role", "checkbox");
-    tick.setAttribute("aria-checked", String(!!r.on));
-    const words = d("span");
-    words.style.minWidth = "0";
-    const name = d("span", "lv-homes-name");
-    name.appendChild(doc.createTextNode(r.words));
-    if (r.acts) name.appendChild(d("span", "lv-homes-where", r.acts === "3d" ? t("In 3D") : t("On the flat map")));
-    words.appendChild(name);
-    words.appendChild(d("span", "lv-homes-hint", r.always ? t("Always shown") : r.hint));
-    tick.append(d("span", "lv-homes-box2"), words);
-    const locked = r.setup && !r.setup.perm && !r.setup.note;
-    if (r.setup && !r.setup.note) tick.classList.add("lv-homes-not");
-    if (r.always || locked) { tick.setAttribute("aria-disabled", "true"); if (r.setup) tick.title = r.setup.text; }
-    else tick.addEventListener("click", (e) => { stop(e); toggle(r); });
-    row.appendChild(tick);
-    if (r.link && canGo(r.link.where) && !(r.setup && r.setup.button)) {
-      const a = btn("lv-homes-link", `${r.link.words} ›`, () => { close(); go(r.link.where, r.key); }, t("Open {where}", { where: r.link.title }));
-      a.setAttribute("data-go", r.link.where);
-      row.appendChild(a);
-    }
+  /** One line of the per-screen list, drawn as the ⋯ list draws it (live_aboard_show.js showRow, the host's L.row): its
+   *  tick and words, where it acts when that is not the view showing ("In 3D", "On the flat map"), its link and its
+   *  "not set up" note; people and tags off for the house: the tick does what the note's button does. */
+  const ROW_CLS = { row: "lv-homes-row", tick: "lv-homes-tick", box: "lv-homes-box2", name: "lv-homes-name", note: "lv-homes-hint",
+    wall: "lv-homes-brief", not: "lv-homes-not", link: "lv-homes-link", setup: "lv-homes-setup" };
+  const lineRow = (into, r, L) => {
+    const [row, s] = L.row(doc, r, { cls: ROW_CLS, attr: "data-line", role: "checkbox", wall: !!h.wall,
+      toggle: (x) => L.toggle(x), setup: (x) => L.setup(x), go: (where, key) => L.go(where, key), canGo: (where) => L.canGo(where),
+      close: () => close(), where: (x) => (x.acts ? d("span", "lv-homes-where", x.acts === "3d" ? t("In 3D") : t("On the flat map")) : null) });
     into.appendChild(row);
-    if (r.setup) {
-      const s = d("div", "lv-homes-setup");
-      s.setAttribute("data-setup", r.key);
-      s.appendChild(d("span", null, r.setup.text));
-      if (r.setup.button && (r.setup.perm || (r.setup.go && canGo(r.setup.go)))) s.appendChild(btn(null, r.setup.button, () => { close(); setup(r); }));
-      into.appendChild(s);
-    }
+    if (s) into.appendChild(s);
   };
   // A line the host offers that has no home in LINE_HOMES is never dropped without a word: kept here (and said once in
   // the console), the test holds it at none.
@@ -476,7 +452,7 @@ export function mountHomes(card, h0){
       if (!rows.length && !extra) continue;
       const s = sec(into, words(), rows.length ? t("{n} of {m}", { n: rows.filter(r => r.on).length, m: rows.length }) : null);
       if (extra) extra(s);
-      for (const r of rows) lineRow(s, r, L.toggle, L.setup, L.go, L.canGo);
+      for (const r of rows) lineRow(s, r, L);
     }
   };
   /** The feature tip's row (views/tips.js menuTip, the host's): Show me points at its line here (in This screen if it
@@ -516,12 +492,13 @@ export function mountHomes(card, h0){
       sets.appendChild(b);
     }
     sec(body, t("Ready-made")).appendChild(sets);
-    // Show only one kind (the class chips; the sign on the map says it while one is picked).
+    // Show only one kind (the class chips' list, lights_map.js classChips: the same chips as ☰'s; the sign on the map
+    // says it while one is picked).
     if (L.kinds && L.kinds.length) {
       const k = d("div", "lv-homes-chips");
       k.setAttribute("data-homes-kinds", "");
       for (const c of L.kinds) {
-        const b = btn("lv-homes-chip", null, () => { L.pickKind(c.cls); drawPanel(); }, c.title);
+        const b = btn("lv-homes-chip", null, () => { c.pick(); drawPanel(); }, c.title);
         b.removeAttribute("aria-label");
         b.append(d("span", null, c.label), d("span", "lv-chipn", String(c.n)));
         b.setAttribute("data-kind", c.cls);
