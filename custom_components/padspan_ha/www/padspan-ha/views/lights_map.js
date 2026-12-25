@@ -2035,6 +2035,60 @@ function _roomSheetSpec(api, lights, room, onlyEids, who){
     items: shown, actions, before: rc.before, after: rc.after };
   return { title: only ? t("Unplaced in {room}", { room }) : room, sub: parts.join(" · "), who: whoLine, items, actions };
 }
+/** A menu's rows, the one way the Atlas's menus are drawn: Live Aboard's Views ▾, Walls ▾, View ▾, Rooms ▾ and floor
+ *  list (live_aboard.js openMenu) and the regrouped Atlas's Go to ▾, Walls ▾ and folded floors (views/atlas_homes.js,
+ *  the host hands it in). Into `m`, each of `items`: {text, act, on?, check? (a switch: on is its tick), del? (its ✕
+ *  forgets it), title?, data?, disabled?, badge? (a floor's number), swatch? ([background, ground, accent]: a look's),
+ *  dot? (a floor's activity)}, {head} (a group's small heading), {note} (a plain line), {seg: [{text, on, act}]} (a row
+ *  of choices) or null (a line between). o = {cls: {row, head, note, seg, x, sw}, pick(fn) (the click listener that runs
+ *  fn), badge(n), dot(d)}. */
+export function menuRows(m, items, o){
+  const doc = m.ownerDocument || document, c = o.cls;
+  const d = (tag, cls) => { const n = doc.createElement(tag); if (cls) n.className = cls; return n; };
+  for (const it of items) {
+    if (!it) { m.appendChild(d("hr")); continue; }
+    if (it.head || it.note) { const h = d("div", it.head ? c.head : c.note); h.textContent = it.head || it.note; m.appendChild(h); continue; }
+    if (it.seg) {
+      const row = d("div", c.seg);
+      row.setAttribute("role", "group");
+      for (const s of it.seg) {
+        const b = d("button");
+        b.type = "button"; b.textContent = s.text;
+        b.setAttribute("aria-pressed", String(!!s.on));
+        b.addEventListener("click", o.pick(s.act));
+        row.appendChild(b);
+      }
+      m.appendChild(row);
+      continue;
+    }
+    const row = d("div", c.row), b = d("button");
+    b.type = "button"; b.textContent = it.text;
+    const fb = Number.isInteger(it.badge) && o.badge ? o.badge(it.badge) : null;
+    if (fb) b.prepend(fb);
+    if (Array.isArray(it.swatch)) {
+      const sw = d("span", c.sw);
+      sw.style.background = `linear-gradient(135deg,${it.swatch[0]} 0 42%,${it.swatch[1]} 42% 66%,${it.swatch[2]} 66%)`;
+      b.prepend(sw);
+    }
+    const dot = it.dot && o.dot ? o.dot(it.dot) : null;
+    if (dot) b.appendChild(dot);
+    if (it.title) b.title = it.title;
+    if (it.data) b.setAttribute(`data-${it.data}`, "");
+    b.setAttribute("role", it.on === undefined ? "menuitem" : it.check ? "menuitemcheckbox" : "menuitemradio");
+    if (it.on !== undefined) b.setAttribute("aria-checked", String(!!it.on));
+    if (it.disabled) b.disabled = true;
+    b.addEventListener("click", o.pick(it.act));
+    row.appendChild(b);
+    if (it.del) {
+      const x = d("button", c.x);
+      x.type = "button"; x.textContent = "✕"; x.title = t("Forget \"{name}\"", { name: it.text });
+      x.setAttribute("aria-label", x.title);
+      x.addEventListener("click", o.pick(it.del));
+      row.appendChild(x);
+    }
+    m.appendChild(row);
+  }
+}
 /** The room sheet. Returns its handle: the host hands every newer api and
  *  lights to update(api, lights) while it is open (false once closed), so
  *  the sheet shows the house as it is now, not as it was when it opened.
@@ -7202,16 +7256,12 @@ export function buildLightsMapCard(hostIn){
               fullOn, !!h, WALL, layoutGroup.children.length],
         extra: {
           look: (h && h.lookItems) || h3 || lp ? (sec) => {
+            // Live Aboard's own list (its Views ▾ → Look), drawn in place as every menu's rows are (menuRows).
             if (h && h.lookItems) {
-              for (const it of h.lookItems()) {
-                if (!it) continue;
-                if (it.head || it.note) { sec.appendChild(el("div", { class: "lv-homes-note" }, it.head || it.note)); continue; }
-                if (it.seg) { sec.appendChild(el("div", { class: "lv-homes-chips" }, it.seg.map(x => el("button", { class: "lv-homes-chip", type: "button",
-                  "aria-pressed": String(!!x.on), onclick: stopClick(() => { x.act(); repaint(); }) }, x.text)))); continue; }
-                sec.appendChild(el("div", { class: "lv-homes-row" }, [el("button", { class: "lv-homes-tick", type: "button", role: "radio", "aria-checked": String(!!it.on),
-                  ...(it.data ? { [`data-${it.data}`]: "" } : {}), title: it.title || null, onclick: stopClick(() => { it.act(); repaint(); }) },
-                  [el("span", { class: "lv-homes-box2" }), el("span", { class: "lv-homes-name" }, it.text)])]));
-              }
+              const list = el("div", { class: "lv-homes-looks", role: "group" });
+              menuRows(list, h.lookItems(), { cls: { row: "lv-homes-mrow", head: "lv-homes-mhead", note: "lv-homes-mnote", seg: "lv-homes-mseg", x: "lv-homes-mx", sw: "lv-homes-msw" },
+                pick: (fn) => stopClick(() => { fn(); repaint(); }) });
+              sec.appendChild(list);
             } else if (h3) sec.appendChild(el("div", { class: "lv-homes-note" }, t("The look Live Aboard wears on this screen is picked here while 3D shows.")));
             if (lp) sec.appendChild(lp);
           } : null,
@@ -7257,7 +7307,7 @@ export function buildLightsMapCard(hostIn){
       },
       walls: () => { const h = H3(); return h ? h.walls() : null; },
       camera: () => { const h = H3(); return h ? { tilted: () => h.angle("iso"), top: () => h.angle("top"), turn: () => h.angle("turn") } : null; },
-      layers, scenes, screen,
+      layers, scenes, screen, menuRows,
       freePlace: (self, w, hh, area, places) => _freePlace(mapCard, self, w, hh, area, places),
     });
     homes = HM.mountHomes(mapCard, homesHost());

@@ -113,12 +113,12 @@ const CSS = `
 .lv-homes-fn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lv-homes-floor .lv-dot{position:static;flex:none;font-size:12px;min-width:20px;height:20px;line-height:20px;padding:0 5px;box-sizing:border-box;text-align:center;border-radius:10px}
 .lv-homes-all{justify-content:center;color:#b9d3c6}
-.lv-homes-seg{display:flex;gap:0;padding:3px}
-.lv-homes-seg > button{flex:1;min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;border-radius:10px;font-weight:700;font-size:14px;color:#b9d3c6}
-.lv-homes-seg > button[aria-pressed="true"]{background:rgba(45,106,79,.92);color:#fff}
+.lv-homes-seg,.lv-homes-mseg{display:flex;gap:0;padding:3px}
+:is(.lv-homes-seg,.lv-homes-mseg) > button{flex:1;min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;border-radius:10px;font-weight:700;font-size:14px;color:#b9d3c6}
+:is(.lv-homes-seg,.lv-homes-mseg) > button[aria-pressed="true"]{background:rgba(45,106,79,.92);color:#fff}
 .lv-homes-seg > button[aria-disabled="true"]{opacity:.45}
-.lv-homes-seg > button:hover,.lv-homes-seg > button:focus-visible{background:rgba(82,183,136,.16)}
-.lv-homes-seg > button + button{margin-left:8px}
+:is(.lv-homes-seg,.lv-homes-mseg) > button:is(:hover,:focus-visible){background:rgba(82,183,136,.16)}
+:is(.lv-homes-seg,.lv-homes-mseg) > button + button{margin-left:8px}
 .lv-homes-zoom > button:first-child,.lv-homes-zoom > button:last-child{font-size:22px;font-weight:600;color:#e2e8f0}
 .lv-homes-why{padding:6px 10px 8px;font-size:12px;line-height:1.3;color:#cbd5e1}
 .lv-homes-btn{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;width:100%;padding:0 14px;font-weight:700;font-size:14px}
@@ -195,6 +195,7 @@ const CSS = `
 .lv-homes-mrow > button:first-child{flex:1;min-width:0;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 10px;border-radius:9px;font-size:14px}
 .lv-homes-mrow > button:first-child:hover,.lv-homes-mrow > button:first-child:focus-visible{background:rgba(82,183,136,.16)}
 .lv-homes-mrow > button[aria-checked="true"]{background:rgba(45,106,79,.85)}
+.lv-homes-msw{flex:none;width:18px;height:18px;border-radius:5px;border:1px solid rgba(255,255,255,.25)}
 .lv-homes-mx{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;color:#94a3b8}
 .lv-homes-mhead{padding:8px 10px 2px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#8fb3a2}
 .lv-homes-mnote{padding:4px 10px;font-size:12px;color:#94a3b8}
@@ -547,7 +548,8 @@ export function mountHomes(card, h0){
     menu = null; menuFrom = null;
     if (!panel && off) { off(); off = null; }
   }
-  /** items: {text, act, on?, del?, title?} | {head} | {note} | {seg: [{text, on, act}]} | null (a line between). */
+  /** items as Live Aboard's own menus take them (lights_map.js menuRows, the host's: one way for every menu). */
+  const MENU_CLS = { row: "lv-homes-mrow", head: "lv-homes-mhead", note: "lv-homes-mnote", seg: "lv-homes-mseg", x: "lv-homes-mx", sw: "lv-homes-msw" };
   function openMenu(anchor, items, side){
     const again = menuFrom === anchor;
     closeMenu();
@@ -555,29 +557,7 @@ export function mountHomes(card, h0){
     const m = d("div", "lv-homes-menu");
     m.setAttribute("role", "menu");
     for (const ev of ["pointerdown", "pointerup", "wheel", "dblclick"]) m.addEventListener(ev, stop);
-    for (const it of items) {
-      if (!it) { m.appendChild(d("hr")); continue; }
-      if (it.head || it.note) { m.appendChild(d("div", it.head ? "lv-homes-mhead" : "lv-homes-mnote", it.head || it.note)); continue; }
-      if (it.seg) {
-        const s = d("div", "lv-homes-seg");
-        for (const x of it.seg) {
-          const b = btn(null, x.text, () => { closeMenu(); x.act(); paint(); });
-          b.setAttribute("aria-pressed", String(!!x.on));
-          s.appendChild(b);
-        }
-        m.appendChild(s);
-        continue;
-      }
-      const row = d("div", "lv-homes-mrow");
-      const b = btn(null, it.text, () => { closeMenu(); it.act(); paint(); });
-      if (it.title) b.title = it.title;
-      if (it.data) b.setAttribute(`data-${it.data}`, "");
-      b.setAttribute("role", it.on === undefined ? "menuitem" : "menuitemradio");
-      if (it.on !== undefined) b.setAttribute("aria-checked", String(!!it.on));
-      row.appendChild(b);
-      if (it.del) row.appendChild(btn("lv-homes-mx", "✕", () => { closeMenu(); it.del(); }, t("Forget \"{name}\"", { name: it.text })));
-      m.appendChild(row);
-    }
+    h.menuRows(m, items, { cls: MENU_CLS, pick: (fn) => (e) => { stop(e); closeMenu(); fn(); paint(); } });
     card.appendChild(m);
     menu = m; menuFrom = anchor;
     anchor.setAttribute("aria-expanded", "true");

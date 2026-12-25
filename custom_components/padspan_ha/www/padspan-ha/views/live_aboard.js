@@ -84,7 +84,7 @@ const [
   LOOKPICK,
   ROOMS,
   { airQualityWord, airQualityBadness },
-  { withoutGone, isTapLight, roomAggregate, openRoomSheet, HOLD_MS },
+  { withoutGone, isTapLight, roomAggregate, openRoomSheet, HOLD_MS, menuRows },
   WHERE,
   KEYS,
   DEVICES,
@@ -153,7 +153,7 @@ const [
     .catch(err => { console.warn("PadSpan: live_aboard_rooms failed to load", err); return null; }),
   // The Atlas's own word for the air (its room sheet's "Air Good").
   import(`./light_codes.js${_shared}`),
-  // The heights in Live Aboard's file no view reads (out of date: the map's).
+  // The heights in Live Aboard's file no view reads (out of date: the map's), and a menu's rows (menuRows).
   import(`./lights_map.js${_shared}`),
   // "Where your house is" (live_aboard_where.js): the card a hold on the compass opens (optional: missing, a hold is a tap).
   import(`./live_aboard_where.js${new URL(import.meta.url).search}`)
@@ -236,6 +236,8 @@ const [
   import(`./unsaved_work.js${new URL(import.meta.url).search}`),
 ]);
 const NO_FILE = DRAFT.ownedOf(null);
+// A menu's rows as the Atlas draws every menu (lights_map.js menuRows), in this view's classes.
+const MENU_CLS = { row: "la3d-mrow", head: "la3d-mhead", note: "la3d-mnote", seg: "la3d-mseg", x: "la3d-mx", sw: "la3d-sw" };
 
 // West Coast Forest's trees (live_aboard_forest.js): fetched the first time a
 // view follows the Atlas with that theme on (syncForest); otherwise never.
@@ -1982,53 +1984,12 @@ function createSlot(slotKey){
     closeMenu();
     if (again || !root) return;
     menuAnchor = anchor;
-    const d = (tag, cls) => { const n = document.createElement(tag); if (cls) n.className = cls; return n; };
-    const m = d("div", "la3d-menu");
+    const m = document.createElement("div");
+    m.className = "la3d-menu";
     m.setAttribute("role", "menu");
     m._from = anchor;
-    for (const it of items) {
-      if (!it) { m.appendChild(d("hr")); continue; }
-      if (it.head || it.note) { const h = d("div", it.head ? "la3d-mhead" : "la3d-mnote"); h.textContent = it.head || it.note; m.appendChild(h); continue; }
-      if (it.seg) {
-        const row = d("div", "la3d-mseg");
-        row.setAttribute("role", "group");
-        for (const s of it.seg) {
-          const b = d("button");
-          b.type = "button"; b.textContent = s.text;
-          b.setAttribute("aria-pressed", String(!!s.on));
-          b.addEventListener("click", guard((e) => { e.stopPropagation(); closeMenu(); s.act(); }));
-          row.appendChild(b);
-        }
-        m.appendChild(row);
-        continue;
-      }
-      const row = d("div", "la3d-mrow"), b = d("button");
-      b.type = "button"; b.textContent = it.text;
-      const fb = Number.isInteger(it.badge) ? badgeOf(it.badge) : null;
-      if (fb) b.prepend(fb);
-      if (Array.isArray(it.swatch)) {
-        const sw = d("span", "la3d-sw");
-        sw.style.background = `linear-gradient(135deg,${it.swatch[0]} 0 42%,${it.swatch[1]} 42% 66%,${it.swatch[2]} 66%)`;
-        b.prepend(sw);
-      }
-      const dot = it.dot ? dotOf(it.dot) : null;
-      if (dot) b.appendChild(dot);
-      if (it.title) b.title = it.title;
-      if (it.data) b.setAttribute(`data-${it.data}`, "");
-      b.setAttribute("role", it.on === undefined ? "menuitem" : it.check ? "menuitemcheckbox" : "menuitemradio");
-      if (it.on !== undefined) b.setAttribute("aria-checked", String(!!it.on));
-      if (it.disabled) b.disabled = true;
-      b.addEventListener("click", guard((e) => { e.stopPropagation(); closeMenu(); it.act(); }));
-      row.appendChild(b);
-      if (it.del) {
-        const x = d("button", "la3d-mx");
-        x.type = "button"; x.textContent = "✕"; x.title = t("Forget \"{name}\"", { name: it.text });
-        x.setAttribute("aria-label", x.title);
-        x.addEventListener("click", guard((e) => { e.stopPropagation(); closeMenu(); it.del(); }));
-        row.appendChild(x);
-      }
-      m.appendChild(row);
-    }
+    // Its rows, drawn the one way the Atlas's menus are (lights_map.js menuRows).
+    menuRows(m, items, { cls: MENU_CLS, badge: badgeOf, dot: dotOf, pick: (fn) => guard((e) => { e.stopPropagation(); closeMenu(); fn(); }) });
     root.appendChild(m);
     const rr = root.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
     // On a wall the menu is drawn k times larger (CSS zoom), and zoom scales

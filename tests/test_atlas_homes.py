@@ -328,6 +328,15 @@ def test_no_second_copy_of_what_the_old_layouts_already_do():
     hm = _src("views/atlas_homes.js")
     assert "L.row(doc, r, {" in hm and '"lv-homes-tick"' in hm and 'd("button", "lv-homes-tick")' not in hm
     assert "row: _showList ? _showList.showRow : null" in homes
+    # A menu's rows: one renderer (lights_map.js menuRows) for Live Aboard's menus and the regrouped Atlas's, and the
+    # Look list drawn in This screen from Live Aboard's own items.
+    la = _src("views/live_aboard.js")
+    om = _between(la, "  function openMenu(anchor, items){", "\n  }\n")
+    assert "menuRows(m, items, {" in om and '"la3d-mrow"' not in om and "for (const it of items)" not in om
+    assert "HOLD_MS, menuRows }" in la
+    hom = _between(hm, "  function openMenu(anchor, items, side){", "\n  }\n")
+    assert "h.menuRows(m, items, {" in hom and "for (const it of items)" not in hom
+    assert "menuRows(list, h.lookItems(), {" in homes and 'role: "radio"' not in homes
 
 
 def test_each_home_word_has_one_translation_wherever_the_atlas_loads_it():
