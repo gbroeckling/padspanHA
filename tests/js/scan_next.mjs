@@ -300,6 +300,12 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
     { id: "story_2", n: 3, named: false, elevation_m: 5.4, floor_id: null, floor: null }] } });
   check("Storeys: the others and their floors said, a height mismatch and a storey with no floor too", said.includes("The scan also holds Storey 2 (2.7 m up): choose Upper and pick the same file again")
     && said.includes("don't match the floors' heights") && said.includes("It also holds Storey 3 (5.4 m up), with no floor of the house to go on."));
+  // Two storeys that landed on one floor (scan_history.storey_floors): the nearer kept it, the other is asked about.
+  const clash = ROUGH.storeyWords(ctx, { storeys: { others: [{ id: "story_1", n: 2, named: false, elevation_m: 2.2, floor_id: null, floor: null, clash: "Upper" },
+    { id: "story_2", n: 3, named: false, elevation_m: 3.2, floor_id: "upper", floor: "Upper", clash: null }] } });
+  check("Storeys: one that landed on a floor another storey kept is asked about, not said to have no floor",
+    clash.includes("The scan also holds Storey 3 (3.2 m up): choose Upper") && clash.includes("It also holds Storey 2 (2.2 m up), at the height of Upper like another of its storeys")
+    && !clash.includes("with no floor of the house to go on"), clash);
   check("Rescan: said after the upload", ROUGH.rescanWords({ rescan_of: { name: "Kitchen scan" } }).includes("It is a new scan of Kitchen scan"));
   const got = ROUGH.scanRoomLabelled(S9, "Cook room");
   check("Label: the outline the scan's own label names is offered for that room only", !!got && got.label === "Kitchen" && got.points.length === 4

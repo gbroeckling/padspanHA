@@ -425,6 +425,61 @@ def test_a_measured_height_beats_counting_and_counting_stands_where_nothing_is_m
     assert SH.storey_floors(_THREE, _held((1,), (0.0,)), "story_0", "main") == [], "one storey: no other"
 
 
+def test_two_storeys_of_one_file_never_land_on_one_floor():
+    """The review of batch 2, C1 (run there): storeys at 0, 2.2 and 3.2 m in a house with floors at 0 and 2.8 put both
+    upper storeys on Upper (each within FLOOR_HEIGHT_TOL_M), and Floors stacked kept the walls of whichever it read last.
+    The one nearest by height keeps Upper; the other goes on no floor and says which floor it was nearest (clash)."""
+    two = _THREE[:2]
+    got = SH.storey_floors(two, _held((1, 2, 3), (0.0, 2.2, 3.2)), "story_0", "main")
+    assert [(o["id"], o["floor_id"], o["clash"]) for o in got] == [("story_1", None, "Upper"), ("story_2", "upper", None)]
+    # A storey that agrees by height keeps the floor before one only counted there (no height said).
+    got = SH.storey_floors(two, _held((1, 2, 3), (0.0, None, 2.9)), "story_0", "main")
+    assert [(o["id"], o["floor_id"], o["clash"]) for o in got] == [("story_1", None, "Upper"), ("story_2", "upper", None)]
+    # Floors stacked, from that scan's record: Upper is judged against the nearer storey's walls, whichever comes last.
+    levels = _held((1, 2, 3), (0.0, 2.2, 3.2))
+    near, far = _fracs(_LOWER, 10.0, 8.0), _fracs([_rect(0, 0, 2, 2)], 10.0, 8.0)
+    for others in ([{**levels[1], "walls": far}, {**levels[2], "walls": near}], [{**levels[2], "walls": near}, {**levels[1], "walls": far}]):
+        rec = {"id": "imp_1", "map_id": "s", "floor_id": "main", "level": levels[0], "levels": levels, "at": "2026-12-01T00:00:00Z",
+               "other_storeys": others, "placement": _t()}
+        main = next(f for f in FS.floors_of(_stack_input([rec], ["s"])) if f["id"] == "main")
+        assert len(main["scans"][0]["other"]["upper"]) == len(_fracs(_LOWER, 10.0, 8.0)), "the nearer storey's walls"
+
+
+def test_storey_floors_is_one_to_one_for_the_storeys_that_hold_something():
+    """The property, over made-up houses (one to four floors, a stack with two floors on a storey or none, heights from
+    2.2 to 3.4 m a storey) and files (two to five storeys that hold something, gaps in their numbers, heights measured,
+    missing or off): no two storeys on one floor, none on the drawn floor's own storey, and a storey left off for a
+    clash names a floor another storey holds."""
+    import random  # noqa: PLC0415
+    rnd = random.Random(20261224)
+    for _ in range(3000):
+        floors, base, storey = [], 0.0, 0
+        for i in range(rnd.randint(1, 4)):
+            floors.append({"id": f"f{i}", "name": f"Floor {i}", "base_m": round(base, 2), "storey": storey})
+            if rnd.random() < 0.2:                     # a wing on the same storey, a little higher
+                floors.append({"id": f"w{i}", "name": f"Wing {i}", "base_m": round(base + 0.4, 2), "storey": storey})
+            base += rnd.uniform(2.2, 3.4)
+            storey += 1
+        if rnd.random() < 0.3:
+            floors = [{**f, "storey": None} for f in sorted(floors, key=lambda f: f["base_m"])]
+        ns = sorted(rnd.sample(range(1, 8), rnd.randint(2, 5)))
+        h, heights = 0.0, []
+        for _n in ns:
+            heights.append(None if rnd.random() < 0.15 else round(h + rnd.uniform(-0.7, 0.7), 2))
+            h += rnd.uniform(1.0, 3.6)
+        held = _held(ns, heights)
+        drawn = rnd.choice(held)["id"]
+        on = rnd.choice(floors)
+        got = SH.storey_floors(floors, held, drawn, on["id"])
+        ids = [o["floor_id"] for o in got if o["floor_id"]]
+        assert len(ids) == len(set(ids)), (floors, held, drawn, on, got)
+        mine = {f["id"] for f in floors if f["id"] == on["id"] or (on["storey"] is not None and f["storey"] == on["storey"])}
+        assert not set(ids) & mine, (floors, held, drawn, on, got)
+        for o in got:
+            if o["clash"]:
+                assert o["floor_id"] is None and any(x["floor"] == o["clash"] for x in got if x is not o), got
+
+
 # ═══ A press goes ahead only on what its card showed ═══════════════════════════════════════════════════════════
 
 def test_move_and_its_undo_are_refused_when_the_server_now_works_out_another_than_the_card_showed(monkeypatch, tmp_path, disk):  # noqa: F811

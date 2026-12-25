@@ -454,6 +454,7 @@
 "The scan also holds {storeys}: choose {floors} and pick the same file again to draw them there.": "Der Scan enthält auch {storeys}: Wähle {floors} und wähle dieselbe Datei noch einmal, um sie dort zu zeichnen.",
 "Its storeys' heights don't match the floors' heights here: check Floor Heights in Mapping → Line up floors.": "Die Höhen seiner Geschosse passen nicht zu den Etagenhöhen hier: Prüfe „Etagenhöhen“ unter Karten → Etagen ausrichten.",
 "It also holds {storeys}, with no floor of the house to go on.": "Er enthält auch {storeys}, für die es im Haus keine Etage gibt.",
+"It also holds {storeys}, at the height of {floors} like another of its storeys: choose the floor it belongs on and pick the same file again to draw it there.": "Er enthält auch {storeys}, auf der Höhe von {floors} wie ein anderes seiner Stockwerke: Wähle die Etage, zu der es gehört, und wähle dieselbe Datei noch einmal, um es dort zu zeichnen.",
 "It is a new scan of {name}: its row in the Library shows what changed, and nothing moves until you say.": "Das ist ein neuer Scan von {name}: Seine Zeile in der „Bibliothek“ zeigt, was sich geändert hat, und nichts bewegt sich, bevor du es sagst.",
 "an earlier scan": "einem früheren Scan",
 "One scan covers up to {n} rooms.": "Ein Scan umfasst höchstens {n} Räume.",

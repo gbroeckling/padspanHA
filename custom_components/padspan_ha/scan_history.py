@@ -531,9 +531,11 @@ def storey_floors(order: list[dict[str, Any]], levels: list[dict[str, Any]], dra
       by its order   where the file says no height, or no floor of the house stands at it (the house's heights may be its
                      defaults, 2.8 m a storey): the storey that many above (below) among the file's storeys that hold
                      something, a storey's number in the file (n, which counts the empty ones) never used to count
-    Never the drawn floor's own storey (two storeys of one file are never one floor). [{id, name, n, named, elevation_m,
-    floor_id, floor, height_differs}] in the file's order; floor_id None where the house has no floor there.
-    height_differs: the file's heights and the floor's base disagree by more than FLOOR_HEIGHT_TOL_M (said)."""
+    Never the drawn floor's own storey, and never one floor for two storeys (two storeys of one file are never one
+    floor): of several that land on one floor, the nearest by height keeps it. [{id, name, n, named, elevation_m,
+    floor_id, floor, height_differs, clash}] in the file's order; floor_id None where the house has no floor there.
+    height_differs: the file's heights and the floor's base disagree by more than FLOOR_HEIGHT_TOL_M (said). clash: the
+    name of the floor this storey landed on with another of the file's storeys, which kept it (floor_id None: asked)."""
     held = sorted((dict(lv) for lv in levels or [] if isinstance(lv, dict) and lv.get("id")), key=lambda lv: int(lv.get("n") or 0))
     ids = [str(lv["id"]) for lv in held]
     if drawn not in ids or len(held) < 2:
@@ -546,7 +548,7 @@ def storey_floors(order: list[dict[str, Any]], levels: list[dict[str, Any]], dra
     for f in order:                                    # each storey of the house by its first floor (_storey_steps' own pick)
         firsts.setdefault(storey(f), f)
     base = lambda f: float(f.get("base_m") or 0.0)  # noqa: E731
-    out = []
+    picks = []                                         # (storey, its floor or None, how far its height is from it)
     for i, lv in enumerate(held):
         if lv is me:
             continue
@@ -558,14 +560,29 @@ def storey_floors(order: list[dict[str, Any]], levels: list[dict[str, Any]], dra
             near = min((f for k, f in firsts.items() if k != storey(here)), key=gap, default=None)
             if near is not None and gap(near) <= FLOOR_HEIGHT_TOL_M:
                 fl = near                              # measured beats counted
+        picks.append((lv, fl, gap(fl) if fl and gap is not None else None))
+    # Two storeys of one file are two floors (the review of batch 2): where several land on one floor (a split-level scan
+    # in a house with fewer floors, both within FLOOR_HEIGHT_TOL_M of it), the one whose measured height is nearest its
+    # base keeps it, one that agrees within FLOOR_HEIGHT_TOL_M before one only counted there, then the file's order.
+    # Each other one goes on no floor and says which floor it was nearest (clash), so it is asked about, never drawn
+    # over the other or dropped by whoever reads the storeys last.
+    keeps: dict[str, tuple] = {}
+    for i, (_lv, fl, g) in enumerate(picks):
+        if fl is not None:
+            rank = (g is None or g > FLOOR_HEIGHT_TOL_M, g if g is not None else math.inf, i)
+            keeps[fl["id"]] = min(keeps.get(fl["id"], (rank, i)), (rank, i))
+    out = []
+    for i, (lv, fl, g) in enumerate(picks):
+        clash = fl["name"] if fl is not None and keeps[fl["id"]][1] != i else None
+        fl = None if clash else fl
         out.append({**lv, "floor_id": fl["id"] if fl else None, "floor": fl["name"] if fl else None,
-                    "height_differs": bool(fl and gap is not None and gap(fl) > FLOOR_HEIGHT_TOL_M)})
+                    "height_differs": bool(fl and g is not None and g > FLOOR_HEIGHT_TOL_M), "clash": clash})
     return out
 
 
 def other_storeys(hass: HomeAssistant, parsed: dict[str, Any], floor_id: str) -> list[dict[str, Any]]:
     """A scan of several storeys drawn on `floor_id`: each other storey and the floor of the house it goes on
-    (storey_floors, the one rule): [{id, name, n, named, elevation_m, floor_id, floor, height_differs}]."""
+    (storey_floors, the one rule): [{id, name, n, named, elevation_m, floor_id, floor, height_differs, clash}]."""
     return storey_floors(floor_order(hass), _levels_said(parsed), parsed.get("level"), floor_id)
 
 
