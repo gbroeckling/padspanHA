@@ -127,14 +127,26 @@ def test_the_switch_is_a_new_house_key_off_for_every_house():
     assert 'payload["atlas_layout_homes"] = bool(msg["atlas_layout_homes"])' in src
 
 
-def test_regrouped_keeps_the_rail_layout_on_for_an_older_version():
-    """Settings → Atlas and Mapping both store Regrouped with atlas_layout_v2 on: 0.38.373 shows the rail layout."""
+def test_the_three_layouts_are_one_choice_wherever_it_is_offered():
+    """The review's D-7, Choice 12 and Choice 17: Mapping's "▦ Classic layout" wrote atlas_layout_v2 alone and the house
+    stayed regrouped (layoutOf asked atlas_layout_homes first). Now one rule for the two keys (editions.js
+    atlasLayoutOf: homes only while the rail layout's switch is on, so 0.38.373 shows the rail layout; atlasLayoutSave:
+    both keys, always), used by the page, Settings → Atlas and Mapping → Atlas builder; both offer the same three with
+    the same names (one name for the rail layout: Icon rail), and Settings offers it on Pro only, as the rail layout."""
+    ed = _src("views/editions.js")
+    assert 'export function atlasLayoutOf(s) { return s && s.atlas_layout_v2 ? (s.atlas_layout_homes === true ? "homes" : "rail") : "classic"; }' in ed
+    assert 'export function atlasLayoutSave(want) { return { atlas_layout_v2: want !== "classic", atlas_layout_homes: want === "homes" }; }' in ed
+    assert 'export function atlasLayoutOffered(settings) { return currentTier(settings) === "pro"; }' in ed
+    names = '[["classic", t("Classic")], ["rail", t("Icon rail")], ["homes", t("Regrouped (try it)")]]'
     st = _src("views/settings.js")
-    assert '{ atlas_layout_v2: want !== "classic", atlas_layout_homes: want === "homes" }' in st
-    assert '[["classic", t("Classic")], ["rail", t("Icon rail")], ["homes", t("Regrouped (try it)")]]' in st
+    assert names in st and 'ctx.actions.wsCall("padspan_ha/settings_set", atlasLayoutSave(want))' in st
+    assert "if (atlasLayoutOffered(settings)) {" in st and 'let homesHere = atlasLayoutOf(settings) === "homes";' in st
+    lm = _src("views/lights_map.js")
+    assert names in lm and "host.onAtlasLayout(sel.value)" in lm and "return atlasLayoutOf(s);" in lm
+    assert "▦ Regrouped (try it)" not in lm and "onLayoutHomes" not in lm
     mp = _src("views/maps.js")
-    assert "settingsSet(on ? { atlas_layout_v2: true, atlas_layout_homes: true } : { atlas_layout_homes: false })" in mp
-    assert re.search(r"onLayoutHomes:\s*proTier\s*\?", mp)
+    assert "settingsSet(_atlasLayoutSave(want))" in mp and re.search(r"onAtlasLayout:\s*proTier\s*\?", mp)
+    assert "atlasLayout: proTier ? _atlasLayoutOf(ctx.state.settings) : null," in mp and "onLayoutHomes" not in mp
 
 
 def test_the_page_decides_the_layout_in_one_place():

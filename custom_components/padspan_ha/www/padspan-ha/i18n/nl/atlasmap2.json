@@ -28,10 +28,6 @@
 "Show": "Tonen",
 "Hide": "Verbergen",
 "Map": "Kaart",
-"Back to the rail layout on the Atlas's screens": "Terug naar de pictogrambalk op de schermen van de Atlas",
-"Try the regrouped Atlas on the house's screens: Layers, Scenes, Announce and This screen, the floors and zoom on the map's edge": "De opnieuw ingedeelde Atlas proberen op de schermen van het huis: Lagen, Scènes, Omroepen en Dit scherm, de verdiepingen en de zoom aan de rand van de kaart",
-"▦ Leave Regrouped": "▦ Opnieuw ingedeeld verlaten",
-"▦ Regrouped (try it)": "▦ Opnieuw ingedeeld (probeer het)",
 "Visitors": "Bezoekers",
 "Who is visiting now, and the room each is in, at the map's lower left": "Wie er nu op bezoek is, en in welke kamer, linksonder op de kaart",
 "⇕ Explode": "⇕ Uit elkaar",
@@ -45,11 +41,15 @@
 "Off for the whole house": "Uit voor het hele huis",
 "Vacation Mode": "Vakantiemodus",
 "Turn on": "Aanzetten",
-"Turn off Vacation Mode?": "Vakantiemodus uitzetten?",
 "The look Live Aboard wears on this screen is picked here while 3D shows.": "Het uiterlijk van Live Aboard op dit scherm kies je hier zolang 3D getoond wordt.",
 "Full screen": "Volledig scherm",
 "Edit the house ›": "Het huis bewerken ›",
 "PadSpan ›": "PadSpan ›",
 "↻ Refresh": "↻ Vernieuwen",
-"Leave full screen": "Volledig scherm verlaten"
+"Leave full screen": "Volledig scherm verlaten",
+"Classic": "Klassiek",
+"Icon rail": "Pictogrambalk",
+"Regrouped (try it)": "Opnieuw ingedeeld (probeer het)",
+"Atlas layout": "Indeling van de Atlas",
+"The Atlas's layout on the house's screens: the same choice as Settings → Atlas → Atlas layout": "De indeling van de Atlas op de schermen van het huis: dezelfde keuze als in Instellingen → Atlas → Indeling van de Atlas"
 }

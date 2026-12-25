@@ -227,10 +227,6 @@
 "View": "Ansicht",
 "Showing: {what} only": "Nur „{what}“ wird gezeigt",
 "Show all": "Alle zeigen",
-"Back to the rail layout on the Atlas's screens": "Zurück zur Leiste auf den Bildschirmen des Atlas",
-"Try the regrouped Atlas on the house's screens: Layers, Scenes, Announce and This screen, the floors and zoom on the map's edge": "Den neu geordneten Atlas auf den Bildschirmen des Hauses ausprobieren: Ebenen, Szenen, Ansagen und Dieser Bildschirm, die Etagen und der Zoom am Rand der Karte",
-"▦ Leave Regrouped": "▦ Neu geordnet verlassen",
-"▦ Regrouped (try it)": "▦ Neu geordnet (ausprobieren)",
 "Visitors": "Besucher",
 "Who is visiting now, and the room each is in, at the map's lower left": "Wer gerade zu Besuch ist und in welchem Raum, unten links auf der Karte",
 "⇕ Explode": "⇕ Auseinanderziehen",
@@ -249,7 +245,6 @@
 "On": "An",
 "Turn on": "Einschalten",
 "Turn off": "Ausschalten",
-"Turn off Vacation Mode?": "Urlaubsmodus ausschalten?",
 "The look Live Aboard wears on this screen is picked here while 3D shows.": "Das Aussehen von Live Aboard auf diesem Bildschirm wird hier gewählt, während 3D angezeigt wird.",
 "Full screen": "Vollbild",
 "How it works": "So funktioniert es",
@@ -257,5 +252,10 @@
 "Edit the house ›": "Das Haus bearbeiten ›",
 "PadSpan ›": "PadSpan ›",
 "↻ Refresh": "↻ Aktualisieren",
-"Leave full screen": "Vollbild verlassen"
+"Leave full screen": "Vollbild verlassen",
+"Classic": "Klassisch",
+"Icon rail": "Symbolleiste",
+"Regrouped (try it)": "Neu geordnet (ausprobieren)",
+"Atlas layout": "Atlas-Anordnung",
+"The Atlas's layout on the house's screens: the same choice as Settings → Atlas → Atlas layout": "Die Anordnung des Atlas auf den Bildschirmen des Hauses: dieselbe Wahl wie in Einstellungen → Atlas → Atlas-Anordnung"
 }

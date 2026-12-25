@@ -112,6 +112,19 @@ await tryCase("layout", async () => {
   check("layout", LM.layoutAsked("", st) === null, "nothing asked");
   check("layout", LM.layoutOf(null, { atlas_layout_v2: true }) === "rail" && LM.layoutOf(null, { atlas_layout_v2: false }) === "classic", "the house's, as ever");
   check("layout", LM.layoutOf(null, { atlas_layout_v2: true, atlas_layout_homes: true }) === "homes", "the house's homes");
+  // One rule for the two keys (review D-7): Classic chosen is classic, whatever atlas_layout_homes was left at.
+  check("layout", LM.layoutOf(null, { atlas_layout_v2: false, atlas_layout_homes: true }) === "classic", "Classic is classic");
+  // Mapping → Atlas builder: one choice with the same three as Settings → Atlas; choosing one hands the host that one.
+  const picked = [];
+  const b = LM.buildLightsMapCard({ el, view: newView(), floors: MODEL.floors, model: MODEL, byRoom: L.byRoom, hiddenEids: new Set(), lightsByEid: L.byEid,
+    lightsLoading: false, tier: "pro", layoutV2: true, displayMode: false, saveView: async () => {}, onHexesBuilt() {}, onLayoutV2() {},
+    atlasLayout: "homes", onAtlasLayout: (w) => picked.push(w) });
+  const sel = b._all().find(n => n.localName === "select" && n.attributes && "data-atlas-layout" in n.attributes);
+  check("layout", sel && sel.value === "homes" && sel.children.map(o => [o.getAttribute("value"), o.textContent]).join("|") === "classic,Classic|rail,Icon rail|homes,Regrouped (try it)",
+    sel && sel.children.map(o => [o.getAttribute("value"), o.textContent]));
+  check("layout", !b._all().some(n => n.localName === "button" && /▦/.test(n.textContent || "")), "no second button for the same choice");
+  if (sel) { sel.value = "classic"; sel.dispatchEvent({ type: "change" }); }
+  check("layout", picked.join() === "classic", picked);
   check("layout", LM.layoutAsked("?kiosk=1&layout=homes", st) === "homes" && st.getItem(LM.LAYOUT_KEY) === "homes", "asked and kept");
   check("layout", LM.layoutAsked("?kiosk=1", st) === "homes", "kept by the browser");
   check("layout", LM.layoutOf(LM.layoutAsked("", st), { atlas_layout_v2: false }) === "homes", "this screen's over the house's");

@@ -21,7 +21,8 @@ const { assignLightCodes, resolveLightShape, LIGHT_SHAPES, LIGHT_TYPE_OVERRIDES,
         classBorder, isControllable, hasFixedGlyph, isAtlasEntity, inWholeHousePresets, castsLight, deviceClassOf, emergencyWord, emergencyKind, openingOpen, coverPercent,
         floodLatchActive, floodAlarming, reportedAt, readingFresh } =
   await import(`./light_codes.js${new URL(import.meta.url).search}`);
-const { tierAtLeast, addonAllowed, addonGate, addonPrice, addonOfferSeen, ADDONS_URL, vacuumAllowed, placementTier, house3dTier, tipUsed } =
+const { tierAtLeast, addonAllowed, addonGate, addonPrice, addonOfferSeen, ADDONS_URL, vacuumAllowed, placementTier, house3dTier, tipUsed,
+        ATLAS_LAYOUTS, atlasLayoutOf } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own (tests copy this file
 // alone), the English with its {placeholders} filled.
@@ -952,7 +953,7 @@ export function layoutTierFor(widthPx){
 // changing: its address's ?layout=classic|rail|homes, kept by this browser from then on (?layout=house forgets it).
 // Neither asked nor kept, the house's, exactly as it always was. The tier still decides what may show (lights_panel.js).
 export const LAYOUT_KEY = "padspan_atlas_layout";
-export const LAYOUTS = ["classic", "rail", "homes"];
+export const LAYOUTS = ATLAS_LAYOUTS;                    // editions.js: the one list (Settings → Atlas offers the same)
 /** This screen's own layout: the address's ?layout= (kept in `store`, or forgotten for "house"), else the one kept,
  *  else null (the house's). */
 export function layoutAsked(search, store){
@@ -964,10 +965,11 @@ export function layoutAsked(search, store){
   try { kept = store ? store.getItem(LAYOUT_KEY) : null; } catch (_) { kept = null; }
   return LAYOUTS.includes(kept) ? kept : null;
 }
-/** The layout wanted: this screen's own (layoutAsked), else the house's settings'. */
+/** The layout wanted: this screen's own (layoutAsked), else the house's settings', by the one rule (editions.js
+ *  atlasLayoutOf: homes only while the rail layout's switch is on). */
 export function layoutOf(asked, s){
   if (LAYOUTS.includes(asked)) return asked;
-  return s && s.atlas_layout_homes === true ? "homes" : s && s.atlas_layout_v2 ? "rail" : "classic";
+  return atlasLayoutOf(s);
 }
 // Which folds are open is a per-browser habit, not a house setting.
 const _foldOpen = (name) => { try { return localStorage.getItem("padspan_lv_fold_" + name) === "1"; } catch (_) { return false; } };
@@ -6377,20 +6379,24 @@ export function buildLightsMapCard(hostIn){
   if (host.helpBtn) ctrlRow.appendChild(host.helpBtn("lights_build_controls", t("Help: build controls")));
   // Layout v2 is a trial ("let's try it, make it reversable") — one
   // click back to the classic layout, and one click forward again.
-  if (host.onLayoutV2) {
+  // The Atlas's layout for the house's screens where the host offers the whole choice (Mapping, Pro: host.onAtlasLayout):
+  // one choice with three values, the same three as Settings → Atlas → Atlas layout with the same names, and choosing one
+  // saves both keys (editions.js atlasLayoutSave; review D-7, Choice 12). A host with only the old toggle: as ever.
+  if (host.onAtlasLayout) {
+    const sel = document.createElement("select");
+    sel.className = "lv-select";
+    sel.setAttribute("data-atlas-layout", "");
+    sel.title = t("The Atlas's layout on the house's screens: the same choice as Settings → Atlas → Atlas layout");
+    for (const [v, words] of [["classic", t("Classic")], ["rail", t("Icon rail")], ["homes", t("Regrouped (try it)")]]) sel.appendChild(el("option", { value: v }, words));
+    sel.value = LAYOUTS.includes(host.atlasLayout) ? host.atlasLayout : "rail";
+    sel.addEventListener("change", () => host.onAtlasLayout(sel.value));
+    ctrlRow.appendChild(el("label", { class: "lv-lbl", style: "display:inline-flex;align-items:center;gap:6px" }, [t("Atlas layout"), sel]));
+  } else if (host.onLayoutV2) {
     ctrlRow.appendChild(el("button", {
       class: "lv-act",
       title: V2 ? t("Go back to the classic Atlas layout") : t("Try the new Atlas layout — packed toolbar, the map fitted to the screen, the table beside it on a wide monitor"),
       onclick: () => host.onLayoutV2(!V2),
     }, V2 ? t("▦ Classic layout") : t("▦ New layout")));
-  }
-  // The regrouped arrangement for the house's screens (views/atlas_homes.js; Mapping only: host.onLayoutHomes).
-  if (host.onLayoutHomes) {
-    ctrlRow.appendChild(el("button", {
-      class: "lv-act", "data-layout-homes": host.layoutHomes ? "on" : "off",
-      title: host.layoutHomes ? t("Back to the rail layout on the Atlas's screens") : t("Try the regrouped Atlas on the house's screens: Layers, Scenes, Announce and This screen, the floors and zoom on the map's edge"),
-      onclick: () => host.onLayoutHomes(!host.layoutHomes),
-    }, host.layoutHomes ? t("▦ Leave Regrouped") : t("▦ Regrouped (try it)")));
   }
 
   mount(ctrlRow, "view");
