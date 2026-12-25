@@ -463,8 +463,9 @@ await tryCase("view: zoomed in, a floor below the top, Top, walls Down, Edit or 
   button("Edit", null).click(); await fade(); res.edit = R().k;
   if (button("Done", null)) button("Done", null).click();
   res.again5 = await out();
-  button("Roof", null).click(); await fade(); res.off = R().k; res.pick = R().roofPick;
-  button("Roof", null).click(); await fade(); res.on = R().k;
+  // The Roof button says how it is set (Roof: Auto, Roof: Off): found by its mark.
+  root().querySelector("[data-la3d-roof]").click(); await fade(); res.off = R().k; res.pick = R().roofPick;
+  root().querySelector("[data-la3d-roof]").click(); await fade(); res.on = R().k;
   check("view: zoomed in, a floor below the top, Top, walls Down, Edit or Roof Off: the roof lifts away",
     res.base === 1 && res.zoomIn === 0 && res.again === 1 && res.floor === 0 && res.again2 === 1 && res.top === 0 && res.again3 === 1
     && res.down === 0 && res.again4 === 1 && res.edit === 0 && res.again5 === 1 && res.off === 0 && res.pick === "off" && res.on === 1, res);
@@ -491,7 +492,7 @@ await tryCase("view: the rain takes the roof as closing the house once it is hal
     // Explode: with the card's floor steps, All picked (as the Atlas passes them).
     stepsNow = { names: ["Main", "Upper"], zs: ["0", "1"], at: 1, all: true, go: () => {} };
     poll(); await later(1500, 20);
-    xp = button("⇕", null);
+    xp = root().querySelector(".la3d-floor").querySelectorAll("button")[4];   // ⇕ (⇕ Explode where it is touched)
     res.xp = !!xp;
     if (xp) { xp.click(); flips++; }
     await later(1500, 20); slot.zoom("out"); await until(1);

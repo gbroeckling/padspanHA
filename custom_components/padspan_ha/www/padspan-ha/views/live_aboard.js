@@ -452,20 +452,34 @@ const CSS = `
 .la3d .la3d-floor .la3d-fname{min-width:64px;text-align:center;color:#e2e8f0}
 .la3d .lv-zoomseg button[disabled]{opacity:.35;cursor:default}
 .la3d .lv-zoomseg svg{display:block;width:14px;height:14px}
-.la3d.la3d-narrow .la3d-w,.la3d:not(.la3d-narrow) .la3d-n{display:none}
-.la3d.la3d-narrow .la3d-bar{left:8px;right:8px;bottom:8px;gap:6px;flex-wrap:nowrap}
-.la3d.la3d-narrow .la3d-side{flex-wrap:nowrap;gap:6px}
+/* The bar's narrow form (la3d-nbar): a narrow screen, or one where the wide bar does not fit (fitBar). */
+.la3d.la3d-nbar .la3d-w,.la3d:not(.la3d-nbar) .la3d-n{display:none}
+.la3d.la3d-nbar .la3d-bar{left:8px;right:8px;bottom:8px;gap:6px;flex-wrap:nowrap}
+.la3d.la3d-nbar .la3d-side{flex-wrap:nowrap;gap:6px}
+/* The scene row (scene_row.js) is its own line over the controls: with it, the narrow form's bar wraps too, whatever
+   the width (its own rule follows la3d-narrow; the narrow form also comes where the wide bar doesn't fit). */
+.la3d.la3d-nbar .la3d-bar.psc-has{flex-wrap:wrap}
 .la3d .lv-zoomseg button{white-space:nowrap}
-.la3d.la3d-narrow .lv-zoomseg button{padding:7px 8px}
-.la3d.la3d-narrow .la3d-floor .la3d-fname{min-width:40px;max-width:76px;overflow:hidden;text-overflow:ellipsis}
+.la3d.la3d-nbar .lv-zoomseg button{padding:7px 8px}
+.la3d.la3d-nbar .la3d-floor .la3d-fname{min-width:40px;max-width:110px;overflow:hidden;text-overflow:ellipsis}
 .la3d .la3d-floor .la3d-fname{display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .la3d .la3d-fn{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* The narrow bar's floor says its name (2026-12-24: "3 3", its number and its count, said nothing); short of room,
+   a count gives way first. Only the narrow form's: the wide bar's floor is as it always was, and a motion dot with no
+   count (empty) keeps its round 14 px everywhere (re-check B4: shrunk, it was an 8x14 pill). */
+.la3d.la3d-nbar .la3d-floor .la3d-fname .lv-dot:not(:empty){flex:0 1000 auto;min-width:0;overflow:hidden}
+.la3d.la3d-nbar .la3d-floor .la3d-fname .la3d-fb{display:none}
+/* A button's longer words show where the screen is touched (FINGER_RULES), its short ones with a mouse. The roof's
+   say how it is set there (the narrow bar's Walls ▾ says it the same way): aria-pressed, as painted. */
+.la3d .la3d-wd,.la3d [data-la3d-roof] .la3d-ron,.la3d [data-la3d-roof] .la3d-roff{display:none}
+/* Full screen says so in words where the wide bar has room for them (fitBar: la3d-fullw), always in its label. */
+.la3d [data-la3d-full] button{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.la3d:not(.la3d-fullw) .la3d-fullt{display:none}
 .la3d .lv-dot{display:inline-block;flex:none;box-sizing:border-box}
 .la3d-menu .lv-dot{margin-left:7px;vertical-align:1px}
 .la3d .la3d-fb,.la3d-menu .la3d-fb{display:inline-flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;
   min-width:18px;height:18px;padding:0 4px;border-radius:9px;font:700 11px/1 system-ui,"Segoe UI",Roboto,sans-serif;color:#071008}
 .la3d-menu .la3d-fb{margin-right:7px;vertical-align:1px}
-.la3d.la3d-narrow .la3d-floor .la3d-fname:has(.la3d-fb) .la3d-fn{display:none}
 .la3d-corner{all:unset;box-sizing:border-box;position:absolute;left:12px;bottom:12px;z-index:4;display:inline-flex;align-items:center;gap:6px;
   padding:5px 12px;border-radius:999px;background:rgba(6,14,9,.6);color:#e2e8f0;font-size:13px;font-weight:600;cursor:pointer;
   opacity:0;visibility:hidden;pointer-events:none}
@@ -500,9 +514,11 @@ const CSS = `
 .la3d-bar,.la3d-compass,.la3d-tip{transition:opacity .25s ease,visibility .25s}
 .la3d.la3d-bare .la3d-bar,.la3d.la3d-bare .la3d-compass,.la3d.la3d-bare .la3d-tip,.la3d.la3d-bare .la3d-north,
 .la3d.la3d-bare .la3d-menu{opacity:0;visibility:hidden;pointer-events:none}
-.la3d-solo{all:unset;box-sizing:border-box;position:absolute;right:12px;top:12px;z-index:4;width:40px;height:40px;border-radius:50%;
-  display:none;align-items:center;justify-content:center;cursor:pointer;font-size:18px;color:#e2e8f0;background:rgba(6,14,9,.6);
-  border:1px solid rgba(120,190,155,.26);box-shadow:0 4px 14px rgba(0,0,0,.35);opacity:.72}
+/* ☰ says what it brings back (2026-12-24: a first visit opened on an unlabelled ☰ alone): its word beside it. */
+.la3d-solo{all:unset;box-sizing:border-box;position:absolute;right:12px;top:12px;z-index:4;min-width:40px;height:40px;padding:0 13px 0 11px;border-radius:999px;
+  display:none;align-items:center;justify-content:center;gap:7px;cursor:pointer;font-size:18px;color:#e2e8f0;background:rgba(6,14,9,.6);
+  border:1px solid rgba(120,190,155,.26);box-shadow:0 4px 14px rgba(0,0,0,.35);opacity:.86}
+.la3d-solo .la3d-solot{font:600 13px system-ui,"Segoe UI",sans-serif}
 .la3d-solo:hover,.la3d-solo:focus-visible{opacity:1}
 .la3d.la3d-bare .la3d-solo{display:flex}
 .la3d.la3d-cover{transition:left .25s ease,top .25s ease,width .25s ease,height .25s ease}
@@ -514,15 +530,30 @@ const CSS = `
 .la3d-ftag b{font-size:1.2em;font-weight:800;color:#f3f6f4}
 .la3d-ftag:hover,.la3d-ftag:focus-visible{border-color:#52b788;background:rgba(20,48,34,.92)}
 .la3d:fullscreen{border-radius:0;border:none}
-.la3d-card{position:absolute;left:50%;top:50%;z-index:6;transform:translate(-50%,-50%);width:min(360px,calc(100% - 32px));box-sizing:border-box;
-  padding:16px 18px 14px;border-radius:14px;background:rgba(6,14,9,.95);border:1px solid rgba(120,190,155,.26);
+/* How it works (showHint): under every panel opened after it (z-index 4: menus, lists and cards are 5 and up), and
+   scrolling within the view when the screen is short. */
+.la3d-card{position:absolute;left:50%;top:50%;z-index:4;transform:translate(-50%,-50%);width:min(380px,calc(100% - 32px));box-sizing:border-box;
+  max-height:calc(100% - 20px);overflow-y:auto;overscroll-behavior:contain;
+  padding:14px 18px 14px;border-radius:14px;background:rgba(6,14,9,.95);border:1px solid rgba(120,190,155,.26);
   box-shadow:0 12px 32px rgba(0,0,0,.5);color:#e2e8f0;font-size:13px;line-height:1.45}
-.la3d-card b{display:block;font-size:15px;margin-bottom:8px}
-.la3d-card ul{margin:0 0 12px;padding-left:18px}
+/* A narrow screen: over the bar, and clear of the top's buttons (☰ Controls under the dial, the compass, ⋯). */
+.la3d.la3d-narrow .la3d-card{top:auto;bottom:60px;transform:translateX(-50%);max-height:calc(100% - 230px)}
+.la3d.la3d-narrow .la3d-card button:not(.la3d-cardx){float:none}
+.la3d-card .la3d-chead{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.la3d-card .la3d-chead b{flex:1;font-size:15px}
+.la3d-card ul{margin:0 0 12px;padding-left:0;list-style:none}
 .la3d-card a.la3d-guide{display:block;margin:-4px 0 12px;color:#a7f3d0;font-size:13px;text-decoration:underline}
-.la3d-card li{margin:3px 0}
+.la3d-card li{margin:5px 0}
+.la3d-card li .la3d-hthing{font-weight:700;color:#a7f3d0}
+.la3d-card li .la3d-hthing::after{content:":"}
 .la3d-card button{all:unset;box-sizing:border-box;cursor:pointer;padding:7px 16px;border-radius:9px;font-weight:700;
   background:#2d6a4f;border:1px solid #52b788;color:#e2e8f0;float:right}
+.la3d-card button.la3d-cardx{float:none;min-width:40px;height:40px;padding:0;text-align:center;line-height:40px;font-size:18px;
+  background:none;border:none;color:#94a3b8}
+.la3d-card button.la3d-cardx:hover,.la3d-card button.la3d-cardx:focus-visible{background:rgba(255,255,255,.08);color:#e2e8f0}
+/* A tag's or a person's card's ✕ (live_aboard_use.js showCard). */
+.la3d-tagcard .la3d-cardx{all:unset;box-sizing:border-box;cursor:pointer;padding:0 4px;font-size:16px;line-height:1;color:rgba(226,240,232,.7);border-radius:8px}
+.la3d-tagcard .la3d-cardx:hover,.la3d-tagcard .la3d-cardx:focus-visible{background:rgba(255,255,255,.08);color:#e2e8f0}
 @media (prefers-reduced-motion:reduce){.la3d.la3d-cover,.la3d-bar,.la3d-compass,.la3d-tip{transition:none}}
 /* Wall mode (?kiosk=1 on the sidebar Atlas; styles.css .lv-wall): the view
    takes what the legend leaves beside the scaled rail, its controls grow with
@@ -550,12 +581,89 @@ const CSS = `
    The flat map's banner is left exactly as it is. */
 .lv-mapcard > .lv-vacation:not([role]):not(.lv-vacation-opts){pointer-events:none}
 .lv-mapcard > .lv-vacation:not([role]):not(.lv-vacation-opts) :is(button,input){pointer-events:auto}`;
+// Finger sizes (the interface review, 2026-12-24: sizes were set for a mouse; on the wall the bar's buttons were 30 px
+// tall and touching, a tag card's ✕ 21x16). Where the screen is touched ((any-pointer: coarse)), and always on a wall,
+// everything of the 3D view a finger presses is at least FINGER px each way, FINGER_GAP px from the next, and its words
+// are never under 12 px; with a mouse the sizes stay as they were. A wall draws its controls under its own zoom
+// (--wall-ctl, the CSS above), so the same numbers grow with the wall; the few drawn at a spot of their own on screen (a
+// tag's card, the floors' tags, Stop walking) take the wall's scale themselves (--la3d-k). Where the bar no longer fits
+// at these sizes it takes its narrow form (fitBar). The one place these sizes are set: a selector list, then what it
+// takes; "&" joins the selector to the view's own element.
+export const FINGER = 44, FINGER_GAP = 8;
+const FK = `calc(${FINGER}px * var(--la3d-k,1))`;
+export const FINGER_RULES = [
+  // The bottom bar (and north's Save north / Cancel): each button its own, apart (the joined look is a mouse's).
+  [".la3d-bar,.la3d-bar .la3d-side", `gap:${FINGER_GAP}px`],
+  [".la3d-bar .lv-zoomseg,.la3d-north", `gap:${FINGER_GAP}px;background:none;border:none;box-shadow:none;overflow:visible`],
+  // (No display here: the narrow form hides some of these by their class, la3d-w.)
+  [".la3d-bar .lv-zoomseg button,.la3d-north button", `min-width:${FINGER}px;min-height:${FINGER}px;line-height:${FINGER - 16}px;text-align:center;`
+    + "border:1px solid rgba(120,190,155,.26);border-radius:9px;background:rgba(6,14,9,.86);box-shadow:0 4px 14px rgba(0,0,0,.35)"],
+  [".la3d-bar .lv-zoomseg button:hover", "background:rgba(20,48,34,.95)"],
+  [".la3d-bar .lv-zoomseg button[aria-pressed=\"true\"]", "background:rgba(45,106,79,.95);border-color:#52b788;color:#fff"],
+  [".la3d-bar .la3d-lbl", "padding:5px 7px;border-radius:7px;background:rgba(6,14,9,.72)"],
+  [".la3d-bar .la3d-editwhy", "padding:5px 9px;border-radius:9px;background:rgba(6,14,9,.86)"],   // Edit's reason keeps a backing
+  [".la3d-fb", "font-size:12px"],
+  // Words where an icon said it alone (the CSS above keeps a mouse's short ones): Explode, the Roof's state.
+  [".la3d-sh", "display:none"],
+  [".la3d-wd", "display:inline"],
+  ["[data-la3d-roof]:not([aria-pressed=\"false\"]) .la3d-ron,[data-la3d-roof][aria-pressed=\"false\"] .la3d-roff", "display:inline"],
+  // Decided to fit in one row (fitBar): the sides never wrap; the bar does only to give the scene row its own line.
+  [".la3d-bar .la3d-side", "flex-wrap:nowrap"],
+  // The top: Rooms ▾ (or the room chips), the People and Motion chips and each link in them, ⓘ.
+  [".la3d-rchips", `gap:${FINGER_GAP}px;height:${FINGER + 4}px`],
+  [".la3d-rchips button", `min-height:${FINGER}px;min-width:${FINGER}px;display:inline-flex;align-items:center;justify-content:center`],
+  [".la3d-chiprow,.la3d-mchip,.la3d-pchip", `gap:${FINGER_GAP}px`],
+  [".la3d-mchip button,.la3d-pchip button", `min-height:${FINGER}px;min-width:${FINGER}px;line-height:${FINGER - 8}px;text-align:center`],
+  // The narrow form's chips and colour key sit over a finger-sized bar.
+  ["&.la3d-narrow .la3d-chiprow,&.la3d-narrow > .la3d-mchip", `bottom:${8 + FINGER + FINGER_GAP}px`],
+  ["&.la3d-narrow .la3d-mkey", `bottom:${8 + 2 * FINGER + 4 * FINGER_GAP}px`],
+  // The menus (Views ▾, View ▾, Walls ▾, Rooms ▾, Look) and their lines: a line as wide as its list is one target,
+  // 44 px tall with no gap above and below (the 8 px is for small targets side by side: a line and its ✕).
+  [".la3d-menu .la3d-mrow,.la3d-menu .la3d-mseg", `gap:${FINGER_GAP}px`],
+  [".la3d-menu button", `min-height:${FINGER}px;line-height:${FINGER - 16}px`],
+  [".la3d-menu button.la3d-mx", `min-width:${FINGER}px;text-align:center`],
+  // The ⋯ list: its lines (full-width targets: 44 px, no gap between them; a line and its link side by side 8 px apart,
+  // a wall's one-line note inside the line's 44 px), their links, its buttons and ✕.
+  [".la3d-show .la3d-srow", `gap:${FINGER_GAP}px`],
+  [".la3d-show .la3d-stick", `min-height:${FINGER}px;padding-top:2px;padding-bottom:2px`],
+  [".la3d-show .la3d-slink", `min-height:${FINGER}px;min-width:${FINGER}px;margin-top:0;display:inline-flex;align-items:center;justify-content:center;font-size:12px`],
+  [".la3d-show .la3d-sx,.la3d-where .la3d-wx,.la3d-card button.la3d-cardx", `min-width:${FINGER}px;height:${FINGER}px;line-height:${FINGER}px`],
+  [".la3d-show .la3d-sfoot,.la3d-show .la3d-stip", `gap:${FINGER_GAP}px`],
+  [".la3d-show .la3d-sfoot button,.la3d-show .la3d-setup button,.la3d-show .la3d-stip button", `min-height:${FINGER}px`],
+  // The Where card: −10 −1 +1 +10, the bearing, Copy, its links, Save north, Cancel.
+  [".la3d-where .la3d-wstep,.la3d-where .la3d-wact", `gap:${FINGER_GAP}px`],
+  [".la3d-where .la3d-wstep button", `min-width:${FINGER}px;height:${FINGER}px;line-height:${FINGER - 2}px`],
+  [".la3d-where .la3d-wstep input", `height:${FINGER}px`],
+  [".la3d-where .la3d-wcopy,.la3d-where .la3d-wsave,.la3d-where .la3d-wcancel,.la3d-where a",
+    `min-height:${FINGER}px;display:inline-flex;align-items:center;justify-content:center`],
+  // How it works, the note's Undo, ☰, the corner's floor, the rain line, the director's card, the room panel's list.
+  [".la3d-card button", `min-height:${FINGER}px;line-height:${FINGER - 16}px`],
+  [".la3d-card a.la3d-guide", `min-height:${FINGER}px;display:flex;align-items:center`],
+  [".la3d-toast button", `min-height:${FINGER}px;display:inline-flex;align-items:center`],
+  [".la3d-solo", `min-width:${FINGER}px;height:${FINGER}px`],
+  [".la3d-corner,.la3d-dircard button,.la3d-rmore > button,.la3d-rmore li button", `min-height:${FINGER}px`],
+  [".la3d-rmore li i", "font-size:12px"],
+  [".la3d-wet", `line-height:${FINGER - 10}px`],
+  // Drawn at a spot of their own (not under a wall's zoom): a tag's or a person's card, the floors' tags, Stop walking.
+  [".la3d-tagcard .la3d-cardx", `min-width:${FK};min-height:${FK};display:inline-flex;align-items:center;justify-content:center;margin:-6px -6px 0 0`],
+  [".la3d-tagcard .la3d-cbtns", `gap:${FINGER_GAP}px`],
+  [".la3d-tagcard .la3d-cbtns button,.la3d-ftag,.la3d-walkstop", `min-height:${FK}`],
+  [".la3d-tagcard .la3d-cbtns button", "display:inline-flex;align-items:center"],
+  [".la3d-ftag", "justify-content:center"],
+];
+const fingerCss = (scope) => FINGER_RULES.map(([sels, decl]) => sels.split(",")
+  .map(x => (x.trim()[0] === "&" ? scope + x.trim().slice(1) : `${scope} ${x.trim()}`)).join(",") + `{${decl}}`).join("\n");
+export const FINGER_CSS = `\n@media (any-pointer:coarse){\n${fingerCss(".la3d")}\n}\n:host([data-wall]) .la3d{--la3d-k:var(--wall-ctl,var(--wall-ui,1))}\n${fingerCss(":host([data-wall]) .la3d")}`;
 // While Live Aboard shows (its sheet travels with it): the flat Atlas's
 // symbol legend matches nothing in 3D; on the sidebar the header's flat hint
 // gives way to the view's own, and on a narrow screen the emergency pill
 // folds to its icon, clear of the house. The flat map's scene row gives way
-// to the view's own (scene_row.js).
-const CSS_SHOWING = `.lv-legend{display:none}.psc-atlas{display:none}`;
+// to the view's own (scene_row.js). And the flat Atlas's one-time tip
+// (lights_panel.js .lv-coach, about the flat map's taps) waits for the flat map:
+// here the view's own How it works says it (showHint), one at a time, and the tip
+// above the map no longer pushes the view's foot, and its bar, below the screen
+// (2026-12-24: the view is as tall as the window less the header, tip or no tip).
+const CSS_SHOWING = `.lv-legend{display:none}.psc-atlas{display:none}.lv-coach{display:none}`;
 // Covering the panel (the map alone, full screen): the Vacation banner and
 // the emergency lighting dial stay on top, the dial in the cover's corner.
 const COVER_TOP_Z = COVER_Z + 1;
@@ -925,7 +1033,7 @@ function createSlot(slotKey){
   // (not a wall, not Furnish) its first frame steps the bars aside (openBare).
   let freshShow = true;
   let coverOff = null, coverStyle = null, panelCss = null, showCss = null, soloBtn = null, fullBtns = [], menuEl = null, menuOff = null, menuAnchor = null, menuKeys = null;
-  let floorSteps = null, floorEls = [], hintCard = null, tipEl = null, narrow = false;
+  let floorSteps = null, floorEls = [], hintCard = null, tipEl = null, narrow = false, narrowBar = false;
   // A camera kept per floor on this screen (and one for All), as the Atlas
   // keeps each floor's zoom and scroll: left on a floor, it is there again on
   // coming back (this page load; a hand's are kept in this browser too, keptCam;
@@ -975,7 +1083,7 @@ function createSlot(slotKey){
   function teardown(){
     rawP = null;                                             // the Plans tool closing with the view has nothing to draw again
     try { frameRun.end(); ambient.end(performance.now()); } catch (_) { /* the report must never be the error */ }
-    try { endSpin(false); hidePill(); dropPointers(); endScreen(); closeWhere(); } catch (_) { /* nothing to undo */ }
+    try { endSpin(false); hidePill(); dropPointers(); endScreen(); closeWhere(); closeHint(false); } catch (_) { /* nothing to undo */ }
     try { if (use) use.dispose(); } catch (_) { /* gone with the view */ }
     use = null;
     try { if (editor) editor.dispose(); } catch (_) { /* gone with the view */ }
@@ -1089,16 +1197,21 @@ function createSlot(slotKey){
     root = d("div", "la3d");
     root.setAttribute("data-la3d", slotKey);
     const style = d("style");
-    style.textContent = CSS + (FPS ? FPS.FPS_CSS : "");
+    style.textContent = CSS + FINGER_CSS + (FPS ? FPS.FPS_CSS : "");
     root.appendChild(style);
     bar = d("div", "la3d-bar");
+    // Each button: its words, its tip, what it does, and its word in the opt-in report (house3d_bar:<word>, BAR_WORDS).
+    // Words as [a mouse's, a finger's]: the short ones the bar always had with a mouse, the longer where it is touched
+    // (la3d-sh, la3d-wd: the CSS), so a mouse's bar keeps its width and its rows.
     const seg = (label, items) => {
       const s = d("span", "lv-zoomseg");
       if (label) { const l = d("span", "la3d-lbl"); l.textContent = label; s.appendChild(l); }
-      for (const [text, title, act] of items) {
+      for (const [text, title, act, word] of items) {
         const b = d("button");
-        b.type = "button"; b.textContent = text; b.title = title;
-        b.addEventListener("click", guard((e) => { e.stopPropagation(); act(); }));
+        b.type = "button"; b.title = title;
+        if (Array.isArray(text)) b.append(Object.assign(d("span", "la3d-sh"), { textContent: text[0] }), Object.assign(d("span", "la3d-wd"), { textContent: text[1] }));
+        else b.textContent = text;
+        b.addEventListener("click", guard((e) => { e.stopPropagation(); if (word) HOUSE.countHouse3d(`house3d_bar:${word}`, send); act(); }));
         s.appendChild(b);
       }
       return s;
@@ -1107,24 +1220,27 @@ function createSlot(slotKey){
                    [t("Glass"), t("See-through glass walls between you and the rooms"), "glass"]];
     const ANGLES = [[t("Iso"), t("The Atlas's angle"), "iso"], [t("Top"), t("Straight down"), "top"], ["⟳ 90°", t("Turn the house a quarter"), "turn"],
                     [t("Fit"), t("Fit the floors that are showing"), "fit"]];
-    const walls = seg(t("Walls"), WALLS.map(([t, title, m]) => [t, title, () => setWalls(m, true)]));
+    const walls = seg(t("Walls"), WALLS.map(([t, title, m]) => [t, title, () => setWalls(m, true), m]));
     walls.setAttribute("data-la3d-walls", "");
     walls.classList.add("la3d-w");
-    // The roof: shown from outside (Auto) or never (Off); on a narrow screen, in Walls ▾.
+    // The roof: shown from outside (Auto) or never (Off); on a narrow screen, in Walls ▾. The wide bar's button says
+    // which where it is touched, as Walls ▾ does: both words in it, the one its aria-pressed says shown (the CSS); with
+    // a mouse, Roof as it always was.
     const ROOF = [[t("Roof: Auto"), t("The roof shows when you look at the house from outside"), "auto"], [t("Roof: Off"), t("Never show the roof"), "off"]];
     if (STOREY) {
-      const rb = seg(null, [[t("Roof"), t("The roof: shown from outside (Auto) or never (Off)"), () => setRoof(roofPick() === "off" ? "auto" : "off")]]);
-      rb.querySelector("button").setAttribute("data-la3d-roof", "");
-      walls.appendChild(rb.querySelector("button"));
+      const rb = seg(null, [["", t("The roof: shown from outside (Auto) or never (Off)"), () => setRoof(roofPick() === "off" ? "auto" : "off"), "roof"]]).querySelector("button");
+      rb.setAttribute("data-la3d-roof", "");
+      for (const [cls, words] of [["la3d-sh", t("Roof")], ["la3d-ron", ROOF[0][0]], ["la3d-roff", ROOF[1][0]]]) rb.appendChild(Object.assign(d("span", cls), { textContent: words }));
+      walls.appendChild(rb);
     }
-    const views = seg(null, ANGLES.map(([t, title, n]) => [t, title, () => angle(n)]));
+    const views = seg(null, ANGLES.map(([t, title, n]) => [t, title, () => angle(n), n]));
     views.setAttribute("data-la3d-views", "");
     views.classList.add("la3d-w");
     // The floor stepper: ▲ the floor above, its name (a tap: the floor's
     // sheet), ▼ the floor below, All. It drives the floor chips' choice.
-    const floor = seg(null, [["▲", t("The floor above"), () => stepFloor(1)], ["", "", () => openFloorSheet()],
-                             ["▼", t("The floor below"), () => stepFloor(-1)], [t("All"), t("Every floor"), () => stepFloor(0)],
-                             ["⇕", t("Explode: pull the floors apart to see each one"), () => toggleExplode()]]);
+    const floor = seg(null, [["▲", t("The floor above"), () => stepFloor(1), "floor_up"], ["", "", () => openFloorSheet(), "floor"],
+                             ["▼", t("The floor below"), () => stepFloor(-1), "floor_down"], [t("All"), t("Every floor"), () => stepFloor(0), "all"],
+                             [["⇕", t("⇕ Explode")], t("Explode: pull the floors apart to see each one"), () => toggleExplode(), "explode"]]);
     floor.classList.add("la3d-floor");
     floor.setAttribute("data-la3d-floor", "");
     floor.setAttribute("aria-label", t("Floor"));
@@ -1136,24 +1252,24 @@ function createSlot(slotKey){
     // Views: every floor (to go straight to one), the whole house, and views
     // saved from the camera on this browser.
     const vbtn = seg(null, [[t("Views ▾"), t("A floor, the whole house, or a view you saved"),
-      () => openMenu(vbtn, [...floorItems(), ...(floorSteps ? [null] : []), ...viewItems(false)])]]);
+      () => openMenu(vbtn, [...floorItems(), ...(floorSteps ? [null] : []), ...viewItems(false)]), "views"]]);
     vbtn.classList.add("la3d-w");
     vbtn.setAttribute("data-la3d-saved", "");
     // A narrow screen: one row — Walls ▾, View ▾, the floor stepper, full screen.
     const wbtn = seg(null, [[t("Walls ▾"), t("Cut, Up, Down or Glass, and the roof"), () => openMenu(wbtn, [
       ...WALLS.map(([t, , m]) => ({ text: t, on: wallMode === m, act: () => setWalls(m, true) })),
-      ...(STOREY ? [null, ...ROOF.map(([t, title, v]) => ({ text: t, title, on: roofPick() === v, act: () => setRoof(v) }))] : [])])]]);
+      ...(STOREY ? [null, ...ROOF.map(([t, title, v]) => ({ text: t, title, on: roofPick() === v, act: () => setRoof(v) }))] : [])]), "walls_menu"]]);
     wbtn.classList.add("la3d-n");
     const abtn = seg(null, [[t("View ▾"), t("Angles, the floors, the whole house and your views"), () => openMenu(abtn, [
       ...ANGLES.map(([t, , n]) => ({ text: t, act: () => angle(n) })),
       ...(floorSteps ? [null, ...floorItems()] : []), null, ...viewItems(),
-      ...(WALK ? [null, { text: t("Walk"), title: t("Walk through the house at eye height"), data: "la3d-walk", act: () => startWalk() }] : [])])]]);
+      ...(WALK ? [null, { text: t("Walk"), title: t("Walk through the house at eye height"), data: "la3d-walk", act: () => startWalk() }] : [])]), "view_menu"]]);
     abtn.classList.add("la3d-n");
     abtn.setAttribute("data-la3d-view", "");
     // Walk through the house at eye height (live_aboard_walk.js); on a narrow screen, in View ▾.
-    const walkB = WALK ? seg(null, [[t("Walk"), t("Walk through the house at eye height"), () => startWalk()]]) : null;
+    const walkB = WALK ? seg(null, [[t("Walk"), t("Walk through the house at eye height"), () => startWalk(), "walk"]]) : null;
     if (walkB) { walkB.classList.add("la3d-w"); walkB.setAttribute("data-la3d-walk", ""); }
-    const full = seg(null, [["", "", () => toggleFull()]]);
+    const full = seg(null, [["", "", () => toggleFull(), "full"]]);
     full.setAttribute("data-la3d-full", "");
     fullBtns = [...full.querySelectorAll("button")];
     full.style.display = "none";
@@ -1162,7 +1278,7 @@ function createSlot(slotKey){
     right.append(...(walkB ? [walkB] : []), views, vbtn, full);
     bar.append(left, right);
     // Furnish on a narrow screen: the plan or the 3D view (a wide one shows both).
-    planSeg = seg(null, [["3D", t("The house in 3D"), () => setPlanOnly(false)], [t("Plan"), t("Straight down on the floor showing"), () => setPlanOnly(true)]]);
+    planSeg = seg(null, [["3D", t("The house in 3D"), () => setPlanOnly(false), "plan_3d"], [t("Plan"), t("Straight down on the floor showing"), () => setPlanOnly(true), "plan"]]);
     planSeg.setAttribute("data-la3d-plan", "");
     planSeg.style.display = "none";
     left.appendChild(planSeg);
@@ -1174,7 +1290,8 @@ function createSlot(slotKey){
     root.appendChild(bar);
     // The map alone: one small button brings the bars back.
     soloBtn = d("button", "la3d-solo");
-    soloBtn.type = "button"; soloBtn.textContent = "☰";
+    soloBtn.type = "button";
+    soloBtn.append(Object.assign(d("span"), { textContent: "☰" }), Object.assign(d("span", "la3d-solot"), { textContent: t("Controls") }));
     soloBtn.title = t("Show the controls");
     soloBtn.setAttribute("aria-label", t("Show the controls"));
     soloBtn.setAttribute("data-la3d-solo", "");
@@ -1429,6 +1546,13 @@ function createSlot(slotKey){
     b.setAttribute("aria-label", t);
     b.setAttribute("aria-pressed", String(fsOn));
     b.innerHTML = SCREEN.fullIconSvg(fsOn);
+    // Its words beside the icon where the wide bar has room (fitBar's la3d-fullw); its label says them always.
+    const w = document.createElement("span");
+    w.className = "la3d-fullt";
+    w.setAttribute("aria-hidden", "true");
+    w.textContent = t;
+    b.appendChild(w);
+    fitBar();
   }
   /** Out of the screen's ways (the view leaves, or is switched off). */
   function endScreen(){
@@ -1493,6 +1617,7 @@ function createSlot(slotKey){
     name.title = t("{floor}: everything on this floor", { floor: s.names[s.at] || "" }) + (s.counts ? ` (${activityText(s.counts[s.at])})` : "");
     all.setAttribute("aria-pressed", String(!!s.all));
     name.setAttribute("aria-pressed", String(!s.all));
+    fitBar();
   }
   /** Every floor with its activity, and All: to go straight to one (Views ▾,
    *  View ▾ on a narrow screen, the corner's list). Each acts on the floors
@@ -1649,7 +1774,7 @@ function createSlot(slotKey){
   function writeViews(v){ prefSet(PREF_VIEWS + slotKey, JSON.stringify(v.slice(-VIEWS_MAX))); }
   function viewItems(){
     const saved = readViews();
-    return [{ text: t("Whole house"), act: () => { edgeLeave(); wholeHouse(); } }, ...edgeItems(), { text: t("How it works"), act: () => showHint(true) },
+    return [{ text: t("Whole house"), act: () => { edgeLeave(); wholeHouse(); } }, ...edgeItems(), { text: t("How it works"), data: "la3d-howto", act: () => showHint(true, "views") },
             ...saved.map((v, i) => ({ text: v.name, act: () => { edgeLeave(); goView(v); }, del: () => { saved.splice(i, 1); writeViews(saved); } })),
             { text: t("Save this view"), act: () => saveView() },
             ...(trailsOffered() ? [{ text: prefGet(PREF_TRAILS) === "1" ? t("Trails, last 30 min: On") : t("Trails, last 30 min: Off"), on: prefGet(PREF_TRAILS) === "1",
@@ -1739,7 +1864,7 @@ function createSlot(slotKey){
   /** The list over Views ▾ (View ▾ on a narrow screen), where the Look line was. */
   function openLookMenu(){
     const a = menuAnchor && menuAnchor.isConnected !== false ? menuAnchor
-      : bar ? bar.querySelector(narrow ? "[data-la3d-view] button" : "[data-la3d-saved] button") : null;
+      : bar ? bar.querySelector(narrowBar ? "[data-la3d-view] button" : "[data-la3d-saved] button") : null;
     if (a) openMenu(a, lookItems());
   }
   /** A look picked for the part of the day the list is on; Same as Settings all day forgets it. */
@@ -1884,44 +2009,105 @@ function createSlot(slotKey){
     menuKeys = KEYS ? KEYS.holdKeys(m, { take: false, opener: anchor }) : null;
   }
 
-  // ── the first time: a card with the ways round ────────────────────────────
-  let hintShown = false;
-  function showHint(again = false){
-    if ((hintShown && !again) || hintCard || furnishOn || !root) return;
+  // ── How it works: the ways round, by thing ────────────────────────────────
+  // One card (the interface review, 2026-12-24: much of what the view does was told only by hover tips, which a touch
+  // screen never shows): every gesture, by the thing it is done to, one short line each, the lines for the screen it is
+  // on. Shown by itself the first time (not on a wall: nobody there to close it), and from Views ▾ (View ▾ on a narrow
+  // bar) and the ⋯ list's foot on every screen, the wall too. ✕, Got it, Escape or a tap anywhere else closes it (then
+  // seen); a panel opened after it is drawn over it (its z-index, the CSS).
+  let hintShown = false, hintOff = null;
+  /** The screen the card is on: a wall, touched, with a mouse (a touch screen with a mouse too gets both kinds of
+   *  line); word: what the opt-in report says (house3d_help: wall, touch or mouse, by the main pointer). */
+  function screenKind(){
+    const wall = wallScreen(), coarse = pointerIs("(any-pointer: coarse)"), fine = pointerIs("(any-pointer: fine)");
+    return { wall, touch: wall || coarse, mouse: !wall && (fine || !coarse), word: wall ? "wall" : pointerIs("(pointer: coarse)") ? "touch" : "mouse" };
+  }
+  /** The card's lines for screen `k` (screenKind): [the thing, what is done to it], or [null, a note]. */
+  function howtoLines(k){
+    const out = [], robovac = !!(houseP && Array.isArray(houseP.roomLines) && ["robot_vacuum", "robot_button"].some(x => houseP.roomLines.includes(x)));
+    if (experimental) out.push([null, t("Live Aboard is experimental: it is still changing, and some of your house may not show yet.")]);
+    // What a press does on THIS screen: from the very choices the view acts on (lightTapsOn, buttonsOn, roomSwitchOn;
+    // roomTarget and live_aboard_use.js act decide by them too), so the card can't say otherwise.
+    const taps = lightTapsOn(), btns = buttonsOn(), rooms = roomSwitchOn();
+    out.push([t("A light"), !taps ? t("Taps switch no light on this screen. Hold for its controls; hold, then drag up or down, to dim it.")
+      : btns ? t("Tap its round button to switch it; buttons that overlap list their lights. Hold for its controls.")
+      : rooms ? t("A tap on it switches its whole room's lights together on this screen.")
+      : t("Tap to switch it. Hold for its controls; hold, then drag up or down, to dim it.")]);
+    out.push([t("A room"), rooms ? t("Tap its floor: all its lights on or off. Hold for its list; hold, then drag up or down, to dim them. Tap its name for its panel.")
+      : btns ? t("Tap its name, or its floor away from the buttons, for its lights.")
+      : t("Tap its name for its panel. Double tap its floor to go there.")]);
+    // The narrow bar has no All: it is in View ▾.
+    if (floorSteps) out.push([t("A floor"), narrowBar ? t("▲ and ▼ change the floor; All is in View ▾. Tap the floor's name for everything on it; over the whole house, tap a floor's tag to see it alone.")
+      : t("▲ and ▼ change the floor, All shows every one. Tap the floor's name for everything on it; over the whole house, tap a floor's tag to see it alone.")]);
+    out.push([t("A person or tag"), k.wall ? t("Tap for their card.") : t("Tap for their card. Hold a person for their figure.")]);
+    if (robovac) out.push([t("The robovac"), t("Hold it for its card.")]);
+    out.push([t("A motion sensor"), t("Tap to read it. Hold for its week.")]);
+    out.push([t("The compass"), t("Tap for north up. Drag round it to try another north. Hold for Where your house is.")]);
+    if (k.touch) out.push([k.mouse ? t("The house, by touch") : t("The house"), t("One finger turns it, two fingers move it, pinch to zoom.")]);
+    if (k.mouse) out.push([k.touch ? t("The house, with a mouse") : t("The house"), t("Drag to turn it, right drag (or Shift and drag) to move it, the wheel zooms.")]);
+    if (k.mouse && floorSteps) out.push([t("Keys"), t("PgUp and PgDn change the floor; Home shows every floor.")]);   // no floors: the keys do nothing
+    if (WALK) out.push([t("Walk"), k.touch && k.mouse ? t("In the bar, or in View ▾: drag the stick, or W A S D or the arrows, to walk; drag to look. ✕ Stop walking ends it.")
+                                           : k.touch ? t("In the bar, or in View ▾: drag the stick to walk, drag elsewhere to look. ✕ Stop walking ends it.")
+                                           : t("In the bar, or in View ▾: W A S D or the arrows walk, drag to look. ✕ Stop walking ends it.")]);
+    if (mapOnly) out.push([t("Zooming in"), t("The controls step aside for the house alone; ☰ Controls brings them back.")]);
+    return out;
+  }
+  /** The card away; seen: this browser has had it (it never opens by itself again). */
+  function closeHint(seen = true){
+    if (hintOff) { const f = hintOff; hintOff = null; f(); }
+    if (!hintCard) return;
+    if (seen) prefSet(PREF_HINT, "1");
+    if (hintCard.parentNode) hintCard.parentNode.removeChild(hintCard);
+    hintCard = null;
+  }
+  /** The card: by itself the first time, or `again` when asked for; from: where it was asked for ("views" or "show",
+   *  the opt-in report's word with the screen's). */
+  function showHint(again = false, from = null){
+    if ((hintShown && !again) || furnishOn || !root) return;
     const seen = prefGet(PREF_HINT) === "1";
     hintShown = true;
     if (seen && !again) return;
-    if (!again && onWallPage(root)) return;   // a wall: nobody there to tap Got it
-    const d = (tag, text) => { const n = document.createElement(tag); if (text) n.textContent = text; return n; };
-    const card = document.createElement("div");
-    card.className = "la3d-card";
+    if (!again && onWallPage(root)) return;   // a wall: nobody there to close it
+    if (hintCard) closeHint(false);
+    const k = screenKind(), byItself = !again;
+    if (from) HOUSE.countHouse3d(`house3d_help:${from}:${k.word}`, send);
+    const d = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
+    const card = d("div", null, "la3d-card");
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-label", t("How Live Aboard works"));
+    card.setAttribute("data-la3d-help", k.word);
+    const head = d("div", null, "la3d-chead"), x = d("button", "✕", "la3d-cardx");
+    x.type = "button"; x.title = t("Close"); x.setAttribute("aria-label", t("Close"));
+    x.addEventListener("click", guard((e) => { e.stopPropagation(); closeHint(); }));
+    head.append(d("b", t("How it works")), x);
     const ul = d("ul");
-    for (const line of [...(experimental ? ["Live Aboard is experimental: it is still changing, and some of your house may not show yet."] : []),
-                     t("Tap a light to switch it. Hold it for brightness and colour."),
-                     t("Drag to turn the house. Two fingers (or the right mouse button) move it; pinch or the wheel zooms."),
-                     t("Double-tap a room to go there."),
-                     t("Walls: Cut, Up or Down. ▲ and ▼ change the floor you see."),
-                     ...(mapOnly ? ["Zoom in and the bars step aside for the map alone; ☰ brings them back. The corners button fills the screen.",
-                                    t("With the map alone, PgUp and PgDn change the floor and Home shows them all. Touch the map and the floor's name shows in the corner: tap it to pick a floor.")] : [])]) {
-      ul.appendChild(d("li", line));
+    for (const [thing, what] of howtoLines(k)) {
+      const li = d("li");
+      if (thing) li.append(d("span", thing, "la3d-hthing"), document.createTextNode(" " + what));
+      else li.textContent = what;
+      ul.appendChild(li);
     }
     const ok = d("button", t("Got it"));
     ok.type = "button";
-    ok.addEventListener("click", guard((e) => {
-      e.stopPropagation();
-      prefSet(PREF_HINT, "1");
-      if (card.parentNode) card.parentNode.removeChild(card);
-      hintCard = null;
-    }));
-    // The whole guide, in a new tab (Views ▾ → How it works brings this card back).
-    const more = d("a", t("The full guide: everything Live Aboard does, and building in Edit"));
-    more.href = GUIDE_URL; more.target = "_blank"; more.rel = "noopener";
-    more.className = "la3d-guide";
-    card.append(d("b", t("Live Aboard")), ul, more, ok);
+    ok.addEventListener("click", guard((e) => { e.stopPropagation(); closeHint(); }));
+    // The whole guide, in a new tab; not on a wall (a kiosk has no way back from it).
+    const more = k.wall ? null : d("a", t("The full guide: everything Live Aboard does, and building in Edit"), "la3d-guide");
+    if (more) { more.href = GUIDE_URL; more.target = "_blank"; more.rel = "noopener"; }
+    for (const ev of ["pointerdown", "pointerup", "wheel", "dblclick"]) card.addEventListener(ev, (e) => e.stopPropagation());
+    card.append(head, ul, ...(more ? [more] : []), ok);
     root.appendChild(card);
     hintCard = card;
+    // Closed by a tap anywhere else, or Escape, as every other panel here. The card that opened by itself, gone at a
+    // first touch on the house, is not yet seen: it comes again on the next visit until it is closed on purpose.
+    const away = guard((e) => { const path = e.composedPath ? e.composedPath() : []; if (!path.includes(card)) closeHint(!byItself); });
+    const esc = guard((e) => { if (e.key === "Escape") closeHint(); });
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", esc);
+    // A wall's idle fade (wall_mode.js takes data-wall-active off the page) closes it with the other panels.
+    const h = hostEl(), mo = k.wall && h && typeof MutationObserver !== "undefined"
+      ? new MutationObserver(guard(() => { if (!h.hasAttribute("data-wall-active")) closeHint(false); })) : null;
+    if (mo) mo.observe(h, { attributes: true, attributeFilter: ["data-wall-active"] });
+    hintOff = () => { window.removeEventListener("pointerdown", away, true); window.removeEventListener("keydown", esc); if (mo) mo.disconnect(); };
   }
 
   function start(setting){
@@ -2016,6 +2202,8 @@ function createSlot(slotKey){
       openRoom: (room) => openRoomPanel(room),
       // A hold on a person: their figure's card (figure_card.js).
       person: (t) => openFigure(t),
+      // A sensor's reading, in this view's note over the bar.
+      said: (text) => toast(text, null),
     });
     // Furniture (P2): every piece drawn on its floor, in every view.
     layer = FURNISH.createPieceLayer({ THREE, PIECES, FURN: () => FURN, floors: () => floorsUi, blobTex: shared.blobTex,
@@ -3040,6 +3228,12 @@ function createSlot(slotKey){
     }
     t.addEventListener("animationend", () => t.remove());
     root.appendChild(t);
+    // Over the bar (and its scene row), never on it: a sensor's reading lay on the floor stepper (2026-12-24). On a
+    // wall the note is drawn under the wall's zoom, which scales its bottom too: placed in screen pixels, then divided.
+    const br = bar && typeof bar.getBoundingClientRect === "function" ? bar.getBoundingClientRect() : null, rr = root.getBoundingClientRect();
+    if (br && br.height > 0 && rr.bottom - br.top > 0 && rr.bottom - br.top < rr.height / 2) {
+      t.style.bottom = `${Math.max(64, Math.round((rr.bottom - br.top + 10) / wallUiOf(root, "--wall-ctl")))}px`;
+    }
   }
   // High's ambient occlusion, baked rather than a post-process pass: a soft
   // shade on the floor along the foot of every wall (both sides of an inside
@@ -6208,6 +6402,89 @@ function createSlot(slotKey){
     if (bs[0]) bs[0].setAttribute("aria-pressed", String(!planOnly));
     if (bs[1]) bs[1].setAttribute("aria-pressed", String(planOnly));
   }
+  /** The bar's form here (2026-12-24, finger sizes follow touch, not width). With a mouse and no touch: as it always
+   *  was, the narrow form under NARROW_W and the wide one (wrapping as ever) above it, nothing measured. Where the screen
+   *  is touched, and on a wall: the narrow form (Walls ▾, View ▾) wherever the wide one, at a finger's sizes, does not
+   *  fit in ONE row, and Full screen's words only where it fits with them too. Steady by rule: decided only when the
+   *  view's size (or the house's floors, or the pointer) changes, never on a floor stepped, a poll or a repaint, and
+   *  measured at the worst this house's bar can hold (its longest floor name with a two-digit count, Explode, the
+   *  longer of the Roof's words and of Full screen's), with a margin, and back to the wide form only with room to
+   *  spare (FIT_SLACK), so a size on the edge does not flap. Not on the page yet (no width): nothing decided, nothing
+   *  kept, the next real size decides (2026-12-24 review: measured at 0 px and never again, the wall's bar jumped). */
+  let fitKey = "", fitSeen = null;                          // fitSeen: the last measure (the view's _state)
+  const FIT_MARGIN = 4, FIT_SLACK = 24;
+  const pointerIs = (q) => { try { return typeof matchMedia === "function" && !!matchMedia(q).matches; } catch (_) { return false; } };
+  const touchScreen = () => wallScreen() || pointerIs("(any-pointer: coarse)");
+  function fitBar(){
+    if (!root || !bar) return;
+    const touch = touchScreen();
+    if (!touch) {                                            // a mouse's bar: as it always was
+      fitKey = "";
+      root.classList.toggle("la3d-nbar", narrow);
+      root.classList.remove("la3d-fullw");
+      narrowBar = narrow;
+      return;
+    }
+    const w = root.clientWidth;
+    if (!(w > 0) || root.isConnected === false) return;     // not laid out: decided once it is
+    const s = floorSteps;
+    // What the worst case depends on: the size, the house's floors, full screen offered, the wall's scale, Edit, and the
+    // words' language (a bundle that comes late changes their widths).
+    const key = [w, root.clientHeight, narrow, s ? s.names.join("|") : "", mapOnly, wallUiOf(root, "--wall-ctl"), editor && editor.active, t("Roof: Auto")].join("·");
+    if (key === fitKey) return;
+    const br = bar.getBoundingClientRect();
+    if (!(br.width > 0)) return;                             // nothing to measure yet: nothing kept
+    fitKey = key;
+    let wide = !narrow, word = !narrow;
+    if (!narrow) {
+      const xp = floorEls[4], name = floorEls[1], roofB = bar.querySelector("[data-la3d-roof]");
+      // Full screen's words: its own, or (not painted yet) a stand-in for the measure.
+      const tw0 = bar.querySelector(".la3d-fullt"), tw = tw0 || (fullBtns[0] ? fullBtns[0].appendChild(Object.assign(document.createElement("span"), { className: "la3d-fullt" })) : null);
+      // The stepper and full screen as this house and screen have them, whether or not they are painted yet (the
+      // measure must not hang on the order a card's attach paints them in).
+      const stepSeg = floorEls[0] && floorEls[0].parentNode, fullSeg = fullBtns[0] && fullBtns[0].parentNode;
+      const was = { nbar: root.classList.contains("la3d-nbar"), fullw: root.classList.contains("la3d-fullw"), xp: xp ? xp.style.display : "",
+                    step: stepSeg ? stepSeg.style.display : "", full: fullSeg ? fullSeg.style.display : "",
+                    name: name ? [...name.children] : [], roof: roofB ? roofB.getAttribute("aria-pressed") : null, word: tw ? tw.textContent : "" };
+      root.classList.remove("la3d-nbar");
+      root.classList.add("la3d-fullw");
+      // The worst this house's bar holds: its longest floor name with a two-digit count, Explode, the longer words.
+      if (s && name) {
+        const i = s.names.reduce((b, n, j) => (String(n).length > String(s.names[b]).length ? j : b), 0);
+        nameInto(name, { names: s.names, all: false, counts: s.names.map(() => ({ on: 88, motion: 0 })) }, i);
+      }
+      if (xp && s && s.names.length > 1) xp.style.display = "";
+      if (stepSeg) stepSeg.style.display = s ? "" : "none";
+      if (fullSeg) fullSeg.style.display = mapOnly ? "" : "none";
+      if (tw) tw.textContent = [SCREEN.fullLabel(true, true), SCREEN.fullLabel(false, true), SCREEN.fullLabel(false, false)].sort((a, b) => b.length - a.length)[0];
+      const sides = [...bar.children].filter(n => n.classList && n.classList.contains("la3d-side"));
+      const gapOf = (n) => { const g = parseFloat(getComputedStyle(n).columnGap); return Number.isFinite(g) ? g : 8; };
+      const widthOf = (side) => {
+        const kids = [...side.children].map(n => n.getBoundingClientRect().width).filter(x => x > 0);
+        return kids.reduce((a, x) => a + x, 0) + Math.max(0, kids.length - 1) * gapOf(side);
+      };
+      const needNow = () => sides.reduce((a, n) => a + widthOf(n), 0) + Math.max(0, sides.length - 1) * gapOf(bar) + FIT_MARGIN;
+      let need = 0;
+      for (const p of roofB ? ["true", "false"] : [null]) { if (p) roofB.setAttribute("aria-pressed", p); need = Math.max(need, needNow()); }
+      const tww = tw ? tw.getBoundingClientRect().width : 0, wordW = tww > 0 ? tww + 6 : 0;
+      // Put back what was shown.
+      if (name && was.name.length) name.replaceChildren(...was.name);
+      if (xp) xp.style.display = was.xp;
+      if (stepSeg) stepSeg.style.display = was.step;
+      if (fullSeg) fullSeg.style.display = was.full;
+      if (roofB && was.roof !== null) roofB.setAttribute("aria-pressed", was.roof);
+      if (tw && tw0) tw.textContent = was.word;
+      else if (tw) tw.remove();
+      root.classList.toggle("la3d-nbar", was.nbar);
+      root.classList.toggle("la3d-fullw", was.fullw);
+      const room = br.width, spare = was.nbar ? FIT_SLACK : 0;   // back to the wide form only with room to spare
+      if (Number.isFinite(need) && need > FIT_MARGIN) { wide = need - wordW + spare <= room; word = wide && need + spare <= room; }
+      fitSeen = { need: Math.round(need), word: Math.round(wordW), room: Math.round(room), key };
+    }
+    root.classList.toggle("la3d-nbar", !wide);
+    root.classList.toggle("la3d-fullw", wide && word);
+    narrowBar = !wide;
+  }
   function resize(force = false){
     if (!renderer || !root) return;
     const w = root.clientWidth, h = root.clientHeight;
@@ -6216,6 +6493,7 @@ function createSlot(slotKey){
     drawnW = w; drawnH = h;
     narrow = w < NARROW_W;
     root.classList.toggle("la3d-narrow", narrow);
+    fitBar();
     if (roomChips) roomChips.sync();                         // a narrow screen: one Rooms ▾
     fitRoomPanel();                                          // the bar and the corner's buttons where they are now
     const pr = ratioFor(w, h);
@@ -6834,8 +7112,8 @@ function createSlot(slotKey){
       flying: () => !!cam.fly,
       // bars: true the bars back; "aside" the screen's own resting state (going back by itself: nobody
       // is there): restBars; false as they are. Where your house is and the needle's pill close too,
-      // an unsaved north put back (cancelNorth).
-      closeAll: (bars) => { closeMenu(); cancelNorth(); if (use) use.clear(); if (bars === "aside") restBars(); else if (bars && bare) setBare(false, false); },
+      // an unsaved north put back (cancelNorth); How it works closes with them (closeHint).
+      closeAll: (bars) => { closeMenu(); cancelNorth(); closeHint(false); if (use) use.clear(); if (bars === "aside") restBars(); else if (bars && bare) setBare(false, false); },
       tracked: () => tracked,
       toPerson: (key) => flyToPerson(key),
       showCard: (key) => { const T = tracked && tracked.pickable().find(x => x.key === key); if (T && use) use.show({ kind: T.kind, key: T.key, anchor: T.at, live: T.live, label: T.label, card: panel ? panel.cardOf(T.key, T.card) : T.card }); },
@@ -7211,6 +7489,14 @@ function createSlot(slotKey){
     if (out.trails && (onObj(p.people) || onObj(p.tags))) out.trails = SHOW.setupLine("trails", admin, canGo, SHOW.setupLine("trails_live", admin).text);
     return out;
   }
+  /** The lines that wait on others: [line, the lines it waits on (any one of them does), what it says]. Lights as
+   *  buttons and Rooms as light switches do nothing while a tap switches no light (buttonsOn, roomSwitchOn). */
+  const SHOW_WAITS = [
+    ["forest", ["theme"], () => t("Comes back with Theme colours")], ["floor_outlines", ["theme"], () => t("Comes back with Theme colours")],
+    ["trails", ["people", "tags"], () => t("Comes back with People or Beacons and tags")],
+    ["light_buttons", ["light_taps"], () => t("Comes back with Tap a light to switch it")],
+    ["room_switch", ["light_taps"], () => t("Comes back with Tap a light to switch it")],
+  ];
   /** The list's lines now: ticks, set-up lines, and a line waiting on another. */
   function showRows(){
     const on = { ...(showOn || {}) }, ready = showReady();
@@ -7246,8 +7532,10 @@ function createSlot(slotKey){
     for (const g of groups) for (const r of g.rows) {
       if (r.key === "scenes" && !ready.scenes) r.link = null;
       if (ready[r.key]) continue;
-      if ((r.key === "forest" || r.key === "floor_outlines") && on[r.key] && !on.theme) r.hint = t("Comes back with Theme colours");
-      if (r.key === "trails" && on.trails && !on.people && !on.tags) r.hint = t("Comes back with People or Beacons and tags");
+      // A tick that waits on another line says so (a wall keeps the note: waits), by one rule: ticked, while every line
+      // it waits on is off.
+      const w = SHOW_WAITS.find(([key]) => key === r.key);
+      if (w && on[r.key] && w[1].every(k => !on[k])) { r.hint = w[2](); r.waits = true; }
     }
     return groups;
   }
@@ -7285,7 +7573,7 @@ function createSlot(slotKey){
       if (showMenu) showMenu.close();
       if (houseP && houseP.admin === true) {
         // The switch is Views ▾ → Show people (or tags) while Live Aboard is on (settings.js says so too).
-        const seg = bar ? bar.querySelector(narrow ? "[data-la3d-view]" : "[data-la3d-saved]") : null, b = seg ? seg.querySelector("button") : null;
+        const seg = bar ? bar.querySelector(narrowBar ? "[data-la3d-view]" : "[data-la3d-saved]") : null, b = seg ? seg.querySelector("button") : null;
         if (b) {
           if (typeof b.click === "function") b.click(); else b.dispatchEvent({ type: "click", detail: 1, stopPropagation(){}, preventDefault(){} });
           markSwitch(line.perm);
@@ -7348,6 +7636,8 @@ function createSlot(slotKey){
       onClose: () => markMenus(),
       // A feature tip while the list is open (views/tips.js menuTip, the host's): none on a wall, none where it hands none.
       tip: (keys) => (houseP && typeof houseP.tip === "function" ? houseP.tip(keys) : null),
+      // How it works at its foot (a wall's too).
+      howto: () => showHint(true, "show"),
     });
   }
   /** The list changed: drawn again from the card's data (only what it touches
@@ -7632,7 +7922,7 @@ function createSlot(slotKey){
     /** The 3D file changed elsewhere (Settings → Remove all furniture): read
      *  again now while showing, else when the screen is next shown. */
     reload(){ try { fileLoad = null; if (stage && lastP && !failed) loadFile(lastP); } catch (_) { /* read when next shown */ } },
-    detach(){ try { fileLoad = null; frameRun.end(); ambient.end(performance.now()); writeCam(); stopWalk(true); freshShow = true; dirty = true; cam.fly = null; roomGo = null; dropPointers(); cancelNorth(); endScreen(); closeRoomPanel(); if (use) use.clear(); if (editor) editor.leave(); showFlat(); peopleClock(); if (fpsUi) fpsUi.sync(false); if (panel) panel.detach(); if (director) director.detach(); } catch (_) { /* nothing to undo */ } },
+    detach(){ try { fileLoad = null; frameRun.end(); ambient.end(performance.now()); writeCam(); stopWalk(true); freshShow = true; dirty = true; cam.fly = null; roomGo = null; dropPointers(); cancelNorth(); endScreen(); closeHint(false); closeRoomPanel(); if (use) use.clear(); if (editor) editor.leave(); showFlat(); peopleClock(); if (fpsUi) fpsUi.sync(false); if (panel) panel.detach(); if (director) director.detach(); } catch (_) { /* nothing to undo */ } },
     /** Something wants this screen to leave 3D (Map picked): with unsaved
      *  3D edits the editor asks first, in the view, and holds (true); `go`
      *  runs once they are saved or discarded. */
@@ -7713,7 +8003,7 @@ function createSlot(slotKey){
                ghost: floorsUi.map(F => ({ floor: F.fl.id, drawn: !!(F.ghost && F.ghost.visible), placed: F.ghost ? countPlaced(F.ghost) : 0,
                                            solid: F.solid ? countPlaced(F.solid) : 0, order: F.ghost ? F.ghost.renderOrder : null,
                                            depthWrite: F.ghost ? F.ghost.material.depthWrite : null, transparent: F.ghost ? F.ghost.material.transparent : null })),
-               screen: { mapOnly, bare, cover, full: fsOn, fitR, narrow, floors: floorSteps ? { names: floorSteps.names, at: floorSteps.at, all: floorSteps.all,
+               screen: { mapOnly, bare, cover, full: fsOn, fitR, narrow, narrowBar, fit: fitSeen, floors: floorSteps ? { names: floorSteps.names, at: floorSteps.at, all: floorSteps.all,
                                                                                                counts: floorSteps.counts } : null,
                          flying: !!cam.fly, menu: !!menuEl, hint: !!hintCard,
                          // The floors: a camera kept for each one left, the corner's name.

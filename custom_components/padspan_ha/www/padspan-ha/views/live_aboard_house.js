@@ -122,6 +122,15 @@ export const ROBOT_EVENTS = [...["shown", "plain", "dismissed", "sized", "saved"
 // it; Home Assistant's latitude and longitude copied; its way to Home Assistant's General settings and to Settings'
 // GPS Bridge followed. Each time; never a bearing, a place or a time.
 export const COMPASS_WORDS = ["opened", "north_saved", "copied", "go_ha", "go_bridge"];
+// The bottom bar (2026-12-24, live_aboard.js seg; the interface review found it not counted at all): each button pressed,
+// one word per button, each time (house3d_bar:<word>): Walls' Cut, Up, Down, Glass and the roof; the floor stepper's ▲,
+// the floor's name, ▼, All and Explode; Walk; Iso, Top, ⟳ 90° and Fit; Views ▾; the narrow bar's Walls ▾ and View ▾;
+// full screen; Furnish's 3D and Plan. And How it works opened (house3d_help:<from>:<screen>), from Views ▾ (or View ▾)
+// or the ⋯ list's foot, on a wall, a touch screen or with a mouse. Never a room, a floor's name or a time.
+export const BAR_WORDS = ["cut", "up", "down", "glass", "roof", "floor_up", "floor", "floor_down", "all", "explode", "walk",
+  "iso", "top", "turn", "fit", "views", "walls_menu", "view_menu", "full", "plan_3d", "plan"];
+export const HELP_FROM = ["views", "show"];
+export const HELP_SCREENS = ["wall", "touch", "mouse"];
 // The names of what is tracked (2026-12-24, live_aboard_raised.js layoutNames), once per page load each: names laid out
 // (two or more), one shown as a chip of dots on each other, one a tap opened, and a layout that could not keep every
 // name apart. Whether real houses ever see names they cannot read; never a name, a room or how many.
@@ -134,6 +143,7 @@ export const HOUSE3D_EVENTS = ["house3d_opened", ...HOUSE3D_FALLBACK_KINDS.map(k
   ...STAIR_USE_EVENTS, ...SHOW_EVENTS, ...LOOK_KINDS.map(k => `house3d_look:${k}`), ...ROOM_WAYS.map(w => `house3d_rooms:${w}`), "house3d_room_set",
   ...FIN.FINISH_EVENTS,
   ...WALK_WAYS.map(w => `house3d_walk:${w}`), ...ROBOT_EVENTS, ...COMPASS_WORDS.map(w => `house3d_compass:${w}`),
+  ...BAR_WORDS.map(w => `house3d_bar:${w}`), ...HELP_FROM.flatMap(f => HELP_SCREENS.map(k => `house3d_help:${f}:${k}`)),
   ...NAME_WORDS.map(w => `house3d_names:${w}`),
   ...REST_WORDS.map(w => `house3d_rest:${w}`)];
 // The graphics review's 3D counters (2026-12-22, decision D4; telemetry.py GFX_FIX_EVENTS's house3d_ words, held

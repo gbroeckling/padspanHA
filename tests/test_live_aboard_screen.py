@@ -120,7 +120,8 @@ def test_the_flat_atlas_is_untouched_while_live_aboard_is_away() -> None:
     shows. styles.css and the renderer know nothing of it."""
     la = _js(_VIEWS / "live_aboard.js")
     # The flat map's scene row too (scene_row.js): Live Aboard draws its own.
-    assert "const CSS_SHOWING = `.lv-legend{display:none}.psc-atlas{display:none}`;" in la
+    # The flat Atlas's one-time tip waits for the flat map too (tests/test_live_aboard_readable.py: one at a time).
+    assert "const CSS_SHOWING = `.lv-legend{display:none}.psc-atlas{display:none}.lv-coach{display:none}`;" in la
     assert "showCss.textContent = CSS_SHOWING;" in la and "root.appendChild(showCss);" in la
     assert 'panelCss.textContent = mapOnly ? CSS_PANEL : "";' in la
     css = (_WWW / "styles.css").read_text(encoding="utf-8")
@@ -148,6 +149,6 @@ def test_the_floors_work_as_the_atlas_floor_chips_do() -> None:
     # tests/test_live_aboard_kept_view.py.)
     assert "const c = keepCam || edgecutOn() ? null : (floorCams.get(key) || keptCam(key));" in la
     assert "const floorCams = new Map();" in la and "floorCams" not in la[:la.index("export function liveAboardSlot(")]
-    assert "PgUp and PgDn change the floor and Home shows them all" in la
+    assert "PgUp and PgDn change the floor; Home shows every floor." in la      # How it works says so
     ed = _js(_VIEWS / "live_aboard_edit.js")
     assert "const sel = ctx.selected ? ctx.selected() : null;" in ed and "selected: () => selIds," in la

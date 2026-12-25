@@ -1102,6 +1102,21 @@ def compass_card_section(reports: list[dict]) -> list[str]:
                            reports, _COMPASS_CARD, 14)
 
 
+# Live Aboard's bottom bar and its "How it works" card (telemetry.HOUSE3D_BAR_EVENTS, 2026-12-24): each bar button pressed,
+# one word each; the card opened from Views ▾ or the ⋯ list, on a wall, a touch screen or with a mouse.
+_BAR_BUTTONS = tuple(f"house3d_bar:{w}" for w in ("cut", "up", "down", "glass", "roof", "floor_up", "floor", "floor_down", "all",
+                                                  "explode", "walk", "iso", "top", "turn", "fit", "views", "walls_menu", "view_menu",
+                                                  "full", "plan_3d", "plan"))
+_HOW_IT_WORKS = tuple(f"house3d_help:{f}:{k}" for f in ("views", "show") for k in ("wall", "touch", "mouse"))
+
+
+def la3d_bar_section(reports: list[dict]) -> list[str]:
+    """Live Aboard's bar and How it works over the window: each word, events and installs, the words not seen left out."""
+    return (_events_section("Live Aboard's bottom bar: each button pressed (events; installs)", reports, _BAR_BUTTONS, 10)
+            + _events_section("Live Aboard's How it works opened, from:screen (events; installs)",
+                              reports, _HOW_IT_WORKS, 12))
+
+
 # Live Aboard's names of what is tracked (telemetry.HOUSE3D_NAME_EVENTS, 2026-12-24), once per page load each: names laid
 # out, a chip for dots on each other, one opened by a tap, and a layout that could not keep every name apart.
 _NAME_LAYOUT = tuple(f"house3d_names:{w}" for w in ("laid", "grouped", "opened", "crowded"))
@@ -2081,6 +2096,9 @@ def main() -> int:
         print(line)
     print()
     for line in compass_card_section(reports):
+        print(line)
+    print()
+    for line in la3d_bar_section(reports):
         print(line)
     print()
     for line in name_layout_section(reports):

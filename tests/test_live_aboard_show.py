@@ -170,7 +170,8 @@ def test_the_help_says_a_tap_switches_and_where_it_is_turned_off_in_every_langua
         data = json.loads((_WWW / "i18n" / lang / "help.json").read_text(encoding="utf-8"))
         assert "Tap a light to switch it" in data[m.group(1)] and "Tap a light to switch it" in data[f.group(1)], lang
     la = _js(_VIEWS / "live_aboard.js")
-    assert 't("Tap a light to switch it. Hold it for brightness and colour."),' in la and "tap a light · hold for controls" in la
+    # How it works, by thing (tests/test_live_aboard_readable.py), and the tip line.
+    assert 't("Tap to switch it. Hold for its controls; hold, then drag up or down, to dim it.")' in la and "tap a light · hold for controls" in la
 
 
 def test_on_a_wall_the_whole_list_fits_the_screen_without_scrolling() -> None:
@@ -181,7 +182,9 @@ def test_on_a_wall_the_whole_list_fits_the_screen_without_scrolling() -> None:
     Measured on his data: 519 px of lines in a 519 px box."""
     show = _js(_VIEWS / "live_aboard_show.js")
     assert ":host([data-wall]) .la3d-show{width:min(1240px,calc(100% - 20px));max-height:calc(100% - 76px)}" in show
-    assert ":host([data-wall]) .la3d-show .la3d-sbody{columns:4 230px}" in show
+    # Five columns since the rows are finger-sized (tests/test_live_aboard_readable.py: on the real wall 527 px of
+    # lines, against 562 on four columns of 40 px rows).
+    assert ":host([data-wall]) .la3d-show .la3d-sbody{columns:5 210px}" in show
     assert ":host([data-wall]) .la3d-show .la3d-snote{display:none}" in show
     assert ":host([data-wall]) .la3d-show .la3d-setup{break-before:avoid;" in show, "a note stays with its line"
     assert ".la3d-show .la3d-stick{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:40px;" in show, "finger-sized rows"
