@@ -199,7 +199,9 @@ export function bestLayout(shapes, stageW, stageH, { extra = 32, hiddenMax = HID
  * may (HIDDEN_MAX of them all, ROOM_HIDDEN_MAX of any one room), the floors set `HG` sideways and stacked straight up,
  * never sideways: `from` itself when it is clear, else the clear spacing nearest it, above or below (the larger of two
  * as near); when none is clear, the one that hides least (of all the rooms, then of the worst room), the nearest
- * `from` of those. `from` is weighed first, so the answer never hides more than `from` does.
+ * `from` of those. A clear answer is inside the limits `from` is past; with none clear, `from` is weighed with the
+ * rest, so the answer never hides more than `from` does. Nearest, as the house then looks most as it was set up; the
+ * larger of two as near, as floors further apart read as storeys; the same answer every time for the same house.
  * Both ways, as hiding does not only fall as the spacing grows: floors stacked over one another clear as they move
  * apart, but floors set apart, or beside each other, are clear close and start to cover as they move apart (the
  * Overview's ⟳ 90°: a turn can bring one floor over the rooms of another, at a Gap set for the house unturned).

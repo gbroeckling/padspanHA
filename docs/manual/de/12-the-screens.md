@@ -94,8 +94,9 @@ Was du siehst, hängt davon ab, wie weit die Einrichtung ist:
   bei 0° eingestellt: Solange das Haus gedreht ist, sind **Abstand**, **L/R**, **Speichern**,
   **Zurücksetzen** und **An Bildschirm anpassen** ausgegraut (ihre Hinweise sagen, warum). Wo eine
   Etage die Räume darunter verdecken würde, zeichnet die gedrehte Ansicht die Etagen im nächsten
-  Abstand, der keine verdeckt, ohne ihn zu speichern, und **Abstand** zeigt diese Zahl, mit ⟳
-  markiert. Ein Wandbildschirm zeigt das Haus immer ungedreht.
+  Abstand, der keine verdeckt (wo keiner das schafft, in dem, der am wenigsten verdeckt), ohne ihn
+  zu speichern, und **Abstand** zeigt diese Zahl, mit ⟳ markiert. Ein Wandbildschirm zeigt das Haus
+  immer ungedreht.
 
 **Einfach** hält es kurz: das Häkchen **Ruhig**, die Zahl der Räume, Objekte, Empfänger und
 Kalibrierpunkte, die Karte **Dein Handy verfolgen** und unter **Dein Zuhause** die Karte des Hauses.

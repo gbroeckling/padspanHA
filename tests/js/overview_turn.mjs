@@ -14,7 +14,7 @@
 //   cycle      four presses draw exactly what was drawn before the first (where names stood is laid out afresh)
 //   readable   turned, the saved L/R kept and the Gap moved only as far as needed, up or down: no more of the rooms
 //              below hidden than Fit to screen allows (atlas_fit's limits), on a house with a set-back upper floor;
-//              never saved, the Gap's figure the one drawn
+//              never saved, the Gap's figure the one drawn; worked out again from a new saved Gap
 //   spacing    floors that do not overlap in metres, turned, hide nothing past those limits; a scattered house where no
 //              Gap clears never hides more than its saved Gap would; on random houses, the nearest clear Gap, or the
 //              least hiding one, never more than the saved Gap
@@ -398,6 +398,16 @@ try {
     { trails: rG.trails, want: want260 });
   m.gap.value = String(FG); m.gap.dispatchEvent({ type: "input" }); await flush();
   state._overviewTrails = new Map();
+  // The turned Gap is worked out per turn, saved Gap and L/R: a new saved Gap at 0°, turned again, is drawn from it,
+  // not from the Gap the last turn was worked out for.
+  m.gap.value = "380"; m.gap.dispatchEvent({ type: "input" }); await flush();
+  await click(m.turn);                                      // 90, the saved Gap 380
+  const g380 = drawnGap(90, 380);
+  check("readable: a new saved Gap, turned again, draws the turned view from the new one",
+    g380 !== drawnGap(90) && roomsAt(read(svgOf(m)), frameAt(90, g380))
+    && m.gapLbl.textContent === (g380 === 380 ? "380" : `${g380} ⟳`), { g380, was: drawnGap(90), lbl: m.gapLbl.textContent });
+  while (state._overviewTurn !== 0) await click(m.turn);
+  m.gap.value = String(FG); m.gap.dispatchEvent({ type: "input" }); await flush();
 
   // ── fit ──
   const host = m.svgHost();
@@ -453,6 +463,8 @@ try {
   check("kept: after a reload (a new page's state) it opens turned as this browser keeps it",
     state._overviewTurn === 90 && kept() === "90" && roomsAt(read(svgOf(m)), frameAt(90)), state._overviewTurn);
   check("kept: opened turned, the layout's controls greyed with their reason, ⟳ 90° lit", locked(m));
+  check("kept: opened turned, the Gap's figure is the one drawn, marked as the turn's", drawnGap(90) !== FG
+    && m.gapLbl.textContent === `${drawnGap(90)} ⟳` && m.gap.value === String(FG), { lbl: m.gapLbl.textContent, slider: m.gap.value });
   state._overviewFloorGap = FG; state._overviewHorizGap = HG; state._overviewIsoFocusIdx = 0;
 
   // ── invalid ──
@@ -523,27 +535,39 @@ try {
   const beside = two([R(0, 0, 8, 6)], [R(0, 9, 8, 15)]);
   const wings = two([R(11, 1, 14, 6), R(19, 16, 24, 18), R(15, 19, 21, 26), R(5, 16, 11, 19)], [R(3, 14, 5, 18), R(3, 5, 6, 12)]);
   const firstClearUp = (sh, fg, hg) => { for (let v = 60; v <= 420; v += 10) if (within(FIT.hiddenAt(sh, v, hg))) return Math.max(fg, v); return 420; };
-  const drawnOn = async (house, turn) => {
+  const drawnOn = async (house, turn, fg = 260) => {
     state.model = house; globalThis.localStorage.setItem("padspan_ov_turn", String(turn)); reload();
-    state._overviewFloorGap = 260; state._overviewHorizGap = -60;
+    state._overviewFloorGap = fg; state._overviewHorizGap = -60;
     const r = read(svgOf(await mount())), sh = FIT.floorShapes(ISO.fabricFrame(house, house.floors, 0, 0, turn), 0, 0);
-    const g = FIT.nearestClearSpacing(sh, -60, { from: 260 });
+    const g = FIT.nearestClearSpacing(sh, -60, { from: fg });
     const drawnAtG = ISO.fabricFrame(house, house.floors, g, -60, turn).rooms.every(rm => r.rooms[rm.room]
       && rm.pts.every((pt, i) => near(r.rooms[rm.room][i], rounded(ISO.fabricFrame(house, house.floors, g, -60, turn).iso(pt[0], pt[1], rm.z)), 0)));
-    return { g, sh, drawnAtG, h: FIT.hiddenAt(sh, g, -60), saved: FIT.hiddenAt(sh, 260, -60), old: FIT.hiddenAt(sh, firstClearUp(sh, 260, -60), -60) };
+    return { g, sh, drawnAtG, h: FIT.hiddenAt(sh, g, -60), saved: FIT.hiddenAt(sh, fg, -60), old: FIT.hiddenAt(sh, firstClearUp(sh, fg, -60), -60) };
   };
   const bes = await drawnOn(beside, 270);
   check("spacing: two storeys that don't overlap in metres, turned 270° at 260 / -60, hide nothing past Fit's limits",
     bes.drawnAtG && within(bes.h) && !within(bes.saved) && !within(bes.old) && within(FIT.hiddenAt(FIT.floorShapes(ISO.fabricFrame(beside, beside.floors, 0, 0, 0), 0, 0), 260, -60)),
     { g: bes.g, h: bes.h, saved: bes.saved, old: bes.old });
+  // Of two clear Gaps as near the saved one, the larger (floors further apart): saved at 190, the same house turned 270°
+  // is clear at 60 and at 320, both 130 away, and at no Gap nearer.
+  const tie = await drawnOn(beside, 270, 190);
+  check("spacing: of two clear Gaps as near the saved one, the larger is drawn",
+    tie.drawnAtG && tie.g === 320 && within(FIT.hiddenAt(tie.sh, 60, -60)) && !within(tie.saved) && nearest(tie.sh, 320, 190, -60),
+    { g: tie.g });
   const wng = await drawnOn(wings, 180);
   check("spacing: scattered wings where no Gap clears never hide more than the saved Gap would (here less)",
     wng.drawnAtG && !worse(wng.h, wng.saved) && worse(wng.saved, wng.h) && worse(wng.old, wng.saved)
     && (() => { for (let v = 60; v <= 420; v += 10) if (within(FIT.hiddenAt(wng.sh, v, -60))) return false; return true; })(), { g: wng.g, h: wng.h, saved: wng.saved, old: wng.old });
   state.model = modelWas;
   // On seeded random two-storey houses turned a quarter, a half and three quarters: the saved Gap when it is clear,
-  // else the nearest clear one, else the one hiding least; never one that hides more than the saved Gap.
+  // else the nearest clear one, else the one hiding least (nearest the saved one of those); never one that hides more
+  // than the saved Gap. Each of the three answers comes up.
+  // None clear: no Gap hides less than g, and none that hides as little is nearer the saved one (of two as near, the larger).
+  const least = (sh, g, from, hg) => { const hg_ = FIT.hiddenAt(sh, g, hg); for (let v = FIT.SPACING.min; v <= FIT.SPACING.max; v += FIT.SPACING.step) {
+    const x = FIT.hiddenAt(sh, v, hg), d = Math.abs(v - from), dg = Math.abs(g - from);
+    if (worse(hg_, x) || (!worse(x, hg_) && (d < dg || (d === dg && v > g)))) return false; } return true; };
   let seed = 20261224, odd = [];
+  const kinds = { saved: 0, nearest: 0, least: 0 };
   const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const corner = (k) => R(Math.round(rnd() * k), Math.round(rnd() * k), 0, 0);
   for (let i = 0; i < 80; i++) {
@@ -553,11 +577,15 @@ try {
       const sh = FIT.floorShapes(ISO.fabricFrame(house, house.floors, 0, 0, turn), 0, 0), g = FIT.nearestClearSpacing(sh, -60, { from: 260 });
       const h = FIT.hiddenAt(sh, g, -60), saved = FIT.hiddenAt(sh, 260, -60);
       let anyClear = false; for (let v = 60; v <= 420; v += 10) if (within(FIT.hiddenAt(sh, v, -60))) anyClear = true;
-      if (worse(h, saved) || (within(saved) && g !== 260) || (anyClear && (!within(h) || !nearest(sh, g, 260, -60)))) odd.push({ i, turn, g, h, saved });
+      const kind = within(saved) ? "saved" : anyClear ? "nearest" : "least";
+      kinds[kind]++;
+      const ok = kind === "saved" ? g === 260 : kind === "nearest" ? within(h) && nearest(sh, g, 260, -60)
+        : !worse(h, saved) && least(sh, g, 260, -60);
+      if (!ok) odd.push({ i, turn, kind, g, h, saved });
     }
   }
-  check("spacing: on 240 random turned houses the Gap drawn is the saved one when clear, else the nearest clear, never hiding more than the saved",
-    odd.length === 0, odd.slice(0, 3));
+  check("spacing: on 240 random turned houses the Gap drawn is the saved one when clear, else the nearest clear, else the least hiding, never hiding more than the saved",
+    odd.length === 0 && Object.values(kinds).every(n => n > 0), { kinds, odd: odd.slice(0, 3) });
   globalThis.localStorage.setItem("padspan_ov_turn", "90");
   reload();
 

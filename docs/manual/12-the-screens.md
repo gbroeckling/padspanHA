@@ -111,8 +111,9 @@ What you see depends on how far setup has got:
   turn at once (that PC or phone, after a restart too); other screens keep their own. The layout every
   screen shares is set at 0°: while the house is turned, **Gap**, **L/R**, **Save**, **Reset** and
   **Fit to screen** are greyed out (their tooltips say why). Where a floor would hide the rooms below,
-  the turned view draws the floors at the nearest spacing that hides none, without saving it, and the
-  Gap shows that figure, marked ⟳. A wall screen always shows the house unturned.
+  the turned view draws the floors at the nearest spacing that hides none (where none does, the one
+  that hides least), without saving it, and the Gap shows that figure, marked ⟳. A wall screen
+  always shows the house unturned.
 
 **Basic** keeps it short: the **Quiet** tick, counts of rooms, objects, receivers and calibration
 points, the **Track Your Phone** card, and the map under **Your home**.

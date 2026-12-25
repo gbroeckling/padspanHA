@@ -2956,16 +2956,19 @@ export function renderClassic(ctx, opts){
     // (the panel's buttons keep their colours when disabled), their tooltips saying why, so a turned view never writes
     // its layout for everyone (review A1: a turned Fit, saved, hid rooms unturned). ⟳ 90° is lit while the house is
     // turned, and the Gap's figure is the one drawn (the slider and the setting keep the saved one). Nothing is added to
-    // the row: a note there pushed its last buttons onto a second line and the map down. Unturned, as ever.
+    // the row, which keeps its width turned: a note there (88 px with its gap) overflowed a 1600 px screen's row, which
+    // had 23 px to spare, so its last two buttons wrapped onto a second line and the map moved down. Unturned, as ever.
     const _lockTip = t("The layout is set at 0°: turn the house back to change it");
     const _tips = new Map([ovGapSlider, ovHorizSlider, ovSaveBtn, ovResetBtn, ovFitBtn].map(n => [n, n.title]));
+    // A tooltip, or none at all (the sliders and the Gap's figure have none unturned: no empty title is added).
+    const _tip = (n, s) => { n.title = s; if (!s) n.removeAttribute("title"); };
     const _syncTurnLock = () => {
       const turned = !!_turnNow();
-      for (const [n, tip] of _tips) { n.disabled = turned; n.style.opacity = turned ? "0.45" : ""; n.title = turned ? _lockTip : tip; }
+      for (const [n, tip] of _tips) { n.disabled = turned; n.style.opacity = turned ? "0.45" : ""; _tip(n, turned ? _lockTip : tip); }
       // The figure drawn, marked as the turn's (⟳, as the lit button), in the label's own width; the tooltip says it.
       const moved = turned && _drawFG !== ctx.state._overviewFloorGap;
       ovGapLbl.textContent = moved ? `${_drawFG} ⟳` : String(ctx.state._overviewFloorGap);
-      ovGapLbl.title = moved ? t("Drawn at {n} while the house is turned (saved: {saved})", { n: _drawFG, saved: ctx.state._overviewFloorGap }) : "";
+      _tip(ovGapLbl, moved ? t("Drawn at {n} while the house is turned (saved: {saved})", { n: _drawFG, saved: ctx.state._overviewFloorGap }) : "");
       ovTurnBtn.style.cssText = "padding:1px 6px;font-size:11px" + (turned ? ";background:#0f2a1a;border-color:#4ade80;color:#a7f3d0" : "");
       ovTurnBtn.title = turned ? `${t("Turn the house a quarter")}. ${_lockTip}` : t("Turn the house a quarter");
     };
