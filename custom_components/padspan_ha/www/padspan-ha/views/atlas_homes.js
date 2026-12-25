@@ -597,8 +597,14 @@ export function mountHomes(card, h0){
     return box;
   }
   const badge = (i) => { const b = d("span", "lv-homes-fb", String(i.n)); b.style.background = i.color; b.setAttribute("aria-hidden", "true"); return b; };
+  let edgeKey = null;
   function paintEdge(){
     const F = h.floors();
+    // Built again only when what it shows changed: a press on a button the poll would replace mid-press is lost.
+    const W0 = h.walls(), C0 = h.camera();
+    const key = JSON.stringify([F, h.la3d ? [h.la3d.on(), h.la3d.why()] : null, h.zoom.pct(), W0 ? W0.label : null, !!C0, compact, !!h.view.railHidden]);
+    if (key === edgeKey && edge.children.length) return;
+    edgeKey = key;
     const parts = [];
     if (F) parts.push(floorsBox(F));
     if (h.la3d) {
@@ -690,7 +696,7 @@ export function mountHomes(card, h0){
       if (!compact) { compact = true; paintEdge(); }
     }
     const top = h.phone() ? top0 : Math.max(top0, dial ? dial.bottom + 12 : top0);
-    const floor = robo && robo.top > top ? robo.top - 12 : bottom - 12;
+    const floor = robo && robo.top > top ? robo.top - 8 : bottom - 8;          // 8 px clear of the robovac's button
     if (!h.phone()) {
       if (compact && !compactAt) compact = false;
       edge.style.top = `${(top - c.top) / k}px`;
@@ -709,8 +715,9 @@ export function mountHomes(card, h0){
       const barTop = br && br.height > 0 ? br.top : L.r.bottom - 10;
       const fw = (foot.scrollWidth || 0) * k, fh = (foot.offsetHeight || 52) * k;
       const railR = rectOf("[data-homes-rail]"), panR = panel && !h.phone() && panel.getBoundingClientRect ? panel.getBoundingClientRect() : null;
-      // Right of the rail, and of a panel open beside it.
-      const left0 = Math.max(L.r.left, railR && !h.view.railHidden ? railR.right : L.r.left, panR && panR.width > 0 ? panR.right : 0) + 12;
+      // Right of the rail where it is a column down the left (a phone's is a row under the map), and of a panel open beside it.
+      const railCol = railR && !h.view.railHidden && railR.height > railR.width ? railR.right : L.r.left;
+      const left0 = Math.max(L.r.left, railCol, panR && panR.width > 0 ? panR.right : 0) + 12;
       const y = barTop - 8 - fh;
       const places = [];
       for (let x = left0; x + fw <= L.r.right - 12; x += 16) places.push([x, y]);
