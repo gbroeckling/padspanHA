@@ -12,8 +12,8 @@
   BUILD_ID / APP_VERSION updated automatically by scripts/release.py.
 */
 
-const APP_VERSION = "0.38.371";
-const BUILD_ID = "20261224T010231Z";
+const APP_VERSION = "0.38.372";
+const BUILD_ID = "20261225T032638Z";
 
 // The stamp on every import below: the b of this module's own URL and nothing
 // else. Home Assistant loads this page with ?v=...&b=... and the panel's
@@ -47,7 +47,7 @@ const I18N = await import(`./views/i18n.js${STAMP}`);
 const { t, tn } = I18N;
 // The groups this page and what it shows speak (scripts/i18n_coverage.py says which files each holds).
 const I18N_GROUPS = ["panel", "atlas1", "atlasmap", "atlasmap2", "aboard", "aboard2", "tips", "robot", "robot2", "server"];
-const { hasControlCard, hasFixedGlyph, isControllable } =
+const { hasControlCard, hasFixedGlyph, isControllable, freshByReportOnly } =
   await import(`./views/light_codes.js${STAMP}`);
 // THE shared lights view — data pipeline, map card and index table, also used
 // verbatim by the Mapping → Lights tab (the builder for this display), so the
@@ -55,7 +55,7 @@ const { hasControlCard, hasFixedGlyph, isControllable } =
 const { ensureLightsRegistry, gatherLights, buildLightsMapCard, buildLightsTable, lightIsTouched,
         sunAmbient, toggleEntity, atlasLookFromSettings,
         wireUseSurface, tapSwitches, openControlCard, controlApiFor, openRoomSheet, openFloorSheet, openLightsSheet, openActivityCalendar, setManyStates, doorInvertOf,
-        wireHoverHud, screenHeight, captureWholeHouse, applyWholeHouse, ensureExactDevices,
+        wireHoverHud, screenHeight, applyWholeHouse, ensureExactDevices,
         vacationOptionsOf, vacationEndsText, layChildren, screenShowLine, carryShowLine, peopleShownOn, withoutZigbeeDuplicates, confirmAsk, placeRoomDevices } =
   await import(`./views/lights_map.js${STAMP}`);
 // Which add-ons this install has (views/editions.js addonAllowed, the backend's
@@ -101,7 +101,7 @@ const VISITORS = await import(`./views/atlas_visitors.js${STAMP}`)
 // (views/dialog_keys.js). Optional: without it they work as they did.
 const KEYS = await import(`./views/dialog_keys.js${STAMP}`)
   .catch(err => { console.warn("PadSpan: dialog_keys failed to load", err); return null; });
-const { keepSubscribed } =
+const { keepSubscribed, sharedSubscription } =
   await import(`./views/push_subscription.js${STAMP}`);
 // This page as an open screen (screens.py, off by default). Optional: if it
 // fails to load, the page simply isn't listed.
@@ -274,6 +274,12 @@ class PadSpanLightsApp extends HTMLElement {
       this._reconnectsConn = hass.connection;
       this._reconnectsStop = keepSubscribed(hass.connection, { type:"padspan_ha/motion_reconnects" },
         m => { this.state._motionReconnects = m || {}; if(this._settingsTs) this._poll(); });
+      // When each temperature and humidity reading last counts as given (sensor_reports.py): a reading that holds
+      // steady stays shown (light_codes.js readingFresh); taken on the next poll. One subscription a page, shared
+      // with the panel this Atlas may be embedded in (the Overview: sharedSubscription).
+      if(this._reportsStop) this._reportsStop();
+      this._reportsStop = sharedSubscription(hass.connection, { type:"padspan_ha/sensor_reports" },
+        m => { this.state._sensorReports = m || {}; });
     }
     this._screenSync();
   }
@@ -282,8 +288,9 @@ class PadSpanLightsApp extends HTMLElement {
    *  the panel's Overview (_embedded): the panel is the screen there. */
   _screenSync(){
     if(!SCREENS || this._embedded) return;
+    // The iPhone app's page is the app's, not a wall (Settings' open screens say so).
     if(!this._screen) this._screen = SCREENS.createScreen("atlas",
-      () => ({ build: BUILD_ID, kiosk: this._kiosk(), view: "atlas" }), keepSubscribed);
+      () => ({ build: BUILD_ID, kiosk: this._kiosk() && !this._app(), view: this._app() ? "app" : "atlas" }), keepSubscribed);
     this._screen.sync(this.isConnected && this._hass ? this._hass.connection : null, this._screensOn === true);
   }
 
@@ -324,6 +331,8 @@ class PadSpanLightsApp extends HTMLElement {
   _screenReport(){
     if(_screenReported || !this._hass || !this.state._telemetryOn) return;
     _screenReported = true;
+    // The iPhone app's page fills its phone's screen, and is no wall: the report's walls are counted without it.
+    if(this._app()) return;
     let kiosk = false;
     try { kiosk = new URLSearchParams(location.search).get("kiosk") === "1"; } catch(_) {}
     const send = (name, screen)=>{ Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:name, ...(screen || {}) })).catch(()=>{}); };
@@ -1062,7 +1071,11 @@ class PadSpanLightsApp extends HTMLElement {
     });
   }
 
-  _kiosk(){ try { return new URLSearchParams(location.search).get("kiosk")==="1"; } catch (_) { return false; } }
+  _kiosk(){ if(this._app()) return true; try { return new URLSearchParams(location.search).get("kiosk")==="1"; } catch (_) { return false; } }
+  /** The PadSpan iPhone app's page (/padspan-app: panel.py registers it with app in its config, on every tier, whether
+   *  the Atlas page is on or not): the Atlas alone, filling the screen, its touch controls always there, and none of a
+   *  wall's own doings (_wallOn). Nothing on it leads off the page (_kiosk), as on a wall. Never as the Overview. */
+  _app(){ return !this._embedded && !!(this.panel && this.panel.config && this.panel.config.app === true); }
 
   _isAdmin(){ return !!(this._hass && this._hass.user && this._hass.user.is_admin); }
   // "Not a leak sensor" on a leak alarm (issue #112; an administrator's, lights_map.js
@@ -1344,6 +1357,8 @@ class PadSpanLightsApp extends HTMLElement {
       hass:this._hass, lightsByEid, lights, controlsFor,
       // A wall (?kiosk=1): cards opened from the map (the robot's) leave nothing to navigate away to.
       kiosk:this._kiosk(),
+      // The iPhone app's page (_app): kiosk as a wall is, but a phone in a hand (a room's sheet at a phone's size).
+      app:this._app(),
       // The Atlas's own yes-or-no box (the robot's full card asks there before a preset starts a clean).
       ask:confirmAsk,
       // Whether this screen shows people (Show people, and its ⋯ People line): the room sheet names no one otherwise.
@@ -1532,7 +1547,7 @@ class PadSpanLightsApp extends HTMLElement {
     const linkedNow = new Set((this.state.model?.rf_barriers_m || []).map(b => b.linked_entity_id).filter(Boolean));
     const placedNow = this.state.model?.light_positions_m || {};
     const gathered = gatherLights(this._hass?.states||{}, reg.areaMap, this.state._shapeOverrides, { tier: this.state._tier, addons: this.state._addons }, reg.platformMap, this.state._typeOverrides, reg.pairMap, reg.manufacturerMap, undefined, false, this.state._motionReconnects,
-      linkedNow);
+      linkedNow, this.state._sensorReports);
     // A Zigbee device's duplicate copy stays off the map unless it is placed or linked (lights_map.js).
     const { lights, twins: zigbeeTwins } = withoutZigbeeDuplicates(gathered, { zigbee_twins: this.state._zigbeeTwins }, (eid) => !!placedNow[eid] || linkedNow.has(eid));
 
@@ -1542,6 +1557,15 @@ class PadSpanLightsApp extends HTMLElement {
     }
     const lightsByEid={};
     for(const l of lights) lightsByEid[l.entity_id]=l;
+    // A placed reading shown only because its sensor reported though its number held (sensor_reports.py): once a
+    // page load, while the usage report is on (telemetry.py READING_EVENTS).
+    if(!this._readingReported && this.state._telemetryOn && this._hass){
+      const now=Date.now(), st=this._hass.states||{};
+      if(lights.some(l => placedNow[l.entity_id] && (l.temperature!=null || l.humidity!=null) && freshByReportOnly(l, st[l.entity_id], now))){
+        this._readingReported=true;
+        Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:"reading_reported:shown" })).catch(()=>{});
+      }
+    }
     // An open room sheet shows the house as it is now, not as it was when it opened.
     if(this._roomSheet && !this._roomSheet.update(this._useApi(lightsByEid, lights), lights)) this._roomSheet=null;
 
@@ -1564,8 +1588,7 @@ class PadSpanLightsApp extends HTMLElement {
     // A wall (?kiosk=1): nothing on it may lead off this page (the ⋯ list's
     // links, the scene row's + New scene and ✎); what is set up elsewhere
     // says where, from another screen.
-    let kiosk=false;
-    try{ kiosk=new URLSearchParams(location.search).get("kiosk")==="1"; }catch(_){}
+    const kiosk=this._kiosk();
 
     const host={
       el,
@@ -1661,31 +1684,21 @@ class PadSpanLightsApp extends HTMLElement {
       // Showcase presets above (2026-09-11 precedent: no edit UI in
       // the everyday panel, editing stays in Mapping -> Lights). Set/Delete
       // are included too, since this is the panel someone reaches for on a
-      // wall kiosk without opening the full builder.
+      // wall kiosk without opening the full builder. The bar captures Set
+      // from the lights this map drew (lightsByEid) as they are at the press
+      // (liveStates), changes one preset in the list as the server holds it
+      // (presetCall only sends preset_save / preset_delete) and says what it
+      // answered; an answer carrying the list is this page's list from then
+      // on, and only that draws the page again (presetsStored).
       wholeHousePresets: this.state._wholeHousePresets || [],
-      onWholeHouseSet: async (name) => {
-        const lights = Object.values(this.state.lightsByEid || {});
-        const cap = captureWholeHouse(lights, this._hass?.states || {});
-        const rest = (this.state._wholeHousePresets || []).filter((p) => p.name !== name);
-        const preset = { name, created_at: Date.now() / 1000, entities: cap.entities };
-        try { await this._ws({ type: "padspan_ha/settings_set", whole_house_presets: [...rest, preset] }); }
-        catch (e) { return null; }
-        this.state._wholeHousePresets = [...rest, preset];
-        this._render();
-        return cap;
-      },
-      onWholeHouseApply: async (preset) => {
-        if (!this._hass) return null;
-        try { return await applyWholeHouse(this._hass, preset); }
-        catch (e) { return null; }
-      },
-      onWholeHouseDelete: async (name) => {
-        const rest = (this.state._wholeHousePresets || []).filter((p) => p.name !== name);
-        try { await this._ws({ type: "padspan_ha/settings_set", whole_house_presets: rest }); }
-        catch (e) { return; }
-        this.state._wholeHousePresets = rest;
+      liveStates: ()=>this._hass?.states || {},
+      presetCall: (msg) => this._ws(msg),
+      presetsStored: (s) => {
+        if (Array.isArray(s.whole_house_presets)) this.state._wholeHousePresets = s.whole_house_presets;
+        if (Array.isArray(s.lights_showcase_presets)) this.state._showcasePresets = s.lights_showcase_presets;
         this._render();
       },
+      onWholeHouseApply: async (preset) => (this._hass ? applyWholeHouse(this._hass, preset) : null),
       // Vacation Mode's own "permanent option" — quick-apply from the
       // sidebar too, same as any other Whole House Preset here. The banner
       // itself (Disable + intensity slider), pinned dead-center of the
@@ -1693,11 +1706,10 @@ class PadSpanLightsApp extends HTMLElement {
       // "I wanted the banner to show in the two atlas screens" — this one
       // and Mapping -> Atlas builder, nowhere else, so it lives in the shared
       // renderer rather than panel.js's global chrome).
+      // A refusal is thrown to the bar, which says it.
       onVacationModeEnable: async () => {
         if (!this._hass) return false;
-        let res = null;
-        try { res = await this._ws({ type: "padspan_ha/settings_set", vacation_mode_enabled: true }); }
-        catch (e) { return false; }
+        const res = await this._ws({ type: "padspan_ha/settings_set", vacation_mode_enabled: true });
         this.state._vacationModeEnabled = true;
         this.state._vacationModeResumed = !!res?.settings?.vacation_mode_pattern_for;
         this._render();
@@ -1782,9 +1794,9 @@ class PadSpanLightsApp extends HTMLElement {
         if (values.overview_iso_horiz_gap !== undefined && !this._wallFitted()) this._view.horizGap = values.overview_iso_horiz_gap;
         if (values.overview_iso_focus !== undefined) this._view.focusIdx = values.overview_iso_focus ?? 0;
         if (values.overview_iso_zoom !== undefined) this._view.zoom = values.overview_iso_zoom;
-        try { await this._ws({ type: "padspan_ha/settings_set", ...values }); }
-        catch (e) { this._toast(t("Could not apply the preset: {why}", { why: this._errorText(e) }), true); }
-        this._render();
+        // The bar says what the server answered: its answer returned, a refusal thrown.
+        try { return await this._ws({ type: "padspan_ha/settings_set", ...values }); }
+        finally { this._render(); }
       },
       // Same read-only reflection as the modes above — no onHideDeviceCodes,
       // this panel never edits it, only displays what Mapping -> Lights set.
@@ -1853,6 +1865,8 @@ class PadSpanLightsApp extends HTMLElement {
           try { window.location.assign(`/padspan-ha?${q.toString()}`); } catch (_) { /* stays here */ }
         },
         kiosk,
+        // The iPhone app's page (_app): kiosk, but not a wall (live_aboard.js wallScreen, lights_map.js).
+        app: this._app(),
         // Furniture that is a device (P5): renames followed through the
         // registry already read above, and the emergency lights while a
         // test runs (the status this panel already keeps).
@@ -2247,6 +2261,18 @@ class PadSpanLightsApp extends HTMLElement {
   // layout on ?kiosk=1 stays exactly as it was. Asked again at every build,
   // since the tier and layout arrive with the settings.
   _wallOn(){
+    // The iPhone app's page (_app): the wall's full-screen map (data-wall: the map card the whole screen, the house
+    // fitted, no header and no table under it) on every tier, its controls never faded (data-wall-active stays), and
+    // none of the rest of a wall: no Wake Lock, no night dimming, no burn-in shift, no floors in turn, Home Assistant's
+    // sidebar left as it is (views/wall_mode.js is never turned on). One drawing: the Atlas's own, as on a wall.
+    // data-app beside data-wall says it is a phone in a hand: what a wall does for being a wall (Live Aboard's
+    // framing, kept view, quality, hints; a sheet's size) reads it and does as a phone does (2026-12-23 review).
+    if(this._app()){
+      this.setAttribute("data-wall", "");
+      this.setAttribute("data-wall-active", "");
+      this.setAttribute("data-app", "");
+      return;
+    }
     let kiosk = false;
     try { kiosk = new URLSearchParams(location.search).get("kiosk") === "1"; } catch(_) {}
     // The plain wall mode's rung (editions.js wallTier): Pro on the new layout, as it was; where it has
@@ -2299,7 +2325,8 @@ class PadSpanLightsApp extends HTMLElement {
       this._haLocationHandler = null;
     }
     if(this._reconnectsStop) this._reconnectsStop();
-    this._reconnectsStop = null; this._reconnectsConn = null;
+    if(this._reportsStop) this._reportsStop();
+    this._reconnectsStop = null; this._reportsStop = null; this._reconnectsConn = null;
     if(this._screen) this._screen.leave();
     if(this._emergCard) this._emergCard.close();
     if(this._rc) this._rc.close();                 // Audio's matching card, over the page, goes with the panel

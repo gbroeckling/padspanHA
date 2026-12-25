@@ -97,7 +97,7 @@ def test_the_lock_and_the_fade_are_the_atlas_own(ctl) -> None:
     iso = _iso()
     c = ctl["copies"]
     marker = iso[iso.index("const markerSvg="):]
-    marker = marker[:marker.index("const tempFreshMs")]
+    marker = marker[:marker.index("const tempLive=")]
     assert f'const fill=on?lit:(SHOW?THEME.fixtureOffFill:"{c["LOCK_LOOK"]["off"]}");' in marker
     assert f"*(dim?{_n(c['DIM_K'])}:1);" in marker
     assert f'((entry&&entry.color)||"{c["LOCK_LOOK"]["locked"]}")' in iso
@@ -126,7 +126,7 @@ def test_overlays_over_the_3d_house_take_taps_only_on_their_controls() -> None:
     assert "justify-content:space-between;align-items:flex-end;pointer-events:none}\n.la3d-bar > *{pointer-events:auto}" in la
     assert ".lv-mapcard > .lv-vacation:not([role]):not(.lv-vacation-opts){pointer-events:none}" in la
     assert ".lv-mapcard > .lv-vacation:not([role]):not(.lv-vacation-opts) :is(button,input){pointer-events:auto}" in la
-    assert "style.textContent = CSS + (FPS ? FPS.FPS_CSS : \"\");\n    root.appendChild(style);" in la   # in the view's root: gone with it
+    assert "style.textContent = CSS + FINGER_CSS + (FPS ? FPS.FPS_CSS : \"\");\n    root.appendChild(style);" in la   # in the view's root: gone with it
     assert "pointer-events" not in (_WWW / "styles.css").read_text(encoding="utf-8").split(".lv-vacation{", 1)[1].split("}", 1)[0]
 
 

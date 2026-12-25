@@ -1841,7 +1841,8 @@ def test_the_graphics_fix_counters_are_appendix_e_s_words():
     want = ({f"overview_live:{f}:moved" for f in ("house", "flat", "room_grid", "purelive")}
             | {f"atlas_poll:{k}:{b}" for k in ("flat", "3d") for b in ("lt20", "20_50", "50_100", "100up")}
             | {"house3d_context_restored"}
-            | {f"house3d_retry:{f}:{r}" for f in ("context_lost", "slow_gpu", "load") for r in ("ok", "fail")}
+            # 2026-12-24: every kind tries again by itself, an error and no WebGL too
+            | {f"house3d_retry:{f}:{r}" for f in ("context_lost", "slow_gpu", "load", "error", "no_webgl") for r in ("ok", "fail")}
             | {f"house3d_frame:{b}" for b in ("lt17", "17_34", "34_67", "67up")}
             | {f"house3d_quality:{w}" for w in ("high_fast", "high", "low", "flat")}
             | {f"house3d_rebuild:{b}" for b in ("lt100", "100_250", "250_500", "500up")}
@@ -2096,6 +2097,14 @@ def test_the_summary_has_ripples_links_and_the_small_rooms():
     assert any("room_read" in x and " 5 " in x and "2 installs" in x for x in out)
     assert any("room_short" in x and " 1 " in x and "1 installs" in x for x in out)
     assert S.small_rooms_section([])[-1].strip() == "none reported"
+    out = S.clean_no_backup_section([{"install_id": "a", "usage": {"robot_dwell:take_back_not_backed_up": 2}},
+                                     {"install_id": "b", "usage": {"robot_dwell:take_back_not_backed_up": 1,
+                                                                   "robot_dwell:points_not_backed_up": 4}}])
+    assert out[0].startswith("Robovac clean: a backup that could not be made")
+    assert any("take_back_not_backed_up" in x and " 3 " in x and "2 installs" in x for x in out)
+    assert any("points_not_backed_up" in x and " 4 " in x and "1 installs" in x for x in out)
+    assert S.clean_no_backup_section([])[-1].strip() == "none reported"
+    assert set(S._CLEAN_NO_BACKUP) <= T.ROBOT_DWELL_EVENTS
 
 
 def test_the_days_counts_survive_a_restart_and_only_closed_names_come_back():

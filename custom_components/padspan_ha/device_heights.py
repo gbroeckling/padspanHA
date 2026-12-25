@@ -137,6 +137,10 @@ class Heights:
         r = self._room(floor_id, x, y)
         return r[1] if r else 0.0
 
+    def holds(self, floor_id: str, x: float | None, y: float | None) -> bool:
+        """Whether a room of that floor is drawn at (x, y)."""
+        return self._room(floor_id, x, y) is not None
+
     def class_of(self, key: str | None, addresses: Any = ()) -> str:
         """A device's class: the owner's choice under any of its names (names), else floor for a robovac's tag,
         else carried. addresses: the object's (its address and all_addresses), where it is an object."""

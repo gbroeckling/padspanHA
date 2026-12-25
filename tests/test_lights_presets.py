@@ -27,7 +27,7 @@ def _block(src: str, start: str, end: str) -> str:
 
 
 def test_the_builder_saves_the_layout_trio_into_a_preset():
-    save = _block(_MAPS, "onSavePreset: async (name) =>", "onDeletePreset:")
+    save = _block(_MAPS, "lookValues: () =>", "// Scene preview state")
     for k in _LAYOUT_KEYS:
         assert k in save, f"Save current must capture {k}"
     # From the live slider state, the same source Save view reads — not the
@@ -38,7 +38,7 @@ def test_the_builder_saves_the_layout_trio_into_a_preset():
 
 
 def test_the_builder_applies_the_layout_trio_only_when_the_preset_carries_it():
-    apply = _block(_MAPS, "onApplyPreset: async (values) =>", "onSavePreset:")
+    apply = _block(_MAPS, "onApplyPreset: async (values) =>", "lookValues:")
     assert "view.floorGap = values.overview_iso_floor_gap" in apply
     assert "view.horizGap = values.overview_iso_horiz_gap" in apply
     assert "view.focusIdx = values.overview_iso_focus" in apply

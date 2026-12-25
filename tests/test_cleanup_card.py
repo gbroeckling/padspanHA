@@ -20,7 +20,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _SCRIPT = Path(__file__).parent / "js" / "cleanup_card.mjs"
 _NODE = shutil.which("node")
-_CASES = ["closed", "list", "point", "undo", "worse", "radio", "german"]
+_CASES = ["closed", "list", "point", "undo", "worse", "radio", "walk", "german"]
 
 
 @pytest.fixture(scope="module")

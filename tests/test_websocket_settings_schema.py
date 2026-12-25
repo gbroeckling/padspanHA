@@ -85,6 +85,7 @@ _BACKEND_ONLY = {
     "server_checked_at",               # update_check._run_if_due — stamped when the checks run
     "enhanced_security_presses",       # settings_store.security_pressed — each change of the switch, recorded by
                                        # settings_set, a restore and a factory reset; never set by hand
+    "key_reader_person_trackers",      # ws_key_reader — a key reader save's person, till its tracker is made
 }
 
 

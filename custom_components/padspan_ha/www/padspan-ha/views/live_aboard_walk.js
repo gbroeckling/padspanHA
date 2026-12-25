@@ -327,14 +327,15 @@ export const WALK_CSS = `.la3d.la3d-walking > :not(canvas):not(style):not(.la3d-
 /**
  * The walk's own controls and input. ctx: {root, canvas, guard, world() (walkWorld's, as drawn now),
  * apply(cam) (the view puts its camera there), render() (one frame), stop() (the view goes back to orbit),
- * countOnce(name) (the report, once per page load), coarse() (a touch screen: the stick shows at once)}.
+ * countOnce(name) (the report, once per page load), coarse() (a touch screen: the stick shows at once),
+ * clearTop(el) (how far down from the view's top, px, `el` must sit to be clear of what floats over its corner)}.
  * {on, open(spot), close(), tick(now) → true when the eyes moved, moving(), key(e, down), lookDown(e),
  *  lookMove(e), lookUp(e), state(), dispose()}.
  */
 export function createWalk(ctx){
   const { root, canvas, guard } = ctx;
   const d = (tag, cls) => { const n = document.createElement(tag); if (cls) n.className = cls; return n; };
-  let ui = null, stickEl = null, knob = null, tipEl = null, w = null, last = 0, on = false;
+  let ui = null, stickEl = null, knob = null, tipEl = null, stopEl = null, w = null, last = 0, on = false;
   const held = new Set();
   let hurry = false, stick = null, stickIn = { fwd: 0, side: 0 }, look = null;
   function build(){
@@ -348,6 +349,7 @@ export function createWalk(ctx){
     stop.title = t("Back to the 3D view you came from (Esc)");
     stop.setAttribute("data-la3d-walkstop", "");
     stop.addEventListener("click", guard((e) => { e.stopPropagation(); ctx.stop(); }));
+    stopEl = stop;
     tipEl = d("div", "la3d-walktip");
     tipEl.setAttribute("role", "note");
     stickEl = d("div", "la3d-walkstick");
@@ -381,6 +383,14 @@ export function createWalk(ctx){
     knob.style.transform = `translate(${Math.round(dx * k)}px,${Math.round(dy * k)}px)`;
     stickIn = stickInput(dx, dy, stick.r);
     if (stickIn.fwd || stickIn.side) { ctx.countOnce("house3d_walk:stick"); kick(); }
+  }
+  /** Stop walking, the only way out on a touch screen, clear of what floats over the view's corner (on the owner's wall
+   *  the emergency button covered most of it). */
+  function placeStop(){
+    if (!stopEl || typeof ctx.clearTop !== "function") return;
+    stopEl.style.top = "";
+    const top = ctx.clearTop(stopEl);
+    if (top > 12) stopEl.style.top = `${top}px`;
   }
   function showStick(){ if (stickEl && !stickEl.classList.contains("on")) { stickEl.classList.add("on"); paintTip(); } }
   function paintTip(){
@@ -416,6 +426,7 @@ export function createWalk(ctx){
       if (knob) knob.style.transform = "";
       stickEl.classList.toggle("on", !!(ctx.coarse && ctx.coarse()));
       paintTip();
+      placeStop();
       on = true;
       try { canvas.focus({ preventScroll: true }); } catch (_) { /* the keys still reach the view once it is pressed */ }
     },

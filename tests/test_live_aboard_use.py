@@ -188,6 +188,7 @@ def test_no_new_report_word_and_the_new_file_is_credited() -> None:
                                      # How a wall screen ended up drawing
                                      *(f"house3d_wall_draw:{k}" for k in ("high", "high_still", "high_capped", "low")),
                                      *T.HOUSE3D_SHOW_EVENTS,   # 2026-11-07: the ⋯ list (tests/test_live_aboard_show.py)
+                                     "house3d_rest:bars_back",   # 2026-12-24: a wall back home by itself, its bars shown again
                                      # 2026-11-19: a Look's kind picked, a room gone to by Rooms ▾ or a chip, a Furnish room set
                                      *(f"house3d_look:{k}" for k in ("classic", "studio", "theme", "sun")),
                                      "house3d_rooms:list", "house3d_rooms:chip", "house3d_room_set",
@@ -198,6 +199,10 @@ def test_no_new_report_word_and_the_new_file_is_credited() -> None:
                                      # 2026-11-30: furniture from the robot vacuum's map (robot_furnish.py)
                                      *T.HOUSE3D_ROBOT_EVENTS,
                                      # 2026-12-22: Where your house is, the card a hold on the compass opens
-                                     *T.HOUSE3D_COMPASS_EVENTS}
+                                     *T.HOUSE3D_COMPASS_EVENTS,
+                                     # 2026-12-24: each bottom-bar button, and How it works opened (tests/test_live_aboard_readable.py)
+                                     *T.HOUSE3D_BAR_EVENTS,
+                                     # 2026-12-24: the tracked things' names laid out, a chip, one opened, names it could not keep apart
+                                     *T.HOUSE3D_NAME_EVENTS}
     assert "live_aboard_use" in T.UI_ERROR_HELPERS and T.event_allowed("ui_error:live_aboard_use")
     assert "telemetry" not in _code(_VIEWS / "live_aboard_use.js")

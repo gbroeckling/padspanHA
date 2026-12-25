@@ -28,6 +28,14 @@
 //   both      both on: one read serves both, what is someone's is drawn as
 //             them (not as a tag too); tags off again, the tags go and the
 //             snapshot is read for people alone, no more often
+//   names     a person drawn as a soft marker is named in the tag's pill,
+//             with the name of what places them when the views name it (no
+//             name twice); a figure is not named (it is them); names stand
+//             beside their dots by every map's rule (live_aboard_raised.js
+//             layoutNames), never up a line: a marker on one spot with a tag
+//             is one chip with both names, a tap opens it and a press on the
+//             name is theirs, like a tag's; a robovac's own tag is drawn as
+//             the robovac, not beside it, in the tag's room
 //
 // usage: live_aboard_tracked.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -260,18 +268,19 @@ await tryCase("tags: every tag the Atlas shows, no look needed, named, its ring 
     && !s.tracked.some(x => x.kind === "person") && s.liveMs === 0,
     { tracked: s.tracked });
 });
-await tryCase("tags: a tag on its stem moves clear of a word, its ring on the floor; a scanner stays", async () => {
-  const s = st(), ids = s.raised.items.map(x => x.id), moved = s.raised.items.filter(x => x.lift.some(v => v !== 0));
+await tryCase("tags: each tag's name stands beside it by the names' layout, clear of the rest, its ring and stem on its spot; a scanner has none", async () => {
+  const s = st(), ids = s.raised.items.map(x => x.id), ov = slot._raised.overlaps();
   const beacons = s.tracked.filter(x => x.kind === "beacon");
-  check("tags: a tag on its stem moves clear of a word, its ring on the floor; a scanner stays",
-    ids.every(k => k.startsWith("binary_sensor.") || k.startsWith("beacon:")) && beacons.every(b => ids.includes(b.key)) && !ids.some(k => k.startsWith("scanner:"))
-    && moved.length > 0 && moved.every(m => { const b = beacons.find(x => x.key === m.id); return b && b.ground === 0.02 && b.at.join() === b.to.join(); })
-    && s.liveMs === 0, { ids, moved, beacons });
+  check("tags: each tag's name stands beside it by the names' layout, clear of the rest, its ring and stem on its spot; a scanner has none",
+    !ids.some(k => k.startsWith("beacon:") || k.startsWith("scanner:")) && beacons.length === 3
+    && beacons.every(b => b.nameShown && b.ground === 0.02 && b.stem === true && b.at.join() === b.to.join())
+    && s.raised.names.n === 3 && ov.names.pills === 3 && ov.names.count === 0 && ov.names.out.length === 0 && s.liveMs === 0,
+    { ids, beacons, names: s.raised.names, ov: ov.names });
 });
 
 await tryCase("tags: a tapped tag says its room, when it was seen and which scanners hear it, strongest first", async () => {
   const keys = item("beacon:ble:keys"), watch = item("beacon:ble:watch"), found = item("beacon:ble:found");
-  const at = slot._where({ tracked: "beacon:ble:keys" }), hit = at ? slot._pick(at[0], at[1]) : null;
+  const at = slot._where({ trackedName: "beacon:ble:keys" }), hit = at ? slot._pick(at[0], at[1] - 4) : null;   // on its name
   check("tags: a tapped tag says its room, when it was seen and which scanners hear it, strongest first",
     keys.card.title === "Keys" && keys.card.lines.join("|") === "In Kitchen|Seen just now|Heard by: Living (EE:01), Kitchen (EE:02), Scanner 11:22:33:44:55:66"
     && watch.card.lines.join("|") === "In Living|Seen 6 min ago|No scanner hears it right now"
@@ -331,6 +340,77 @@ await tryCase("both: one read serves both; what is someone's is drawn as them, n
     && within === 1 && fetches === 2, { drawn, within, fetches });
   people = null; tags = null;
   poll(); await settle(4);
+});
+// ── names: a person drawn keeps the name of what places them; a robovac's tag is the robovac ─────────────────────
+// A phone or tag that is someone's is drawn as them, not as a tag (both:): over their soft marker, their name and its
+// name when the views name it, in the tag's own pill, saying no name twice (a figure is them: no pill). The owner's
+// house, 2026-12-23: two carried iPhones were unnamed light-blue dots on the wall.
+await tryCase("names: each person drawn is named, with what places them when it is named, no name twice", async () => {
+  const want = (states, carries, s = SNAP()) => TR.wantedOf({ model: MODEL, looks: {}, figures: {}, snapshot: s, states, people: true, tags: true, carries });
+  const nameOf = (W, k) => { const w = W.find(x => x.key === k); return w ? w.name : undefined; };
+  const plain = want(STATES, null);
+  // Alex picked the keys (People & devices); Jordan's own tag is named for him; a tag named as its person.
+  const picked = want(STATES, { "person.alex": ["ble:keys"] });
+  const same = want({ ...STATES, "person.found": { state: "home", attributes: { friendly_name: "Found", device_trackers: [] } } }, null,
+    { objects: { list: [OBJ("ble:found", "ibeacon", 9, 4, { user_label: "found" })] } });
+  check("names: each person drawn is named, with what places them when it is named, no name twice",
+    // the phone behind Alex is no tag the views name (no label, not identified): his name alone
+    nameOf(plain, "person.alex") === "Alex" && nameOf(plain, "person.jordan") === "Jordan's watch"
+    && !plain.some(w => w.key === "beacon:ble:watch")
+    && nameOf(picked, "person.alex") === "Alex · Keys" && !picked.some(w => w.key === "beacon:ble:keys")
+    && nameOf(same, "person.found") === "Found"
+    && TR.personName({ name: "Mary Ann", at: { shown: true, label: "Mary's phone" } }) === "Mary Ann · Mary's phone"
+    && TR.personName({ name: "Zoë", at: { shown: true, label: "zoë’s iPhone" } }) === "zoë’s iPhone",
+    { plain: plain.map(w => [w.key, w.name]), picked: picked.map(w => [w.key, w.name]), same: same.map(w => [w.key, w.name]) });
+});
+await tryCase("names: drawn, a soft marker on one spot with a tag is one chip with both names; a press on it opens it, then on his name is his; a figure has none", async () => {
+  // Jordan's watch where the keys are: his marker and the tag on one spot, one chip with both names (the flat maps' rule).
+  const S = () => { const s = SNAP(); s.objects.list.find(o => o.key === "ble:watch").x_m = 2; s.objects.list.find(o => o.key === "ble:watch").y_m = 2; return s; };
+  snap = S();
+  const reader = { snapshot: () => snap };
+  people = reader; tags = reader;
+  poll(); await settle();
+  await later(1000);                                       // what moved clear of a word has finished moving
+  const s = st(), alex = item("person.alex"), jordan = item("person.jordan"), ids = s.raised.items.map(x => x.id), G = s.groups;
+  // The chip is pressed; its toggle (a tap's, live_aboard_use.js) opens it round itself.
+  const gAt = G[0] ? slot._where({ group: G[0].key }) : null, gHit = gAt ? slot._pick(gAt[0], gAt[1]) : null;
+  const before = { jordan: { ...jordan }, nameless: !item("person.jordan").nameShown && !item("beacon:ble:keys").nameShown };
+  slot._raised.toggle(G[0] && G[0].key);
+  await settle();
+  const opened = st(), jo = item("person.jordan"), ko = item("beacon:ble:keys");
+  // A press on their name (a few px over its bottom middle) is theirs, as a press on a tag's name is the tag's.
+  const nm = slot._where({ trackedName: "person.jordan" }), hit = nm ? slot._pick(nm[0], nm[1] - 4) : null;
+  slot._raised.toggle(G[0] && G[0].key);
+  await settle();
+  const closed = st().groups;
+  check("names: drawn, a soft marker on one spot with a tag is one chip with both names; a press on it opens it, then on his name is his; a figure has none",
+    alex && !alex.marker && alex.name === null && !ids.includes("person.alex")
+    && jordan && jordan.marker && jordan.name === "Jordan's watch" && !ids.includes("person.jordan") && !item("beacon:ble:watch")
+    && jordan.at.join() === jordan.to.join() && jordan.ground === 0.015 && jordan.grouped && before.nameless
+    && G.length === 1 && G[0].n === 2 && !G[0].open && /Jordan's watch/.test(G[0].words) && /Keys/.test(G[0].words) && gHit && gHit.hit === G[0].key
+    && opened.groups.length === 1 && opened.groups[0].open && jo.nameShown && !jo.grouped && ko.nameShown
+    && jordan.card.title === "Jordan" && hit && hit.hit === "person.jordan"
+    && closed.length === 1 && !closed[0].open && s.liveMs === 0,
+    { alex, jordan, ids, G, gAt, gHit, opened: opened.groups, jo, nm, hit, closed });
+  people = null; tags = null;
+  snap = SNAP();
+  poll(); await settle(4);
+});
+await tryCase("names: a robovac's own tag is drawn as the robovac while it is placed, and as a tag when it is not", async () => {
+  const vac = { x_m: 12, y_m: 4, floor_id: "main", ts: Date.now() / 1000 };
+  const want = (s) => TR.wantedOf({ model: MODEL, looks: {}, figures: {}, snapshot: s, states: {}, people: false, tags: true });
+  const riding = want({ ...SNAP(), vacuum: { ...vac, tag_key: "ble:keys" } });
+  const own = want({ ...SNAP(), vacuum: vac });                          // no tag named for it: the tag stays a tag
+  const gone = want({ ...SNAP(), vacuum: { ...vac, x_m: null, tag_key: "ble:keys" } });   // no spot: no robovac drawn
+  const fleet = want({ ...SNAP(), vacuums: [{ ...vac, robot: "1", name: "P10" }, { ...vac, x_m: 2, robot: "2", name: "S5", tag_key: "ble:watch" }] });
+  const has = (W, k) => W.some(w => w.key === k);
+  check("names: a robovac's own tag is drawn as the robovac while it is placed, and as a tag when it is not",
+    has(riding, "vacuum") && !has(riding, "beacon:ble:keys") && has(own, "beacon:ble:keys")
+    // in its tag's room, as the words "Who is in which room" read it (map_text.js)
+    && riding.find(w => w.key === "vacuum").room === "Kitchen" && !own.find(w => w.key === "vacuum").room
+    && !has(gone, "vacuum") && has(gone, "beacon:ble:keys")
+    && has(fleet, "vacuum:2") && !has(fleet, "beacon:ble:watch") && has(fleet, "beacon:ble:keys"),
+    { riding: riding.map(w => w.key), own: own.map(w => w.key), gone: gone.map(w => w.key), fleet: fleet.map(w => w.key) });
 });
 // ── live: the view's own read clock (Mapping, where no poll rebuilds the card) ──
 await tryCase("live: showing with Show people on, the view reads by itself every everyMs; hidden, off, or the card gone, it stops", async () => {

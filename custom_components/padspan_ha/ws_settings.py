@@ -23,18 +23,21 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
 from .const import (
     refusal,
+    NOT_LOADED_MESSAGE,
     DOMAIN,
     DATA_SETTINGS,
     DATA_OBJECTS,
     DATA_CALIBRATION,
     DATA_ESPRESENSE_MQTT,
     LIGHT_TYPE_OVERRIDE_KINDS,
+    NOT_LOADED_MESSAGE,
 )
 from .bluetooth_live import get_bluetooth_live
 from .ws_common import require_admin_if_enhanced, _LIGHT_SHAPE_KINDS, _OBJECT_HISTORY_DAYS_DEFAULT, _OBJECT_HISTORY_DAY_CHOICES, _get_settings, _invalidate_snapshot_cache
 from .quiet_errors import note as _quiet_error
 from .util import address_refusal
 from .ws_common import id_text, name_text, shallow, trim_if_enhanced_security, trims_for, SETTINGS_LIST_MAX
+from .ws_common import admin_if_enhanced_security
 
 # A setting's list or map of ids, addresses or rules: far longer than a home's
 # (its longest holds 14), never nested past ws_common.DEPTH_MAX.
@@ -304,6 +307,62 @@ def _atlas_3d_carries(raw: Any) -> dict[str, list[str]]:
     return out
 
 
+async def add_carried(hass: HomeAssistant, person: str, key: str) -> dict[str, list[str]] | None:
+    """One thing more that a person carries: the list as it is now, this key
+    added once, kept to _atlas_3d_carries's rules. The one way a saved key goes
+    to its person: the panel's linkKey (views/iphone_irk.js, through
+    atlas_carries_add) and the key reader's save (ws_key_reader.py). Who
+    carries what afterwards, or None when settings are not loaded; the person
+    may not carry it even so (CARRIES_MAX_EACH)."""
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    if not st:
+        return None
+    cur = dict(st.data.get("atlas_3d_carries") or {})
+    mine = [k for k in (cur.get(person) or []) if isinstance(k, str)]
+    nxt = _atlas_3d_carries({**cur, person: mine if key in mine else [*mine, key]})
+    if nxt != cur:
+        await st.async_set(atlas_3d_carries=nxt)
+        _invalidate_snapshot_cache(hass)
+    return nxt
+
+
+def carries_key(hass: HomeAssistant, person: str, key: str) -> bool:
+    """Whether the person carries this key now, in who carries what as it is
+    (add_carried's list, People & devices' picks; it moves with a renamed
+    person and goes with a deleted one, house3d_people.async_carries_follow).
+    The iPhone key reader's later tracker goes only so
+    (ws_key_reader.tracker_made)."""
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    carries = ((st.data if st else None) or {}).get("atlas_3d_carries")
+    mine = carries.get(person) if isinstance(carries, dict) else None
+    return isinstance(mine, list) and str(key).lower() in {str(k).lower() for k in mine}
+
+
+@websocket_api.websocket_command({
+    "type": "padspan_ha/atlas_carries_add",
+    vol.Required("person"): id_text,
+    vol.Required("key"): id_text,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_atlas_carries_add(hass: HomeAssistant, connection, msg) -> None:
+    """A saved key added to what a person carries (add_carried), every other
+    carry as the server has it: the panel's linkKey sends this, never its own
+    copy of the whole list, so a page left open elsewhere drops nothing. An
+    administrator's, as settings_set's atlas_3d_carries is. Answers
+    {carried: whether the person now carries it, atlas_3d_carries}."""
+    if not _CARRIES_PERSON.match(msg["person"]):
+        connection.send_error(msg["id"], "person_not_found",
+                              **refusal("{person} is not a person in Home Assistant.", person=msg["person"]))
+        return
+    nxt = await add_carried(hass, msg["person"], msg["key"])
+    if nxt is None:
+        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        return
+    connection.send_result(msg["id"], {"carried": msg["key"] in (nxt.get(msg["person"]) or []),
+                                       "atlas_3d_carries": nxt})
+
+
 # The director (views/live_aboard_director.js): the doorbells, doors, alarms
 # and sensors the sidebar's Live Aboard flies to when they go off, each with
 # the camera whose snapshot its card shows ("" for none).
@@ -558,6 +617,96 @@ def _sanitize_whole_house_presets(presets_in: Any) -> list[dict[str, Any]]:
         created = _whp_number(p.get("created_at"))
         out.append({"name": name, "created_at": created if created and created > 0 else 0, "entities": entities})
     return out
+
+
+# ── One preset at a time (2026-12-24) ────────────────────────────────────────
+# The preset bars (views/lights_map.js) change ONE preset in the list as it is stored NOW: a Whole house preset or a
+# look saved or replaced by name, or one deleted by name. They used to send their screen's whole copy of the list, which
+# settings_set stores as sent, so a screen whose copy was old deleted what another screen had saved. Each list keeps
+# its own cap, and a new name on a full list is refused rather than the oldest dropped; a name already saved is
+# replaced only when the caller says so (the bar's second tap). settings_set still takes the whole lists, as old cached
+# panels and backups send them. Who may call these: who may set those keys through settings_set (anyone, an
+# administrator only while Enhanced security is on).
+_SHOWCASE_MAX_PRESETS = 50     # _sanitize_showcase_presets keeps the newest 50
+_PRESET_KINDS: dict[str, tuple[str, int, Any]] = {
+    "whole_house": ("whole_house_presets", _WHP_MAX_PRESETS, _sanitize_whole_house_presets),
+    "look": ("lights_showcase_presets", _SHOWCASE_MAX_PRESETS, _sanitize_showcase_presets),
+}
+# Whole house's fixed Vacation Mode entry has this value in the bar's list (lights_map.js VACATION_VALUE): never a name.
+_PRESET_RESERVED = "__vacation__"
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "padspan_ha/preset_save",
+        vol.Required("kind"): vol.In(tuple(_PRESET_KINDS)),
+        vol.Required("name"): vol.All(str, vol.Length(max=200)),
+        # A Whole house preset: any size here; the sanitizer keeps the first _WHP_MAX_ENTITIES, as for settings_set.
+        vol.Optional("entities"): _MAP,
+        vol.Optional("values"): _MAP,                                                          # a look
+        vol.Optional("replace", default=False): bool,
+    }
+)
+@websocket_api.async_response
+@admin_if_enhanced_security
+async def ws_preset_save(hass: HomeAssistant, connection, msg) -> None:
+    """Saves one Whole house preset or one look by name into the list as it is stored now."""
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    if st is None:
+        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        return
+    key, cap, clean = _PRESET_KINDS[msg["kind"]]
+    name = str(msg["name"]).strip()[:60]
+    if name == _PRESET_RESERVED:
+        connection.send_error(msg["id"], "invalid", "That name is kept for Vacation Mode; choose another")
+        return
+    raw = {"name": name, "created_at": time.time(), "entities": msg.get("entities")} if msg["kind"] == "whole_house" \
+        else {"name": name, "values": msg.get("values")}
+    one = clean([raw])
+    if not one:
+        connection.send_error(msg["id"], "invalid", "There is nothing in this preset that can be saved")
+        return
+    held = [p for p in (st.data.get(key) or []) if isinstance(p, dict)]
+    there = any(p.get("name") == name for p in held)
+    if there and msg.get("replace") is not True:
+        connection.send_error(msg["id"], "preset_exists", "A preset with this name is saved already")
+        return
+    if not there and len(held) >= cap:
+        connection.send_error(msg["id"], "presets_full", **refusal("{n} presets are saved; delete one first", n=cap))
+        return
+    await st.async_set(**{key: [p for p in held if p.get("name") != name] + one})
+    _invalidate_snapshot_cache(hass)
+    answer: dict[str, Any] = {"settings": _get_settings(hass, connection)}
+    # More lights and fans than a preset keeps: the answer says how many were kept of how many, for the bar to say.
+    sent_n = len(msg.get("entities") or {})
+    if msg["kind"] == "whole_house" and sent_n > _WHP_MAX_ENTITIES:
+        answer["trimmed"] = {"kept": len(one[0]["entities"]), "of": sent_n}
+    connection.send_result(msg["id"], answer)
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "padspan_ha/preset_delete",
+        vol.Required("kind"): vol.In(tuple(_PRESET_KINDS)),
+        vol.Required("name"): vol.All(str, vol.Length(max=200)),
+    }
+)
+@websocket_api.async_response
+@admin_if_enhanced_security
+async def ws_preset_delete(hass: HomeAssistant, connection, msg) -> None:
+    """Deletes one Whole house preset or one look by name from the list as it is stored now."""
+    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    if st is None:
+        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        return
+    key = _PRESET_KINDS[msg["kind"]][0]
+    name = str(msg["name"]).strip()[:60]
+    held = [p for p in (st.data.get(key) or []) if isinstance(p, dict)]
+    kept = [p for p in held if p.get("name") != name]
+    if len(kept) != len(held):
+        await st.async_set(**{key: kept})
+        _invalidate_snapshot_cache(hass)
+    connection.send_result(msg["id"], {"settings": _get_settings(hass, connection)})
 
 
 

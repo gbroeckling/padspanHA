@@ -22,8 +22,8 @@ If UI changes don't show:
 // BUILD_ID (YYYYMMDDTHHMMSSZ) is appended to all JS import URLs as a cache-buster
 // so browsers always load the latest code after a release.
 // CHANNEL controls the sidebar badge and maps to GitHub release types (beta=pre-release).
-const APP_VERSION = "0.38.371";
-const RELEASE_BUILD_ID = "20261224T010231Z";
+const APP_VERSION = "0.38.372";
+const RELEASE_BUILD_ID = "20261225T032638Z";
 // The stamp the views are actually loaded with.
 //
 // This was the release literal above, so every view URL stayed frozen between
@@ -434,7 +434,7 @@ function _sampleKind(payload){
     + "notify_services_list object_label_list occupancy_estimate positioning_diag private_ble_status propagation_health radio_audit "
     + "room_connections_get room_tags rooms_overlap setup_phones setup_tips status store_backup_list subzones_list system_critics tags_status tester_preview tester_status traceback_get "
     + "traceback_objects vacation_log_get vacation_preview vacuum_cal_pending_list vacuum_robot_status vacuum_status wled_backups wled_devices "
-    + "wled_exact_list wled_get wled_look_get wled_teams_get power_teams_get lights_follow_get motion_reconnects vacuum_import_preview irk_validate "
+    + "wled_exact_list wled_get wled_look_get wled_teams_get power_teams_get lights_follow_get motion_reconnects sensor_reports vacuum_import_preview irk_validate "
     + "companion_discover energy_get energy_spikes ripple_links").split(" ").map(t => "padspan_ha/" + t));
   for (const t of ["config/entity_registry/list", "config/entity_registry/list_for_display", "config/entity_registry/get",
                    "config/device_registry/list", "config/area_registry/list", "config/floor_registry/list",
@@ -764,7 +764,7 @@ const [
   { roomColor, roomColorAlpha },
   { placedLine },
   { buildEvidenceSvg, roomScoreBars },
-  { keepSubscribed },
+  { keepSubscribed, sharedSubscription },
 ] = await Promise.all([
   // Room colour lives in views/room_color.js — ONE implementation, shared with
   // the lights renderer. panel.js hands it to every view as ctx.helpers.roomColor.
@@ -936,6 +936,11 @@ class PadSpanHaApp extends HTMLElement {
       this._reconnectsConn = hass.connection;
       this._reconnectsStop = keepSubscribed(hass.connection, { type: "padspan_ha/motion_reconnects" },
         m => { this.state._motionReconnects = m || {}; });
+      // When each temperature and humidity reading last counts as given (sensor_reports.py): a steady reading stays
+      // shown. One subscription a page, shared with the Atlas the Overview embeds (sharedSubscription).
+      if(this._reportsStop) this._reportsStop();
+      this._reportsStop = sharedSubscription(hass.connection, { type: "padspan_ha/sensor_reports" },
+        m => { this.state._sensorReports = m || {}; });
     }
     // Listed as an open screen while Settings → Wall screens → Open screens is on (screens_client.js).
     this._screenSync();
@@ -2173,7 +2178,8 @@ class PadSpanHaApp extends HTMLElement {
     this._stopClientPerf();
     this._pollInFlight = false;
     if(this._reconnectsStop) this._reconnectsStop();
-    this._reconnectsStop = null; this._reconnectsConn = null;
+    if(this._reportsStop) this._reportsStop();
+    this._reconnectsStop = null; this._reportsStop = null; this._reconnectsConn = null;
     if(this._screen) this._screen.leave();
     if(this._activityTimer){ clearInterval(this._activityTimer); this._activityTimer = null; }
     if(this._watchdogTimer){ clearInterval(this._watchdogTimer); this._watchdogTimer = null; }
@@ -4727,6 +4733,8 @@ class PadSpanHaApp extends HTMLElement {
     const self = this;
     return {
       hass: this._hass,
+      // Home Assistant's states as they are now (ctx.hass is the one this ctx was made with): what a press reads.
+      liveStates: () => self._hass?.states || {},
       state: this.state,
       helpers: {
         el, esc, pill,

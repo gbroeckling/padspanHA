@@ -31,6 +31,7 @@ from .const import (
 import base64
 import math
 import time as _time
+from .calibration_store import PointsChangeRefused
 from .map_image_view import signed_image_urls
 from .plan_file_import import MAX_WALLS, TOO_BIG
 from .presence_rules import is_outdoor_floor
@@ -566,6 +567,24 @@ async def ws_maps_replace_image(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], {"map": updated, "scale_invalidated": _scale_invalidated})
 
 
+# Deleting a map with calibration points on it, either way (the owner's decision, 2026-12-24): calibration's own backup
+# first, else refused with nothing changed (a failed safety backup's words, as the line-up's).
+_MAP_BACKUP_FAILED = "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again."
+
+
+async def _backed_up_for(cal: Any, map_id: str) -> bool:
+    """Calibration's backup (the store's own, async_backup_first) before a map is deleted: True once made, or when no
+    calibration point is on that map (none of them changes, so none is made); False: none could be made, and the caller
+    changes nothing at all."""
+    if cal is None or not any(isinstance(p, dict) and p.get("map_id") == map_id for p in cal.data.get("points") or []):
+        return True
+    try:
+        await cal.async_backup_first("Before a map with calibration points on it was deleted")
+    except PointsChangeRefused:
+        return False
+    return True
+
+
 @websocket_api.websocket_command({"type": "padspan_ha/maps_delete", "map_id": str})
 @websocket_api.require_admin
 @websocket_api.async_response
@@ -575,26 +594,31 @@ async def ws_maps_delete(hass: HomeAssistant, connection, msg) -> None:
     Nothing cascades automatically when a map disappears — calibration
     points, traceback frames, and the settings' hidden_map_ids list all
     hold their own copy of map_id, so each is walked and cleaned up here
-    explicitly before the map record itself is removed. Each cleanup is
-    best-effort (a failure there must never block the delete the user
-    actually asked for) except the delete itself, which is the one step
-    allowed to fail loudly.
+    explicitly before the map record itself is removed. The map's
+    calibration points go first, after calibration's backup (_backed_up_for):
+    no backup, and nothing at all changes; their change failing stops the
+    delete too, so a map is never gone with its points left behind. The
+    other cleanups are best-effort (a failure there must never block the
+    delete the user actually asked for).
     """
     ms = hass.data.get(DOMAIN, {}).get(DATA_MAPS)
     if not ms:
         connection.send_error(msg["id"], "no_maps_store", NOT_LOADED_MESSAGE)
         return
     map_id = msg.get("map_id") or ""
-    # Clean up calibration data for the deleted map
-    try:
-        cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
-        if cal:
-            await cal.async_clear_map(map_id)
+    cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+    if not await _backed_up_for(cal, map_id):
+        connection.send_error(msg["id"], "backup_failed", _MAP_BACKUP_FAILED)
+        return
+    # Clean up calibration data for the deleted map. Not caught: if it fails the map stays, never deleted with its
+    # points left behind (the backup just made holds them as they were).
+    if cal:
+        await cal.async_clear_map(map_id)
+        try:
             from .ws_calibration import _note_points_seen  # noqa: PLC0415
             await _note_points_seen(hass, cal)
-    except Exception:
-        _quiet_error("ws_maps:delete_calibration")
-        pass
+        except Exception:
+            _quiet_error("ws_maps:delete_calibration")
 
     # Clean up traceback frames referencing this map
     try:
@@ -680,6 +704,10 @@ async def ws_maps_delete_migrate(hass: HomeAssistant, connection, msg) -> None:
         return
     if not tgt_map:
         connection.send_error(msg["id"], "not_found", "Target map not found")
+        return
+    # Its calibration points are taken to the target plan: calibration's backup before anything changes, else refused.
+    if not await _backed_up_for(hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION), src_id):
+        connection.send_error(msg["id"], "backup_failed", _MAP_BACKUP_FAILED)
         return
 
     _mdl_x = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
@@ -921,7 +949,7 @@ async def ws_maps_delete_migrate(hass: HomeAssistant, connection, msg) -> None:
                 await cal.store.async_save(cal.data)
     except Exception:
         _quiet_error("ws_maps:delete_migrate_calibration")
-        pass
+        raise                         # the source map stays: never deleted with its points left behind
 
     # --- Delete the source map ---
     await ms.async_delete_map(src_id)
@@ -1074,8 +1102,8 @@ def _scan_words(hass: HomeAssistant, prefix: str, words: list[str]) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
-    """{ok, map, rooms, heights_m, warnings, file, skipped, scale} or {ok: false, code, message[, levels]}: nothing is
-    written unless the file reads. A room scan, or a plan file from another app (plan_file_import.parse_plan_file:
+    """{ok, map, rooms, heights_m, warnings, file, skipped, scale[, arkit]} or {ok: false, code, message[, levels]}: nothing
+    is written unless the file reads. A room scan, or a plan file from another app (plan_file_import.parse_plan_file:
     Easy Floorplan, DXF, Floorplanner, Spatial Context's layouts), down the same path."""
     from . import plan_ai_write as C  # noqa: PLC0415
     from . import plan_file_import as PF  # noqa: PLC0415
@@ -1405,6 +1433,12 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                                        **({"unit_slip": slip} if slip else {}),
                                        **({"storeys": {"level": info["scan"].get("level"), "others": storeys}} if lv else {}),
                                        **({"rescan_of": history["rescan_of"]} if history.get("rescan_of") else {}),
+                                       # A RoomPlan scan's own world in the house (scan_history.arkit): how the iPhone
+                                       # app lays the AR session's poses on the house, and whether the upload placed it
+                                       # ("upload") or not (False: a walk needs it lined up first, lidar_walk.py).
+                                       **({"arkit": {**history["arkit"], "map_id": info["id"], "floor_id": floor_id,
+                                                     "placed": "upload" if (placed or {}).get("fit") else False}}
+                                          if history.get("arkit") else {}),
                                        "skipped": info["scan"]["skipped"], "scale": parsed.get("scale") or "file"})
     # After the reply: a later scan's place built on the scans before it (scan_history: off the event loop, kept for its
     # card), and the lofts its place's scans show together laid on its record.

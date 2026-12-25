@@ -62,6 +62,8 @@ GATED = {
     "ws_objects": "object_label_set object_label_delete findmy_unlink label_link_answer label_link_undo label_link_hint_off objects_clear_history",
     "ws_occupancy": "occupancy_train",
     "ws_radios": "scanner_offset_set radio_lost_set radio_disabled_set",
+    # One Whole house preset or look saved or deleted by name (the preset bars): as settings_set gates those keys.
+    "ws_settings": "preset_save preset_delete",
     "zigbee_twins": "zigbee_twin_use",   # moves a duplicate copy's placements, links and settings to the kept one
 }
 # settings_set is gated per key (every key but _EVERYONE_KEYS), tested below.
@@ -76,7 +78,7 @@ device_registry_list auto_diagnostics positioning_diag propagation_health system
 fabric_truth_candidates fabric_health room_tags follow_alert_get forensics_stats house3d_get
 house3d_import_preview house3d_library_search house3d_library_get private_ble_status
 maps_list maps_image_urls notify_services_list object_label_list occupancy_estimate
-radio_audit settings_get subzones_list telemetry_preview live_snapshot objects_held adverts_held motion_reconnects emergency_status
+radio_audit settings_get subzones_list telemetry_preview live_snapshot objects_held adverts_held motion_reconnects sensor_reports emergency_status
 wled_devices wled_get wled_state wled_backups wled_teams_get power_teams_get
 setup_tips rooms_overlap setup_phones room_connections_get lights_follow_get energy_get robot_vacuum_atlas robot_fleet tell_status
 guests_here ripple_links parked_things

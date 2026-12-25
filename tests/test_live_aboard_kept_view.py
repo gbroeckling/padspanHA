@@ -55,7 +55,7 @@ def harness() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["reload:", "house:", "floors:", "wall:", "own:", "throttle:"])
+@pytest.mark.parametrize("prefix", ["reload:", "house:", "floors:", "wall:", "app:", "own:", "throttle:"])
 def test_the_kept_view_harness_covers_each_part(harness, prefix) -> None:
     got = {k: v for k, v in harness["cases"].items() if k.startswith(prefix)}
     assert got, f"no {prefix} case ran: {sorted(harness['cases'])}"

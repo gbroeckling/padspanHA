@@ -265,7 +265,7 @@ if (Cls) {
     hass.states = { ...STATES, [eid]: ST(eid, "off", { device_class: "motion" }, 30_000) };
     let push = null;
     hass.connection = { subscribeEvents: async () => () => {}, addEventListener() {}, removeEventListener() {},
-      subscribeMessage: async (cb, msg) => { push = cb; blip.subscribed = msg; return () => {}; } };
+      subscribeMessage: async (cb, msg) => { if (msg.type === "padspan_ha/motion_reconnects") { push = cb; blip.subscribed = msg; } return () => {}; } };
     const el = new Cls();
     el.connectedCallback();
     el.hass = hass;
@@ -286,7 +286,8 @@ if (Cls) {
 // registered its commands, so the first re-subscribe is refused. Once PadSpan
 // is up, the subscription must be live again — once — and pushes must land.
 const restart = { liveBefore: null, liveWhileLoading: null, liveAfter: null, delivered: null,
-  liveAfterDisconnect: null, readyListenersAfterDisconnect: null, wire: null };
+  liveAfterDisconnect: null, readyListenersAfterDisconnect: null, wire: null,
+  reportsLiveBefore: null, reportsLiveAfter: null, reportsDelivered: null };
 if (Cls) {
   try {
     const conn = fakeConnection();
@@ -297,23 +298,50 @@ if (Cls) {
     el.connectedCallback();
     el.hass = hass;
     await el._boot(); await flush();
-    restart.liveBefore = conn.live;
+    restart.liveBefore = conn.liveOf("padspan_ha/motion_reconnects");
+    restart.reportsLiveBefore = conn.liveOf("padspan_ha/sensor_reports");
     conn.padspanLoaded = false;
     await conn.restart(); await flush();
     restart.liveWhileLoading = conn.live;
     conn.padspanLoaded = true;
     el.hass = { ...hass };                      // HA hands the panel a fresh hass, same connection
     await flush(); await flush();
-    restart.liveAfter = conn.live;
+    restart.liveAfter = conn.liveOf("padspan_ha/motion_reconnects");
+    restart.reportsLiveAfter = conn.liveOf("padspan_ha/sensor_reports");
     el.state._motionReconnects = "untouched";
     conn.push("padspan_ha/motion_reconnects", { "binary_sensor.hall_motion": { at: "a", last_changed: "b" } });
     restart.delivered = el.state._motionReconnects !== "untouched";
+    conn.push("padspan_ha/sensor_reports", { "sensor.hall_temp": "2026-12-24T10:00:00+00:00" });
+    restart.reportsDelivered = !!(el.state._sensorReports && el.state._sensorReports["sensor.hall_temp"]);
     el.disconnectedCallback();
     await flush();
     restart.liveAfterDisconnect = conn.live;
     restart.readyListenersAfterDisconnect = conn.listenerCount("ready");
     restart.wire = conn.wire;
   } catch (e) { fail("HA restart", "lifecycle", e); }
+}
+
+// Two Atlas pages on one connection (the Overview embeds the Atlas inside the panel): ONE sensor_reports
+// subscription between them, both fed, gone once both let go (push_subscription.js sharedSubscription).
+const shared = { live: null, bothFed: null, liveOneLeft: null, liveNone: null };
+if (Cls) {
+  try {
+    const conn = fakeConnection();
+    conn.subscribeEvents = async () => () => {};
+    const hass = makeHass({ settings: BASE });
+    hass.connection = conn;
+    const a = new Cls(), b = new Cls();
+    a.connectedCallback(); b.connectedCallback();
+    a.hass = hass; b.hass = hass;
+    await a._boot(); await b._boot(); await flush();
+    shared.live = conn.liveOf("padspan_ha/sensor_reports");
+    conn.push("padspan_ha/sensor_reports", { "sensor.hall_temp": "2026-12-24T10:00:00+00:00" });
+    shared.bothFed = !!(a.state._sensorReports && a.state._sensorReports["sensor.hall_temp"] && b.state._sensorReports && b.state._sensorReports["sensor.hall_temp"]);
+    a.disconnectedCallback(); await flush();
+    shared.liveOneLeft = conn.liveOf("padspan_ha/sensor_reports");
+    b.disconnectedCallback(); await flush();
+    shared.liveNone = conn.liveOf("padspan_ha/sensor_reports");
+  } catch (e) { fail("shared subscription", "lifecycle", e); }
 }
 
 // The "Test emergency lighting" button (emergency_test.py): hidden without
@@ -1320,4 +1348,218 @@ if (Cls) {
   delete globalThis.location; delete globalThis.history;
 }
 
-process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)
+// The Atlas's preset bars (lights_map.js), through this panel's own host: Whole house Set, Delete and Apply, the
+// look's Apply, and the classic layout's Reset view. The fake server does what ws_settings.py's preset_save and
+// preset_delete do (one preset in the list it holds now; a saved name only with replace; 20 at most), or refuses
+// everything, or holds its answer back until released.
+const presetBars = {};
+if (Cls) {
+  try {
+    const EVENING = { name: "Evening", created_at: 1, entities: { "light.hall_plain": { state: "on" } } };
+    const LOOK = { name: "Warm", values: { lights_showcase: true, lights_showcase_theme: "hygge" } };
+    const openBars = async (more, { answer = "keep", states = null, applyFails = false } = {}) => {
+      let stored = { ...BASE, telemetry_enabled: true, pro_has_key: true, whole_house_presets: [EVENING], ...more };
+      const hass = makeHass({ settings: stored });
+      if (states) hass.states = states;
+      const sent = [], events = [], held = [];
+      const real = hass.callWS;
+      const serve = (msg) => {
+        const { type, ...m } = msg;
+        if (type === "padspan_ha/settings_set") { stored = { ...stored, ...m }; return { settings: stored }; }
+        const key = m.kind === "look" ? "lights_showcase_presets" : "whole_house_presets";
+        const list = stored[key] || [], there = list.some(x => x.name === m.name);
+        if (type === "padspan_ha/preset_delete") { stored = { ...stored, [key]: list.filter(x => x.name !== m.name) }; return { settings: stored }; }
+        if (there && !m.replace) throw { code: "preset_exists", message: "A preset with this name is saved already" };
+        if (!there && list.length >= 20) throw { code: "presets_full", message: "20 presets are saved; delete one first" };
+        const one = m.kind === "look" ? { name: m.name, values: m.values } : { name: m.name, created_at: 2, entities: m.entities };
+        stored = { ...stored, [key]: [...list.filter(x => x.name !== m.name), one] };
+        return { settings: stored };
+      };
+      hass.callWS = async (msg) => {
+        if (msg.type === "padspan_ha/telemetry_event") { events.push(msg.event); return {}; }
+        if (/^padspan_ha\/(settings_set|preset_save|preset_delete)$/.test(msg.type)) {
+          sent.push(JSON.parse(JSON.stringify(msg)));
+          if (answer === "refuse") throw { code: "home_assistant_error", message: "Not allowed" };
+          if (answer === "slow" && msg.type !== "padspan_ha/settings_set") return new Promise((ok, no) => held.push(() => { try { ok(serve(msg)); } catch (e) { no(e); } }));
+          return serve(msg);
+        }
+        if (msg.type === "padspan_ha/settings_get") return { settings: stored };
+        return real(msg);
+      };
+      if (applyFails) hass.callService = async () => { throw { code: "home_assistant_error", message: "Not allowed" }; };
+      const el = new Cls();
+      el.connectedCallback();
+      el.hass = hass;
+      await el._boot(); await flush(); await flush();
+      await el._poll(); await flush();
+      const all = () => el.shadowRoot.querySelector("#content")._all();
+      const bar = (label) => all().find(n => n.classList && n.classList.contains("lv-presetbar") && n.textContent.startsWith(label));
+      // "Yes, replace it" may say how many lights can't be read now: "Yes, replace it (1 unavailable)".
+      const button = (b, words) => b && b._all().find(n => n.localName === "button" && (n.textContent === words || n.textContent.startsWith(words + " (")));
+      // Short timers only: a two-tap question goes back after 10 s, and "no answer yet" comes after 15 s.
+      const settle = async () => { for (let i = 0; i < 6; i++) { await flush(8, 1000); await new Promise(r => globalThis._realSetTimeout(r, 5)); } };
+      const house = () => bar("Whole house");
+      return {
+        hass, sent, events, stored: () => stored, settle,
+        // Another screen's change, straight into what the server holds (this screen is not told).
+        elsewhere: (fn) => { stored = fn(stored); },
+        release: async () => { for (const f of held.splice(0)) f(); await settle(); },
+        status: (label = "Whole house") => { const b = bar(label); const s = b && b._all().find(n => n.classList && n.classList.contains("lv-status")); return s ? s.textContent : null; },
+        // A press on the bar's button with these words (the newest card's: a save draws the page again).
+        press: async (words, label = "Whole house") => { const b = button(bar(label), words); if (!b) return false; b.click(); await settle(); return true; },
+        type: (name) => { const i = house()._all().find(n => n.localName === "input"); i.value = name; },
+        pick: (name, label = "Whole house") => { const s = bar(label)._all().find(n => n.localName === "select"); s.value = name; s.dispatchEvent({ type: "change", stopPropagation() {}, preventDefault() {} }); },
+        has: (words, label = "Whole house") => !!button(bar(label), words),
+        disabled: (words, label = "Whole house") => { const b = button(bar(label), words); return b ? !!b.disabled : null; },
+        toolbar: async (words) => { const b = all().find(n => n.localName === "button" && n.textContent === words); if (!b) return false; b.click(); await settle(); return true; },
+        hasButton: (words) => all().some(n => n.localName === "button" && n.textContent === words),
+        done: () => el.disconnectedCallback(),
+      };
+    };
+    const names = (list) => (list || []).map(x => x.name);
+    const last = (p) => p.sent[p.sent.length - 1] || {};
+    const brief = (m) => ({ type: m.type, kind: m.kind, name: m.name, replace: m.replace, devices: Object.keys(m.entities || {}).length,
+                            whole: "whole_house_presets" in m });
+
+    // Kept: Set captures the lights the map drew; a name already saved, and Delete, ask first. One preset is sent.
+    let p = await openBars({});
+    p.type("Movie");
+    const pressedSet = await p.press("Set");
+    presetBars.set = { pressed: pressedSet, sent: p.sent.map(brief), devices: Object.keys(p.sent[0] && p.sent[0].entities || {}),
+                       stored: names(p.stored().whole_house_presets), status: p.status() };
+    p.type("Evening");
+    await p.press("Set");
+    presetBars.replaceAsk = { sent: p.sent.length, asks: p.has("Yes, replace it"), words: p.has("Yes, replace it (1 unavailable)") };
+    await p.press("Yes, replace it");
+    presetBars.replace = { sent: p.sent.length, msg: brief(last(p)), status: p.status() };
+    p.pick("Movie");
+    const before = p.sent.length;
+    await p.press("Delete");
+    presetBars.deleteAsk = { sent: p.sent.length - before, asks: p.has("Yes, delete it") };
+    await p.press("Yes, delete it");
+    presetBars.delete = { sent: p.sent.length - before, msg: brief(last(p)), stored: names(p.stored().whole_house_presets), status: p.status() };
+    // The classic layout's Reset view saves every screen's view: it asks first.
+    const beforeReset = p.sent.length;
+    const resetThere = await p.toolbar("Reset view");
+    presetBars.resetAsk = { there: resetThere, sent: p.sent.length - beforeReset, asks: p.hasButton("Yes, reset it for every screen") };
+    await p.toolbar("Yes, reset it for every screen");
+    presetBars.reset = { sent: p.sent.length - beforeReset, keys: Object.keys(last(p)).filter(k => k !== "type") };
+    presetBars.keptEvents = p.events.filter(e => e.startsWith("preset_bar:"));
+    p.done();
+
+    // Two screens: what another screen saved meanwhile is kept, and a name it just made asks before it is replaced.
+    p = await openBars({});
+    p.elsewhere(st => ({ ...st, whole_house_presets: [...st.whole_house_presets, { name: "Theirs", created_at: 3, entities: { "light.x": { state: "on" } } }] }));
+    p.type("Night");
+    await p.press("Set");
+    const kept = names(p.stored().whole_house_presets);
+    p.elsewhere(st => ({ ...st, whole_house_presets: [...st.whole_house_presets, { name: "Fresh", created_at: 4, entities: { "light.x": { state: "on" } } }] }));
+    p.type("Fresh");
+    await p.press("Set");
+    const first = { msg: brief(last(p)), asks: p.has("Yes, replace it"), status: p.status(),
+                    freshDevices: Object.keys((p.stored().whole_house_presets.find(x => x.name === "Fresh") || {}).entities || {}) };
+    await p.press("Yes, replace it");
+    presetBars.twoScreens = { kept, first, second: brief(last(p)), status: p.status(),
+                              freshDevices: Object.keys((p.stored().whole_house_presets.find(x => x.name === "Fresh") || {}).entities || {}).length };
+    p.done();
+
+    // A full list: a new name is refused with the reason, and nothing is dropped.
+    p = await openBars({ whole_house_presets: Array.from({ length: 20 }, (_, i) => ({ name: "P" + i, created_at: 1, entities: { "light.x": { state: "on" } } })) });
+    p.type("One more");
+    await p.press("Set");
+    presetBars.full = { status: p.status(), stored: p.stored().whole_house_presets.length, events: p.events.filter(e => e.startsWith("preset_bar:")) };
+    p.done();
+
+    // A slow answer: "Saving…" at once, and Set and Delete wait for it.
+    p = await openBars({}, { answer: "slow" });
+    p.pick("Evening");
+    p.type("Slow");
+    await p.press("Set");
+    const waiting = { status: p.status(), set: p.disabled("Set"), del: p.disabled("Delete") };
+    await p.press("Delete");
+    waiting.sentWhileWaiting = p.sent.length;
+    waiting.asked = p.has("Yes, delete it");
+    await p.release();
+    const answered = p.status();
+    p.pick("Evening");
+    // Another preset picked: the last press's line goes.
+    presetBars.slow = { waiting, status: answered, afterPick: p.status(), set: p.disabled("Set"), del: p.disabled("Delete") };
+    p.done();
+
+    // Set reads the states at the press: a light Home Assistant turned off since the last drawing is saved off.
+    p = await openBars({});
+    p.hass.states = { ...p.hass.states, "light.kitchen_pots": { ...p.hass.states["light.kitchen_pots"], state: "off", attributes: {} } };
+    p.type("Live");
+    await p.press("Set");
+    presetBars.live = { kitchen: (last(p).entities || {})["light.kitchen_pots"] || null };
+    p.done();
+
+    // Refused: every press says it was not done, with the reason, and never a tick.
+    p = await openBars({ lights_showcase: true, lights_showcase_presets: [LOOK] }, { answer: "refuse", applyFails: true });
+    p.type("Movie");
+    await p.press("Set");
+    presetBars.setRefused = { sent: p.sent.length, status: p.status() };
+    p.pick("Evening");
+    await p.press("Delete"); await p.press("Yes, delete it");
+    presetBars.deleteRefused = { status: p.status() };
+    p.pick("Evening");
+    await p.press("Apply"); await p.press("Yes, change the whole house");
+    presetBars.applyRefused = { status: p.status() };
+    p.pick("Warm", "Presets");
+    const beforeLook = p.sent.length;
+    await p.press("Apply", "Presets");
+    presetBars.lookRefused = { sent: p.sent.length - beforeLook, status: p.status("Presets") };
+    presetBars.refusedEvents = p.events.filter(e => e.startsWith("preset_bar:"));
+    p.done();
+
+    // Nothing to capture (every light and fan unavailable): nothing is sent, and the bar says so.
+    const dark = Object.fromEntries(Object.entries(STATES).map(([eid, s]) => [eid, /^(light|fan)\./.test(eid) ? { ...s, state: "unavailable" } : s]));
+    p = await openBars({}, { states: dark });
+    p.type("Movie");
+    await p.press("Set");
+    presetBars.empty = { sent: p.sent.length, status: p.status(), events: p.events.filter(e => e.startsWith("preset_bar:")) };
+    p.done();
+  } catch (e) { fail("preset bars", "lifecycle", e); }
+}
+
+// The iPhone app's page (/padspan-app, panel.py: its panel config says app): the Atlas alone filling the screen on every
+// tier and layout (the wall's fitted map), its controls never faded, none of a wall's own doings (no Wake Lock asked),
+// nothing on it leading off the page; the same page without the app in its config as it always was. house3dApp: app on
+// the 3D house's host this page hands the map card (buildLightsMapCard's host.house3d, read through its keepCard), the
+// one way the mark reaches Live Aboard (lights_map.js: app beside kiosk, so wallScreen is no wall there); a wall
+// (?kiosk=1) is kiosk without it.
+const app = {};
+if (Cls) {
+  let asked = 0;
+  const realLock = globalThis.navigator.wakeLock;
+  try {
+    Object.defineProperty(globalThis.navigator, "wakeLock", { configurable: true, writable: true,
+      value: { request: async () => { asked += 1; return { released: false, release() {} }; } } });
+    for (const [name, tier, v2, cfg, search] of [["free", "free", false, { app: true }], ["pro", "pro", true, { app: true }],
+                                                 ["notApp", "free", false, { title: "Atlas" }],
+                                                 ["wallKiosk", "free", false, { title: "Atlas" }, "?kiosk=1"]]) {
+      if (search) globalThis.location = { search };
+      const el = new Cls();
+      el.panel = { config: cfg };
+      el.connectedCallback();
+      el.hass = makeHass({ settings: { ...BASE, tier, atlas_layout_v2: v2, atlas_3d_enabled: false } });
+      await el._boot(); await flush(); await flush();
+      el._render(); await flush();
+      const fitted = el.shadowRoot.querySelector("#content")._all().some(n => n.classList && n.classList.contains("lv-wall"));
+      let apiApp;
+      try { apiApp = el._useApi({}, []).app; } catch (e) { apiApp = "error: " + e; }
+      let handed = null;
+      el._cardKeep = { card: { isConnected: true }, refresh: (h) => { handed = h; return false; } };
+      el._render(); await flush();
+      const house3dApp = !handed || !handed.house3d ? "no 3D host handed" : "app" in handed.house3d ? handed.house3d.app : "no app on it";
+      app[name] = { wall: el.hasAttribute("data-wall"), active: el.hasAttribute("data-wall-active"), kiosk: el._kiosk(), fitted,
+                    awake: asked, ui: el.style && el.style.getPropertyValue ? el.style.getPropertyValue("--wall-ui") || null : null,
+                    mark: el.hasAttribute("data-app"), apiApp, house3dApp };
+      el.disconnectedCallback();
+      if (search) delete globalThis.location;
+    }
+  } catch (e) { fail("app", "lifecycle", e); }
+  finally { Object.defineProperty(globalThis.navigator, "wakeLock", { configurable: true, writable: true, value: realLock }); }
+}
+
+process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, shared, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink, app, presetBars }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

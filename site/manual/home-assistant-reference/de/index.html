@@ -483,6 +483,18 @@ kommen nur für Geräte, die du benannt hast.</p>
   <tr><td><code>how</code></td><td><code>panel</code> (switched in PadSpan), <code>resumed</code> (turned back on, carrying on the last trip), <code>end_date</code>, <code>reset</code> (a Factory Reset), <code>paused_home</code> or <code>unpaused</code>.</td></tr>
 </table>
 </div>
+<h3 id="padspan_key_reader"><code>padspan_key_reader</code></h3>
+<p>The iPhone key reader: PadSpan starts or stops waiting for a phone to pair with the reader (<b>Add a phone</b>, its minutes up, or stopped), or the reader offers the key of a phone that paired. The reader's service on its Mac listens for it. Never the key itself.</p>
+<div style="overflow-x:auto">
+<table>
+  <tr><th>Data</th><th>What it is</th></tr>
+  <tr><td><code>state</code></td><td><code>armed</code> (waiting), <code>disarmed</code> or <code>offer</code>.</td></tr>
+  <tr><td><code>until</code></td><td>For <code>armed</code>: when it stops waiting (ISO time, UTC).</td></tr>
+  <tr><td><code>offer_id</code></td><td>For <code>offer</code>: the offer's id, to save or discard it by.</td></tr>
+  <tr><td><code>name_hint</code></td><td>For <code>offer</code>: the name the reader read for the phone, or empty.</td></tr>
+  <tr><td><code>matched_count</code></td><td>For <code>offer</code>: how many rotating addresses on the air the key matches now.</td></tr>
+</table>
+</div>
 <p>Ist <b>Tag-Ereignisse bei Raumwechsel</b> an, kommt jedes <code>padspan_room_change</code> auch als eigener
 Auslöser <b>Tag</b> von Home Assistant: PadSpan meldet einen Tag-Scan mit der Tag-ID <code>padspan_…</code> für
 dieses Gerät. Die IDs stehen auf der Karte dazu unter Einstellungen → Ortung → Home Assistant und

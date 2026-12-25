@@ -63,7 +63,7 @@ from typing import Any
 
 from . import fabric_judge as fj
 from . import radio_model as rm
-from .calibration_store import contact, is_beacon_auto_point, is_owner_point, is_robot_point, receiver_at
+from .calibration_store import contact, is_beacon_auto_point, is_lidar_walk_point, is_owner_point, is_robot_point, receiver_at
 
 NEAR_M = 1.0                 # "the same spot": a robot spot this near a calibration point
 STEP_DB = 6.0                # a receiver's centred reading stepped by this much at a date
@@ -107,9 +107,10 @@ def _fp(p: dict, ats: dict | None = None) -> dict[str, float]:
 
 
 def sender(p: dict) -> str:
-    """Which kind of sender a point's readings came from: the robot's tag, a pinned beacon's own ([auto]) or the owner's."""
+    """Which kind of sender a point's readings came from: the robot's tag, a pinned beacon's own ([auto]), the owner's
+    phone on a LiDAR walk (the iPhone app's, at the spot its AR session put it: "lidar") or the owner's."""
     lab = p.get("label")
-    return "robot" if is_robot_point(lab) else "auto" if is_beacon_auto_point(lab) else "owner"
+    return "robot" if is_robot_point(lab) else "auto" if is_beacon_auto_point(lab) else "lidar" if is_lidar_walk_point(p) else "owner"
 
 
 def changed(old: list[dict], new: list[dict], ats: dict | None = None) -> dict[str, dict]:

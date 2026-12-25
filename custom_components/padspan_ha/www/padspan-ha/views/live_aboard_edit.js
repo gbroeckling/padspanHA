@@ -176,6 +176,9 @@ const CSS = `
  */
 export function createEditor(ctx){
   const { THREE, HOUSE, DRAFT, root, canvas, bar, guard } = ctx;
+  // A card holding unsaved work asks the same three things everywhere (unsaved_work.js, handed in: the figure card's too).
+  const { holdUnsaved, unsavedChoices, holdPage } = ctx.unsaved;
+  const pageHold = {};                              // this editor's own hold on the page (holdPage)
   let editFn = null, editing = false, draft = null, tool = null, sel = null, gesture = null, pending = null;
   // Heights' "Move it": the device waiting for its new place (placing), and where the last one moved was (moved).
   let placing = null, moved = null;
@@ -696,9 +699,9 @@ export function createEditor(ctx){
    *  person has saved or discarded. Without, Edit simply ends (false). */
   function holdLeave(go){
     if (!editing) return false;
-    if (!draft || !draft.dirty) { stop(); return false; }
-    ask(go);
-    return true;
+    if (holdUnsaved(() => !!(draft && draft.dirty), ask, go)) return true;
+    stop();
+    return false;
   }
   function ask(go){
     askGo = go;
@@ -707,11 +710,11 @@ export function createEditor(ctx){
     const n = Object.values(draft.changes() || {}).reduce((a, s) => a + Object.keys(s).length, 0);
     card.appendChild(d("p", null, tn(n, "{n} change in Live Aboard is not saved yet.", "{n} changes in Live Aboard are not saved yet.")));
     const acts = d("div", "la3d-acts");
-    acts.append(seg(
-      btn(t("Save"), t("Save them, then go on"), () => { askEl.classList.remove("on"); save(() => { const g = askGo; stop(); if (g) g(); }); }, "la3d-save"),
-      btn(t("Discard"), t("Throw them away, then go on"), () => { const g = askGo; stop(); if (g) g(); }),
-      btn(t("Keep editing"), t("Stay here"), () => { askGo = null; askEl.classList.remove("on"); }),
-    ));
+    acts.append(seg(...unsavedChoices({
+      save: () => { askEl.classList.remove("on"); save(() => { const g = askGo; stop(); if (g) g(); }); },
+      discard: () => { const g = askGo; stop(); if (g) g(); },
+      keep: () => { askGo = null; askEl.classList.remove("on"); },
+    }).map(c => btn(c.text, c.title, c.act, c.key === "save" ? "la3d-save" : undefined))));
     card.appendChild(acts);
     askEl.appendChild(card);
     askEl.classList.add("on");
@@ -765,6 +768,8 @@ export function createEditor(ctx){
     bDiscard.disabled = !dirty || saving;
     sheet.classList.toggle("busy", saving);
     sheet.inert = saving;                          // a slider or Delete waits for the save in flight
+    // Kept for this page load only (leave): while the draft holds changes, a reload or a closed tab asks first.
+    holdPage(pageHold, !!(draft && draft.dirty));
     paintHint();
     paint3d();
     if (!on) { sheet.classList.remove("on"); askEl.classList.remove("on"); }
@@ -1493,6 +1498,7 @@ export function createEditor(ctx){
     whereOf(fid, x, y, z = 1){ const F = ctx.floors().find(q => q.fl.id === fid); return F ? screenAt(F, x, y, z) : null; },
     dispose(){
       keys(false);
+      holdPage(pageHold, false);
       if (fur) fur.dispose();
       if (strip) strip.dispose();
       if (plans) plans.dispose();

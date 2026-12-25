@@ -44,6 +44,33 @@ _LOGGER = logging.getLogger(__name__)
 async def ws_object_label_set(hass: HomeAssistant, connection, msg) -> None:
     """Assign a user label to a BLE object (MAC, ibeacon key, or canonical_id).
 
+    The work is set_label's (shared with the iPhone key reader's saves, ws_key_reader.py)."""
+    if not hass.data.get(DOMAIN, {}).get(DATA_OBJECTS):
+        connection.send_error(msg["id"], "no_object_store", NOT_LOADED_MESSAGE)
+        return
+    addr, label = _label_args(msg.get("address"), msg.get("label"))
+    if not addr:
+        connection.send_error(msg["id"], "invalid_address", "Address is required")
+        return
+    if not label:
+        connection.send_error(msg["id"], "invalid_label", "Label is required")
+        return
+    connection.send_result(msg["id"], await set_label(hass, addr, label))
+
+
+def _label_args(address: Any, label: Any) -> tuple[str, str]:
+    """The address and label as object_label_set stores them: a plain MAC upper case (ibeacon/irk keys as they
+    are), the label stripped and at most 48 characters."""
+    addr = str(address or "").strip()
+    if len(addr) == 17 and addr.count(":") == 5:
+        addr = addr.upper()
+    return addr, str(label or "").strip()[:48]
+
+
+async def set_label(hass: HomeAssistant, address: Any, label_in: Any) -> dict[str, Any]:
+    """Name a BLE object: padspan_ha/object_label_set's answer, or {ok: False} when nothing was named (no object
+    store yet, no address or no label: object_label_set refuses those first).
+
     Labels are the primary way users "identify" BLE objects.  A labelled object
     gets "identified: true", which keeps it in history forever and surfaces it
     prominently in the UI.
@@ -57,20 +84,9 @@ async def ws_object_label_set(hass: HomeAssistant, connection, msg) -> None:
         identity is seen in a snapshot but not another.
     """
     obj_store = hass.data.get(DOMAIN, {}).get(DATA_OBJECTS)
-    if not obj_store:
-        connection.send_error(msg["id"], "no_object_store", NOT_LOADED_MESSAGE)
-        return
-    addr = str(msg.get("address") or "").strip()
-    # Only uppercase plain MAC addresses; leave ibeacon/irk keys as-is
-    if len(addr) == 17 and addr.count(":") == 5:
-        addr = addr.upper()
-    label = str(msg.get("label") or "").strip()[:48]
-    if not addr:
-        connection.send_error(msg["id"], "invalid_address", "Address is required")
-        return
-    if not label:
-        connection.send_error(msg["id"], "invalid_label", "Label is required")
-        return
+    addr, label = _label_args(address, label_in)
+    if not obj_store or not addr or not label:
+        return {"ok": False}
 
     # If the address is a rotating MAC (RPA), resolve to canonical_id so the
     # label survives BLE address rotation (iPhones, Android phones).
@@ -82,10 +98,8 @@ async def ws_object_label_set(hass: HomeAssistant, connection, msg) -> None:
             resolved = resolver.resolve_address(addr)
             if resolved and resolved.get("canonical_id"):
                 store_addr = resolved["canonical_id"]
-                _LOGGER.debug(
-                    "object_label_set: resolved rotating MAC %s → %s",
-                    addr, store_addr,
-                )
+                # Not the canonical id: an IRK's (irk:<hex>) is the phone's key.
+                _LOGGER.debug("object_label_set: resolved a rotating MAC to its key's id")
         except Exception:
             _quiet_error("ws_objects:label_set_resolver")
             pass
@@ -182,9 +196,10 @@ async def ws_object_label_set(hass: HomeAssistant, connection, msg) -> None:
                     _cross_stored.append(_xk)
 
             if len(_cross_stored) > 1:
+                # The count only: an IRK's id (irk:<hex>) is the phone's key, never logged.
                 _LOGGER.info(
-                    "object_label_set: cross-stored '%s' under %d keys: %s",
-                    label, len(_cross_stored), _cross_stored,
+                    "object_label_set: cross-stored '%s' under %d keys",
+                    label, len(_cross_stored),
                 )
     except Exception as _xs_err:
         _quiet_error("ws_objects:label_set_cross")
@@ -211,7 +226,7 @@ async def ws_object_label_set(hass: HomeAssistant, connection, msg) -> None:
 
             # Set the label on the padspan_id
             await _dev_reg.async_set_label(_padspan_id, label)
-            _LOGGER.debug("DeviceRegistry: labeled %s as '%s' (padspan_id=%s)", store_addr, label, _padspan_id)
+            _LOGGER.debug("DeviceRegistry: labeled '%s' (padspan_id=%s)", label, _padspan_id)
     except Exception as _dr_err:
         _quiet_error("ws_objects:label_set_registry")
         _LOGGER.debug("DeviceRegistry label_set: %s", _dr_err)
@@ -241,7 +256,7 @@ async def ws_object_label_set(hass: HomeAssistant, connection, msg) -> None:
             "Devices sharing a label merge into one HA device — use unique names."
         )
     _invalidate_snapshot_cache(hass)
-    connection.send_result(msg["id"], _result)
+    return _result
 
 
 @websocket_api.websocket_command(

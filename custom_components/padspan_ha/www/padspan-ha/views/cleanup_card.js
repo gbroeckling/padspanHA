@@ -20,6 +20,9 @@
 // backup first (the server's), and an Undo below. A receiver here is a question, never a fact about where it is: only
 // the person who hung it knows, so It's placed right comes first, and moving it asks whether it really is there.
 // "What the robot found" names the same receivers in the same words (receiverWords) and opens this card.
+// Below them, the LiDAR walks from the PadSpan iPhone app (lidar_walk.py; the owner, 2026-12-23: "shown and removable on
+// the Cleanup card"): each walk one row, removed whole like a point, through the same preview, backup and Undo, and
+// with no add-on, as its points are the owner's walk, not the robot's evidence.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 // The page's stamp: a copy reached through a 3D view's heal asks for the panel's files without its &retry=n,
@@ -50,7 +53,8 @@ const day = (v) => {
 /** A pinned beacon's point without PadSpan's own mark: the row says whose it is. */
 const plain = (label) => String(label || "").replace(/^\[auto\]\s*/, "");
 const num = (v) => (typeof v === "number" && isFinite(v) ? Math.round(v * 100) / 100 : 0);
-const SENDER = { owner: () => t("placed by you"), auto: () => t("a pinned beacon's"), robot: () => t("the robovac's") };
+const SENDER = { owner: () => t("placed by you"), auto: () => t("a pinned beacon's"), robot: () => t("the robovac's"),
+  lidar: () => t("from a LiDAR walk") };
 const KIND = {
   misplaced: (r) => r.found
     ? t("Worth a look: its signal fits better {m} m from where the map has it. That is a guess from signal strength, not where it is.", { m: num(r.found.distance_m ?? Math.hypot((r.found.x_m || 0) - ((r.placed || {}).x_m || 0), (r.found.y_m || 0) - ((r.placed || {}).y_m || 0))) })
@@ -221,6 +225,19 @@ export function createCleanupCard(host){
     return box;
   }
 
+  /** A LiDAR walk: its rooms, its day and how many points it left; Remove it goes through the point's preview and confirm. */
+  function walkItem(w){
+    const box = mk("div", S.item);
+    box.setAttribute("data-cleanup", "walk-" + w.id);
+    box.appendChild(mk("div", "font-size:13px;font-weight:600", (w.rooms || []).join(", ") || t("Outside the drawn rooms")));
+    box.appendChild(mk("div", S.muted, [day(w.collected_at), tn(w.n || 0, "{n} point", "{n} points")].filter(Boolean).join(" · ")));
+    const row = mk("div", S.row);
+    row.appendChild(button(t("Remove it"), S.btn, () => confirmPoint(w, "delete"), "walk-delete"));
+    box.appendChild(row);
+    if (st.pending && st.pending.kind === "point" && st.pending.id === w.id) pointConfirm(box, w);
+    return box;
+  }
+
   function draw(){
     while (node.firstChild) node.removeChild(node.firstChild);
     node.appendChild(mk("div", S.h, t("Cleanup")));
@@ -242,13 +259,20 @@ export function createCleanupCard(host){
       node.appendChild(mk("div", S.sub, t("Suspected bad points")));
       points.forEach(p => node.appendChild(pointItem(p)));
     }
+    const walks = d.walks || [];
+    if (walks.length) {
+      node.appendChild(mk("div", S.sub, t("LiDAR walks")));
+      node.appendChild(mk("div", S.muted, t("Points from the PadSpan app's walks, each where the phone was. Remove a walk if it went wrong.")));
+      walks.forEach(w => node.appendChild(walkItem(w)));
+    }
     const undo = (d.undo || []).filter(u => !u.done);
     if (undo.length) {
       node.appendChild(mk("div", S.sub, t("Your changes")));
       for (const u of undo) {
         const row = mk("div", S.row);
         row.setAttribute("data-cleanup", "undo-" + u.id);
-        row.append(mk("span", "font-size:12px", `${day(u.at)} · ${plain(u.label) || u.source || ""} · ${({ less: t("counted less"), move: t("moved"), delete: t("deleted"), aside: t("older readings set aside"), keep: t("kept as it is"), right: t("said to be placed right") }[u.action] || u.action)}`),
+        const what = u.walk ? (u.label ? t("LiDAR walk: {rooms}", { rooms: u.label }) : t("LiDAR walk")) : (plain(u.label) || u.source || "");
+        row.append(mk("span", "font-size:12px", `${day(u.at)} · ${what} · ${({ less: t("counted less"), move: t("moved"), delete: t("deleted"), aside: t("older readings set aside"), keep: t("kept as it is"), right: t("said to be placed right") }[u.action] || u.action)}`),
           button(t("Undo"), S.btn, async () => { await call("cleanup_undo", { undo: u.id }); host.toast(t("Put back.")); await load(false); }, "undo"));
         node.appendChild(row);
       }
