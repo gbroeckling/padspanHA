@@ -5,5 +5,10 @@
 "No Ripple link can be drawn yet: place the switches at both ends of a link on the map, or put them in a room drawn on it.": "Er kan nog geen Ripple-verbinding getekend worden: plaats de schakelaars aan beide uiteinden van een verbinding op de kaart, of zet ze in een kamer die erop getekend is.",
 "{n} beacons too close to show apart: {names}. Tap to show each one, or zoom in.": "{n} bakens te dicht bij elkaar om apart te tonen: {names}. Tik om elk te tonen, of zoom in.",
 "Tap to put them back together": "Tik om ze weer samen te voegen",
-"{n} beacons too close to show apart. Tap to show each one, or zoom in.": "{n} bakens te dicht bij elkaar om apart te tonen. Tik om elk te tonen, of zoom in."
+"{n} beacons too close to show apart. Tap to show each one, or zoom in.": "{n} bakens te dicht bij elkaar om apart te tonen. Tik om elk te tonen, of zoom in.",
+"hold it for brightness and colour": "houd hem vast voor helderheid en kleur",
+"tap a sensor to read it, hold a motion tile for its week": "tik op een sensor om hem af te lezen, houd een bewegingstegel vast voor zijn week",
+"Tap a light to switch it. Press and hold it for brightness, colour, effects and fan speed; hold a dimmable light and slide up or down to dim it. Tap a room name for everything in the room. Tap a sensor to read it; hold a motion tile for its last 7 days.": "Tik op een lamp om hem te schakelen. Houd hem ingedrukt voor helderheid, kleur, effecten en ventilatorsnelheid; houd een dimbare lamp vast en schuif omhoog of omlaag om hem te dimmen. Tik op een kamernaam voor alles in de kamer. Tik op een sensor om hem af te lezen; houd een bewegingstegel vast voor zijn laatste 7 dagen.",
+"Announce": "Omroepen",
+"Controls": "Bediening"
 }

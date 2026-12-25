@@ -136,16 +136,21 @@ const FLAT_CSS = `
 .lv-alone-anchor > .lv-alone-full{right:12px;bottom:12px;width:38px;height:32px;border-radius:9px;background:rgba(6,14,9,.86)}
 .lv-alone-full svg{display:block;width:14px;height:14px}
 .lv-alone-anchor > .lv-alone-full.lv-alone-pin{position:fixed;right:var(--lv-pin-r,12px);bottom:12px;z-index:7}
-.lv-alone-anchor > .lv-alone-solo{right:12px;top:12px;width:40px;height:40px;border-radius:50%;font-size:18px;opacity:.72;display:none}
+.lv-alone-anchor > .lv-alone-solo{right:12px;top:12px;width:68px;min-height:48px;padding:5px 4px;border-radius:12px;flex-direction:column;gap:3px;
+  opacity:.82;display:none}
+.lv-alone-solo svg{display:block;width:18px;height:18px}
+.lv-alone-solo .lv-railword{font:600 12px/1.1 Inter,system-ui,sans-serif}
 .lv-alone-anchor > button:hover,.lv-alone-anchor > button:focus-visible{opacity:1;border-color:rgba(120,190,155,.5)}
 .lv-mapcard.lv-alone > .lv-alone-anchor{position:fixed;left:var(--lv-al-l);top:var(--lv-al-t);width:var(--lv-al-w);height:var(--lv-al-h);z-index:${COVER_Z + 1}}
 .lv-mapcard.lv-alone > .lv-alone-anchor > .lv-alone-solo{display:flex}
-.lv-mapcard.lv-alone:has(.lv-emerg) > .lv-alone-anchor > .lv-alone-solo{top:106px;right:30px}
+.lv-mapcard.lv-alone:has(.lv-emerg) > .lv-alone-anchor > .lv-alone-solo{top:106px;right:16px}
 .lv-mapcard.lv-alone > .lv-emerg-anchor{position:fixed;left:var(--lv-al-l);top:var(--lv-al-t);width:var(--lv-al-w);z-index:${COVER_Z + 2}}
 .lv-mapcard.lv-alone > .lv-vacation{z-index:${COVER_Z + 3}}
+.lv-mapcard.lv-alone > .lv-filter-anchor{position:fixed;left:var(--lv-al-l);top:var(--lv-al-t);width:var(--lv-al-w);z-index:${COVER_Z + 2}}
+.lv-mapcard.lv-alone > .lv-filter-anchor > .lv-filter-sign{left:12px}
 .lv-mapcard.lv-alone > .lv-stage > svg{max-width:none}
 .lv-mapcard.lv-alone > .lv-stage > .lv-wx{--wxcap:100000%}
-.lv-mapcard.lv-alone.lv-has-emerg > .lv-alone-anchor > .lv-alone-solo{top:106px;right:30px}`;
+.lv-mapcard.lv-alone.lv-has-emerg > .lv-alone-anchor > .lv-alone-solo{top:106px;right:16px}`;
 // The stage's own cover, inline (it must win over the layout's own widths).
 const COVER_KEYS = ["position", "left", "top", "width", "height", "margin", "maxWidth", "borderRadius", "border", "zIndex", "boxSizing"];
 
@@ -278,7 +283,14 @@ export function flatScreen(o){
     anchor.appendChild(b);
     return b;
   };
-  btn("lv-alone-solo", "☰", t("Show the controls"), () => setBare(st, false, true));
+  // Its own face (not the rail's ☰, which is the Filter drawer) and its word: the rail and its drawers come back.
+  const solo = btn("lv-alone-solo", "", t("Show the controls"), () => setBare(st, false, true));
+  solo.innerHTML = `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">`
+    + `<rect x="1.5" y="2.5" width="15" height="13" rx="2.5"/><path d="M6.5 2.5v13M3.5 6h1M3.5 9h1M3.5 12h1"/></svg>`;
+  const soloWord = document.createElement("span");
+  soloWord.className = "lv-railword";
+  soloWord.textContent = t("Controls");
+  solo.appendChild(soloWord);
   const full = btn("lv-alone-full", "", "", () => toggleFull(st));
   st.cur = { card: o.card, stage: o.stage, shown: typeof o.shown === "function" ? o.shown : null, anchor, full };
   // Where the stage's foot is (seen once the card is in the page, and on

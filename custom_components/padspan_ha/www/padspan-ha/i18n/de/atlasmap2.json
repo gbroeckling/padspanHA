@@ -201,7 +201,7 @@
 "Clear this fixture's size, rotation, colour and class override — its position is kept": "Größe, Drehung, Farbe und Typvorgabe dieser Leuchte löschen — ihre Position bleibt",
 "Revert": "Zurücksetzen",
 "Show": "Zeigen",
-"Hide": "Ausblenden",
+"Hide": "Verbergen",
 "Live Aboard: your house in 3D, to turn, pan and zoom": "Live Aboard: dein Haus in 3D, zum Drehen, Verschieben und Zoomen",
 "This screen can't draw Live Aboard (no WebGL).": "Dieser Bildschirm kann Live Aboard nicht zeichnen (kein WebGL).",
 "This screen is too slow for Live Aboard.": "Dieser Bildschirm ist zu langsam für Live Aboard.",
@@ -222,5 +222,9 @@
 "Yes, reset it for every screen": "Ja, für jeden Bildschirm zurücksetzen",
 "Saving…": "Wird gespeichert…",
 "Yes, replace it ({n} unavailable)": "Ja, ersetzen ({n} nicht verfügbar)",
-"Set ✓ — saved the first {n} of {of} devices": "Gesetzt ✓ — die ersten {n} von {of} Geräten gespeichert"
+"Set ✓ — saved the first {n} of {of} devices": "Gesetzt ✓ — die ersten {n} von {of} Geräten gespeichert",
+"Filter": "Filtern",
+"View": "Ansicht",
+"Showing: {what} only": "Nur „{what}“ wird gezeigt",
+"Show all": "Alle zeigen"
 }

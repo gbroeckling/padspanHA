@@ -127,7 +127,9 @@ def _work(inp: dict, dismissed: dict, radios_ok: dict, site: Any, kind: str, exc
     # A receiver the owner said is placed right is no suspect, and is not listed while its verdict stays the same.
     shown = [r for r in named if radios_ok.get(r["source"]) != r["kind"]]
     suspects = {r["source"] for r in shown} | (set(radios.get("doubted") or ()) - set(radios_ok))
-    pts = vf.cleanup_points(inp["points"], inp["runs"] + inp["pauses"], suspects, dismissed)
+    from .calibration_store import receiver_at  # noqa: PLC0415
+    ats = {str(s): a for s, p in (inp["positions"] or {}).items() if (a := receiver_at(p)) is not None}
+    pts = vf.cleanup_points(inp["points"], inp["runs"] + inp["pauses"], suspects, dismissed, ats=ats)
     for r in shown:
         r["explains"] = pts["by_radio"].get(r["source"], 0)
     return {"radios": shown, "points": pts["points"], "spots": radios["spots"], "ts": time.time(),

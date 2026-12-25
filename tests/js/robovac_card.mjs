@@ -215,11 +215,12 @@ const types = (h) => h.sent.map(m => m.type.replace("padspan_ha/", ""));
 }
 
 // A wall (?kiosk=1): the robot's full controls (the owner, 2026-11-30: "More like the emergency lights button and card"),
-// larger; nothing of Setup and results, which lead away or change calibration.
+// at the wall's own scale where the Atlas puts it (dialog_keys.js showCard; no fixed 1.35 of its own any more); nothing
+// of Setup and results, which lead away or change calibration.
 {
   await open({ ...READY, link: { ...READY.link, vacuum_entity: "vacuum.robot" }, runs: [{ id: "rr_7", state: "finished", added: 2, points_kept: 2, undone: false }] }, true, [], true);
   const text = sheet().textContent;
-  check("wall", text.includes("Docked · battery 87 %") && btn("Start") && btn("Pause") && btn("Dock") && sheet().style.zoom === "1.35", [text, sheet().style.zoom]);
+  check("wall", text.includes("Docked · battery 87 %") && btn("Start") && btn("Pause") && btn("Dock") && !sheet().style.zoom, [text, sheet().style.zoom]);
   check("wall", !btn("Start a run") && !btn("Find mistakes") && !btn("Undo this run") && !text.includes("Setup and results")
     && !btn("Open in Home Assistant") && !text.includes("Room location") && all(sheet(), "input").length === 0
     && !text.includes("The robovac's map"), text);
@@ -1243,7 +1244,7 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
   await open(READY);
   check("presets-start", !sheet().textContent.includes("Clean") || !btn("Full house"), sheet().textContent);
   RC.closeRobovacCard();
-  // On a wall: its presets and its settings too, larger; nothing of Setup and results.
+  // On a wall: its presets and its settings too; nothing of Setup and results.
   ATLAS_ANSWER = { shown: true, presets: [{ id: "full" }], can: { start: true } };
   const wallAsks = [];
   const wh = withSettings(true, async (q, yes) => { wallAsks.push([q, yes]); return false; });
@@ -1251,7 +1252,7 @@ const replay = (first, next) => { let n = 0; return () => (n++ === 0 ? first : n
   const wt = sheet().textContent;
   // Its settings by group (2026-12-01), the group's button there on a wall too.
   check("wall-full", !!btn("Full house") && wt.includes("Cleaning settings · 1") && btn("Dock") && !wt.includes("Setup and results")
-    && !wt.includes("Room location") && sheet().style.zoom === "1.35", wt);
+    && !wt.includes("Room location") && !sheet().style.zoom, wt);
   // Start on a wall asks first, in the host's box (review 2026-11-30); No sends nothing.
   await press(btn("Start"));
   check("wall-full", wallAsks.length === 1 && wallAsks[0][0] === "Start the robovac?" && wallAsks[0][1] === "Start"

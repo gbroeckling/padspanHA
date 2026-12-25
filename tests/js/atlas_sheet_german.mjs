@@ -71,21 +71,25 @@ async function sheetWith(item, toggle) {
   check("lock", b.textContent === "Entriegeln", { after_lock: b.textContent });
 }
 
-// A wall's sheet is read from across the room, so it is drawn larger (api.kiosk); the iPhone app's page is kiosk too
-// (nothing on it leads off it) but a phone in a hand (api.app): its sheet at a phone's size, as anywhere else.
+// A wall's sheet is read from across the room, so it is drawn larger: as every card the Atlas opens, by the wall's card
+// scale (dialog_keys.js showCard: ps-wall on every ?kiosk=1 page, at max(1.35, its --wall-ui); no zoom of its own). The
+// iPhone app's page is kiosk too but a phone in a hand: no ps-wall there (data-app; held by tests/js/dialog_keys.mjs).
 {
-  const zoomOf = (api) => {
+  const sheetOf = (search) => {
+    const was = globalThis.location;
+    globalThis.location = { search, href: "http://ha/padspan-lights" + search };
     const before = new Set(document.body.children);
-    LM.openAggregateSheet({ floodLatches: {}, doorInvertByEid: {}, controlsFor: () => null, toggle: async () => true, ...api },
+    LM.openAggregateSheet({ floodLatches: {}, doorInvertByEid: {}, controlsFor: () => null, toggle: async () => true, kiosk: !!search },
       { title: "Küche", sub: "", items: [] });
     const added = document.body.children.filter(c => !before.has(c));
     const sheet = added[0] && added[0].children[0];
-    const z = sheet ? String(sheet.style.zoom || "") : null;
+    const got = sheet ? { zoom: String(sheet.style.zoom || ""), wall: sheet.classList.contains("ps-wall") } : null;
     for (const c of added) document.body.removeChild(c);
-    return z;
+    globalThis.location = was;
+    return got;
   };
-  const got = { wall: zoomOf({ kiosk: true }), app: zoomOf({ kiosk: true, app: true }), page: zoomOf({}) };
-  check("wall_sheet", got.wall === "1.35" && got.app === "" && got.page === "", got);
+  const got = { wall: sheetOf("?kiosk=1"), page: sheetOf("") };
+  check("wall_sheet", got.wall && got.wall.wall && got.wall.zoom === "" && got.page && !got.page.wall && got.page.zoom === "", got);
 }
 
 console.log(JSON.stringify({ cases, failures }));

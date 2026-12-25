@@ -233,21 +233,13 @@
 "Currently {state} — this {how}, so it may open OR close depending on the door's current position.": "Derzeit {state} — das hier {how}, es kann also öffnen ODER schließen, je nachdem, wo das Tor gerade steht.",
 "This is a plain contact sensor — it reports state only, there's no way to open or close it remotely.": "Das ist ein einfacher Kontaktsensor — er meldet nur den Zustand; aus der Ferne öffnen oder schließen lässt er sich nicht.",
 "{n} did not respond": "{n} hat nicht reagiert",
-"{room} — {n} devices": {
-"one": "{room} — 1 Gerät",
-"other": "{room} — {n} Geräte"
-},
-"+{n} unknown phones": {
-"one": "+1 unbekanntes Handy",
-"other": "+{n} unbekannte Handys"
-},
-"Tripped in {n} hours this week.": {
-"one": "Diese Woche in 1 Stunde ausgelöst.",
-"other": "Diese Woche in {n} Stunden ausgelöst."
-},
+"{room} — {n} devices": {"one": "{room} — 1 Gerät", "other": "{room} — {n} Geräte"},
+"+{n} unknown phones": {"one": "+1 unbekanntes Handy", "other": "+{n} unbekannte Handys"},
+"Tripped in {n} hours this week.": {"one": "Diese Woche in 1 Stunde ausgelöst.", "other": "Diese Woche in {n} Stunden ausgelöst."},
 "Code": "Code",
 "Place {n} around the room": "{n} im Raum verteilen",
 "Not a leak sensor": "Kein Lecksensor",
 "Yes, not a leak sensor": "Ja, kein Lecksensor",
-"Announce…": "Durchsage…"
+"Announce…": "Durchsage…",
+"Only {what} takes taps now: the rest is dimmed.": "Gerade nimmt nur „{what}“ Tipps an: Der Rest ist abgeblendet."
 }

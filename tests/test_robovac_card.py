@@ -197,7 +197,8 @@ def test_a_wall_gets_the_robots_state_only():
     assert "kiosk:this._kiosk()," in lp
     assert "kiosk: !!ctx.state.kioskMode," in _src("maps.js")
     card = _src("robovac_card.js")
-    assert "const wall = !!(api && api.kiosk);" in card and card.count("if (wall)") >= 2
+    # Its size on a wall is the wall's own scale where the Atlas mounts it (dialog_keys.js showCard), no fixed 1.35.
+    assert "const wall = !!(api && api.kiosk);" in card and card.count("if (wall)") >= 1 and '"1.35"' not in card
     assert "if (!(api && api.kiosk)) {" in _src("robovac_findings.js")
 
 

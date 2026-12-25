@@ -181,7 +181,7 @@ let _card = null;
 export function closeCard(){
   if (!_card) return;
   try { _card.el.remove(); } catch (_) { /* gone with the page */ }
-  window.removeEventListener("pointerdown", _card.away, true);
+  if (_card.away) window.removeEventListener("pointerdown", _card.away, true);
   const release = _card.release;
   _card = null;
   if (release) release();
@@ -195,20 +195,26 @@ export function showCard(c, at, home, key){
   el.setAttribute("aria-label", c.title);
   el.setAttribute("data-live-card", key || "");
   el.style.cssText = CARD;
-  const head = document.createElement("div"), name = document.createElement("b"), x = document.createElement("button");
+  const head = document.createElement("div"), name = document.createElement("b");
   head.style.cssText = "display:flex;gap:8px;align-items:flex-start;margin-bottom:3px";
   name.style.cssText = "flex:1;font-size:14px;color:#5eead4";
   name.textContent = c.title;
-  x.type = "button"; x.textContent = "✕"; x.title = t("Close");
-  x.style.cssText = "all:unset;cursor:pointer;padding:0 4px;font-size:16px;line-height:1;color:rgba(226,240,232,.7)";
-  x.addEventListener("click", (e) => { e.stopPropagation(); closeCard(); });
+  // The ✕ every card the Atlas opens has (dialog_keys.js closeButton).
+  let x;
+  if (KEYS) x = KEYS.closeButton(closeCard);
+  else {
+    x = document.createElement("button");
+    x.type = "button"; x.textContent = "✕"; x.title = t("Close");
+    x.style.cssText = "all:unset;cursor:pointer;padding:0 4px;font-size:16px;line-height:1;color:rgba(226,240,232,.7)";
+    x.addEventListener("click", (e) => { e.stopPropagation(); closeCard(); });
+  }
   head.append(name, x);
   el.appendChild(head);
   for (const l of c.lines || []) { const d = document.createElement("div"); d.textContent = l; el.appendChild(d); }
   // A person's card has its buttons (Tell…: views/tell.js), as Live Aboard's has (live_aboard_use.js); one closes the card.
   if (Array.isArray(c.buttons) && c.buttons.length) {
     const row = document.createElement("div");
-    row.style.cssText = "display:flex;gap:6px;margin-top:7px";
+    row.style.cssText = "display:flex;gap:8px;margin-top:7px";
     for (const B of c.buttons) {
       const b = document.createElement("button");
       b.type = "button"; b.textContent = B.text; if (B.title) b.title = B.title;
@@ -219,19 +225,49 @@ export function showCard(c, at, home, key){
     el.appendChild(row);
   }
   for (const ev of ["pointerdown", "pointerup", "click", "wheel"]) el.addEventListener(ev, (e) => e.stopPropagation());
-  (home || document.body).appendChild(el);
+  // Put up as every card the Atlas opens is (dialog_keys.js showCard): in the page's card layer, at the wall's scale;
+  // the next press anywhere else or Escape closes it and the focus goes back. Not modal: it floats by what was tapped.
+  let release = null;
+  if (KEYS) release = KEYS.showCard(el, { close: closeCard, modal: false, from: home || null });
+  else (home || document.body).appendChild(el);
   // What the card reads as it opens (a message waiting for this person: views/tell.js), added to it when it comes.
   if (typeof c.opened === "function") c.opened(el);
-  const W = window.innerWidth || 0, H = window.innerHeight || 0, w = el.offsetWidth || 200, h = el.offsetHeight || 80;
-  const cx = at ? at.left + at.width / 2 : W / 2, by = at ? at.bottom : H / 2;
+  // In screen pixels; a card at a wall's scale is placed in its own (its left and top grow with it).
+  const z = Number(el.currentCSSZoom) > 0 ? Number(el.currentCSSZoom) : 1;
+  const box = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+  let W = window.innerWidth || 0, H = window.innerHeight || 0, w = (box && box.width) || el.offsetWidth || 200, h = (box && box.height) || el.offsetHeight || 80;
+  // A turned wall (?wall_rotate): the card lies in the turned page, so the tapped spot and the screen's edges are taken
+  // in the page's own terms (its turn undone), and the card's size as it is drawn there.
+  let spot = at;
+  const turned = _turnedPage(el);
+  if (turned && at && typeof DOMMatrix === "function") {
+    try {
+      const m = new DOMMatrix(getComputedStyle(turned).transform).inverse();
+      const pts = [[at.left, at.top], [at.right, at.top], [at.left, at.bottom], [at.right, at.bottom]].map(([x, y]) => m.transformPoint(new DOMPoint(x, y)));
+      const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+      spot = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+      spot.width = spot.right - spot.left; spot.height = spot.bottom - spot.top;
+      W = turned.offsetWidth || W; H = turned.offsetHeight || H;
+      w = (el.offsetWidth || 200) * z; h = (el.offsetHeight || 80) * z;
+    } catch (_) { spot = at; }
+  }
+  const cx = spot ? spot.left + spot.width / 2 : W / 2, by = spot ? spot.bottom : H / 2;
   const left = W ? Math.max(6, Math.min(cx - w / 2, W - w - 6)) : cx - w / 2;
   let top = by + 8;
-  if (H && top + h > H - 6) top = Math.max(6, (at ? at.top : H / 2) - h - 8);
-  el.style.left = `${Math.round(left)}px`; el.style.top = `${Math.round(top)}px`;
-  const away = (e) => { if (!el.contains(e.target)) closeCard(); };
-  window.addEventListener("pointerdown", away, true);
-  _card = { el, away, key, release: KEYS ? KEYS.holdKeys(el, { close: closeCard }) : null };
+  if (H && top + h > H - 6) top = Math.max(6, (spot ? spot.top : H / 2) - h - 8);
+  el.style.left = `${Math.round(left / z)}px`; el.style.top = `${Math.round(top / z)}px`;
+  let away = null;
+  if (!KEYS) { away = (e) => { if (!el.contains(e.target)) closeCard(); }; window.addEventListener("pointerdown", away, true); }
+  _card = { el, away, key, release };
   return el;
+}
+/** The page `el` lies in when that page is a turned wall (?wall_rotate: data-wall-rotate on it), else null. */
+function _turnedPage(el){
+  for (let r = el && el.getRootNode ? el.getRootNode() : null, i = 0; r && r.host && i < 6; i++) {
+    if (r.host.hasAttribute && r.host.hasAttribute("data-wall-rotate")) return r.host;
+    r = r.host.getRootNode ? r.host.getRootNode() : null;
+  }
+  return null;
 }
 export const cardOpen = () => (_card ? { key: _card.key, text: _card.el.textContent } : null);
 

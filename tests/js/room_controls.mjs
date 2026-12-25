@@ -1663,8 +1663,11 @@ await tryCase("sheet-tidy", async () => {
   check("sheet-tidy", /great room temperature/.test(all(sheetNow()).map(n => n._text).join("|")), "the sensors' rows went without room controls");
   plain.close(); reset();
   const wall = LM.openRoomSheet({ ...apiOf(h, r.rc), kiosk: true }, lights, "Great Room");
-  // Zoomed, its height cap is divided back so the card stays on the screen.
-  check("sheet-tidy", /zoom:1\.35/.test(sheetNow().children[0].style.cssText) && /max-height:calc\(78vh \/ 1\.35\)/.test(sheetNow().children[0].style.cssText), sheetNow().children[0].style.cssText);
+  // On a wall it is a card as every other (dialog_keys.js showCard: the wall's own scale, --wall-ui, not a fixed 1.35);
+  // its height cap is divided back by it so the card stays on the screen.
+  // (The cap divided back is held by tests/js/dialog_keys.mjs "home": this shim keeps no style properties apart.)
+  check("sheet-tidy", sheetNow().children[0].classList.contains("ps-card") && !/1\.35/.test(sheetNow().children[0].style.cssText),
+    sheetNow().children[0].style.cssText);
   wall.close(); reset();
   check("sheet-tidy", !/zoom/.test((() => { const x = LM.openRoomSheet(apiOf(h, r.rc), lights, "Great Room"); const c = sheetNow().children[0].style.cssText; x.close(); reset(); return c; })()), "zoom off a wall");
 });

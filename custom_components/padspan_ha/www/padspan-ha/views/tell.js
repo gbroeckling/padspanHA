@@ -20,7 +20,7 @@
 //
 // Loaded by the Atlas page only while the house has Tell a person on
 // (lights_panel.js _tell): off, this file is never fetched and nothing is
-// asked. Mounted on document.body, outside the hosts' shadow roots, so styled
+// asked. Mounted where every card the Atlas opens goes (dialog_keys.js showCard), in a shadow root of its own, so styled
 // inline (the robot card's look, robovac_card.js). Imports its words and the
 // dialogs' keyboard, nothing else. Its words are the "atlas1" group.
 
@@ -103,11 +103,17 @@ function _frame(title){
   sheet.setAttribute("role", "dialog");
   sheet.setAttribute("aria-label", title);
   overlay.appendChild(sheet);
-  overlay.addEventListener("click", (e) => { if (e.target === overlay) closeTell(); });
+  if (!KEYS) overlay.addEventListener("click", (e) => { if (e.target === overlay) closeTell(); });
   for (const ev of ["pointerdown", "pointerup", "wheel"]) sheet.addEventListener(ev, (e) => e.stopPropagation());
-  const head = mk("div", C.head), x = mk("button", C.close, "✕");
-  x.type = "button"; x.title = t("Close");
-  x.addEventListener("click", (e) => { e.stopPropagation(); closeTell(); });
+  // The ✕ every card the Atlas opens has (dialog_keys.js closeButton).
+  let x;
+  if (KEYS) x = KEYS.closeButton(closeTell);
+  else {
+    x = mk("button", C.close, "✕");
+    x.type = "button"; x.title = t("Close");
+    x.addEventListener("click", (e) => { e.stopPropagation(); closeTell(); });
+  }
+  const head = mk("div", C.head);
   head.append(mk("div", C.title, title), x);
   const box = mk("textarea", C.input + ";min-height:72px;resize:vertical");
   box.maxLength = MESSAGE_MAX;
@@ -121,10 +127,11 @@ function _frame(title){
   cancel.addEventListener("click", (e) => { e.stopPropagation(); closeTell(); });
   return { overlay, sheet, head, box, left, send, foot };
 }
-/** Puts the sheet on the page, with the dialogs' keyboard. */
+/** Puts the sheet on the page as every card the Atlas opens (dialog_keys.js showCard): inside the page that opened it
+ *  (a wall's scale, turn and full screen), a tap outside or Escape closes it, the focus goes back. */
 function _mount(o, sheet, box){
-  (document.body || document.documentElement).appendChild(o.overlay);
-  if (KEYS) o.release = KEYS.holdKeys(sheet, { close: closeTell, focus: box, modal: true });
+  if (KEYS) o.release = KEYS.showCard(sheet, { overlay: o.overlay, close: closeTell, focus: box });
+  else (document.body || document.documentElement).appendChild(o.overlay);
 }
 
 /**

@@ -375,7 +375,7 @@ def test_the_flat_maps_scene_row_lies_over_the_cards_foot_and_fades():
     house at 1280x720), and it fades with the other controls."""
     sr = _src("views/scene_row.js")
     assert (".lv-mapcard.lv-display.lv-wall > .psc-atlas{position:absolute;left:0;right:0;bottom:0;z-index:3;pointer-events:none;\n"
-            "  zoom:var(--wall-ctl,var(--wall-ui,1));margin:6px 64px 8px 52px}") in sr
+            "  zoom:var(--wall-ctl,var(--wall-ui,1));margin:6px 64px 8px calc(var(--lv-rail-w,44px) + 8px)}") in sr
     assert ".lv-mapcard.lv-display.lv-wall > .psc-atlas .psc-scroll{pointer-events:auto;" in sr, "a touch beside the tiles is the map's"
     assert ".lv-mapcard.lv-display{padding:0;overflow:hidden;position:relative;" in _src("styles.css")
     lp = _src("lights_panel.js")

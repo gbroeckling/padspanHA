@@ -28,6 +28,7 @@ from datetime import datetime
 from pathlib import Path as FilePath
 from typing import Any
 
+from . import robot_beacon_score as S
 from . import robot_signal as RSIG
 from . import signal_evidence as SE
 from .const import DATA_CALIBRATION, DATA_MODEL, DATA_SETTINGS, DOMAIN
@@ -135,7 +136,7 @@ class SignalLocator:
         self._key: tuple | None = None
         self._looked = self._remade = -math.inf
         self._building = self._stepping = self._over = False
-        self._files: dict[str, tuple[int, list]] = {}    # a clean's evidence, by its file's time
+        self._files: dict[str, tuple[int, list]] = {}    # a clean's windows, by its file's time
         self._points: tuple | None = None                # (what the store counts, the points' hash)
         self._stacked: tuple | None = None               # (the map, its rooms stacked with ones it never measured)
 
@@ -217,7 +218,7 @@ class SignalLocator:
             if key == self._key:
                 return
             self._remade = time.monotonic()
-            records = await store.async_records(("pause", "still", "dock", "outing"))
+            records = await store.async_records(("pause", "still", "dock", "outing", "answer"))
             built = await self.hass.async_add_executor_job(
                 self._build, geo, pos, model.floor_base_elevations_m(), model.floor_stack_index(), docks, store.dir, files,
                 records, points, frozenset(key[-1]), adjusted, time.time())
@@ -233,7 +234,9 @@ class SignalLocator:
     def _build(self, geo: dict, pos: dict, bases: dict, stack: dict, docks: dict, base: FilePath, files: list, records: list,
                points: list, excluded: frozenset, adjusted: frozenset, now: float) -> tuple[SignalMap, list[str]] | None:
         """Executor: the evidence read and the map made. None with no room or no evidence. adjusted: the receivers with
-        an adjustment, which a pinned beacon's points have in them: left out of those, all else is as heard."""
+        an adjustment, which a pinned beacon's points have in them: left out of those, all else is as heard. A robovac's
+        clean only as far as its rule lets it be used (robot_beacon_score.drive_rule and refused: never what its tag was
+        shown off for, nor its map check failed); a clean not written yet (one going) gives nothing."""
         floors = sorted({str(g.get("floor_id") or "") for g in geo.values() if isinstance(g, dict)} - {""}
                         | {str(p.get("floor_id") or "") for p in pos.values()} - {""}, key=lambda f: (stack.get(f, 0), f))
         ix = {f: i for i, f in enumerate(floors)}
@@ -242,19 +245,25 @@ class SignalLocator:
         cells = cells_of(rooms)
         if not cells:
             return None
+        data, outs, answers = S.split(records)
+        mine: dict[str, list] = {}
+        for r in data:
+            mine.setdefault(str(r.get("outing") or ""), []).append(r)
         ev: list = []
+        whole = set()
         for f in files:
             kept = self._files.get(f["outing"])
             if kept is None or kept[0] != f["at"]:
                 rec = RSIG.read_sync(base, f["outing"]) or {}
                 fl = str(rec.get("floor_id") or "")
-                kept = (f["at"], SE.from_clean(rec, ix[fl], docks.get(fl)) if fl in ix else [])
+                kept = (f["at"], SE.windows(rec, ix[fl], docks.get(fl)) if fl in ix else [])
                 self._files[f["outing"]] = kept
-            ev += kept[1]
+            got = SE.from_clean(kept[1], S.drive_rule(outs.get(f["outing"]), mine.get(f["outing"], []), answers))
+            if got:
+                whole.add(f["outing"])
+            ev += got
         self._files = {f["outing"]: self._files[f["outing"]] for f in files}
-        outs = {str(r.get("id")): r for r in records if r.get("kind") == "outing"}
-        whole = {f["outing"] for f in files if self._files[f["outing"]][1]}
-        ev += SE.from_stands(records, outs, ix, whole) + SE.from_points(points, ix, now, _when, pos)
+        ev += SE.from_stands(records, outs, answers, ix, whole) + SE.from_points(points, ix, now, _when, pos)
         if excluded or adjusted:
             ev = [(*e[:4], {r: v for r, v in e[4].items() if r not in excluded and not (r in adjusted and e[6].startswith("pinned:"))},
                    *e[5:]) for e in ev]

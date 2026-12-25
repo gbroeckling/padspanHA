@@ -125,7 +125,7 @@ def test_edgecut_100_percent_goes_back_to_edgecut_not_the_whole_house() -> None:
     """The owner, 2026-11-24: moved the map, pressed Fit, and "it seems to completely forget it's in edgecut mode".
     With Edgecut ticked, 100% lets go of the hand's zoom and pan and frames Edgecut again, centred; without it, 100%."""
     lm = _js(_WWW / "views" / "lights_map.js")
-    mid = lm[lm.index('const zoomMid = el("button"'):lm.index('}, "100%");')]
+    mid = lm[lm.index('const zoomMid = el("button"'):lm.index('}, zoomPct());')]
     assert "if (edgecutOn()) { view.zoomByHand = false; view.edgecut = false; edgecut(); return; }" in mid
     assert mid.index("edgecutOn()") < mid.index("view.zoom = 1.0; applyZoom(true);")
     la = _js(_WWW / "views" / "live_aboard.js")

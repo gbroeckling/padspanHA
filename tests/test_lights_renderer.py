@@ -314,7 +314,7 @@ def test_the_floor_badge_is_always_tappable(tmp_path):
         "out.svg=M.buildIsoSVG(MODEL,{},new Set(),0,150,0,LBE,false,FLOORS);"
         "console.log(JSON.stringify(out));"
     ))
-    badges = re.findall(r'<g class="lfloor" data-role="floor" data-z="\d+" style="cursor:pointer" pointer-events="([a-z]+)">', out["svg"])
+    badges = re.findall(r'<g class="lfloor" data-role="floor" data-z="\d+" style="cursor:pointer" pointer-events="([a-z]+)"[^>]*>', out["svg"])
     assert len(badges) == 2, out["svg"]
     assert all(pe == "all" for pe in badges), badges
 
