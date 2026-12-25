@@ -1209,7 +1209,7 @@ def _lock(hass: HomeAssistant) -> asyncio.Lock:
 async def _answer(connection, msg, work) -> None:
     try:
         res = await work()
-    except Refused as err:
+    except SH.Refused as err:                          # its own, and scan_history's (same_as_shown)
         res = err.answer()
     connection.send_result(msg["id"], res)
 

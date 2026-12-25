@@ -261,9 +261,9 @@ def test_move_and_its_undo_are_refused_when_the_server_now_works_out_another_tha
     h, conn, mdl, ms, cal = stack_house(monkeypatch, tmp_path, disk)
     (pair,) = _call(FS.ws_floor_stack_check, h, conn)["pairs"]
     assert pair["shown"] and pair["suggest"]["shift_m"] == pytest.approx([-0.4, 0.0], abs=0.03)
-    # The evidence changes after the card was shown: the upper floor's rooms redrawn another 0.3 m east.
+    # The evidence changes after the card was shown: the upper floor's rooms redrawn 0.2 m west.
     for name in ("Office", "Den"):
-        pts = [[x + 0.3, y] for x, y in mdl.room_geometry_m()[name]["points_m"]]
+        pts = [[x - 0.2, y] for x, y in mdl.room_geometry_m()[name]["points_m"]]
         _run(mdl.fabric.async_correct_room("upper", name, {"type": "poly", "points_m": pts}))
     before, n = json.dumps([mdl.data, ms.data, cal.data], sort_keys=True, default=str), len(_backups(tmp_path))
     for shown in (pair["shown"], "", None):
@@ -271,7 +271,7 @@ def test_move_and_its_undo_are_refused_when_the_server_now_works_out_another_tha
         assert out["ok"] is False and out["code"] == "changed", shown
     assert json.dumps([mdl.data, ms.data, cal.data], sort_keys=True, default=str) == before and len(_backups(tmp_path)) == n, "nothing written, no backup"
     (now,) = _call(FS.ws_floor_stack_check, h, conn)["pairs"]
-    assert now["shown"] != pair["shown"] and now["suggest"]["shift_m"] == pytest.approx([-0.7, 0.0], abs=0.03)
+    assert now["shown"] != pair["shown"] and now["suggest"]["shift_m"] == pytest.approx([-0.2, 0.0], abs=0.03)
     assert _move(h, conn, floor_id="upper")["ok"] is True, "pressed on what the card shows now"
     led = copy.deepcopy(mdl.data[FS.LEDGER])
     assert _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper", shown=now["shown"])["code"] == "changed"
