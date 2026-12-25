@@ -172,6 +172,11 @@ ADAPTIVE_MOVE_ASK_S: float = 30.0
 # begins). The cost, at a Room Change Delay from about 55 s up at a 5 s poll: a swing the vote takes its whole window to
 # undo shows a minute or more, looks like an errand, and is not counted.
 ADAPTIVE_ERRAND_S: float = ADAPTIVE_DWELL_S / 2
+# The flicker limit is never under this: what it was, fixed, for every house before it followed the Room Change Delay.
+# A shorter delay turns a swing back sooner, but a swing shown 30 s and straight back is still rooms mixed up, not an
+# errand, so a house with a short delay keeps every flicker it had counted (the review of the rework, 2026-12-25: at a
+# 20 s delay the limit had dropped to 25 s and two flickers in three went uncounted).
+ADAPTIVE_FLICKER_MIN_S: float = 45.0
 
 
 def adaptive_flicker_s(vote_window: int, poll_s: float) -> float:
@@ -179,11 +184,12 @@ def adaptive_flicker_s(vote_window: int, poll_s: float) -> float:
     there. A flicker is a swing the vote turns back itself, so it is shown no longer than the vote takes to do that:
     one window of polls (vote_size: the house's Room Change Delay over the poll), since a move back from a room just
     reached asks every vote in the window (_smooth_room's gate: a dwell under 30 s), and one poll for where in a poll
-    the swing began and ended. 45 s at the default 40 s delay and 5 s poll, the fixed number it was before; a house that
-    lengthened its delay a little to calm a flicker still has its flicker counted. And it is shorter than anybody's
+    the swing began and ended. 45 s at the default 40 s delay and 5 s poll, the fixed number it was before, and never
+    under that at a shorter delay (ADAPTIVE_FLICKER_MIN_S); a house that lengthened its delay a little to calm a
+    flicker still has its flicker counted. And it is shorter than anybody's
     errand (ADAPTIVE_ERRAND_S): with a long delay the vote's window outlasts a short errand, and a stay shown that long
     is as likely somebody fetching something, so it is not counted as rooms mixed up, at any delay."""
-    return min((vote_window + 1) * poll_s, ADAPTIVE_ERRAND_S)
+    return min(max((vote_window + 1) * poll_s, ADAPTIVE_FLICKER_MIN_S), ADAPTIVE_ERRAND_S)
 
 
 # What can hold a device's move back once its vote is won, a word each (_hold_move): the vote's own gate (a move just

@@ -129,7 +129,9 @@ def test_the_flicker_limit_follows_the_houses_room_change_delay():
         for poll in (1.0, 5.0, 10.0, 30.0):
             window = vote_size(delay, poll)[0]
             limit = PC.adaptive_flicker_s(window, poll)
-            assert limit == min((window + 1) * poll, PC.ADAPTIVE_ERRAND_S), (delay, poll)
+            assert limit == min(max((window + 1) * poll, PC.ADAPTIVE_FLICKER_MIN_S), PC.ADAPTIVE_ERRAND_S), (delay, poll)
+            # Never under what it was for every house before (45 s), never an errand's time or more.
+            assert 45.0 <= limit <= PC.ADAPTIVE_ERRAND_S, (delay, poll)
             # Shown for less than the limit and straight back: a flicker; for the limit or longer: not.
             for shown, flicker in ((limit - poll, limit > poll), (limit, False), (limit + poll, False)):
                 h = House(flicker_s=limit).stay("Kitchen", 600.0)
