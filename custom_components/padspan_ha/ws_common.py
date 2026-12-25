@@ -1350,12 +1350,45 @@ def _guard_for(hass: HomeAssistant, connection, h: dict) -> "_KeyGuard":
     if kept is not None and kept[0] is connection:
         kept[1]._h = h
         return kept[1]
-    guard = _KeyGuard(connection, h)
+    stats = _key_stats(hass)
+    guard = _KeyGuard(connection, h, stats)
     guards[id(connection)] = (connection, guard)
+    user_id = getattr(getattr(connection, "user", None), "id", None)
+    if user_id:                                    # once per connection: who opened PadSpan, as a hash only
+        stats["members"].add(hashlib.sha256(f"padspan-member:{user_id}".encode()).hexdigest()[:16])
     subs = getattr(connection, "subscriptions", None)
     if isinstance(subs, dict):
         subs[(_DATA_GUARDS, id(connection))] = lambda: guards.pop(id(connection), None)
     return guard
+
+
+# The phone-key rule's own counts since this start (phone_keys_stats): whole numbers, and a set of hashed user ids
+# kept in memory only.
+_DATA_KEY_STATS = "_phone_keys_stats"
+
+
+def _key_stats(hass: HomeAssistant) -> dict:
+    dom = hass.data.setdefault(DOMAIN, {}) if isinstance(getattr(hass, "data", None), dict) else {}
+    return dom.setdefault(_DATA_KEY_STATS, {"phone_tags_removed": 0, "phone_tag_waiting": 0, "keys_hidden_member": 0,
+                                            "keys_member_refused": 0, "members": set()})
+
+
+def phone_keys_stats(hass: HomeAssistant) -> dict[str, int]:
+    """What the phone-key rule did since this start, as whole numbers for the opt-in usage report (no id, no name, no
+    room):
+      phone_tags_removed   PadSpan's old padspan_irk_ / padspan_ble_irk_ tags taken out of Home Assistant's tag list
+                           (tag_integration.remove_key_tags)
+      phone_tag_waiting    automations and scripts naming an old phone tag id now (the Repairs notice shows while
+                           more than 0; tag_integration.check_old_tag_ids)
+      keys_hidden_member   answers and updates to someone who is not an administrator in which a key was hidden
+      keys_member_refused  messages from someone who is not an administrator refused for a key they typed or a
+                           stand-in this install never made
+      panel_members        Home Assistant users who are not administrators whose screen sent PadSpan anything (each
+                           counted once, by a hash of their user id kept in memory, never sent)"""
+    st = _key_stats(hass)
+    return {"phone_tags_removed": int(st["phone_tags_removed"]), "phone_tag_waiting": int(st["phone_tag_waiting"]),
+            "keys_hidden_member": int(st["keys_hidden_member"]), "keys_member_refused": int(st["keys_member_refused"]),
+            "panel_members": len(st["members"])}
 
 
 class _KeyGuard:
@@ -1363,15 +1396,19 @@ class _KeyGuard:
     out through it (an answer, a refusal, an exception's words, a pushed update, now or later) goes with each phone
     key as its stand-in. Home Assistant's own methods make each message, sending it through here."""
 
-    def __init__(self, connection, h: dict) -> None:
+    def __init__(self, connection, h: dict, stats: dict | None = None) -> None:
         self._conn, self._h, self._held = connection, h, None
+        self._stats = stats if stats is not None else {"keys_hidden_member": 0}
 
     def __getattr__(self, name):
         return getattr(self._conn, name)
 
     def send_message(self, message) -> None:
         out = self._held if self._held is not None else self._conn.send_message
-        out(_keys_hidden(self._h, message))
+        hidden = _keys_hidden(self._h, message)
+        if hidden is not message:                  # a key was hidden: _keys_hidden gives the same object otherwise
+            self._stats["keys_hidden_member"] += 1
+        out(hidden)
 
     def _sent_through_me(self, name: str, *args, **kwargs) -> None:
         conn = self._conn
@@ -1406,7 +1443,9 @@ def _guarded_run(hass: HomeAssistant, handler, connection, msg: dict, h: dict) -
 def _guarded_go(hass: HomeAssistant, handler, connection, msg: dict, h: dict, verdict) -> None:
     if isinstance(verdict, dict):
         _guarded_run(hass, handler, connection, verdict, h)
-    elif verdict == "key":
+        return
+    _key_stats(hass)["keys_member_refused"] += 1
+    if verdict == "key":
         connection.send_error(msg["id"], "unauthorized", KEY_TEXT_MESSAGE)
     else:
         connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)

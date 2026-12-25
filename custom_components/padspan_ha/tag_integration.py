@@ -117,6 +117,8 @@ async def remove_key_tags(hass: HomeAssistant) -> int:
             except Exception:  # noqa: BLE001 - the next start tries again
                 _quiet_error("tag_integration:remove_key_tag")
     if gone:
+        from .ws_common import _key_stats  # noqa: PLC0415 - phone_keys_stats
+        _key_stats(hass)["phone_tags_removed"] += gone
         _LOGGER.info("Removed %d of PadSpan's old room-change tags that held a phone's key", gone)
     return gone
 
@@ -151,8 +153,9 @@ def check_old_tag_ids(hass: HomeAssistant) -> list[tuple[str, str]]:
     notice (the change is in the owner's own automation), a warning, worked out again at every start and after
     automations reload."""
     from homeassistant.helpers import issue_registry as ir  # noqa: PLC0415
-    from .ws_common import keys_hidden_everywhere  # noqa: PLC0415 - Repairs is read by everyone signed in
+    from .ws_common import _key_stats, keys_hidden_everywhere  # noqa: PLC0415 - Repairs is read by everyone signed in
     waiting = waiting_for_old_tags(hass)
+    _key_stats(hass)["phone_tag_waiting"] = len(waiting)          # phone_keys_stats: the notice shows while > 0
     if waiting:
         # An automation's id or name may itself spell the old tag id, and with it the key: the rule's stand-in there.
         text = keys_hidden_everywhere(hass, "\n".join(f"- {who}: `{new}`" for who, new in waiting))
