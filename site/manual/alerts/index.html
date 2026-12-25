@@ -165,13 +165,21 @@ and an address typed beside it by its own rules. So who was told could change wh
 was added, renamed or removed. After the update PadSpan saves each such alert with the places it
 was going to, once:</p>
 <ul>
-<li><b>Not at once.</b> It waits until Home Assistant has finished starting, PadSpan's files are loaded, no
-integration that may give a notify target is still setting up or retrying, and no SMTP notify entity
-is unavailable; then it reads the house twice a minute apart and saves only when both readings agree.
-It counts every notify target the house has, also one whose integration has not given it a state yet.
-Until it has saved them, every alert and notice goes exactly where 0.38.374 sent it, and the form
-says so. An SMTP entity that stays unavailable keeps it waiting, and Settings names it.</li>
-<li><b>Then for good.</b> The form shows the places with <b>PadSpan picked this when it was updated: it is
+<li><b>Not at once.</b> It waits until Home Assistant has finished starting, PadSpan's files are loaded,
+every integration that may give a notify target is loaded (one still setting up, retrying or failed,
+such as a mail account whose login expired, keeps it waiting: once fixed, 0.38.374 would send to it
+again), and no SMTP notify entity is unavailable; then it reads the house twice a minute apart and
+saves only when both readings agree. It counts every notify target the house has, also one whose
+integration has not given it a state yet. Until it has saved them, every alert and notice goes where
+0.38.374 sent it, by 0.38.374's own code (a target that refuses passes to the next, as it did).</li>
+<li><b>It always says why it waits.</b> Settings (<b>Where alarms go</b>) and the Follow form name what it waits
+for: an integration, an SMTP entity, or the targets that came and went between two readings. You can
+end the wait yourself: fix that in Home Assistant, or choose the places: an alert's places you pick
+are used at once, and so are places you add under <b>Where alarms go</b>. Two things it cannot see: a
+mail platform set up in YAML that failed once at the start and never retries, and a custom integration
+that registers its notify services long after the start.</li>
+<li><b>Then for good.</b> After the save the old pick never sends again: an alert that has no place later (one
+changed back to Auto-detect in 0.38.360, say) tells nobody, and the form says so. The form shows the places with <b>PadSpan picked this when it was updated: it is
 where these went until then. You can change it.</b> Nobody new is told and nobody stops being told. An
 address that nothing could mail was never told, and the form says so. A house with no notify target
 at all is saved to nobody: alerts send nothing, as before, and a target added later is never picked
@@ -179,13 +187,15 @@ for them. You pick.</li>
 <li><b>Room changes never sent stay unsent.</b> An alert with no address and no target never sent its room
 changes. It keeps <b>Alert on every room change</b> ticked, the form says its room changes go to
 nobody, and saving it sends them to its places.</li>
-<li><b>If the first place fails, nothing stands in.</b> Before, the next target, then the old pick, were
-tried.</li>
+<li><b>Once saved, if the first place fails, nothing stands in.</b> Before, the next target, then the old pick,
+were tried.</li>
 <li><b>The fields an older PadSpan reads are never rewritten</b>, so going back to 0.38.360 sends to the
 same places while the house is the same. An alert you save with several places sends only to the
 first one on 0.38.360, and an address on its own row there goes by its Auto-detect.</li>
 </ul>
-<p>A page still open from before the update says to reload it when you save.</p>
+<p>A page still open from before the update is asked to reload when it saves. <b>Send Test</b> checks a row as
+<b>Save</b> does, so a row saved before the update tests as it is kept. The usage report counts the houses
+still waiting, and why, in one word, never a name.</p>
 <p>Some rules:</p>
 <ul>
 <li><b>At most one room-change alert a minute for each device.</b> A move inside that minute isn't lost:
@@ -271,10 +281,13 @@ alarm goes off, so a phone changed in Follow gets the next one. <b>Settings → 
 Light Control → Where alarms go</b>, below the switch, shows those places, and <b>Also send them to</b>
 adds places of your own (an administrator's, with <b>Save</b>). The robovac's beacon notice goes the same
 way, and so does Vacation Mode's notice.</li>
-<li><b>A house whose Follow alerts have no place</b>: before 0.38.375 its alarms went to the target
-Auto-detect picked. PadSpan saves that target once, as above, and Settings shows it with <b>PadSpan
-picked this when it was updated</b> and <b>Remove</b>. It is used only while no Follow alert has a place,
-never for Vacation Mode (which had none). A new install has nobody there.</li>
+<li><b>When your Follow alerts give no place</b>: before 0.38.375 alarms went to the target Auto-detect picked
+then. Every house from before saves that target once, as above, and Settings shows it with <b>PadSpan
+picked this when it was updated</b> and <b>Remove</b>. It is used whenever no Follow alert gives a place,
+never for Vacation Mode (which had none). A new install has nobody there. Each person gets a notice
+once, however many places reach them.</li>
+<li><b>While the house waits to be saved</b>, alarms go where 0.38.374 sent them, and to the places added
+under <b>Where alarms go</b>, at once.</li>
 <li>With nobody to send to, or when none of them can take it (unavailable, refused, gone), it shows in
 Home Assistant's own notifications, which only your household sees, and Settings asks you to pick.
 An alarm shown that way while PadSpan's files were still loading is sent to its places once they

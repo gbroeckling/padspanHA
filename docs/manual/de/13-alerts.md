@@ -108,13 +108,23 @@ notify-Ziel dazukam, umbenannt oder entfernt wurde. Nach dem Update speichert Pa
 Alarm einmal mit den Zielen, an die er ging:
 
 - **Nicht sofort.** Es wartet, bis Home Assistant fertig gestartet ist, PadSpans Dateien geladen sind,
-  keine Integration, die ein notify-Ziel geben kann, noch eingerichtet wird oder es erneut versucht,
-  und keine SMTP-notify-Entität nicht verfügbar ist; dann liest es das Haus zweimal im Abstand einer
-  Minute und speichert nur, wenn beide Male dasselbe herauskommt. Es zählt jedes notify-Ziel, das das
-  Haus hat, auch eines ohne Zustand. Bis dahin geht jeder Alarm und jeder Hinweis genau dorthin, wohin
-  0.38.374 ihn schickte, und das Formular sagt das. Bleibt eine SMTP-Entität nicht verfügbar, wartet es
-  weiter, und die Einstellungen nennen sie.
-- **Dann für immer.** Das Formular zeigt die Ziele mit **PadSpan hat das beim Update gewählt: Dorthin
+  jede Integration, die ein notify-Ziel geben kann, geladen ist (eine, die noch eingerichtet wird, es
+  erneut versucht oder gescheitert ist, etwa ein Mailkonto mit abgelaufener Anmeldung, lässt es warten:
+  einmal behoben, würde 0.38.374 wieder dorthin senden) und keine SMTP-notify-Entität nicht verfügbar
+  ist; dann liest es das Haus zweimal im Abstand einer Minute und speichert nur, wenn beide Male dasselbe
+  herauskommt. Es zählt jedes notify-Ziel, das das Haus hat, auch eines ohne Zustand. Bis dahin geht jeder
+  Alarm und jeder Hinweis dorthin, wohin 0.38.374 ihn schickte, mit dem Code von 0.38.374 (ein Ziel, das
+  ablehnt, gibt an das nächste weiter, wie damals).
+- **Es sagt immer, worauf es wartet.** Die Einstellungen (**Wohin Alarme gehen**) und das Formular in
+  Folgen nennen es: eine Integration, eine SMTP-Entität oder die Ziele, die zwischen zwei Messungen kamen
+  und gingen. Du kannst das Warten selbst beenden: Behebe das in Home Assistant, oder wähle die Ziele:
+  Die Ziele, die du für einen Alarm wählst, gelten sofort, ebenso die unter **Wohin Alarme gehen**
+  hinzugefügten. Zwei Dinge sieht es nicht: eine in YAML eingerichtete Mail-Plattform, die beim Start
+  einmal scheiterte und es nie erneut versucht, und eine eigene Integration, die ihre notify-Dienste
+  lange nach dem Start anmeldet.
+- **Dann für immer.** Nach dem Speichern sendet die alte Wahl nie wieder: Ein Alarm, der später kein Ziel
+  hat (etwa in 0.38.360 wieder auf Automatisch gestellt), geht an niemanden, und das Formular sagt das.
+  Das Formular zeigt die Ziele mit **PadSpan hat das beim Update gewählt: Dorthin
   gingen sie bis dahin. Du kannst es ändern.** Niemand Neues bekommt ihn, und niemand verliert ihn.
   Eine Adresse, an die nichts mailen konnte, bekam nie etwas, und das Formular sagt das. Ein Haus ganz
   ohne notify-Ziel wird auf niemanden gespeichert: Seine Alarme senden wie zuvor nichts, und ein
@@ -122,15 +132,16 @@ Alarm einmal mit den Zielen, an die er ging:
 - **Nie gesendete Raumwechsel bleiben ungesendet.** Ein Alarm ohne Adresse und ohne Ziel schickte
   seine Raumwechsel nie. **Bei jedem Raumwechsel melden** bleibt angehakt, das Formular sagt, dass
   sie an niemanden gehen, und Speichern schickt sie an seine Ziele.
-- **Scheitert das erste Ziel, springt nichts ein.** Früher wurden das nächste Ziel und dann die alte
+- **Nach dem Speichern: Scheitert das erste Ziel, springt nichts ein.** Früher wurden das nächste Ziel und dann die alte
   Wahl versucht.
 - **Die Felder, die ein älteres PadSpan liest, werden nie überschrieben**, also schickt 0.38.360 an
   dieselben Ziele, solange das Haus dasselbe ist. Ein Alarm, den du mit mehreren Zielen speicherst,
   geht unter 0.38.360 nur an das erste, und eine Adresse in eigener Zeile geht dort nach seinem
   Automatisch.
 
-Eine Seite, die noch von vor dem Update offen ist, sagt beim Speichern, dass sie neu geladen werden
-muss.
+Eine Seite, die noch von vor dem Update offen ist, wird beim Speichern gebeten, neu zu laden. **Test
+senden** prüft eine Zeile wie **Speichern**. Der Nutzungsbericht zählt die Häuser, die noch warten, und
+warum, mit einem Wort, nie mit einem Namen.
 
 Ein paar Regeln:
 
@@ -227,10 +238,13 @@ Sie geht dorthin, wohin deine Follow-Hinweise gehen (bis zu fünf davon), gelese
 auslöst: Ein in Folgen geändertes Handy bekommt den nächsten. **Einstellungen → Atlas → Atlas —
 Mapped Light Control → Wohin Alarme gehen**, unter dem Schalter, zeigt diese Ziele, und **Außerdem
 senden an** fügt eigene hinzu (ein Administrator, mit **Speichern**). Der Hinweis zum Beacon des
-Saugroboters und der des Urlaubsmodus gehen denselben Weg. Hatten deine Follow-Hinweise kein Ziel,
-gingen Alarme vor 0.38.375 an das Ziel, das Automatisch wählte: PadSpan speichert es einmal, wie
-oben, und die Einstellungen zeigen es mit **PadSpan hat das beim Update gewählt** und **Entfernen**.
-Es gilt nur, solange kein Follow-Hinweis ein Ziel hat, und nie für den Urlaubsmodus. Eine neue
+Saugroboters und der des Urlaubsmodus gehen denselben Weg. Geben deine Follow-Hinweise kein Ziel,
+gingen Alarme vor 0.38.375 an das Ziel, das Automatisch wählte: Jedes Haus von vorher speichert es
+einmal, wie oben, und die Einstellungen zeigen es mit **PadSpan hat das beim Update gewählt** und
+**Entfernen**. Es gilt immer dann, wenn kein Follow-Hinweis ein Ziel gibt, und nie für den
+Urlaubsmodus. Jede Person bekommt einen Hinweis nur einmal. Solange das Haus wartet, gehen Alarme
+dorthin, wohin 0.38.374 sie schickte, und sofort an die unter **Wohin Alarme gehen** hinzugefügten
+Ziele. Eine neue
 Installation hat dort niemanden. Ist niemand da, oder kann keines der Ziele ihn nehmen, erscheint er
 in den eigenen Benachrichtigungen von Home Assistant, die nur dein Haushalt sieht, und die
 Einstellungen bitten dich zu wählen. Ein Alarm, der so gezeigt wurde, während PadSpans Dateien noch
