@@ -173,10 +173,11 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         chose as parked things (env.parked_things), and how often one was
         moved to the house's Outside area, or to no room in a house with none
         (PARKED_OUTSIDE_EVENTS); never a device, a name or a room
-    a receiver that goes quiet keeps its reading, only while it is on: how
-        often a reading was kept because its receiver heard no device, and
-        the signal map took a held reading (QUIET_RECEIVERS_EVENTS); never a
-        device, a receiver or a room
+    held readings count in all of positioning, only while it is on: how
+        often a held reading decided a device's floor or room, and how the
+        hold of the receiver it was loudest at ended: heard there again, the
+        device heard elsewhere, or its time ran out (HELD_READINGS_EVENTS);
+        never a device, a receiver or a room
     the week's location changes: moves learned, flickers and days learning
         was held back; receivers the check named by two tests or one strong
         one, and those only one test doubted; the location line, the
@@ -2137,12 +2138,13 @@ RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({"radar_distance:placed", "rad
 # env.parked_things, read from the settings when the report is built. Counts only, never a device, a name or a room.
 PARKED_OUTSIDE_WORDS: tuple[str, ...] = ("area", "no_room")
 PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in PARKED_OUTSIDE_WORDS)
-# A receiver that goes quiet keeps its reading (presence_coordinator._quiet_receivers, positioning_quiet_receivers,
-# 2026-12-25), only while it is on, of the house's own devices: a poll a receiver's reading was kept because the receiver
-# heard no device at all, past the grace today's rule would have let it go by (kept); and the signal map's reading taking
-# a reading the smoothing held (map_held). Counts only, never a device, a receiver or a room.
-QUIET_RECEIVERS_WORDS: tuple[str, ...] = ("kept", "map_held")
-QUIET_RECEIVERS_EVENTS: frozenset[str] = frozenset(f"quiet_receivers:{w}" for w in QUIET_RECEIVERS_WORDS)
+# Held readings count in all of positioning (presence_coordinator._held_after, positioning_held_readings, 2026-12-25),
+# only while it is on, of the house's own devices, a poll each: a held reading decided the floor (floor) or, on the same
+# floor, the room (room): without it this poll's answer would have been another; and how the hold of the receiver a
+# device was loudest at ended: heard there again (back), the device moved or was clearly heard elsewhere (elsewhere: a
+# move seen), or its time ran out (bound: a move maybe shown late). Counts only, never a device, a receiver or a room.
+HELD_READINGS_WORDS: tuple[str, ...] = ("floor", "room", "back", "elsewhere", "bound")
+HELD_READINGS_EVENTS: frozenset[str] = frozenset(f"held_readings:{w}" for w in HELD_READINGS_WORDS)
 # What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
 # review all these changes in opt in"). Beside health's pos_room_changes and env.location_truth, which say whether it got
 # better. adaptive: a move between rooms learned, a flicker told from one, a day on which learning was held back in a room
@@ -2731,8 +2733,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "closed_doors_are_walls": "closed_doors",
     # Parked things outside show as Outside (2026-12-21, off by default): on only.
     "positioning_parked_outside": "parked_outside",
-    # A receiver that goes quiet keeps its reading (presence_coordinator._quiet_receivers, 2026-12-25, off by default): on only.
-    "positioning_quiet_receivers": "quiet_receivers",
+    # Held readings count in all of positioning (presence_coordinator._held_longer, 2026-12-25, off by default): on only.
+    "positioning_held_readings": "held_readings",
     # 0.38.167: Calibration's Walk a room tab (on by default since 2026-11-22).
     "calibration_room_walk": "room_walk",
     # Themes (0.38.157): Light for everyone, Day on Pro; the stored switch,
@@ -3088,7 +3090,7 @@ def event_allowed(name: str) -> bool:
             or name in ROOM_CONNECTIONS_EVENTS
             or name in RADAR_DISTANCE_EVENTS
             or name in PARKED_OUTSIDE_EVENTS
-            or name in QUIET_RECEIVERS_EVENTS
+            or name in HELD_READINGS_EVENTS
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS

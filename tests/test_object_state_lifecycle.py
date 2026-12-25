@@ -47,7 +47,8 @@ SITE_STATE: frozenset[str] = frozenset({
     "_corr_cache",                      # motion/occupancy per area for sensor fusion (by room)
     "_last_source_to_area",             # the last poll's scanner -> area map (by scanner)
     "_shape_abs_z",                     # each receiver's height with its room's raise (house_shape.py; by scanner)
-    "_rx_quiet", "_rx_quiet_long",      # positioning_quiet_receivers: each receiver's silence about every device
+    "_rx_quiet", "_rx_bits", "_rx_rate", "_rx_last",    # positioning_held_readings: each receiver's silence and its habit
+    "_rx_seen", "_rx_at",               # ...each address heard by each receiver, when; the last poll's time
 })
 
 # Keyed by an object key or by a resolved address. These belong to one object
@@ -84,7 +85,7 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_move_held",                       # which rule held its move back at its last vote (presence_coordinator._hold_move)
     "_door_turned",                     # closed_doors_are_walls: the closing a door last turned its move far for
     "_parked_out",                      # positioning_parked_outside: "Outside", the room a parked thing left for
-    "_held_for_map", "_held_next",      # positioning_quiet_receivers: by address, the readings held for the map
+    "_held_for_map", "_held_next",      # positioning_held_readings: by address, the readings held for the map
 })
 
 # The subset of OBJECT_STATE that says WHERE the object was. An absence breaks

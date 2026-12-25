@@ -549,11 +549,13 @@ class PadSpanScannerDistanceSensor(NamedHere, CoordinatorEntity[PresenceCoordina
         obj = self._obj
         rssi = (obj.get("_source_rssi") or {}).get(self._source)
         age = obj.get("age_s")
-        return {
+        held = (obj.get("_source_rssi_age_s") or {}).get(self._source)     # positioning_held_readings: a held reading's
+        return {                                                            # age, so it never looks heard now
             "scanner": self._source,
             "rssi": round(rssi, 1) if rssi is not None else None,
             "age_s": round(age, 1) if isinstance(age, (int, float)) else None,
             "room": obj.get("room"),
+            **({"rssi_age_s": round(held, 1)} if isinstance(held, (int, float)) else {}),
         }
 
 
