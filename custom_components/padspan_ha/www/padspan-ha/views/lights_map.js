@@ -7074,7 +7074,11 @@ export function buildLightsMapCard(hostIn){
     const repaint = () => { if (homes) homes.paint(homesHost()); };
     const layers = () => {
       const M = _showList, over = showOver(), heat = heatKinds.includes(host.heatmap) ? host.heatmap : null;
+      const hp = host.house3d || {};
       return { rows: lineRows(), toggle: (r) => { toggleLine(r); repaint(); }, setup: setupLine, go: goLine, canGo: canGoLine,
+        // The ⋯ list's feature tip (views/tips.js menuTip, the host's): none on a wall (the host hands none there).
+        tip: typeof hp.tip === "function" && hp.kiosk !== true && !WALL ? (keys) => hp.tip(keys) : null,
+        key: [heat, heatKinds, abSet.atlas_3d_people === true, abSet.atlas_3d_tags === true, host.classFilter || "all"],
         setNow: M ? HM.setNow(over, { ...M.resolveShown(over, houseVals()), furniture: furnOn() }, heat, firstHeat()) : null,
         applySet, kinds: kinds(),
         pickKind: (cls) => { const cur = host.classFilter || "all"; host.onClassFilter(cls === cur && cls !== "all" ? "all" : cls); },
@@ -7118,6 +7122,7 @@ export function buildLightsMapCard(hostIn){
     const scenes = () => {
       const S = scenesNow();
       return {
+        key: [!!host.vacationModeEnabled, S ? S.tiles.map(x => [x.name, x.state]) : null, (host.wholeHousePresets || []).length],
         vacation: vacOk ? (sec) => {
           const on = !!host.vacationModeEnabled;
           sec.appendChild(el("div", { class: "lv-homes-state", "data-homes-vacation": on ? "on" : "off" }, [el("b", {}, t("Vacation Mode")), el("span", {}, on ? t("On") : t("Off"))]));
@@ -7137,14 +7142,28 @@ export function buildLightsMapCard(hostIn){
             onclick: stopClick(() => { if (homes) homes.close(); _vacOptsToggle(host, true, mapCard); }) }, t("Options")));
           sec.appendChild(acts);
         } : null,
-        tiles: S && S.tiles.length ? (() => { const r = SCENES.createSceneRow({ doc: document, place: "atlas" }); r.update(S); return r.el; })() : null,
+        tiles: S && S.tiles.length ? () => { const r = SCENES.createSceneRow({ doc: document, place: "atlas" }); r.update(S); return r.el; } : null,
         house: (presetBars.find(b => b.key === "house") || {}).node || null,
       };
+    };
+    // Full screen on the flat map (atlas_screen.js, the ⛶ this arrangement leaves out): in, today's ⛶; out of the
+    // panel's full screen, ⛶ again, and out of the map alone over the panel (a kiosk, where full screen is refused), its
+    // own way back. One press each way, from This screen (the rail stays over the map).
+    const flatFullOn = () => mapCard.classList.contains("lv-alone");
+    const flatFull = () => {
+      const a = scr && scr.anchor;
+      if (!a) return;
+      const fs = typeof document !== "undefined" && !!(document.fullscreenElement || document.webkitFullscreenElement);
+      const b = a.querySelector(flatFullOn() && !fs ? ".lv-alone-solo" : ".lv-alone-full");
+      if (b) b.click();
     };
     const screen = () => {
       const h = H3();
       const lp = (presetBars.find(b => b.key === "look") || {}).node || null;
+      const fullOn = h && h.fullOn ? h.fullOn() : flatFullOn();
       return { rows: lineRows(), toggle: (r) => { toggleLine(r); repaint(); }, setup: setupLine, go: goLine, canGo: canGoLine,
+        key: [h && h.lookItems ? h.lookItems().map(it => (it ? [it.text, it.on, it.head, it.note, it.seg ? it.seg.map(x => [x.text, x.on]) : null] : null)) : null,
+              fullOn, !!h, WALL, layoutGroup.children.length],
         extra: {
           look: (h && h.lookItems) || h3 || lp ? (sec) => {
             if (h && h.lookItems) {
@@ -7166,7 +7185,7 @@ export function buildLightsMapCard(hostIn){
           },
         },
         actions: [
-          { id: "full", words: t("Full screen"), act: () => { if (h) h.full(); else { const f = scr && scr.anchor.querySelector(".lv-alone-full"); if (f) f.click(); } } },
+          { id: "full", words: fullOn ? t("Leave full screen") : t("Full screen"), act: () => { if (h) h.full(); else flatFull(); } },
           { id: "hide", words: t("Hide the controls"), act: () => { if (homes) homes.hide(true); } },
           { id: "howto", words: t("How it works"), act: () => { if (h) h.howto(); else _flatHowto(mapCard); } },
           ...(h && h.where ? [{ id: "where", words: t("Where your house is"), act: () => h.where() }] : []),
@@ -7210,6 +7229,7 @@ export function buildLightsMapCard(hostIn){
       freePlace: (self, w, hh, area, places) => _freePlace(mapCard, self, w, hh, area, places),
     });
     homes = HM.mountHomes(mapCard, homesHost());
+    mapCard._psHomes = homes;                 // the card's own (a harness, the console): gone with the card
     // The scene row's ✎ on a preset tile: Scenes, that preset chosen (whFocus).
     openDrawer = (name) => (homes ? homes.open(name === "presets" ? "scenes" : name) : false);
     la3dPaints.push(() => { if (homes) homes.paint(homesHost()); });

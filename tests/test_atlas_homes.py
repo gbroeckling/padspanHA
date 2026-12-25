@@ -51,7 +51,7 @@ def run():
     return _node("atlas_homes.mjs", _WWW)
 
 
-@pytest.mark.parametrize("case", ["layout", "rail", "layers", "edge", "screen", "scenes", "homes"])
+@pytest.mark.parametrize("case", ["layout", "rail", "layers", "edge", "screen", "scenes", "press", "tip", "homes"])
 def test_the_atlas_regrouped(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1, ensure_ascii=False)[:4000]
 
@@ -206,7 +206,8 @@ def test_live_aboard_hands_every_bar_and_views_control_to_the_edge():
                  "walls: () => ({ label: wallWordOf(wallMode), items: guard(() => wallItemsOf(true)) })", "angle: guard((n) => angle(n))",
                  "goItems: guard((find) => homesGoItems(find))", "lookItems: LOOKPICK && !furnishOn ? guard(() => lookItems()) : null",
                  "toggle: guard(() => toggleExplode())", "howto: guard(() => showHint(true, \"homes\"))", "where: guard(() => openWhere(false))",
-                 "full: guard(() => toggleFull())"):
+                 "full: guard(() => { if (fsOn) leaveFull(); else if (bare) setBare(false, true); else toggleFull(); })",
+                 "fullOn: () => !!(fsOn || bare)"):
         assert part in api, part
     start = la.index("  function homesGoItems(find){")
     go = la[start:la.index("\n  }\n", start)]

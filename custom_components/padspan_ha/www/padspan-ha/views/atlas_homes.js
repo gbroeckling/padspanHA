@@ -169,13 +169,20 @@ const CSS = `
 .lv-homes-door{display:flex;align-items:center;min-height:44px;padding:0 6px;border-radius:10px;font-weight:600;font-size:14px;color:#7dd3fc}
 .lv-homes-door:hover,.lv-homes-door:focus-visible{background:rgba(125,211,252,.1)}
 .lv-homes-note{padding:4px 6px;font-size:12px;color:#94a3b8;line-height:1.4}
+.lv-homes-tip{margin:8px 0 2px;padding:8px 10px;border-radius:10px;background:rgba(82,183,136,.08);border:1px solid rgba(82,183,136,.25);
+  font-size:13px;line-height:1.4;color:#cbd5e1;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.lv-homes-tip > span{flex:1 1 240px;min-width:0}
+.lv-homes-tip b{color:#8ee5b4}
+.lv-homes-tip button{min-height:44px;display:inline-flex;align-items:center;padding:0 12px;border-radius:8px;font-weight:700;color:#94a3b8}
+.lv-homes-tip .lv-homes-tipgo{color:#071008;background:#52b788}
+.lv-homes-row.lv-homes-point{outline:2px solid #52b788;outline-offset:-2px}
 .lv-homes-foot2{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px 10px;border-top:1px solid rgba(120,190,155,.18)}
 .lv-homes-panel .lv-presetbar{margin:4px 0;padding:6px 0;border:none;background:none;flex-wrap:wrap}
 .lv-homes-panel :is(.lv-act,.lv-select,input.lv-preset-name){min-height:44px;font-size:13px;box-sizing:border-box}
 .lv-homes-panel .lv-ctrlgroup{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0}
 .lv-homes-panel :is(.lv-lbl,.lv-val,.lv-status){font-size:12px}
 .lv-homes-panel .psc-row,.lv-homes-panel .psc-tiles{position:static}
-.lv-homes-menu{position:absolute;z-index:8;min-width:200px;max-width:min(340px,calc(100% - 24px));overflow:auto;padding:6px;border-radius:12px;
+.lv-homes-menu{position:fixed;z-index:8;min-width:200px;max-width:min(340px,calc(100% - 24px));overflow:auto;padding:6px;border-radius:12px;
   background:rgba(6,14,9,.97);border:1px solid rgba(120,190,155,.3);box-shadow:0 12px 32px rgba(0,0,0,.55)}
 .lv-homes-menu hr{border:none;border-top:1px solid rgba(120,190,155,.18);margin:4px 2px}
 .lv-homes-mrow{display:flex;gap:8px}
@@ -187,10 +194,14 @@ const CSS = `
 .lv-homes-mnote{padding:4px 10px;font-size:12px;color:#94a3b8}
 /* Full screen on the flat map (atlas_screen.js: the stage covers the panel, .lv-alone and its --lv-al-* box): the rail and
    the edge come along over it, as the alarm dial and the sign do. */
-.lv-mapcard.lv-alone > .lv-homes-rail{position:fixed;left:var(--lv-al-l);top:var(--lv-al-t);bottom:auto;height:var(--lv-al-h);z-index:47}
-.lv-mapcard.lv-alone > .lv-homes-edge{position:fixed;right:auto;left:calc(var(--lv-al-l) + var(--lv-al-w) - 168px);top:calc(var(--lv-al-t) + 112px)!important;z-index:47}
+.lv-mapcard.lv-alone > .lv-homes-rail{position:fixed!important;left:var(--lv-al-l);top:var(--lv-al-t);bottom:auto;height:var(--lv-al-h);z-index:47}
+.lv-mapcard.lv-alone > .lv-homes-edge{position:fixed!important;right:auto;left:calc(var(--lv-al-l) + var(--lv-al-w) - 168px);top:calc(var(--lv-al-t) + 112px)!important;z-index:47}
 .lv-mapcard.lv-alone > .lv-homes-panel{position:fixed;left:calc(var(--lv-al-l) + var(--lv-rail-w));top:var(--lv-al-t)!important;height:var(--lv-al-h)!important;z-index:48}
-.lv-mapcard.lv-alone > .lv-homes-menu{z-index:49}
+.lv-mapcard.lv-alone > .lv-homes-menu,.lv-homes-menu{z-index:49}
+@media(max-width:600px){
+  .lv-mapcard.lv-alone > .lv-homes-rail{top:auto!important;bottom:0;height:var(--lv-rail-h)!important;width:var(--lv-al-w)}
+  .lv-mapcard.lv-alone > .lv-homes-edge{position:fixed!important;left:var(--lv-al-l);width:var(--lv-al-w);top:auto!important;bottom:calc(var(--lv-rail-h) + 4px);z-index:47}
+}
 :host([data-wall]) .lv-homes-edge,:host([data-wall]) .lv-homes-foot,:host([data-wall]) .lv-homes-panel,:host([data-wall]) .lv-homes-menu{zoom:var(--wall-ctl,var(--wall-ui,1))}
 @media(max-width:600px){
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-rail:not(.hidden){position:relative;inset:auto;width:auto;height:var(--lv-rail-h);flex-direction:row;
@@ -200,15 +211,17 @@ const CSS = `
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-stage,.lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .la3d{width:100%;margin-left:0}
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-panel{left:0;right:auto;top:auto;bottom:var(--lv-homes-sheet-b,0px);width:auto;min-width:0;
     max-height:var(--lv-homes-sheet-h,70%);border-right:none;border-top:1px solid rgba(120,190,155,.3);border-radius:16px 16px 0 0;box-shadow:0 -12px 32px rgba(0,0,0,.5)}
-  /* A phone: the right-hand side is the alarm dial's and the robovac button's (72 px each on a map about 420 px tall),
-     so the edge stands at the map's left in a narrow column: the floors folded into one button, Flat and 3D one above
-     the other, + Fit − top to bottom. */
-  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge{left:8px;right:auto;width:88px}
-  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-seg{flex-direction:column}
-  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-zoom{flex-direction:column-reverse}
-  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-seg > button + button{margin:4px 0 0}
-  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-zoom > button + button{margin:0 0 4px}
-  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-btn{padding:0 4px}
+  /* A phone: the map's right is the alarm dial's and the robovac button's (72 px each on a map about 420 px tall) and
+     its left has the floor badges, so the edge is a row in the card's flow under the map, above the rail's row: the
+     floors folded into one button, Flat | 3D, − Fit +, Go to. Nothing of it lies over the map. */
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge{position:relative;inset:auto;top:auto!important;width:auto;flex-direction:row;
+    flex-wrap:wrap;justify-content:center;gap:8px;padding:6px 4px;z-index:auto}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-btn{padding:0 8px;width:auto}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-seg > button{white-space:nowrap;padding:0 8px}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-floor{min-width:52px;justify-content:center}
+  /* Live Aboard leaves room for the rail layout's row on a phone (its .lv-rail ~ .la3d rule); here the rows come after
+     the view, so the same room is left for them (the edge's row and the rail's, as measured: --lv-homes-rows). */
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .la3d{width:100%;margin-left:0;height:calc(100vh - 175px - var(--lv-homes-rows, 136px))}
   .lv-homes-floor{font-size:13px;gap:6px;padding:0 6px}
 }`;
 
@@ -283,19 +296,39 @@ export function mountHomes(card, h0){
   const show = btn("lv-railbtn lv-homes-show", null, () => hide(false), t("Show the controls"));
   show.append(d("span", "lv-railicon", "›"), d("span", "lv-railword", t("Controls")));
   rail.appendChild(show);
-  card.appendChild(rail);
 
   // ── the map's edge ───────────────────────────────────────────────────────
+  // Before the rail in the card: on a phone both are rows in the card's flow under the map (the edge, then the rail).
   const edge = d("div", "lv-homes-edge");
   edge.setAttribute("data-homes-edge", "");
   const foot = d("div", "lv-homes-foot");
   foot.setAttribute("data-homes-foot", "");
   card.appendChild(edge);
   card.appendChild(foot);
+  card.appendChild(rail);
 
   let panel = null, panelName = null, menu = null, menuFrom = null, off = null, compact = false, compactAt = false;
   const stop = (e) => { if (e && e.stopPropagation) e.stopPropagation(); };
   for (const n of [rail, edge, foot]) for (const ev of ["pointerdown", "pointerup", "wheel", "dblclick"]) n.addEventListener(ev, stop);
+  // A press in progress on any control of the arrangement is never swallowed by a repaint: while a finger or the mouse
+  // is down on one, a repaint asked for (the poll, Live Aboard) waits, and comes once the press has landed (its click).
+  let pressing = false, owed = false, pressTimer = null;
+  const ours = (e) => { const path = e.composedPath ? e.composedPath() : []; return [rail, edge, foot, panel, menu].some(n => n && path.includes(n)); };
+  const pressEnd = () => {
+    clearTimeout(pressTimer); pressTimer = null;
+    if (!pressing) return;
+    pressing = false;
+    if (owed) { owed = false; paint(); }
+  };
+  card.addEventListener("pointerdown", (e) => {
+    if (!ours(e)) return;
+    pressing = true;
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(pressEnd, 1500);                 // a press with no click (a drag away): let go anyway
+  }, true);
+  // After the click's own handlers (they may draw the panel themselves): a moment later.
+  card.addEventListener("click", () => { if (pressing) setTimeout(pressEnd, 0); }, true);
+  card.addEventListener("pointercancel", () => { if (pressing) setTimeout(pressEnd, 0); }, true);
 
   function hide(on){
     h.view.railHidden = !!on;
@@ -308,12 +341,24 @@ export function mountHomes(card, h0){
     open(name, true);
   }
   // ── a panel beside the rail (from the bottom on a phone) ────────────────
+  let panelKey = null, tipNow = null;
+  // What a panel shows, as words: drawn again only when that changed (its own presses draw it at once).
+  const keyOf = (name) => {
+    const src = name === "layers" ? h.layers() : name === "scenes" ? h.scenes() : h.screen();
+    const node = (v) => !!(v && typeof v === "object" && (v.nodeType !== undefined || "parentNode" in v));
+    return JSON.stringify(src, (k, v) => (typeof v === "function" || node(v) || k === "tip" ? undefined : v));
+  };
   function open(name, byHand = false){
     closeMenu();
     if (!["layers", "scenes", "screen"].includes(name)) return false;
     panelName = name;
     h.view.homes = name;
     if (byHand) h.count(`atlas_home:${name}`);
+    // The feature tip, as the ⋯ list has it: asked once each time Layers opens (never on a wall: the host hands none).
+    if (name === "layers") {
+      const L = h.layers();
+      try { tipNow = typeof L.tip === "function" ? L.tip([...L.rows, ...h.screen().rows].map(r => r.key)) : null; } catch (_) { tipNow = null; }
+    }
     drawPanel();
     listen();
     return true;
@@ -361,6 +406,7 @@ export function mountHomes(card, h0){
     p.append(head, body, ...(footer.children.length ? [footer] : []));
     if (panel && panel.parentNode) panel.parentNode.replaceChild(p, panel); else card.appendChild(p);
     panel = p;
+    panelKey = keyOf(panelName);
     body.scrollTop = top;
     place();
     paintRail();
@@ -419,9 +465,33 @@ export function mountHomes(card, h0){
       for (const r of rows) lineRow(s, r, L.toggle, L.setup, L.go, L.canGo);
     }
   };
+  /** The feature tip's row (views/tips.js menuTip, the host's): Show me points at its line here (in This screen if it
+   *  is one of its), or leaves for its place; Not now; Off. */
+  function tipInto(body){
+    const tp = tipNow;
+    if (!tp) return;
+    const w = d("div", "lv-homes-tip");
+    w.setAttribute("role", "note");
+    w.setAttribute("data-homes-tip", tp.id);
+    const words = d("span");
+    words.append(d("b", null, tp.title + ". "), d("span", null, tp.body));
+    w.appendChild(words);
+    const act = (label, cls, word, fn) => { const b = btn(cls, label, () => { tipNow = null; fn(); }); b.setAttribute("data-homes-tip-act", word); w.appendChild(b); };
+    if (tp.canGo) act(tp.words.go, "lv-homes-tipgo", "go", () => {
+      tp.go();
+      if (!tp.line) { close(); return; }
+      const home = LINE_HOMES[tp.line] ? LINE_HOMES[tp.line][0] : "layers";
+      if (home !== panelName && (home === "layers" || home === "screen")) open(home); else drawPanel();
+      const row = panel && panel.querySelector(`[data-line="${tp.line}"]`);
+      if (row) { row.classList.add("lv-homes-point"); try { row.scrollIntoView({ block: "center" }); } catch (_) { /* in view */ } }
+    });
+    act(tp.words.notNow, null, "not_now", () => { tp.notNow(); drawPanel(); });
+    act(tp.words.off, null, "off", () => { tp.off(); drawPanel(); });
+    body.appendChild(w);
+  }
   function layersInto(body, footer){
     const L = h.layers();
-    if (L.tip) body.appendChild(L.tip);
+    tipInto(body);
     // Ready-made sets.
     const sets = d("div", "lv-homes-chips");
     sets.setAttribute("data-homes-sets", "");
@@ -452,7 +522,7 @@ export function mountHomes(card, h0){
   function scenesInto(body){
     const S = h.scenes();
     if (S.vacation) S.vacation(sec(body, t("Vacation Mode")));
-    if (S.tiles) sec(body, t("Scenes")).appendChild(S.tiles);
+    if (S.tiles) sec(body, t("Scenes")).appendChild(typeof S.tiles === "function" ? S.tiles() : S.tiles);
     if (S.house) sec(body, t("Whole house presets")).appendChild(S.house);
     if (!S.vacation && !S.tiles && !S.house) body.appendChild(d("div", "lv-homes-note", t("No lighting scenes yet: a Home Assistant scene with a placed light, or a Whole house preset that lights one floor.")));
   }
@@ -528,26 +598,36 @@ export function mountHomes(card, h0){
     const v = parseFloat(getComputedStyle(card).getPropertyValue("--wall-ctl")) || parseFloat(getComputedStyle(card).getPropertyValue("--wall-ui")) || 1;
     return v > 0 ? v : 1;
   };
+  // In the window's coordinates (the menu is fixed: never cut off by the card, over a full-screen view too).
   function placeMenu(m, anchor, side){
     if (typeof anchor.getBoundingClientRect !== "function") return;
-    const c = card.getBoundingClientRect(), a = anchor.getBoundingClientRect(), k = kOf();
-    const vh = Math.min(c.bottom, (doc.defaultView && doc.defaultView.innerHeight) || c.bottom);
+    const a = anchor.getBoundingClientRect(), k = kOf(), win = doc.defaultView || {};
+    const vw = win.innerWidth || a.right + 400, vh = win.innerHeight || a.bottom + 400;
     if (side === "up") {
-      m.style.left = `${Math.max(8, a.left - c.left) / k}px`;
-      m.style.bottom = `${Math.max(8, c.bottom - a.top + 8) / k}px`;
-      m.style.maxHeight = `${Math.max(140, a.top - Math.max(c.top, 0) - 16) / k}px`;
+      m.style.left = `${Math.max(8, a.left) / k}px`;
+      m.style.bottom = `${Math.max(8, vh - a.top + 8) / k}px`;
+      m.style.maxHeight = `${Math.max(140, a.top - 16) / k}px`;
     } else {
-      // Beside its button, toward the map (left of a column on the right edge, right of one on the left: a phone's);
-      // down from the button's top, or up from its foot where that leaves more room.
-      if (a.left - c.left > c.right - a.right) m.style.right = `${Math.max(8, c.right - a.left + 8) / k}px`;
-      else m.style.left = `${Math.max(8, a.right - c.left + 8) / k}px`;
-      const top0 = Math.max(c.top, 0) + 8, down = vh - a.top - 12, up = a.bottom - top0;
-      const mh = m.scrollHeight * k;
-      if (down >= mh || down >= up) {
-        m.style.top = `${Math.max(8, a.top - c.top) / k}px`;
+      // Beside its button, toward the map (left of a column on the right edge, right of one on the left); down from the
+      // button's top, or up from its foot where that leaves more room; on a phone's row under the map, up.
+      if (h.phone()) {
+        // Left of the alarm dial's and the robovac button's column, never over them.
+        const round = [rectOf(".lv-emerg-dial"), rectOf('[data-robot-atlas="open-card"]')].filter(Boolean).map(q => q.left);
+        const limit = (round.length ? Math.min(...round) : vw - 88) - 8;
+        m.style.maxWidth = `${Math.max(180, limit - 8) / k}px`;
+        m.style.left = `${Math.max(8, Math.min(a.left, limit - Math.min(m.scrollWidth * k || 200, limit - 8))) / k}px`;
+        m.style.bottom = `${Math.max(8, vh - a.top + 8) / k}px`;
+        m.style.maxHeight = `${Math.max(140, a.top - 16) / k}px`;
+        return;
+      }
+      if (a.left > vw - a.right) m.style.right = `${Math.max(8, vw - a.left + 8) / k}px`;
+      else m.style.left = `${Math.max(8, a.right + 8) / k}px`;
+      const down = vh - a.top - 12, up = a.bottom - 8;
+      if (down >= m.scrollHeight * k || down >= up) {
+        m.style.top = `${Math.max(8, a.top) / k}px`;
         m.style.maxHeight = `${Math.max(160, down) / k}px`;
       } else {
-        m.style.bottom = `${Math.max(8, c.bottom - a.bottom) / k}px`;
+        m.style.bottom = `${Math.max(8, vh - a.bottom) / k}px`;
         m.style.maxHeight = `${Math.max(160, up) / k}px`;
       }
     }
@@ -602,7 +682,7 @@ export function mountHomes(card, h0){
     const F = h.floors();
     // Built again only when what it shows changed: a press on a button the poll would replace mid-press is lost.
     const W0 = h.walls(), C0 = h.camera();
-    const key = JSON.stringify([F, h.la3d ? [h.la3d.on(), h.la3d.why()] : null, h.zoom.pct(), W0 ? W0.label : null, !!C0, compact, !!h.view.railHidden]);
+    const key = JSON.stringify([F, h.la3d ? [h.la3d.on(), h.la3d.why()] : null, h.zoom.pct(), W0 ? W0.label : null, !!C0, compact, !!h.view.railHidden, h.phone()]);
     if (key === edgeKey && edge.children.length) return;
     edgeKey = key;
     const parts = [];
@@ -638,13 +718,13 @@ export function mountHomes(card, h0){
     g.setAttribute("aria-haspopup", "menu");
     gbox.appendChild(g);
     parts.push(gbox);
-    edge.replaceChildren(...parts);
-    // 3D: Walls ▾ and the camera's angles, in a row at the map's foot.
+    // 3D: Walls ▾ and the camera's angles, in a row at the map's foot (on a phone, in the edge's row under the view:
+    // nothing of the arrangement lies over a 390 px view, whose People and Motion line and floor tags sit low).
     const W = h.walls(), C = h.camera();
     const fparts = [];
     if (W) {
       const wb = d("div", "lv-homes-box");
-      const w = btn("lv-homes-btn", t("Walls: {mode} ▾", { mode: W.label }), () => openMenu(w, W.items(), "up"), t("Cut, Up, Down or Glass, and the roof"));
+      const w = btn("lv-homes-btn", t("Walls: {mode} ▾", { mode: W.label }), () => openMenu(w, W.items(), h.phone() ? "left" : "up"), t("Cut, Up, Down or Glass, and the roof"));
       w.removeAttribute("aria-label");
       w.setAttribute("data-homes-walls", "");
       w.setAttribute("aria-haspopup", "menu");
@@ -661,8 +741,9 @@ export function mountHomes(card, h0){
       cb.appendChild(s);
       fparts.push(cb);
     }
-    foot.replaceChildren(...fparts);
-    foot.style.display = fparts.length ? "" : "none";
+    if (h.phone()) { edge.replaceChildren(...parts, ...fparts); foot.replaceChildren(); }
+    else { edge.replaceChildren(...parts); foot.replaceChildren(...fparts); }
+    foot.style.display = foot.children.length ? "" : "none";
     edge.style.display = h.view.railHidden ? "none" : "";
     if (h.view.railHidden) foot.style.display = "none";
   }
@@ -690,10 +771,13 @@ export function mountHomes(card, h0){
     const bottom = Math.min(shows.bottom, vh, c.bottom);
     const dial = rectOf(".lv-emerg-dial"), robo = rectOf('[data-robot-atlas="open-card"]');
     const top0 = Math.max(shows.top, c.top, 0) + 12;
-    // A phone's column stands at the map's left (the CSS): from the top of what shows, the floors always folded.
+    // A phone's edge is a row in the card's flow under the map (the CSS), the floors always folded; the 3D view leaves
+    // room for it and the rail's row.
     if (h.phone()) {
-      edge.style.top = `${(top0 - c.top) / k}px`;
+      edge.style.top = "";
       if (!compact) { compact = true; paintEdge(); }
+      const rows = `${Math.round((edge.offsetHeight || 0) + (h.view.railHidden ? 0 : (rail.offsetHeight || 0)))}px`;
+      if (typeof card.style.setProperty === "function" && card.style.getPropertyValue("--lv-homes-rows") !== rows) card.style.setProperty("--lv-homes-rows", rows);
     }
     const top = h.phone() ? top0 : Math.max(top0, dial ? dial.bottom + 12 : top0);
     const floor = robo && robo.top > top ? robo.top - 8 : bottom - 8;          // 8 px clear of the robovac's button
@@ -719,8 +803,10 @@ export function mountHomes(card, h0){
       const railCol = railR && !h.view.railHidden && railR.height > railR.width ? railR.right : L.r.left;
       const left0 = Math.max(L.r.left, railCol, panR && panR.width > 0 ? panR.right : 0) + 12;
       const y = barTop - 8 - fh;
+      // Along the view's foot, then a row higher at a time (a narrow view's People and Motion line sits low): the first
+      // place that covers none of the map's controls.
       const places = [];
-      for (let x = left0; x + fw <= L.r.right - 12; x += 16) places.push([x, y]);
+      for (let row = 0; row < 4; row++) for (let x = left0; x + fw <= L.r.right - 12; x += 16) places.push([x, y - row * (fh + 8)]);
       const at = h.freePlace ? h.freePlace(foot, fw, fh, { left: L.r.left, top: L.r.top, right: L.r.right, bottom: L.r.bottom }, places) : null;
       const p = at || [left0, y];
       foot.style.left = `${(p[0] - c.left) / k}px`;
@@ -748,7 +834,9 @@ export function mountHomes(card, h0){
     const round = [rectOf(".lv-emerg-dial"), rectOf('[data-robot-atlas="open-card"]')].filter(Boolean).map(q => q.left);
     const keep = Math.max(round.length ? c.right - Math.min(...round) : 0, 88) + 8;
     panel.style.right = `${Math.round(keep)}px`;
-    const b = r ? c.bottom - r.top : 0;
+    const e = edge.getBoundingClientRect ? edge.getBoundingClientRect() : null;
+    const bars = Math.min(r ? r.top : c.bottom, e && e.height > 0 ? e.top : c.bottom);
+    const b = Math.max(0, c.bottom - bars);
     if (typeof card.style.setProperty === "function") {
       card.style.setProperty("--lv-homes-sheet-b", `${Math.round(b)}px`);
       card.style.setProperty("--lv-homes-sheet-h", `${Math.max(200, Math.round(c.height - b - 8))}px`);
@@ -763,9 +851,10 @@ export function mountHomes(card, h0){
   }
   function paint(next){
     if (next) h = next;
+    if (pressing) { owed = true; return; }
     paintRail();
     paintEdge();
-    if (panel && panelName) drawPanel();
+    if (panel && panelName && keyOf(panelName) !== panelKey) drawPanel();
     place();
   }
   paint();

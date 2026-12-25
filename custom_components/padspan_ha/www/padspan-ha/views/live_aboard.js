@@ -580,6 +580,9 @@ const CSS = `
 /* The Atlas regrouped (views/atlas_homes.js): its map's edge and homes stand for the bar's controls, ⋯ and Rooms ▾; the
    bar keeps its scene row, and the compass, the chips and every card stay. Only while the host says so (p.homes). */
 .la3d.la3d-homes .la3d-bar > .la3d-side,.la3d.la3d-homes .la3d-more,.la3d.la3d-homes .la3d-rchips.la3d-rcompact{display:none}
+/* Its rail stays over the full-screen view (coverCss), so the view's own ☰ Controls is not needed: This screen's "Leave
+   full screen" (and Escape) bring it back. */
+.la3d.la3d-homes .la3d-solo{display:none}
 /* Over the 3D house (this sheet is in the page only while it shows) the
    banner takes a tap only on its controls: a light under it is still tapped.
    The flat map's banner is left exactly as it is. */
@@ -679,11 +682,32 @@ const DIAL_CLEAR = 14 + 72 + 20, DIAL_UNDER = 14 + (72 - 40) / 2;
 // over the list (the list is in the cover's own layer, so the banner can't be
 // put between them): where they overlap, the list's box is cut out of it,
 // for the eye and for a tap.
-const coverCss = (c, dial, cut) => `.lv-vacation{z-index:${COVER_TOP_Z}}
+// The Atlas regrouped (views/atlas_homes.js, p.homes): its rail, edge, foot row, panel and menus come over the cover too,
+// in the cover's box (a wall's zoom taken off, --wall-ctl), so full screen keeps every home in reach and This screen's
+// "Leave full screen" in sight. A phone's rail and edge are rows at the cover's foot.
+const homesCoverCss = (c, railW = 0) => {
+  const px = (v) => `calc(${Math.round(v)}px / var(--wall-ctl, 1))`, vw = window.innerWidth || 0, vh = window.innerHeight || 0;
+  const L = c.left, T = c.top, W = c.width, H = c.height, R = Math.max(0, vw - L - W), B = Math.max(0, vh - T - H);
+  return `
+.lv-mapcard > .lv-homes-rail{position:fixed!important;left:${px(L)};top:${px(T)};bottom:auto;height:${px(H)};z-index:${COVER_TOP_Z}}
+.lv-mapcard > .lv-homes-edge{position:fixed!important;left:auto;right:${px(R + 12)};top:${px(T + DIAL_CLEAR)}!important;z-index:${COVER_TOP_Z}}
+.lv-mapcard > .lv-homes-foot{position:fixed!important;left:calc(${px(L + 12)} + var(--lv-rail-w))!important;top:auto!important;bottom:${px(B + 84)}!important;z-index:${COVER_TOP_Z}}
+.lv-mapcard > .lv-homes-panel{position:fixed!important;left:calc(${px(L)} + var(--lv-rail-w));top:${px(T)}!important;height:${px(H)}!important;bottom:auto!important;z-index:${COVER_TOP_Z + 1}}
+.lv-homes-menu{z-index:${COVER_TOP_Z + 2}}
+.la3d.la3d-cover.la3d-homes{left:${Math.round(L + railW)}px!important;width:${Math.round(W - railW)}px!important}
+@media(max-width:600px){
+  .lv-mapcard > .lv-homes-rail{top:auto;bottom:${px(B)};width:${px(W)};height:var(--lv-rail-h)}
+  .lv-mapcard > .lv-homes-edge{right:auto;left:${px(L)};width:${px(W)};top:auto!important;bottom:calc(${px(B)} + var(--lv-rail-h) + 4px)}
+  .lv-mapcard > .lv-homes-foot{left:${px(L + 12)}!important;bottom:calc(${px(B + 132)} + var(--lv-rail-h))!important}
+  .lv-mapcard > .lv-homes-panel{left:${px(L)};height:auto!important;top:auto!important;bottom:calc(${px(B + 64)} + var(--lv-rail-h))!important}
+  .la3d.la3d-cover.la3d-homes{left:${Math.round(L)}px!important;width:${Math.round(W)}px!important}
+}`;
+};
+const coverCss = (c, dial, cut, homes = false, railW = 0) => `.lv-vacation{z-index:${COVER_TOP_Z}}
 :host([data-la3d-menu]) .lv-mapcard > .lv-vacation.lv-vacation{z-index:${COVER_TOP_Z}${cut ? `;clip-path:${cut}` : ""}}
 .lv-emerg{position:fixed;z-index:${COVER_TOP_Z};top:${Math.round(c.top + 14)}px;right:${Math.round(Math.max(0, (window.innerWidth || 0) - c.left - c.width) + 14)}px}${
   dial ? `
-.la3d .la3d-solo{top:${DIAL_CLEAR}px;right:${DIAL_UNDER}px}` : ""}`;
+.la3d .la3d-solo{top:${DIAL_CLEAR}px;right:${DIAL_UNDER}px}` : ""}${homes ? homesCoverCss(c, railW) : ""}`;
 const CSS_PANEL = `.lv-hero > .lv-hint{display:none}
 @media (max-width:600px){.lv-emerg-label.on{max-width:32px;width:32px;padding:0;justify-content:center}
   .lv-emerg-label.on .lv-emerg-label-tx{display:none}.lv-emerg-label.on .lv-emerg-label-ic{display:inline-flex}}`;
@@ -1427,7 +1451,10 @@ function createSlot(slotKey){
     const rn = root.getRootNode ? root.getRootNode() : null, scope = rn && rn.querySelector ? rn : document;
     const vac = menuOpen() ? scope.querySelector(".lv-mapcard > .lv-vacation") : null;
     dialOn = !!scope.querySelector(".lv-emerg");
-    if (coverStyle) coverStyle.textContent = coverCss(c, dialOn, vac ? cutOut(vac, root.querySelectorAll(".la3d-show, .la3d-menu, .la3d-where")) : null);
+    // The regrouped Atlas's rail, as wide as it is drawn (a column down the left; a phone's row takes no width).
+    const rail = homesOn ? scope.querySelector(".lv-homes-rail:not(.hidden)") : null, rr = rail && rail.getBoundingClientRect ? rail.getBoundingClientRect() : null;
+    const railW = rr && rr.height > rr.width ? rr.width : 0;
+    if (coverStyle) coverStyle.textContent = coverCss(c, dialOn, vac ? cutOut(vac, root.querySelectorAll(".la3d-show, .la3d-menu, .la3d-where")) : null, homesOn, railW);
   }
   /** `el`'s clip-path with each of `over`'s boxes cut out of it (even-odd), or null when none overlaps it. */
   function cutOut(el, over){
@@ -7985,7 +8012,9 @@ function createSlot(slotKey){
         explode: floorSteps && floorSteps.names.length > 1 ? { on: () => explodeOn(), toggle: guard(() => toggleExplode()) } : null,
         howto: guard(() => showHint(true, "homes")),
         where: guard(() => openWhere(false)),
-        full: guard(() => toggleFull()),
+        // In: the view full screen (or alone over the panel where full screen is refused: a kiosk); out again the same way.
+        full: guard(() => { if (fsOn) leaveFull(); else if (bare) setBare(false, true); else toggleFull(); }),
+        fullOn: () => !!(fsOn || bare),
       };
     },
     /** The feature is off: the flat Atlas back and the GL context given up. */

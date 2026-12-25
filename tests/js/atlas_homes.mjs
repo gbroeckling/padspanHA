@@ -22,7 +22,7 @@
 
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
-import { install } from "./dom_shim.mjs";
+import { install, flush } from "./dom_shim.mjs";
 
 const WWW = process.argv[2];
 if (!WWW) { console.error("usage: atlas_homes.mjs <www/padspan-ha dir>"); process.exit(2); }
@@ -259,6 +259,49 @@ await tryCase("scenes", async () => {
   check("scenes", secs[0] === "Vacation Mode" && secs.includes("Whole house presets"), secs);
   check("scenes", !!panel._all().find(n => typeof n.className === "string" && n.className.includes("lv-presetbar")), "the bar itself");
   check("scenes", byAttr(panel, "data-homes-vacation", "off").length === 1, "Vacation off");
+});
+
+await tryCase("press", async () => {
+  // A press in progress is never swallowed by a repaint; a panel is drawn again only when what it shows changed.
+  const view = newView(), k = card(view);
+  await settle();
+  click(byAttr(k.c, "data-home", "layers")[0]);
+  const H = k.c._psHomes, p1 = byAttr(k.c, "data-homes-panel", "layers")[0];
+  H.paint();
+  check("press", byAttr(k.c, "data-homes-panel", "layers")[0] === p1, "an unchanged panel is the same node");
+  const floorBtn = byAttr(byAttr(k.c, "data-homes-edge")[0], "data-floor")[0];
+  // A finger down on a floor button; the poll asks for a repaint with something changed (the heat map).
+  k.c.dispatchEvent({ type: "pointerdown", composedPath: () => [floorBtn, byAttr(k.c, "data-homes-edge")[0], k.c] });
+  k.host.heatmap = "temp";
+  H.paint();
+  check("press", byAttr(k.c, "data-homes-panel", "layers")[0] === p1 && floorBtn.parentNode && byAttr(k.c, "data-homes-edge")[0].contains(floorBtn), "nothing replaced mid-press");
+  k.c.dispatchEvent({ type: "click", composedPath: () => [floorBtn, k.c] });
+  await flush(4);
+  const p2 = byAttr(k.c, "data-homes-panel", "layers")[0];
+  check("press", p2 && p2 !== p1, "drawn once the press has landed");
+  check("press", byAttr(p2, "data-heat", "temp")[0].getAttribute("aria-pressed") === "true", "with what changed");
+});
+
+await tryCase("tip", async () => {
+  // The ⋯ list's feature tip in Layers, under its head (the host's tip; none on a wall).
+  let asked = null, said = [];
+  const tip = (keys) => { asked = keys; return { id: "atlas_audio", title: "Audio", body: "Play music in a room", canGo: true, line: "room_controls",
+    words: { go: "Show me", notNow: "Not now", off: "Off" }, go() { said.push("go"); }, notNow() { said.push("not_now"); }, off() { said.push("off"); } }; };
+  const k = card(newView(), { roomControls: { looks: () => ({}), canMatch: () => false, openMatch() {}, switched() {} },
+    house3d: { slot: "homes", settings: { atlas_3d_enabled: true }, telemetry() {}, admin: true, tip } });
+  await settle();
+  click(byAttr(k.c, "data-home", "layers")[0]);
+  const row = byAttr(k.c, "data-homes-tip", "atlas_audio")[0];
+  check("tip", !!row && Array.isArray(asked) && asked.includes("room_controls") && asked.includes("glow"), { row: !!row, asked });
+  click(byAttr(row, "data-homes-tip-act", "go")[0]);
+  const scr = byAttr(k.c, "data-homes-panel", "screen")[0];
+  check("tip", said.includes("go") && !!scr && byAttr(scr, "data-line", "room_controls")[0].classList.contains("lv-homes-point"), "Show me points at the line in This screen");
+  // Not on a wall.
+  let asked2 = false;
+  const kw = card(newView(), { wall: true, house3d: { slot: "homes", settings: { atlas_3d_enabled: true }, telemetry() {}, tip: () => { asked2 = true; return null; } } });
+  await settle();
+  click(byAttr(kw.c, "data-home", "layers")[0]);
+  check("tip", !asked2 && !byAttr(kw.c, "data-homes-tip").length, "never on a wall");
 });
 
 await tryCase("homes", async () => {
