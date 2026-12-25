@@ -4289,26 +4289,32 @@ export async function presetStore(say, call, msg, kept){
 
 /** A preset bar's status line and its press in flight, kept on the view: a save draws the page again and a new card,
  *  whose line shows what the press got for as long as it was to show (view.barSaid), and whose buttons wait while the
- *  bar's own press is unanswered (view.barBusy). say(text, ms) writes on the newest card's line; paint(fn) is called
+ *  bar's own press is unanswered (view.barBusy). say(text, ms) writes on the newest card's line (view.barCards, held
+ *  weakly: the view must not keep a card that was left); paint(fn) is called
  *  with true or false as the bar's press goes and comes back; run(press) says "Saving…" and holds the bar meanwhile. */
 function barStatus(el, view, key){
   const node = el("span", { class: "lv-status" }, "");
-  const said = view.barSaid || (view.barSaid = {}), lines = view.barLines || (view.barLines = {});
-  const busy = view.barBusy || (view.barBusy = {}), paints = view.barPaints || (view.barPaints = {});
-  lines[key] = node;
-  paints[key] = [];
-  const show = (n) => { const s = said[key]; n.textContent = s && s.until > Date.now() ? s.text : ""; };
-  const later = (ms) => setTimeout(() => show(lines[key]), ms + 50);
-  show(node);
+  // What outlives a card is kept on the view as plain words and a flag (barSaid, barBusy). The newest card's own line
+  // and button painters are reached through a weak hold (barCards): the view lives as long as the page, and a line or
+  // a painter kept on it would keep the whole card, and Mapping's Atlas with it, after the card is left.
+  const said = view.barSaid || (view.barSaid = {}), busy = view.barBusy || (view.barBusy = {});
+  const cards = view.barCards || (view.barCards = {});
+  const mine = { node, paints: [] };
+  cards[key] = new WeakRef(mine);
+  const newest = () => { const c = cards[key] && cards[key].deref(); return c || null; };
+  const show = () => { const c = newest(); if (!c) return; const s = said[key]; c.node.textContent = s && s.until > Date.now() ? s.text : ""; };
+  const later = (ms) => setTimeout(show, ms + 50);
+  show();
   if (said[key] && said[key].until > Date.now()) later(said[key].until - Date.now());
-  const say = (text, ms = 2600) => { said[key] = { text, until: Date.now() + ms }; show(lines[key]); later(ms); };
-  const paint = (fn) => { paints[key].push(fn); fn(!!busy[key]); };
+  const say = (text, ms = 2600) => { said[key] = { text, until: Date.now() + ms }; show(); later(ms); };
+  const paint = (fn) => { mine.paints.push(fn); fn(!!busy[key]); };
+  const all = (on) => { const c = newest(); if (c) for (const f of c.paints) f(on); };
   const run = async (press) => {
     busy[key] = true;
-    for (const f of paints[key]) f(true);
+    all(true);
     say(t("Saving…"), 120000);
     try { return await press(); }
-    finally { busy[key] = false; for (const f of view.barPaints[key]) f(false); }
+    finally { busy[key] = false; all(false); }
   };
   return { node, say, paint, run, busy: () => !!busy[key] };
 }
