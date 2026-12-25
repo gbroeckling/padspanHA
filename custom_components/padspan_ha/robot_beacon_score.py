@@ -231,36 +231,50 @@ def why_not(rec: dict, outings: dict, answers: dict) -> str | None:
 
 # ── What of a clean may be used: THE rule, for every reader of a clean ────────
 # The signal map (signal_evidence: a clean's whole drive, its stands, its dock readings), the calibration points made
-# from cleans (robot_beacon._point_why), the robot room corrections (robot_beacon_tighten.build) and the robot's spots the
-# Cleanup card, the receiver check and the fabric's test read (vacuum_findings.beacon_points) all ask here, so a reader
-# added later gets the rule by asking, not by copying it (the week's review, 2026-12-22: the signal map's whole cleans
-# missed "came off", and the robovac's held-out cells, which the points path had).
+# from cleans (robot_beacon._point_why) and the robot's spots the Cleanup card, the receiver check and the fabric's test
+# read (vacuum_findings.beacon_points) all ask here, so a reader added later gets the rule by asking, not by copying it
+# (the week's review, 2026-12-22: the signal map's whole cleans missed "came off").
+#
+# Held out, one meaning for every model and score: what a score grades is in no model that gave the graded answer, and
+# nothing is kept from a live model to make a score possible (the review of 2026-12-24: a distance round the survey
+# cells took about half the robovac's drive out of the signal map, all of it in a room under 4 m², and still was no
+# unseen test, the map letting evidence 4 m away speak for a spot). The scoreboard grades PadSpan's own answer, recorded
+# poll by poll while the survey pause was read (published): the models live at that moment. So what it needs is that no
+# live model holds the clean being graded while it goes, and each does:
+# - the signal map is never made while a robovac cleans and leaves an open clean out (signal_locator), so a clean is
+#   graded by a map of the cleans before it: a leave-this-clean-out map at no cost, built by the one builder;
+# - the room corrections take only scorable readings, so none of a clean not written yet, are made at a clean's end and
+#   are judged on readings made after each batch (robot_tighten);
+# - the radio model the fabric's test picks is picked by spots each left out of the fit it is scored on (fabric_judge),
+#   never by the readings of a clean not written yet (beacon_points asks refused);
+# - the calibration points from cleans are the one learner that takes a clean's readings while it goes (_save_so_far).
+#   A reading made for the survey, and a still within PROBE_CLEAR_M of a survey cell, never becomes a point (held_out),
+#   so the clean's later pause at that cell is never answered by a point of its own clean there; a pause becomes one
+#   (planned PROBE_CLEAR_M clear of every cell). Nor after the clean: the program's split since it began
+#   (robot_beacon_plan.SURVEY_EVERY_POINTS, one pause in four is the survey's and its readings are never points), which
+#   the owner's "Point wins" (2026-12-22) for small rooms stands on.
+# Survey readings and the drive near them teach the signal map and the corrections as all else of a clean does.
 
 def held_out(rec: dict, survey: list[dict] | None) -> bool:
-    """A reading of the scoreboard's held-out set, which nothing may learn from (the scoreboard grades PadSpan's answer
-    there as unseen): a reading made for the survey (its cell set aside or not), or, but for a pause (planned
-    PROBE_CLEAR_M clear of every survey cell, robot_beacon_plan), one within PROBE_CLEAR_M of a survey cell
-    (near_survey). The points from cleans' own rule since they were first made, now everyone's. survey: the floor's
-    cells as the program uses them (robot_beacon.survey_kept)."""
+    """A reading the calibration points from cleans never take (see the block above: the one learner that learns from a
+    clean while it goes): a reading made for the survey (its cell set aside or not), or, but for a pause (planned
+    PROBE_CLEAR_M clear of every survey cell, robot_beacon_plan), one within PROBE_CLEAR_M of a survey cell. survey:
+    the floor's cells as the program uses them (robot_beacon.survey_kept)."""
+    from .robot_beacon_plan import PROBE_CLEAR_M  # noqa: PLC0415
     if rec.get("stream") == "survey":
         return True
     tr = rec.get("truth") or {}
     x, y = _num(tr.get("x_m")), _num(tr.get("y_m"))
-    return rec.get("kind") != "pause" and x is not None and y is not None and near_survey(x, y, survey)
-
-
-def near_survey(x: float, y: float, survey: list[dict] | None) -> bool:
-    """Within PROBE_CLEAR_M of a survey cell: the cell's own ground, kept clear of every other reading."""
-    from .robot_beacon_plan import PROBE_CLEAR_M  # noqa: PLC0415
-    return any(math.hypot(x - float(c["x_m"]), y - float(c["y_m"])) < PROBE_CLEAR_M for c in survey or ()
-               if _num(c.get("x_m")) is not None and _num(c.get("y_m")) is not None)
+    return rec.get("kind") != "pause" and x is not None and y is not None and any(
+        math.hypot(x - float(c["x_m"]), y - float(c["y_m"])) < PROBE_CLEAR_M for c in survey or ()
+        if _num(c.get("x_m")) is not None and _num(c.get("y_m")) is not None)
 
 
 def refused(rec: dict, outings: dict, answers: dict, survey: list[dict] | None = None) -> tuple[str, ...]:
     """Why this reading of a robovac's clean may not be used as evidence of what is heard where it stood, every reason
     in this order, or () where it may: "tag" (tag_ok: there is evidence its tag was off, or its clean is not written),
-    "survey" (held_out: asked only with the survey, [] for none, as a learner asks; a test or a score asks with None),
-    "frame" (its clean's map check failed: its place may be wrong). The one rule; see the block above."""
+    "survey" (held_out: asked only with the survey, as the calibration points from cleans ask; every other reader asks
+    with None), "frame" (its clean's map check failed: its place may be wrong). The one rule; see the block above."""
     o = (outings or {}).get(rec.get("outing") or "")
     no = []
     if not tag_ok(rec, outings, answers):
@@ -281,12 +295,11 @@ def _span(rec: dict) -> tuple[float, float] | None:
     return (min(a, b) if a is not None else b), b
 
 
-def drive_rule(o: dict | None, records: list[dict], answers: dict,
-               survey: list[dict]) -> Callable[[float, float, float, float], bool] | None:
+def drive_rule(o: dict | None, records: list[dict], answers: dict) -> Callable[[float, float], bool] | None:
     """A clean's drive (robot_signal's file: every moment of it, its stands inside it too) by refused's rule. None where
-    nothing of it may be used (its map check failed, or its clean is not written). Else ok(a, b, x, y): may the stretch
-    from a to b (epoch s), the robot at (x, y) in it, be used. Never where it overlaps a reading of the clean that is
-    refused (the stretch holds what that reading heard), nor within PROBE_CLEAR_M of a survey cell (held_out), and:
+    nothing of it may be used (its map check failed, or its clean is not written). Else ok(a, b): may the stretch from
+    a to b (epoch s) be used. Never where it overlaps a reading of the clean that is refused (the stretch holds what
+    that reading heard), and:
     - a clean that showed its tag come off (or the owner's No): only up to the end of its last reading still believed
       (tag_ok: known taken with the tag on). A tag never climbs back on by itself (vacuum_use.TagWatch.on_until), so the
       drive before that reading had it on too; after it nothing is known, so nothing counts.
@@ -310,7 +323,7 @@ def drive_rule(o: dict | None, records: list[dict], answers: dict,
             on_to = max(on_to, sp[1])
         else:
             tag_out = True
-        if refused(r, outs, answers, survey):
+        if refused(r, outs, answers):
             bad.append(sp)
     upto = on_to if shown else math.inf
     if "on_at" in o:
@@ -319,9 +332,8 @@ def drive_rule(o: dict | None, records: list[dict], answers: dict,
     else:
         since = math.inf if tag_out and not shown else -math.inf
 
-    def ok(a: float, b: float, x: float, y: float) -> bool:
-        return (since <= a and b <= upto and not near_survey(x, y, survey)
-                and not any(a < e and s < b for s, e in bad))
+    def ok(a: float, b: float) -> bool:
+        return since <= a and b <= upto and not any(a < e and s < b for s, e in bad)
     return ok
 
 

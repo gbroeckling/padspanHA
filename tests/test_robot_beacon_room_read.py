@@ -1214,8 +1214,8 @@ async def test_every_reader_of_the_records_takes_a_room_reading_as_it_should(rig
     assert f"beacon:{r['id']}" in {x["id"] for x in spots} and vf.found([], {}, _house(), recs, [], [])["spots"] == len(spots)
     # Read moving: not a stand of the signal map (its clean's file has it as the drive it was), never a room correction.
     plain = {k: v for k, v in r.items() if k != "room_read"}
-    assert SE.from_stands([r], outings, answers, {FLOOR: 0}, set(), {}) == []
-    assert len(SE.from_stands([plain], outings, answers, {FLOOR: 0}, set(), {})) == 1
+    assert SE.from_stands([r], outings, answers, {FLOOR: 0}, set()) == []
+    assert len(SE.from_stands([plain], outings, answers, {FLOOR: 0}, set())) == 1
     assert "still" not in RBT.KINDS
     # The store counts it with the stills; the download has it as written.
     assert rig.store.data["counts"]["stills"] == 1

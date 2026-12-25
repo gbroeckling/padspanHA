@@ -572,16 +572,6 @@ def beacon_for(vs: vi.VacuumStore) -> BeaconEngine:
     return bk
 
 
-def held_out_cells(hass, man: dict) -> dict[str, list]:
-    """The robovac's held-out survey cells by floor, as its program uses them (survey_kept: the house's cells, set aside
-    alike for every robovac of it): what nothing that learns may learn from (robot_beacon_score.held_out), asked by the
-    signal map and the robot room corrections. Every cell where no robovac is loaded to say which are set aside."""
-    from .robot_fleet import loaded  # noqa: PLC0415 — it imports vacuum_import
-    b = next((beacon_for(vs) for vs in loaded(hass)), None)
-    cells = man.get("survey") if isinstance(man.get("survey"), dict) else {}
-    return {str(fl): list(b.survey_kept(cs or [], str(fl)) if b is not None else cs or []) for fl, cs in cells.items()}
-
-
 # ── the engine ────────────────────────────────────────────────────────────────────────────────────────────────
 
 def beacon_cfg(vs: vi.VacuumStore) -> dict:
