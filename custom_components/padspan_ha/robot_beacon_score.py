@@ -16,8 +16,11 @@ only: nothing here, or anywhere in the program, writes calibration.
 - **The raw answer** (`raw_answer`) is a leave-cell-out nearest-neighbour fit
   over the program's own non-survey readings, per receiver, from 5 s. It does
   not depend on PadSpan's smoothing.
-- **The scoreboard** (`scoreboard`, `results`) reads survey cells only, the
-  held-out set nothing ever tunes. A cell's result is its most recent scorable
+- **The scoreboard** (`scoreboard`, `results`) reads survey cells only. Their
+  readings never become calibration points (`held_out`). They do teach the
+  signal map and the room corrections where those are on, from the cleans
+  before: there it grades spots seen before, never the clean being graded
+  (the re-review of 2026-12-25; an unseen-spot test is not built yet). A cell's result is its most recent scorable
   visit. Rates carry Wilson 95 % intervals; error quantiles are linear between
   order statistics; EvAAL adds 15 m for each wrong floor.
 - **Truncation**: every 90 s recording is scored again as if it had lasted
@@ -257,6 +260,8 @@ def why_not(rec: dict, outings: dict, answers: dict) -> str | None:
 #   (robot_beacon_plan.SURVEY_EVERY_POINTS, one pause in four is the survey's and its readings are never points), which
 #   the owner's "Point wins" (2026-12-22) for small rooms stands on.
 # Survey readings and the drive near them teach the signal map and the corrections as all else of a clean does.
+# So with those on, the scoreboard grades spots those models have seen at earlier cleans: honest about the clean
+# graded, not a test of spots never seen (the re-review of 2026-12-25, N4: still open).
 
 def held_out(rec: dict, survey: list[dict] | None) -> bool:
     """A reading the calibration points from cleans never take (see the block above: the one learner that learns from a
