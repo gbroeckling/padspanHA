@@ -424,9 +424,14 @@ def _close_unstarted_tasks():
 @pytest.fixture(autouse=True)
 def _fresh_quiet_error_counts():
     """The quietly handled error counts (quiet_errors.py) live for the whole
-    process: each test starts from none, so no test sees another's."""
+    process: each test starts from none, so no test sees another's. So do the
+    log's warning counts the usage report takes (ws_common._RingLogHandler.counts):
+    a test's report must not carry what earlier tests in the same worker logged."""
     from custom_components.padspan_ha import quiet_errors
+    from custom_components.padspan_ha import ws_common
     quiet_errors.reset()
+    if ws_common._log_handler is not None:
+        ws_common._log_handler.counts = {}
     yield
 
 
