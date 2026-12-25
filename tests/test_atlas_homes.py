@@ -116,6 +116,42 @@ def test_off_draws_every_layout_exactly_as_the_release_did(tmp_path):
         assert now[name] == then[name], f"{name}: the card with the arrangement off differs from the release's"
 
 
+def test_off_changes_no_word_on_a_dutch_or_french_screen():
+    """i18n.js merges the groups a page loads into one catalogue, so a Dutch or French word added for the arrangement
+    is also every other control's that asks for the same English: the ⋯ list's heads, Live Aboard's bar titles, the ⛶
+    labels and the visitors' card read Dutch or French with the arrangement off, where the release showed them in
+    English (those groups are German first). So no Dutch or French word the branch adds is one the release's own panel
+    files already asked for: off, a Dutch or French screen reads as the release's did. Skipped as the dump test is."""
+    base = _git("merge-base", "HEAD", "origin/main")
+    if not base:
+        pytest.skip("no origin/main to compare with")
+    base = base.decode().strip()
+    listing = _git("ls-tree", "-r", "--name-only", base, "custom_components/padspan_ha/www/padspan-ha")
+    if listing is None:
+        pytest.skip("the release's files are not at hand")
+    asked: set[str] = set()
+    lit = re.compile(r"""(?<![\w.$])tn?\(\s*(?:[^,()]+,\s*)?("(?:[^"\\]|\\.)*")""")
+    for path in listing.decode().splitlines():
+        if path.endswith(".js") and "/vendor/" not in path and "/lib/" not in path:
+            src = (_git("show", f"{base}:{path}") or b"").decode("utf-8", "replace")
+            for m in lit.finditer(src):
+                try:
+                    asked.add(json.loads(m.group(1)))
+                except ValueError:
+                    pass
+    assert len(asked) > 2000, len(asked)
+    leaks = []
+    for lang in ("nl", "fr"):
+        for f in sorted((_WWW / "i18n" / lang).glob("*.json")):
+            now = set(json.loads(f.read_text(encoding="utf-8")))
+            then_raw = _git("show", f"{base}:custom_components/padspan_ha/www/padspan-ha/i18n/{lang}/{f.name}")
+            then = set(json.loads(then_raw.decode("utf-8"))) if then_raw else set()
+            then_all = then | {k for g in (_git("show", f"{base}:custom_components/padspan_ha/www/padspan-ha/i18n/{lang}/{x.name}") for x in
+                                            (_WWW / "i18n" / lang).glob("*.json")) if g for k in json.loads(g.decode("utf-8"))}
+            leaks += [f"{lang}/{f.name}: {k}" for k in sorted(now - then) if k in asked and k not in then_all]
+    assert leaks == [], leaks
+
+
 def test_the_switch_is_a_new_house_key_off_for_every_house():
     """atlas_layout_homes is off by default; atlas_layout_v2 is as it was (an older version still finds a layout it
     knows); the command takes the new key alone, as a yes or no."""
