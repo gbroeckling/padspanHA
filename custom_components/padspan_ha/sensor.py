@@ -477,8 +477,9 @@ class PadSpanScannerDistanceSensor(NamedHere, CoordinatorEntity[PresenceCoordina
     _attr_native_unit_of_measurement = "m"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 1
-    # New with every poll: live in the state, kept out of the database.
-    _unrecorded_attributes = frozenset({"rssi", "age_s"})
+    # New with every poll: live in the state, kept out of the database (rssi_age_s: a held reading's age,
+    # only with positioning_held_readings on).
+    _unrecorded_attributes = frozenset({"rssi", "age_s", "rssi_age_s"})
 
     def __init__(self, coordinator: PresenceCoordinator, key: str, source: str, uid_key: str | None = None) -> None:
         super().__init__(coordinator)
