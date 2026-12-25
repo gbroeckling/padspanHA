@@ -465,8 +465,9 @@ const CSS = `
 .la3d .la3d-floor .la3d-fname{display:inline-flex;align-items:center;justify-content:center;gap:5px}
 .la3d .la3d-fn{min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* The narrow bar's floor says its name (2026-12-24: "3 3", its number and its count, said nothing); short of room,
-   the count gives way first. */
-.la3d .la3d-floor .la3d-fname .lv-dot{flex:0 1000 auto;min-width:0;overflow:hidden}
+   a count gives way first. Only the narrow form's: the wide bar's floor is as it always was, and a motion dot with no
+   count (empty) keeps its round 14 px everywhere (re-check B4: shrunk, it was an 8x14 pill). */
+.la3d.la3d-nbar .la3d-floor .la3d-fname .lv-dot:not(:empty){flex:0 1000 auto;min-width:0;overflow:hidden}
 .la3d.la3d-nbar .la3d-floor .la3d-fname .la3d-fb{display:none}
 /* A button's longer words show where the screen is touched (FINGER_RULES), its short ones with a mouse. The roof's
    say how it is set there (the narrow bar's Walls ▾ says it the same way): aria-pressed, as painted. */

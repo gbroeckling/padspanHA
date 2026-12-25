@@ -325,7 +325,7 @@ await tryCase("words: Explode, Roof's state, Full screen and the narrow floor's 
     fullCss: css.includes(".la3d:not(.la3d-fullw) .la3d-fullt{display:none}"),
     // The narrow bar: the badge gives way to the name; the count shrinks first; the old rule that hid the name is gone.
     narrowName: css.includes(".la3d.la3d-nbar .la3d-floor .la3d-fname .la3d-fb{display:none}") && !css.includes(":has(.la3d-fb) .la3d-fn{display:none}")
-      && css.includes(".la3d .la3d-floor .la3d-fname .lv-dot{flex:0 1000 auto;min-width:0;overflow:hidden}"),
+      && css.includes(".la3d.la3d-nbar .la3d-floor .la3d-fname .lv-dot:not(:empty){flex:0 1000 auto;min-width:0;overflow:hidden}"),
     nameText: floorBtns[1] && floorBtns[1].querySelector(".la3d-fn") && floorBtns[1].querySelector(".la3d-fn").textContent,
     solo: solo && [(solo.querySelector(".la3d-solot") || {}).textContent, solo.getAttribute("aria-label")],
     soloKids: solo ? solo.children.length : 0,
@@ -341,6 +341,23 @@ await tryCase("words: Explode, Roof's state, Full screen and the narrow floor's 
   check("words: the full-screen button's words beside its icon, its label always; the narrow floor shows its name; ☰ says Controls",
     res.full && res.full[0] === res.full[1] && res.full[2] === res.full[0] && res.fullCss && res.narrowName && res.nameText === "Main"
     && res.solo && res.solo[0] === "Controls" && res.solo[1] === "Show the controls", res);
+});
+
+// The wide bar's floor button with a mouse is as it always was (re-check B4): in the view's own sheet, every rule that
+// reaches the floor's name, its dot or its badge is either one the bar always had or scoped to the narrow form; and a
+// dot never shrinks unless it holds a count.
+await tryCase("words: with a mouse the wide bar's floor button is as it always was, its motion dot round", async () => {
+  const slot = await newSlot("rd-dot");
+  const base = slot.element.querySelector("style").textContent.split(LA.FINGER_CSS)[0];
+  LA.releaseLiveAboardSlot("rd-dot");
+  const ALWAYS = [".la3d .la3d-floor .la3d-fname{min-width:64px;text-align:center;color:#e2e8f0}",
+    ".la3d .la3d-floor .la3d-fname{display:inline-flex;align-items:center;justify-content:center;gap:5px}",
+    ".la3d .la3d-fn{min-width:0;overflow:hidden;text-overflow:ellipsis}", ".la3d .lv-dot{display:inline-block;flex:none;box-sizing:border-box}"];
+  const rules = base.split("\n").map(l => l.trim()).filter(l => /^[^/*].*\{/.test(l) && /la3d-fname|lv-dot|la3d-fb|la3d-fn\b/.test(l.split("{")[0]) && !/la3d-menu/.test(l.split("{")[0]));
+  const loose = rules.filter(l => !ALWAYS.includes(l) && !/^\.la3d\.la3d-nbar /.test(l) && !/^\.la3d \.la3d-fb,\.la3d-menu \.la3d-fb\{/.test(l));
+  const shrink = rules.filter(l => /lv-dot[^{]*\{[^}]*flex:0 1000/.test(l));
+  check("words: with a mouse the wide bar's floor button is as it always was, its motion dot round",
+    ALWAYS.every(r => base.includes(r)) && !loose.length && shrink.length === 1 && /\.la3d\.la3d-nbar [^{]*\.lv-dot:not\(:empty\)\{/.test(shrink[0]), { loose, shrink });
 });
 
 // ── help ────────────────────────────────────────────────────────────────────
