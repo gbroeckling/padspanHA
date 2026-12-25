@@ -444,7 +444,7 @@ export function mountHomes(card, h0){
     into.appendChild(s);
     return s;
   };
-  /** One line of the per-screen list, drawn as the ⋯ list draws it (live_aboard_show.js showRow, the host's L.row): its
+  /** One line of the per-screen list, drawn as the ⋯ list draws it (its showRow, which the host hands in: L.row): its
    *  tick and words, where it acts when that is not the view showing ("In 3D", "On the flat map"), its link and its
    *  "not set up" note; people and tags off for the house: the tick does what the note's button does. */
   const ROW_CLS = { row: "lv-homes-row", tick: "lv-homes-tick", box: "lv-homes-box2", name: "lv-homes-name", note: "lv-homes-hint",

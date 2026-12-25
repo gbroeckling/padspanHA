@@ -7412,7 +7412,7 @@ export function buildLightsMapCard(hostIn){
       camera: () => { const h = H3(); return h ? { tilted: () => h.angle("iso"), top: () => h.angle("top"), turn: () => h.angle("turn") } : null; },
       layers, scenes, screen, menuRows,
       // The rows laid over the map's foot (a phone in full screen), px: the robovac's and the visitors' cards above them.
-      rows: (b) => { const v = Math.max(0, Math.round(Number(b) || 0)); if ((view.homesRows || 0) === v) return; view.homesRows = v; cornersMount(); },
+      rows: (b) => { const px = Math.max(0, Math.round(Number(b) || 0)); if ((view.homesRows || 0) === px) return; view.homesRows = px; cornersMount(); },
       // What the edge column covers of the stage, measured where it is placed: the flat map fitted again when it changed.
       free: (f) => {
         const next = { r: Math.max(0, Math.round(Number(f && f.r) || 0)), w: Math.round(Number(f && f.w) || 0), h: Math.round(Number(f && f.h) || 0) };

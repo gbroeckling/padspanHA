@@ -105,7 +105,8 @@ def test_the_install_base_names_every_line() -> None:
 
 def test_both_hosts_hand_over_a_way_to_settings_and_mapping_but_not_in_basic() -> None:
     lp = _code(_WWW / "lights_panel.js")
-    assert "goTo: this._basicMode() || kiosk ? null : (t)=>{" in lp and "/padspan-ha?${q.toString()}" in lp
+    # The way there is the page's one (_goPanel), which This screen's Whole-house settings › in the regrouped Atlas takes too.
+    assert "goTo: this._basicMode() || kiosk ? null : (t)=>this._goPanel(t)," in lp and "/padspan-ha?${q.toString()}" in lp
     mp = _code(_VIEWS / "maps.js")
     assert "const la3dGoTo = !FOCUS.expertLinks(ctx.state) ? null : (t) => {" in mp and "goTo: la3dGoTo," in mp
     assert "ctx.state._settingsPart = t.part || null;" in mp

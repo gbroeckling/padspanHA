@@ -93,7 +93,7 @@ def test_the_install_base_names_the_rows_counts() -> None:
 def test_the_sidebar_hands_in_scenes_and_keeps_a_wall_on_its_page() -> None:
     lp = _code(_WWW / "lights_panel.js")
     assert "const kiosk=this._kiosk();" in lp, "a wall (?kiosk=1) or the iPhone app's page: _kiosk"
-    assert "goTo: this._basicMode() || kiosk ? null : (t)=>{" in lp
+    assert "goTo: this._basicMode() || kiosk ? null : (t)=>this._goPanel(t)," in lp
     assert "scenes: {" in lp and "admin: !!this._hass?.user?.is_admin, kiosk," in lp
     assert 'callService: (d, svc, data)=>this._hass.callService(d, svc, data),' in lp and "setMany: (eids, on)=>this._setMany(eids, on)," in lp
     lm = _code(_VIEWS / "lights_map.js")
