@@ -887,6 +887,25 @@ async def test_b5_the_waits_name_the_integration_never_an_entrys_title(monkeypat
         assert got["waiting"] == want and "jordan@example.com" not in json.dumps(got), admin
 
 
+async def test_b5_a_phones_name_from_its_config_entry_goes_to_an_administrator_only(monkeypatch):
+    """The forms show a target by the name Home Assistant shows: a notify entity's friendly name (in the states every
+    user reads) to anyone, a phone's name from its Companion App config entry (which only an administrator sees in
+    Home Assistant) to an administrator only."""
+    h = house(monkeypatch, {"mobile_app_pixel": PHONE}, {"notify.home_alex": ("smtp", ALEX, "Alex's mail")},
+              phones=[("pixel", "Pixel", True)])
+    h.hass.config_entries.async_entries = lambda domain=None: (
+        [NS(domain="mobile_app", data={"webhook_id": "wh_pixel", "device_name": "Pixel 7"})] if domain == "mobile_app" else [])
+    _saved(h, {})
+    phone = AR.target_labels(h.hass).get("notify.mobile_app_pixel")
+    assert phone == "Pixel 7"
+    for admin in (True, False):
+        conn = MagicMock()
+        conn.user = NS(is_admin=admin)
+        await ws_notify.ws_notify_services_list(h.hass, conn, {"id": 1})
+        labels = conn.send_result.call_args.args[1]["labels"]
+        assert labels.get("notify.home_alex") == "Alex's mail" and (labels.get("notify.mobile_app_pixel") == phone) is admin, admin
+
+
 async def test_b4_and_c7_settings_reads_where_alarms_go_with_the_settings_for_an_administrator_only(monkeypatch):
     """settings_get carries the box's view for an administrator (so the box asks nothing when drawn), never for anyone
     else; the owner's own case: a phone with an address beside it is shown as the phone alone (the phone ignores it)."""
@@ -1430,3 +1449,9 @@ def test_settings_shows_where_alarms_go_and_that_they_follow_the_follow_alerts(r
             "Follow alerts their places changes where alarms go at once."
             in got["waiting"]["lines"])
     assert got["member"]["lines"] == ["Where alarms go", "An administrator chooses where alarms go."], "B-4: only what is true"
+
+
+def test_b4_a_house_that_waits_is_said_without_names_to_anyone_but_an_administrator(run):
+    member, admin = run["waitWords"]["member"], run["waitWords"]["admin"]
+    assert member.startswith("It waits for something in Home Assistant an administrator can fix; Settings names it for them.")
+    assert "{names}" not in member and "for  " not in member and "Google Mail" in admin and "administrator" not in admin

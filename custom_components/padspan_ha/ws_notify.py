@@ -134,7 +134,7 @@ async def ws_notify_services_list(hass: HomeAssistant, connection, msg) -> None:
         _quiet_error("ws_notify:waiting_for")
     # The names Home Assistant shows for the targets (an entity's friendly name, a phone's), and which mail an address.
     from .alert_recipients import mail_targets, target_labels  # noqa: PLC0415
-    out["labels"] = target_labels(hass)
+    out["labels"] = target_labels(hass, admin)
     out["mail_targets"] = mail_targets(hass)
     if admin:
         try:

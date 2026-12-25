@@ -125,4 +125,7 @@ out.settings = {
   waiting: await settings({ follow: [], fallback: null, added: [], waiting: [["integration", "Google Mail"], ["mailbox", "notify.home_jordan"]] }),
   member: await settings({ follow: [["notify.mobile_app_pixel", ""]], fallback: [], added: [] }, { admin: false }),
 };
+// What a house waits for, as anyone but an administrator gets it (ws_notify: the word, never the name).
+out.waitWords = { member: REC.waitWords([["integration", ""], ["mailbox", ""]], "alert"),
+                  admin: REC.waitWords([["integration", "Google Mail"]], "alert") };
 process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));

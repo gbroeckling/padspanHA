@@ -881,15 +881,18 @@ def notices_view(hass: Any) -> dict[str, Any]:
             "waiting": [list(w) for w in waiting_for(hass)]}
 
 
-def target_labels(hass: Any) -> dict[str, str]:
-    """{notify target: the name Home Assistant shows for it}: a notify entity's friendly name, a phone's name in the
-    Companion App. For the forms, beside the target's id; never decides anything."""
+def target_labels(hass: Any, admin: bool = True) -> dict[str, str]:
+    """{notify target: the name Home Assistant shows for it}: a notify entity's friendly name (in the states every user
+    reads), and, for an administrator, a phone's name in the Companion App (from its config entry, which only an
+    administrator sees in Home Assistant). For the forms, beside the target's id; never decides anything."""
     out: dict[str, str] = {}
     try:
         for st in hass.states.async_all("notify"):
             name = (getattr(st, "attributes", None) or {}).get("friendly_name")
             if isinstance(name, str) and name:
                 out[st.entity_id] = name
+        if not admin:
+            return out
         from .alert_link import phone_services  # noqa: PLC0415
         hooks = {e.data.get("webhook_id"): e for e in hass.config_entries.async_entries("mobile_app")}
         for svc, hook in phone_services(hass).items():

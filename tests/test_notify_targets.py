@@ -235,6 +235,34 @@ async def test_a_phone_with_an_apostrophe_is_listed_once(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_discover_with_no_phone_names_config_entries_by_title_to_an_administrator_only(monkeypatch):
+    """With no phone found, discover lists every config entry for the panel's debug. A Google Mail entry is titled with
+    its account's address, and Home Assistant shows config entries to administrators only: anyone else gets the
+    integration, never the title."""
+    from homeassistant.helpers import device_registry as dr_mod, entity_registry as er_mod
+    from custom_components.padspan_ha import ws_companion as WC
+    er = SimpleNamespace(entities={}, async_get=lambda e: None)
+    drg = SimpleNamespace(devices={}, async_get=lambda i: None)
+    monkeypatch.setattr(er_mod, "async_get", lambda h: er, raising=False)
+    monkeypatch.setattr(dr_mod, "async_get", lambda h: drg, raising=False)
+    entry = SimpleNamespace(domain="google_mail", title="jordan@example.com", entry_id="01ENTRYAAAA", state=None, data={})
+    seen = {}
+    for admin in (True, False):
+        hass = MagicMock()
+        hass.data = {}
+        hass.states.get = lambda e: None
+        hass.states.async_all = lambda *a: []
+        hass.services.async_services.return_value = {"notify": {}}
+        hass.config_entries.async_entries = lambda domain=None: [] if domain else [entry]
+        conn = MagicMock()
+        conn.user = SimpleNamespace(is_admin=admin)
+        await WC.ws_companion_discover(hass, conn, {"id": 1})
+        seen[admin] = conn.send_result.call_args.args[1]["debug"]["all_config_entries"]
+    assert seen[True] == [{"domain": "google_mail", "title": "jordan@example.com", "entry_id": "01ENTRYA"}]
+    assert seen[False] == [{"domain": "google_mail", "entry_id": "01ENTRYA"}]
+
+
+@pytest.mark.asyncio
 async def test_a_phone_only_room_change_alert_is_sent():
     """Follow saves without an email when a phone is picked, and arrive/depart
     never needed one — but room-change alerts skipped any config without an
