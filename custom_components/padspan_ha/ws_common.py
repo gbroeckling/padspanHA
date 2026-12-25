@@ -452,6 +452,8 @@ _TRIM_MAC_TAIL_RE = re.compile(r"(?<=\()[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}\1[0-9
 # With a letter a-f among them: twelve digits alone in text are more often a phone or order number than an address
 # (a digits-only address is still hidden as a whole value or after a colon, _TRIM_MAC_BARE_RE).
 _TRIM_MAC_WORD_RE = re.compile(r"(?<![0-9A-Za-z_.-])(?=[0-9]{0,11}[A-Fa-f])[0-9A-Fa-f]{12}(?![0-9A-Za-z_-])")
+# A run a phone's key could be (32 hex digits, 22 base64 characters): the quick look (_plain) leaves it to the key rule.
+_KEY_RUN_RE = re.compile(r"[A-Za-z0-9+/]{22}")
 _HIDDEN_MAX = 50000          # stand-ins kept for the way back and memoised; the least used go first
 _DATA_HIDDEN = "_enhanced_security_hidden"
 _DATA_HIDDEN_LOCK = "_enhanced_security_hidden_lock"
@@ -538,7 +540,7 @@ def _plain(s: str, ctx: str | None) -> bool:
         return True
     if ":" in s or "_" in s or "-" in s or "ibeacon " in s.lower():
         return False
-    return not (_TRIM_MAC_WORD_RE.search(s) or _TRIM_MAC_BARE_RE.search(s) or (len(s) >= _KEY_MIN and _KEY_RE.search(s)))
+    return not (_TRIM_MAC_WORD_RE.search(s) or _TRIM_MAC_BARE_RE.search(s) or (len(s) >= _KEY_MIN and _KEY_RUN_RE.search(s)))
 
 
 def _would_hide(h: dict, s: str, ctx: str | None = None) -> bool:
@@ -962,31 +964,38 @@ def trim_if_enhanced_security(func):
 # a refusal, an exception's words or a pushed update of any padspan_ha/* command, nor in an entity's attributes
 # (entity_attributes.py) or a service's answer (keys_hidden_for_call), whatever Enhanced security says. Enhanced
 # security hides more on top of it; an administrator's answers are exactly what they were. This is the one place that
-# says what a key looks like (_KEY_RE, _key_norm):
+# says what a key looks like (_key_spans, _key_norm):
 #   (a) a key this house holds (its own saved ones, the resolver's from Home Assistant, the key reader's offers, and
-#       every key its stores write as one: _refresh_keys), in any spelling the code uses: hex in either case, plain
+#       every key its settings write as one: _refresh_keys), in any spelling the code uses: hex in either case, plain
 #       or with ":", "-" or " " between its bytes, in either byte order or with its halves swapped, or base64
 #       (standard or URL-safe, padded or not); anywhere in a string or a dict's key;
-#   (b) anything written as a key: 32 hex digits or the base64 of 16 bytes right after "irk:", "irk_" or "irk=" (an
-#       object key, ESPresense's ble:irk:, a tag id's padspan_irk_), held here or not.
+#   (b) anything written as a key: 32 hex digits (plain or with separators) or the base64 of 16 bytes right after
+#       "irk:", "irk_" or "irk=" in any case (an object key, ESPresense's ble:IRK:, a tag id's padspan_irk_), held
+#       here or not.
 # A bare 32-hex string that is not one of this house's keys stays as it is: Home Assistant's device and entity ids
 # look the same. Each key becomes the stand-in Enhanced security gives it (_hide, with this install's own secret):
 # the same in every answer and after a restart, so a screen's lists still match up (the panel compares keys without
 # case, and a key's stand-in is the same in either case), and one sent back is turned into the key again
 # (keys_guarded), so a page that saves what it was given never loses a key.
-_KEY_RE_SRC = (
-    r"(?P<hex>(?<![0-9A-Fa-f])[0-9A-Fa-f]{32}(?![0-9A-Fa-f]))"
-    r"|(?P<sep>(?<![0-9A-Fa-f])(?<![0-9A-Fa-f][:\- ])[0-9A-Fa-f]{2}(?P<s>[:\- ])(?:[0-9A-Fa-f]{2}(?P=s)){14}"
-    r"[0-9A-Fa-f]{2}(?![0-9A-Fa-f])(?![:\- ][0-9A-Fa-f]))"
-    # 16 bytes in base64: 21 characters and one that holds the last two bits (A, Q, g or w), then the padding or not.
-    r"|(?P<b64>(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{21}[AQgw](?:==)?(?![A-Za-z0-9+/=]))"
-    r"|(?P<url>(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{21}[AQgw](?:==)?(?![A-Za-z0-9_=-]))"
-)
-_KEY_RE = re.compile(_KEY_RE_SRC)
-_KEY_RE_BYTES = re.compile(_KEY_RE_SRC.encode())     # in an answer Home Assistant has already made JSON
-_KEY_PREFIX_RE = re.compile(r"(?i)irk[:_=]\Z")
-_KEY_PREFIX_RE_BYTES = re.compile(rb"(?i)irk[:_=]\Z")
+# The search runs over the answer as Home Assistant has already made it JSON, at C speed: each byte read as its kind
+# (bytes.translate), whole runs of hex digits or base64 characters found with bytes.find; only a run of a key's
+# length is looked at more closely. (A regular expression over a big snapshot took about 15 times its JSON making.)
 _KEY_MIN = 22                       # the shortest spelling of a key: base64 without its padding
+_KEY_WRITTEN_AS = (b"irk:", b"irk_", b"irk=")
+
+
+def _byte_kinds(groups: dict[bytes, bytes]) -> bytes:
+    table = bytearray(b"." * 256)
+    for chars, kind in groups.items():
+        for c in chars:
+            table[c] = kind[0]
+    return bytes(table)
+
+
+_HEX_KINDS = _byte_kinds({b"0123456789abcdefABCDEF": b"h", b":- ": b"s"})
+_B64_KINDS = _byte_kinds({b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_": b"b", b"=": b"="})
+_HEX_RUN, _HEX_SEPARATED, _B64_RUN = b"h" * 32, b"hhs" * 15 + b"hh", b"b" * 22
+_NOT_HEX, _NOT_B64 = re.compile(rb"[^h]"), re.compile(rb"[^b]")
 # A key written as one in a store (b): what _refresh_keys learns from them.
 _KEY_WRITTEN_RE = re.compile(r"(?i)irk[:_=]([0-9a-f]{32})(?![0-9a-f])")
 # A key's stand-in sent back where a key goes: refused when this house cannot turn it back (keys_guarded).
@@ -994,67 +1003,109 @@ _KEY_STAND_IN_RE = re.compile(r"(?i)irk[:_]hidden-[0-9a-f]{12}(?![0-9a-f])")
 _KEYS_GUARD_TASK = "padspan_ha keys guard"
 
 
-def _key_raw(kind: str, text: str) -> bytes | None:
-    try:
-        if kind == "hex":
-            return bytes.fromhex(text)
-        if kind == "sep":
-            return bytes.fromhex(text.replace(text[2], ""))
-        return base64.b64decode(text + "=" * (-len(text) % 4), altchars=b"-_" if kind == "url" else None,
-                                validate=True)
-    except ValueError:
-        return None
-
-
-def _key_norm(h: dict, text: str, kind: str, written_as_key: bool) -> tuple[str, str] | None:
-    """(what the stand-in is made from, its kind) when this match of _KEY_RE is a phone's key, else None: one of this
-    house's keys in any byte order (h["keys"]), or one written as a key. A key written as one: its hex as written in
-    lower case, as Enhanced security always made an IRK's (the same stand-in in either case). Bare hex has stand-ins
-    of its own, so one taken from "irk:" and sent back alone is never read as a key (_unhide's strict test); base64
-    is kept as written."""
-    raw = _key_raw(kind, text)
+def _key_norm(h: dict, raw: bytes | None, text: str, kind: str, written_as_key: bool) -> tuple[str, str] | None:
+    """(what the stand-in is made from, its kind) when a spelling of 16 bytes (`raw`, as `text` writes them) is a
+    phone's key, else None: one of this house's keys in any byte order (h["keys"]), or one written as a key. A key
+    written as one: its hex as written in lower case, as Enhanced security always made an IRK's (the same stand-in
+    in either case). Bare hex has stand-ins of its own, so one taken from "irk:" and sent back alone is never read as
+    a key (_unhide's strict test); base64 is kept as written."""
     if raw is None or len(raw) != 16 or (raw not in (h.get("keys") or ()) and not written_as_key):
         return None
-    if kind in ("hex", "sep"):
+    if kind == "hex":
         return text.lower(), "hex" if written_as_key else "bare"
     return text, "b64"
 
 
-def _hide_keys(h: dict, s: str, mint: bool = True, used: list | None = None) -> str:
-    """`s` with every phone key in it as its stand-in; `s` itself when it holds none. `used` collects what each
+def _key_spans(h: dict, b: bytes) -> list[tuple[int, int, str, str]]:
+    """Where in `b` a phone's key is: [(start, end, what its stand-in is made from, its kind)], in order."""
+    n = len(b)
+    if n < _KEY_MIN:
+        return []
+    out: list[tuple[int, int, str, str]] = []
+
+    def take(i: int, j: int, raw: bytes | None, kind: str) -> None:
+        found = _key_norm(h, raw, b[i:j].decode("ascii"), kind, b[max(0, i - 4):i].lower() in _KEY_WRITTEN_AS)
+        if found is not None:
+            out.append((i, j, *found))
+
+    t = b.translate(_HEX_KINDS)
+    at = 0
+    while (i := t.find(_HEX_RUN, at)) >= 0:              # 32 hex digits and no more on either side
+        m = _NOT_HEX.search(t, i + 32)
+        j = m.start() if m else n
+        if j == i + 32:
+            take(i, j, bytes.fromhex(b[i:j].decode("ascii")), "hex")
+        at = j
+    at = 0
+    while (i := t.find(_HEX_SEPARATED, at)) >= 0:        # bytes of hex with one separator between each
+        # The whole row of two-digit groups in that spelling, then each 16 bytes of it: a key may follow a word
+        # ending in two hex letters ("Saved aa bb ..."), or be part of a longer row.
+        sep, start, end = b[i + 2:i + 3], i, i + 47
+        if b[i + 2:end:3] != sep * 15:                     # separators of two kinds: look again from the next group
+            at = i + 3
+            continue
+        while start >= 3 and b[start - 1:start] == sep and t[start - 3:start - 1] == b"hh" and (start == 3 or t[start - 4] != 0x68):
+            start -= 3
+        while b[end:end + 1] == sep and t[end + 1:end + 3] == b"hh" and (end + 3 >= n or t[end + 3] != 0x68):
+            end += 3
+        if (start == 0 or t[start - 1] != 0x68) and (end == n or t[end] != 0x68) and b[start + 2:end:3] == sep * ((end - start - 2) // 3):
+            text = sep.decode("ascii")
+            for w in range(start, end - 46, 3):
+                take(w, w + 47, bytes.fromhex(b[w:w + 47].decode("ascii").replace(text, "")), "hex")
+        at = end
+    if h.get("keys") or (lambda low: any(w in low for w in _KEY_WRITTEN_AS))(b.lower()):
+        k = b.translate(_B64_KINDS)
+        at = 0
+        while (i := k.find(_B64_RUN, at)) >= 0:            # 22 base64 characters, then its padding or nothing
+            m = _NOT_B64.search(k, i + 22)
+            j = m.start() if m else n
+            at = j
+            if j != i + 22 or b[j - 1:j] not in (b"A", b"Q", b"g", b"w"):
+                continue
+            pad = 2 if k[j:j + 2] == b"==" else 0
+            if k[j + pad:j + pad + 1] in (b"=", b"b") or (b"+" in b[i:j] or b"/" in b[i:j]) and (b"-" in b[i:j] or b"_" in b[i:j]):
+                continue
+            try:
+                raw = base64.b64decode(b[i:j] + b"==", altchars=b"-_" if b"-" in b[i:j] or b"_" in b[i:j] else None,
+                                       validate=True)
+            except ValueError:
+                raw = None
+            take(i, j + pad, raw, "b64")
+    out.sort()
+    return out
+
+
+def _hide_keys_bytes(h: dict, b: bytes, mint: bool = True, used: list | None = None) -> bytes:
+    """`b` with every phone key in it as its stand-in (a key is ASCII, and so is its stand-in); `b` itself when it
+    holds none. A message Home Assistant has already made JSON goes through here as it is. `used` collects what each
     stand-in was made from (_hide_text's memory)."""
-    if len(s) < _KEY_MIN or not _KEY_RE.search(s):
-        return s
-
-    def one(m: re.Match) -> str:
-        at = m.start()
-        found = _key_norm(h, m.group(0), m.lastgroup, bool(_KEY_PREFIX_RE.search(s, max(0, at - 4), at)))
-        if found is None:
-            return m.group(0)
-        if used is not None:
-            used.append(found)
-        return _hide(h, found[0], found[1], mint)
-    return _KEY_RE.sub(one, s)
-
-
-def _hide_keys_bytes(h: dict, b: bytes) -> bytes:
-    """_hide_keys for a message Home Assistant has already made JSON (a key is ASCII, and so is its stand-in)."""
-    if len(b) < _KEY_MIN or not _KEY_RE_BYTES.search(b):
+    spans = _key_spans(h, b)
+    if not spans:
         return b
+    parts, at = [], 0
+    for i, j, norm, kind in spans:
+        if i < at:
+            continue
+        if used is not None:
+            used.append((norm, kind))
+        parts += (b[at:i], _hide(h, norm, kind, mint).encode("ascii"))
+        at = j
+    parts.append(b[at:])
+    return b"".join(parts)
 
-    def one(m: re.Match) -> bytes:
-        at = m.start()
-        found = _key_norm(h, m.group(0).decode("ascii"), m.lastgroup,
-                          bool(_KEY_PREFIX_RE_BYTES.search(b, max(0, at - 4), at)))
-        return m.group(0) if found is None else _hide(h, found[0], found[1]).encode("ascii")
-    return _KEY_RE_BYTES.sub(one, b)
+
+def _hide_keys(h: dict, s: str, mint: bool = True, used: list | None = None) -> str:
+    """_hide_keys_bytes for a string."""
+    if len(s) < _KEY_MIN:
+        return s
+    b = s.encode("utf-8", "surrogatepass")
+    out = _hide_keys_bytes(h, b, mint, used)
+    return s if out is b else out.decode("utf-8", "surrogatepass")
 
 
 def _keys_in(h: dict, s: str) -> bool:
     """Whether _hide_keys would change `s` (worked out without making or remembering a stand-in)."""
-    return len(s) >= _KEY_MIN and any(
-        _key_norm(h, m.group(0), m.lastgroup, bool(_KEY_PREFIX_RE.search(s, max(0, m.start() - 4), m.start())))
-        for m in _KEY_RE.finditer(s))
+    return len(s) >= _KEY_MIN and bool(_key_spans(h, s.encode("utf-8", "surrogatepass")))
 
 
 def _keys_hidden(h: dict, value: Any) -> Any:

@@ -726,3 +726,54 @@ def test_a_plain_32_hex_id_that_is_no_key_stays():
     assert C._hide_keys(h, f"config/devices/device/{device_id}") == f"config/devices/device/{device_id}"
     assert "hidden-" in C._hide_keys(h, f"irk:{device_id}")          # written as a key: hidden though unknown
     assert "hidden-" in C._hide_keys(h, KEYS[0][::-1].hex().upper())  # one of the house's, reversed, in capitals
+
+
+def _fresh(*known: bytes) -> dict:
+    return {"salt": os.urandom(32), "fwd": C.OrderedDict(), "back": C.OrderedDict(), "text": C.OrderedDict(),
+            "keys": frozenset(o for k in known for o in C._key_orders(k))}
+
+
+def test_every_spelling_of_a_house_key_is_hidden_wherever_it_stands():
+    h = _fresh(KEYS[0])
+    for name, (sp, nocase) in _spellings(KEYS[0]).items():
+        if "base32" in name:                       # no spelling the code uses: the walker's tripwire only
+            continue
+        for written in {sp, sp.upper() if nocase else sp, sp + "==" if "base64" in name and len(sp) == 22 else sp}:
+            for text in (written, f'{{"k": "{written}"}}', f"Saved {written}.", f"[{written}]"):
+                out = C._hide_keys(h, text)
+                assert "hidden-" in out and not leaks([out.encode()]), name
+                assert C._hide_keys_bytes(h, text.encode()) == out.encode(), name
+
+
+def test_a_key_written_as_one_is_hidden_though_the_house_never_held_it():
+    h = _fresh()
+    raw = os.urandom(16)
+    for spelt in (raw.hex(), raw.hex().upper(), ":".join(raw.hex()[i:i + 2] for i in range(0, 32, 2)),
+                  base64.b64encode(raw).decode(), base64.b64encode(raw).decode().rstrip("=")):
+        # (A tag id is a key made lower case with "_" for ":": hex only. Base64 after "_" is no spelling the code makes.)
+        for prefix in ("irk:", "IRK:", "ble:IRK:", "irk=", *(("padspan_irk_",) if len(spelt) == 32 else ())):
+            out = C._hide_keys(h, f"{prefix}{spelt}")
+            assert out.startswith(prefix) and "hidden-" in out and spelt not in out, prefix
+        assert C._hide_keys(h, f"seen {spelt} here") == f"seen {spelt} here"     # bare and unknown: an id, not a key
+
+
+def test_the_search_costs_about_what_making_the_json_costs():
+    """Every answer to a member goes through it (a big house's snapshot every few seconds): at C speed, not a
+    regular expression's (which took about 15 times the JSON making)."""
+    import random
+    h = _fresh(*KEYS)
+    objs = [{"key": f"ble:{':'.join(f'{random.randrange(256):02X}' for _ in range(6))}", "name": f"Device {i}",
+             "device": {"device_id": os.urandom(16).hex()}, "padspan_id": "ps_" + os.urandom(6).hex(),
+             "sources": [{"source": "AA:BB:CC:DD:EE:FF", "rssi": -70}] * 4} for i in range(4000)]
+    objs[:3] = [{"key": f"irk:{K[0]}"}, {"canonical_id": f"IRK:{K[1].upper()}"}, {"b": base64.b64encode(KEYS[2]).decode()}]
+    payload = {"snapshot": {"objects": {"list": objs}}}
+    best_json = best_hide = 1e9
+    for _ in range(3):
+        t = time.perf_counter()
+        data = json.dumps(payload).encode()
+        best_json = min(best_json, time.perf_counter() - t)
+        t = time.perf_counter()
+        out = C._hide_keys_bytes(h, data)
+        best_hide = min(best_hide, time.perf_counter() - t)
+    assert not leaks([out]) and out.count(b"hidden-") == 3
+    assert best_hide < 3 * best_json + 0.02, (round(best_hide * 1000), round(best_json * 1000))
