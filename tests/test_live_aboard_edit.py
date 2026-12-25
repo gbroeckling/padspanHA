@@ -48,7 +48,7 @@ def editor() -> dict:
 
 
 @pytest.mark.parametrize("prefix,least", [
-    ("pick:", 4), ("save:", 5), ("leave:", 2), ("widths:", 1), ("limits:", 3), ("pointer:", 6), ("drag:", 2), ("errors:", 4),
+    ("pick:", 4), ("save:", 5), ("leave:", 3), ("widths:", 1), ("limits:", 3), ("pointer:", 6), ("drag:", 2), ("errors:", 4),
     # A Save refused as a newer PadSpan's file is the view's file error: the
     # next good read brings Edit and Save back; while Edit is open the hint
     # says whether Save can go ahead.
@@ -146,7 +146,12 @@ def test_leaving_with_unsaved_changes_asks_in_the_page() -> None:
     ed = _code(_VIEWS / "live_aboard_edit.js")
     for bad in ("confirm(", "alert(", "prompt(", "beforeunload"):
         assert bad not in ed, bad
-    assert "function holdLeave(go)" in ed and '"Keep editing"' in ed and "la3d-ask" in ed
+    # The three answers are the one helper's, the figure card's too (unsaved_work.js); the page's own warning while the
+    # draft holds changes is that helper's too (holdPage), never a listener of the editor's own.
+    assert "function holdLeave(go)" in ed and "unsavedChoices({" in ed and "holdUnsaved(" in ed and "la3d-ask" in ed
+    assert "holdPage(pageHold, !!(draft && draft.dirty));" in ed and "holdPage(pageHold, false);" in ed
+    us = _code(_VIEWS / "unsaved_work.js")
+    assert '"Keep editing"' in us and us.count('addEventListener("beforeunload"') == 1
     lm = _js(_VIEWS / "lights_map.js")
     pick = lm[lm.index("const pick3d = (on) => {"):]
     pick = pick[:pick.index("mount3d();")]

@@ -126,9 +126,9 @@ def test_any_failure_shows_the_flat_atlas_and_is_counted(card) -> None:
 
 def test_a_greyed_3d_button_tries_once_more(card) -> None:
     """A tap on the greyed 3D button, or on the reason beside it (on the
-    edge-to-edge layout, the rail button once its drawer shows why), forgets
-    no WebGL or too slow and tries once more: failing again, the reason is
-    back and nothing is counted twice; able now, the 3D view shows."""
+    edge-to-edge layout, the rail button once its drawer shows why), tries
+    once more whatever stopped it (an error too): failing again, the reason
+    is back and nothing is counted twice; able now, the 3D view shows."""
     _case(card, "retry:")
 
 
@@ -137,8 +137,10 @@ def test_3d_heals_itself_on_a_later_poll(card) -> None:
     longer each time, so a wall nobody taps or reloads gets its 3D back. A code download that failed is asked for again
     under &retry=n (only the 3D view's own files: one copy of the panel's, its words included); a lost context is waited for (the view keeps its slot and
     draws nothing), and if the browser never gives it back the flat Atlas shows at the first poll 15 s on and the view is made afresh on
-    a later poll; a loss in the first 20 s means Auto starts on Low next time, a later one never counts; on a wall, a
-    screen kept too slow is timed again after some minutes, elsewhere it still waits for a tap. The restore itself, in
+    a later poll; a loss in the first 20 s means Auto starts on Low next time, a later one never counts; an error is
+    tried again after a minute on every screen (2026-12-24: an error kept a kiosk wall flat until its browser was
+    restarted); on a wall, a screen kept too slow (or with no WebGL) is timed again after some minutes, elsewhere it
+    still waits for a tap, and the words say which. The restore itself, in
     a real browser with the whole scene back, is tests/test_gfx_context_loss.py."""
     _case(card, "heal:")
 

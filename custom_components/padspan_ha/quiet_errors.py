@@ -585,6 +585,9 @@ scan_lofts:report
 sensor:ha_version
 sensor:room_reason
 sensor:room_reason_hold
+sensor_reports:reading
+sensor_reports:registry
+sensor_reports:stop
 settings_store:calibration_set_aside
 settings_store:first_run
 settings_store:load

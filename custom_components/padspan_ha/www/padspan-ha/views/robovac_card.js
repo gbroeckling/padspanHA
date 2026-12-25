@@ -151,6 +151,7 @@ const REFUSED = {
   robot_error: () => t("The robovac reported an error."),
   not_found: () => t("That run is no longer in the list."),
   undone: () => t("That run was undone already."),
+  undo_no_backup: () => t("The safety backup couldn't be made, so no calibration point was removed."),
   nothing_held: () => t("Nothing from that run waits to be added."),
   no_backup: () => t("Calibration could not be backed up, so nothing was added."),
   low_battery: () => t("The robovac's battery is low: let it charge first."),

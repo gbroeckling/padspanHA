@@ -344,5 +344,6 @@
 "LiDAR walks": "LiDAR-Rundgänge",
 "Points from the PadSpan app's walks, each where the phone was. Remove a walk if it went wrong.": "Punkte aus den Rundgängen mit der PadSpan-App, jeder dort, wo das Handy war. Entferne einen Rundgang, wenn er schiefgegangen ist.",
 "LiDAR walk: {rooms}": "LiDAR-Rundgang: {rooms}",
-"LiDAR walk": "LiDAR-Rundgang"
+"LiDAR walk": "LiDAR-Rundgang",
+"The safety backup couldn't be made, so no calibration point was removed.": "Die Sicherheitskopie ließ sich nicht anlegen, daher wurde kein Kalibrierpunkt entfernt."
 }

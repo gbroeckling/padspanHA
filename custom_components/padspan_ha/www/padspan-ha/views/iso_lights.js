@@ -20,7 +20,7 @@
 
 const { WLED_BORDER, PARTITION_BORDER, MOTION_PULSE, DOOR_BORDER,
         HUMIDITY_BORDER, FLOOD_BORDER, airQualityBadness, castsLight, classBorder, deviceClassOf, openingOpen, coverPercent,
-        floodLatchActive, floodAlarming, leakNotCounted } =
+        floodLatchActive, floodAlarming, leakNotCounted, readingFresh } =
   await import(`./light_codes.js${new URL(import.meta.url).search}`);
 // The latch rule lives in light_codes.js (issue #112: the banner reads it too); here for this file's importers.
 export { floodLatchActive, floodAlarming, leakNotCounted };
@@ -3251,8 +3251,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     const t=l.last_changed ? Date.parse(l.last_changed) : NaN;
     return t<=STARTED_MS+BOOT_GRACE_MS;
   };
-  // "if they gave the temperature in the last hour" — the owner.
-  const TEMP_FRESH_MS=60*60*1000;
+  // "if they gave the temperature in the last hour" — the owner: light_codes.js readingFresh.
   // "Temp should have a slight red tinge if over or at 20 deg, blue if under
   // 20" — 2026-09-14. Degrees as the sensor reports them (°C here).
   // The tint rides ONLY a live readout — the same placed+fresh gate that
@@ -4475,16 +4474,12 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
       // hour). Computed once, up here, because BOTH the body wash below and
       // the digits further down key off it; two copies of the rule could
       // tint a marker whose number is not showing, or vice versa.
-      const tempFreshMs=l.isTemp && l.last_changed ? NOW_MS-Date.parse(l.last_changed) : NaN;
-      const tempLive=!!(l.isTemp && entry && Number.isFinite(l.temperature)
-                        && tempFreshMs>=0 && tempFreshMs<TEMP_FRESH_MS);
+      const tempLive=!!(l.isTemp && entry && Number.isFinite(l.temperature) && readingFresh(l, NOW_MS));
       const tempTint=tempLive ? TEMP_TINT[tempBandOf(Number(l.temperature))] : null;
       // Live humidity readout — same placed+fresh gate as temperature
       // (2026-09-15: "set it up like temperature"), no tint bands:
       // that was a temperature-specific request, not part of this one.
-      const humidityFreshMs=l.isHumidity && l.last_changed ? NOW_MS-Date.parse(l.last_changed) : NaN;
-      const humidityLive=!!(l.isHumidity && entry && Number.isFinite(l.humidity)
-                        && humidityFreshMs>=0 && humidityFreshMs<TEMP_FRESH_MS);
+      const humidityLive=!!(l.isHumidity && entry && Number.isFinite(l.humidity) && readingFresh(l, NOW_MS));
       // A perimeter light's body IS its trace ("should be just the custom
       // shape formed to the room" — the owner, then: "Keep the glow, and the
       // click space of the square, but hide the square"). So: the Showcase
@@ -6229,8 +6224,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
         }
         // A live reading (markerSvg's tempLive/humidityLive) is digits on the marker, codes or not.
         const v=l.isTemp ? l.temperature : l.isHumidity ? l.humidity : NaN;
-        const age=(l.isTemp||l.isHumidity) && l.last_changed ? NOW_MS-Date.parse(l.last_changed) : NaN;
-        if(entry && Number.isFinite(v) && age>=0 && age<TEMP_FRESH_MS){
+        if(entry && Number.isFinite(v) && (l.isTemp||l.isHumidity) && readingFresh(l, NOW_MS)){
           box(hx, hy, String(l.isTemp ? v : `${v}%`).length*TEMP_DIGIT_PX*0.32+1, TEMP_DIGIT_PX*0.45);
           return;
         }
@@ -6392,8 +6386,7 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
           const lb=lightsByEid[l.eid];
           // Same footprint problem, one class down: a live humidity readout
           // is digits too, not a dot.
-          const fresh=(lb&&(lb.isTemp||lb.isHumidity)&&lb.last_changed) ? NOW_MS-Date.parse(lb.last_changed) : NaN;
-          const readout=!!(lb&&(lb.isTemp||lb.isHumidity)&&Number.isFinite(lb.isTemp?lb.temperature:lb.humidity)&&fresh>=0&&fresh<TEMP_FRESH_MS);
+          const readout=!!(lb&&(lb.isTemp||lb.isHumidity)&&Number.isFinite(lb.isTemp?lb.temperature:lb.humidity)&&readingFresh(lb, NOW_MS));
           const digits=lb&&lb.isTemp?lb.temperature:lb&&lb.humidity!=null?`${lb.humidity}%`:"";
           const halfW=readout ? String(digits).length*TEMP_DIGIT_PX*0.3 : 0;
           const halfH=readout ? TEMP_DIGIT_PX/2 : 0;

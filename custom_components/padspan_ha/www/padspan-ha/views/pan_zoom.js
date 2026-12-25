@@ -27,9 +27,20 @@
 // iso_motion.js's mergeObjectLayer and traceback.js's frame renderer.
 // The event paths (touch, pinch, mouse, wheel, keys) are driven through a
 // small event-path DOM in tests/js/pan_zoom_touch.mjs (#90).
+//
+// The Overview's Flat map (plan_viewer.js) uses it too, with what a map in a
+// page that scrolls needs (opts below): its zoom kept from one drawing to the
+// next (initial, onChange), how each zoom came (onZoom: wheel, pinch, keys,
+// button), zoom buttons (zoomBy), its own range (minScale, maxScale), a press
+// that moved the map told from a tap (moved), and pageScroll: one finger
+// scrolls the PAGE until the map is zoomed in, then moves the map; two
+// fingers always pinch. The other callers fill their screen and keep one
+// finger on the map.
 
 const MIN_SCALE = 0.3, MAX_SCALE = 5;
 const KEY_PAN_PX = 48;
+// A press that went further than this (px) moved the map: it is no tap.
+const TAP_SLOP_PX = 6;
 const KEY_ZOOM_FACTOR = 1.2;
 
 /** One wheel notch's zoom (in up, out down) on this viewport. A sideways scroll (no deltaY) zooms neither way. */
@@ -58,17 +69,28 @@ export function attachPanZoom(viewport, inner, opts = {}) {
     _slots.set(opts.slot, mine);
     signal = mine.signal;
   }
-  const s = { scale: 1, tx: 0, ty: 0, dragging: false, startX: 0, startY: 0, startTx: 0, startTy: 0, pinchDist: 0, pinchScale: 1 };
-  const apply = () => { inner.style.transform = `translate(${s.tx}px, ${s.ty}px) scale(${s.scale})`; };
+  const minScale = opts.minScale || MIN_SCALE, maxScale = opts.maxScale || MAX_SCALE;
+  const init = opts.initial || {};
+  const s = { scale: Number(init.scale) || 1, tx: Number(init.tx) || 0, ty: Number(init.ty) || 0, dragging: false,
+              startX: 0, startY: 0, startTx: 0, startTy: 0, pinchDist: 0, pinchScale: 1, moved: false };
+  const zoomed = () => s.scale > 1.001;
+  const apply = () => {
+    inner.style.transform = `translate(${s.tx}px, ${s.ty}px) scale(${s.scale})`;
+    // pageScroll: the browser scrolls the page under one finger while the map is not zoomed in; zoomed in, every
+    // touch is the map's. Pinch zoom is never the browser's here (pan-x pan-y leaves it to the map).
+    if (opts.pageScroll) viewport.style.touchAction = zoomed() ? "none" : "pan-x pan-y";
+    if (opts.onChange) opts.onChange({ scale: s.scale, tx: s.tx, ty: s.ty });
+  };
+  const told = (way) => { if (opts.onZoom) opts.onZoom(way); };
   const zoomAt = (cx, cy, factor) => {
-    const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, s.scale * factor));
+    const newScale = Math.min(maxScale, Math.max(minScale, s.scale * factor));
     const ratio = newScale / s.scale;
     // The zoom-at-cursor fixed-point math assumes cursor coordinates
     // relative to the inner element's own (untransformed) layout origin —
     // inner is flex-centred inside the viewport, so subtract its layout
     // offset. Without this, every zoom step drifts the content toward a
     // corner and it quickly flies off screen.
-    const ox = inner.offsetLeft, oy = inner.offsetTop;
+    const ox = inner.offsetLeft || 0, oy = inner.offsetTop || 0;
     const px = cx - ox, py = cy - oy;
     s.tx = px - ratio * (px - s.tx);
     s.ty = py - ratio * (py - s.ty);
@@ -76,6 +98,8 @@ export function attachPanZoom(viewport, inner, opts = {}) {
     apply();
   };
   const reset = () => { s.scale = 1; s.tx = 0; s.ty = 0; apply(); };
+  // About the viewport's own middle: a key or a button has no pointer to zoom at.
+  const zoomMid = (factor) => { const r = viewport.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, factor); };
   // A drag handle inside the viewport (a light pin, a room vertex) handles
   // its own drag; the viewport's pan must not also fire for that same
   // mousedown, or the handle and the whole canvas would both move at once.
@@ -89,17 +113,19 @@ export function attachPanZoom(viewport, inner, opts = {}) {
     e.preventDefault();
     const r = viewport.getBoundingClientRect();
     zoomAt(e.clientX - r.left, e.clientY - r.top, wheelFactor(e));
+    told("wheel");
   }, { passive: false });
 
   viewport.addEventListener("mousedown", (e) => {
     if (e.button !== 0 || isExcluded(e.target)) return;
-    s.dragging = true; s.startX = e.clientX; s.startY = e.clientY; s.startTx = s.tx; s.startTy = s.ty;
+    s.dragging = true; s.moved = false; s.startX = e.clientX; s.startY = e.clientY; s.startTx = s.tx; s.startTy = s.ty;
     viewport.style.cursor = "grabbing";
   });
   window.addEventListener("mousemove", (e) => {
     if (!s.dragging) return;
     s.tx = s.startTx + (e.clientX - s.startX);
     s.ty = s.startTy + (e.clientY - s.startY);
+    if (Math.hypot(e.clientX - s.startX, e.clientY - s.startY) > TAP_SLOP_PX) s.moved = true;
     apply();
   }, { signal });
   window.addEventListener("mouseup", () => { s.dragging = false; viewport.style.cursor = "grab"; }, { signal });
@@ -112,24 +138,34 @@ export function attachPanZoom(viewport, inner, opts = {}) {
   // own element, and every touchstart sets the gesture up afresh.
   const touchEls = new Set();
   const onTouchMove = (e) => {
+    // pageScroll, one finger left after a pinch on a map not zoomed in: the page's.
+    if (opts.pageScroll && !s.dragging && !(s.pinchDist > 0)) return;
+    // pageScroll: the browser is already scrolling the page under the first finger (the move can't be cancelled any
+    // more): a second finger leaves the map alone, rather than the page scrolling and the map zooming at once.
+    if (opts.pageScroll && e.cancelable === false) return;
     // The node the touch started on may have been redrawn away, so the move
     // no longer reaches the viewport's own preventDefault.
-    e.preventDefault();
+    if (e.cancelable !== false) e.preventDefault();
     if (e.touches.length === 1 && s.dragging) {
       s.tx = s.startTx + (e.touches[0].clientX - s.startX);
       s.ty = s.startTy + (e.touches[0].clientY - s.startY);
+      if (Math.hypot(e.touches[0].clientX - s.startX, e.touches[0].clientY - s.startY) > TAP_SLOP_PX) s.moved = true;
       apply();
     } else if (e.touches.length === 2 && s.pinchDist > 0) {
       const dx = e.touches[0].clientX - e.touches[1].clientX, dy = e.touches[0].clientY - e.touches[1].clientY;
       const dist = Math.sqrt(dx * dx + dy * dy);
-      const newScale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, s.pinchScale * (dist / s.pinchDist)));
+      // The one zoom range (zoomAt's minScale / maxScale), as the wheel, the keys and the buttons: it clamped to the
+      // module's own 0.3-5 here, so a pinch on a map allowed 8x never passed 5x and pulled + 's 8x back to 5x.
+      const want = s.pinchScale * (dist / s.pinchDist);
       const r = viewport.getBoundingClientRect();
       const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left;
       const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
       // zoomAt, so the pinch's centre stays under the fingers: it takes
       // off inner's layout offset, which this skipped (drift of (scale-1)
       // times the viewport's padding).
-      zoomAt(cx, cy, newScale / s.scale);
+      zoomAt(cx, cy, want / s.scale);
+      s.moved = true;
+      told("pinch");
     }
   };
   const onTouchEnd = (e) => {
@@ -145,7 +181,10 @@ export function attachPanZoom(viewport, inner, opts = {}) {
   viewport.addEventListener("touchstart", (e) => {
     s.dragging = false; s.pinchDist = 0;
     if (e.touches.length === 1) {
+      s.moved = false;
       if (isExcluded(e.target)) return;
+      // pageScroll: one finger on a map not zoomed in scrolls the page (touch-action, apply above).
+      if (opts.pageScroll && !zoomed()) return;
       s.dragging = true; s.startX = e.touches[0].clientX; s.startY = e.touches[0].clientY; s.startTx = s.tx; s.startTy = s.ty;
     } else if (e.touches.length === 2) {
       const dx = e.touches[0].clientX - e.touches[1].clientX, dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -159,7 +198,9 @@ export function attachPanZoom(viewport, inner, opts = {}) {
       t.addEventListener("touchcancel", onTouchEnd);
     }
   }, { passive: false });
-  viewport.addEventListener("touchmove", (e) => { e.preventDefault(); }, { passive: false });
+  viewport.addEventListener("touchmove", (e) => {
+    if ((!opts.pageScroll || s.dragging || s.pinchDist > 0) && e.cancelable !== false) e.preventDefault();
+  }, { passive: false });
 
   // `opts.dblclickReset === false`: the caller uses double-click itself
   // (Beacon Tune places a beacon with it); 0 and the returned reset() still work.
@@ -184,13 +225,9 @@ export function attachPanZoom(viewport, inner, opts = {}) {
       else if (key === "ArrowDown") { s.ty -= KEY_PAN_PX; apply(); }
       else if (key === "ArrowLeft") { s.tx += KEY_PAN_PX; apply(); }
       else if (key === "ArrowRight") { s.tx -= KEY_PAN_PX; apply(); }
-      else if (key === "+" || key === "=") {
-        const r = viewport.getBoundingClientRect();
-        zoomAt(r.width / 2, r.height / 2, KEY_ZOOM_FACTOR);
-      } else if (key === "-" || key === "_") {
-        const r = viewport.getBoundingClientRect();
-        zoomAt(r.width / 2, r.height / 2, 1 / KEY_ZOOM_FACTOR);
-      } else if (key === "0") {
+      else if (key === "+" || key === "=") { zoomMid(KEY_ZOOM_FACTOR); told("keys"); }
+      else if (key === "-" || key === "_") { zoomMid(1 / KEY_ZOOM_FACTOR); told("keys"); }
+      else if (key === "0") {
         reset();
       } else {
         handled = false;
@@ -199,5 +236,10 @@ export function attachPanZoom(viewport, inner, opts = {}) {
     });
   }
 
-  return { reset, getState: () => ({ scale: s.scale, tx: s.tx, ty: s.ty }) };
+  // A zoom kept from the drawing before, and pageScroll's touch-action, from the start.
+  if (opts.initial || opts.pageScroll) apply();
+  // zoomBy: a zoom button (− and +), about the middle. moved(): the last press panned or pinched the map, so its
+  // click is no tap on what lies under it.
+  return { reset, getState: () => ({ scale: s.scale, tx: s.tx, ty: s.ty }),
+           zoomBy: (factor) => { zoomMid(factor); told("button"); }, moved: () => s.moved };
 }

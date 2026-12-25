@@ -205,7 +205,7 @@ _OVER = r"""() => { const all = []; const walk = (r) => { for (const n of r.quer
   const R = (n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
   const shown = (n) => { const r = n.getBoundingClientRect(), cs = getComputedStyle(n); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity > 0; };
   const sign = card.querySelector('.lv-filter-sign'), rail = card.querySelector('.lv-rail'), hid = rail && rail.classList.contains('hidden') ? rail.querySelector('.lv-railbtn:last-child') : null;
-  const ctl = [...card.querySelectorAll('button,select,input,[role=button],.lv-emerg-dial,.la3d-chiprow > *,.la3d-mchip,.la3d-hud,.ps-robot-atlas,.ps-visitors-atlas,.psc-tile')]
+  const ctl = [...card.querySelectorAll('button,select,input,[role=button],.lv-emerg-dial,.la3d-chiprow > *,.la3d-mchip,.la3d-pchip,.la3d-rchips > *,.la3d-compass,.la3d-bar > *,.la3d-card,.la3d-hud,.ps-robot-atlas,.ps-visitors-atlas,.psc-tile')]
     .filter(n => shown(n) && !(n.closest('.lv-drawer')) && !(n.closest('svg')) && !(sign && sign.contains(n)) && !(rail && rail.contains(n)));
   const meet = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
   const lab = (n) => (n.getAttribute('aria-label') || n.getAttribute('title') || n.className || n.tagName).toString().slice(0, 40);

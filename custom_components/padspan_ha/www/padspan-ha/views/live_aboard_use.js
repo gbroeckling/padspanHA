@@ -32,7 +32,7 @@
 // asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
 const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const { createHoldTracker, dragBrightness, setLightBrightness, exactDeviceOf, lastBrightness, openBarrierCard, roomAggregate,
-        HOLD_MS, PRESS_RING_MS, _exactBrightness, _tellProblems, isTapLight } =
+        HOLD_MS, PRESS_RING_MS, _exactBrightness, _tellProblems, isTapLight, readoutOf } =
   await import(`./lights_map.js${_shared}`);
 
 const NS = "http://www.w3.org/2000/svg";
@@ -117,6 +117,7 @@ export function doorMover(bar){
  *                     puts them back), or a hold then a drag dimmed them ("dim")
  *   openRoom(room)  optional: the view's own room panel for `room` (true: it
  *                     opened); else, or false, the host's room sheet (api.openRoom)
+ *   said(text)      optional: a tap on a sensor says what it reads (the view's own note); without it, the host's toggle
  *   person(t)       optional: a hold on a person opens their figure's card
  *                     (figure_card.js; true: it opened). Without it, or false
  *                     (a wall), a hold is a tap: their small card
@@ -289,7 +290,8 @@ export function createUseSurface(o){
     name.style.cssText = "flex:1;font-size:14px;color:#5eead4";
     name.textContent = c.title;
     x.type = "button"; x.textContent = "✕"; x.title = t("Close");
-    x.style.cssText = "all:unset;cursor:pointer;padding:0 4px;font-size:16px;line-height:1;color:rgba(226,240,232,.7)";
+    x.setAttribute("aria-label", t("Close"));
+    x.className = "la3d-cardx";                 // its look and its finger size: the 3D view's own sheet
     x.addEventListener("click", (e) => { e.stopPropagation(); closeCard(); });
     head.append(name, x);
     el.appendChild(head);
@@ -331,8 +333,16 @@ export function createUseSurface(o){
   // to switch it" is unticked (o.lightTaps), and each one switched counted
   // (o.switched). The switch is the Atlas's own: its look flipped at once,
   // its "Could not toggle" on a failure.
+  // A sensor read by a tap says what it reads in the view's own note, over the bar (o.said), not in the panel's, which
+  // lay on the floor stepper (2026-12-24); the words are the flat Atlas's (lights_map.js readoutOf, as toggleEntity says
+  // them). Anything else, and a view that hands no o.said, goes to the host's toggle as ever.
+  function readOut(api, eid){
+    const dom = String(eid).split(".")[0];
+    if (typeof o.said === "function" && api.hass && (dom === "sensor" || dom === "binary_sensor")) { o.said(readoutOf(api.hass, eid)); return; }
+    api.toggle(eid);
+  }
   function tapSwitch(api, eid, l0, t){
-    if (!isTapLight(eid, l0)) { api.toggle(eid); return; }
+    if (!isTapLight(eid, l0)) { readOut(api, eid); return; }
     if (o.lightTaps && !o.lightTaps()) return;
     // Counted and ringed only once it switched (toggleEntity: true); a failure counted; nothing sent (no hass), neither.
     const wasOn = l0.state === "on";
@@ -390,7 +400,7 @@ export function createUseSurface(o){
     if (tgt.kind === "entity") { if (r === "tap" || r === "open") moreInfo(o.root, tgt.eid); return; }
     if (tgt.kind === "device") {
       const eid = tgt.eid, l0 = api.lightsByEid[eid];
-      if (l0.isMotion) { if (r === "tap") api.toggle(eid); else if (r === "open") api.openActivity(eid); return; }   // a tap reads it, a hold opens its activity
+      if (l0.isMotion) { if (r === "tap") readOut(api, eid); else if (r === "open") api.openActivity(eid); return; }   // a tap reads it, a hold opens its activity
       if (l0.isLock) { if (r === "tap" || r === "open") api.openControls(eid); return; }   // never turned by a tap: its card has Lock and Unlock
       if (r === "tap") { tapSwitch(api, eid, l0, tgt); return; }
       if (r === "open") { if (p.holdable) api.openControls(eid); else tapSwitch(api, eid, l0, tgt); return; }
@@ -424,6 +434,8 @@ export function createUseSurface(o){
     // A person (2026-12-12, the owner: "a card that shows on a long click that allows changes to that sim character"):
     // a hold opens their figure's card where the view has one (o.person), a tap their small card as ever.
     if (tgt.kind === "person" && r === "open" && typeof o.person === "function" && o.person(tgt)) return;
+    // A group's chip (dots on each other, live_aboard_raised.js layoutNames): a tap or a hold opens it round itself, or closes it.
+    if (tgt.kind === "group") { if (typeof tgt.toggle === "function") tgt.toggle(); return; }
     if (tgt.kind === "tag" || tgt.kind === "scanner" || tgt.kind === "person") { showCard(tgt); return; }
     // A button standing for several lights: each with its switch, on the Atlas's own sheet.
     if (tgt.kind === "lights") { if (typeof api.openLights === "function") api.openLights(tgt.eids); return; }

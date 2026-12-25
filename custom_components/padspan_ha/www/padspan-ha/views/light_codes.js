@@ -332,18 +332,58 @@ export function isWifiAccessPoint(l) {
 //    MOTION_RECENT_MS) — a real PIR trip does not last six hours.
 //  - Temperature sensor: reachable, but its last reading is older than the
 //    same freshness window the map's own display gate already requires
-//    before showing a number at all (iso_lights.js's TEMP_FRESH_MS) — a
+//    before showing a number at all (readingFresh, below) — a
 //    sensor that stopped updating a while ago, even if HA hasn't yet
 //    flipped it to unavailable.
 //  - Fan / partition segment / plain light: reachability is the whole
 //    question — there's no established second signal for these the way
 //    there is for the three above, so inventing one would just be noise.
 //
-// MOTION_STUCK_MS/TEMP_FRESH_MS are the SAME durations as iso_lights.js's
-// own constants, not new numbers — kept local rather than imported since
-// iso_lights.js scopes them inside buildIsoSVG.
+// MOTION_STUCK_MS is the SAME duration as iso_lights.js's own constant, not a
+// new number; a reading's freshness is readingFresh below, the one rule.
 const MOTION_STUCK_MS = 6 * 60 * 60 * 1000;
-const TEMP_FRESH_MS = 60 * 60 * 1000;
+
+// ── A reading's freshness: one rule for every view ──────────────────────────
+// "if they gave the temperature in the last hour" — the owner. What a device
+// GAVE is not what CHANGED: Home Assistant moves last_changed only when the
+// number moves, last_updated also on an attribute change, last_reported
+// (2024.3 on) on every report. But the browser's states never carry
+// last_reported (Home Assistant's own subscription leaves it out, and sends
+// nothing when only it moves), and many integrations write nothing while the
+// number holds; so a room holding 22.17 °C for an hour went to "–°" on the
+// flat map and in Live Aboard alike (the owner's wall, 2026-12-24). The
+// integration tells the panel when each temperature and humidity sensor's
+// device last gave anything, itself included (sensor_reports.py,
+// padspan_ha/sensor_reports); gatherLights stamps a reading's record with the
+// newest it has (reportedAt) as its last_changed, and every view asks
+// readingFresh, never a clock of its own (tests/test_reading_fresh.py walks
+// the panel for one).
+export const READING_FRESH_MS = 60 * 60 * 1000;
+/** When a sensor last gave its reading (its ISO time): the newest of its
+ *  state's last_reported and last_updated and the integration's report for
+ *  it (an ISO time, or null). Null with none of them. */
+export function reportedAt(st, reported){
+  let best = null, bestMs = -Infinity;
+  for (const v of [st && st.last_reported, reported, st && st.last_updated]) {
+    const ms = v ? Date.parse(v) : NaN;
+    if (ms > bestMs) { best = v; bestMs = ms; }
+  }
+  return best;
+}
+/** Does a gathered reading count now: given within the hour (gatherLights'
+ *  record, whose last_changed is reportedAt)? A time ahead of this browser's
+ *  clock is a report just made, by up to an hour: a browser whose clock lags
+ *  Home Assistant's by more never shows a reading live for those hours. */
+export function readingFresh(l, nowMs){
+  const age = l && l.last_changed ? Number(nowMs) - Date.parse(l.last_changed) : NaN;
+  return Number.isFinite(age) && age < READING_FRESH_MS && age > -READING_FRESH_MS;
+}
+/** Is a reading shown only because its sensor reported though its number held
+ *  (fresh, while its state's own last_updated is over the hour)? The usage
+ *  report's reading_reported:shown. */
+export function freshByReportOnly(l, st, nowMs){
+  return readingFresh(l, nowMs) && !readingFresh({ last_changed: st && st.last_updated }, nowMs);
+}
 
 // `inverted`: the door's barrier reads backwards (invert_state) — "left open"
 // then means "off" held for hours, the same rule the State word and the
@@ -376,7 +416,7 @@ export function healthOf(l, nowMs, inverted = false) {
   if (kind === "fresh") {
     const updated = l.last_changed ? Date.parse(l.last_changed) : NaN;
     if (!Number.isFinite(updated)) return { healthy: false, reason: t("No reading timestamp") };
-    if ((now - updated) > TEMP_FRESH_MS) {
+    if (!readingFresh(l, now)) {
       const hrs = Math.round((now - updated) / 3600000);
       return { healthy: false, reason: t("No reading in over {hrs}h", { hrs }) };
     }

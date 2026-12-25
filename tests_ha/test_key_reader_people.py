@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import base64
 
+import pytest
 from homeassistant.setup import async_setup_component
 
 from custom_components.padspan_ha import ws_key_reader as KR
@@ -25,6 +26,16 @@ from .conftest import DOMAIN, call
 
 KEY = "0123456789abcdef0123456789abcdef"      # a made-up IRK
 OTHER = "fedcba9876543210fedcba9876543210"
+
+
+@pytest.fixture
+async def people(hass, padspan) -> None:
+    """Home Assistant's own person list, set up BEFORE any client connects (so before `admin`). It brings image_upload,
+    which registers a web path, and Home Assistant's web server takes no new path once a client has connected
+    ("Cannot register a resource into frozen router"): set up inside a test that already holds its websocket, person
+    failed to load on GitHub's run. A real Home Assistant has it from its start."""
+    assert await async_setup_component(hass, "person", {})
+    await hass.async_block_till_done()
 
 
 def _trackers(hass, person: str) -> list[str]:
@@ -52,9 +63,7 @@ async def _offer(hass, admin, key: str) -> str:
     return offered["result"]["offer_id"]
 
 
-async def test_a_new_person_is_made_and_gets_the_tracker_once_it_is_made(hass, padspan, admin):
-    assert await async_setup_component(hass, "person", {})
-    await hass.async_block_till_done()
+async def test_a_new_person_is_made_and_gets_the_tracker_once_it_is_made(hass, padspan, people, admin):
     assert KR._people(hass) is not None, "Home Assistant's person list, read as this version keeps it"
     await hass.data[DOMAIN]["settings"].async_set(data_mode="live")
     oid = await _offer(hass, admin, KEY)
@@ -90,9 +99,7 @@ async def test_a_new_person_is_made_and_gets_the_tracker_once_it_is_made(hass, p
     assert hass.data[DOMAIN]["settings"].data["atlas_3d_carries"] == {person: [f"irk:{KEY}"]}
 
 
-async def test_a_person_whose_tracker_is_there_gets_it_at_the_save(hass, padspan, admin, monkeypatch):
-    assert await async_setup_component(hass, "person", {})
-    await hass.async_block_till_done()
+async def test_a_person_whose_tracker_is_there_gets_it_at_the_save(hass, padspan, people, admin, monkeypatch):
     item = await KR._people(hass).async_create_item({"name": "Sam", "device_trackers": ["device_tracker.sams_old"]})
     await hass.async_block_till_done()
     from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
@@ -110,10 +117,8 @@ async def test_a_person_whose_tracker_is_there_gets_it_at_the_save(hass, padspan
     assert _trackers(hass, person) == ["device_tracker.sams_old", "device_tracker.sams_iphone"]
 
 
-async def test_a_key_saved_from_its_base64_is_named_again_on_the_id_padspan_tracks(hass, padspan, admin):
+async def test_a_key_saved_from_its_base64_is_named_again_on_the_id_padspan_tracks(hass, padspan, people, admin):
     from custom_components.padspan_ha.private_ble_resolver import get_resolver  # noqa: PLC0415
-    assert await async_setup_component(hass, "person", {})
-    await hass.async_block_till_done()
     settings = hass.data[DOMAIN]["settings"]
     await settings.async_set(data_mode="live")
     rev = bytes.fromhex(KEY)[::-1]

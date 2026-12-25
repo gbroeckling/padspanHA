@@ -88,6 +88,15 @@ def test_the_subscription_survives_an_ha_restart(result) -> None:
     assert r["liveAfter"] == 1, f"not subscribed (or subscribed twice) after the restart: {r}"
     assert r["delivered"], f"a push after the restart never reached the panel: {r}"
     assert r["liveAfterDisconnect"] == 0 and r["readyListenersAfterDisconnect"] == 0, r
+    # When each temperature sensor last reported (sensor_reports.py) is kept the same way, and lands in the state.
+    assert r["reportsLiveBefore"] == 1 and r["reportsLiveAfter"] == 1 and r["reportsDelivered"], r
+
+
+def test_a_page_holds_one_sensor_reports_subscription_however_many_views_want_it(result) -> None:
+    """Review B1: the Overview (the panel with the Atlas embedded) held two, and the server computes per subscriber.
+    One between them, both fed, gone once both let go."""
+    sh = result["shared"]
+    assert sh == {"live": 1, "bothFed": True, "liveOneLeft": 1, "liveNone": 0}, sh
 
 
 def test_both_panels_subscribe_through_keep_subscribed() -> None:
@@ -98,6 +107,7 @@ def test_both_panels_subscribe_through_keep_subscribed() -> None:
     for name in ("panel.js", "lights_panel.js"):
         src = (_WWW / name).read_text(encoding="utf-8")
         assert "keepSubscribed(hass.connection," in src and "padspan_ha/motion_reconnects" in src, name
+        assert 'sharedSubscription(hass.connection, { type: "padspan_ha/sensor_reports" }' in src.replace("type:\"", "type: \""), name
         assert "subscribeMessage(" not in src, f"{name} subscribes without keepSubscribed"
 
 
@@ -449,6 +459,101 @@ def test_the_emergency_buttons_link_opens_once_and_while_the_page_is_open(result
     page = "http://ha.local/padspan-lights"
     assert c["emergency"] == {"first": 1, "after": 1, "address": page, "robovac": 0}
     assert c["emergencyNoButton"] == {"first": 0, "after": 0, "address": page, "robovac": 0}
+
+
+# ── The Atlas's preset bars (review 2026-12-24, A1, B3, B8; the review of the fix: A1, B1, B2) ─────────────
+# Run through this panel's own host and a fake server (lights_panel_lifecycle.mjs presetBars).
+
+
+def test_whole_house_set_on_the_atlas_keeps_the_lights_the_map_drew(result) -> None:
+    """A1: Set read a field the Atlas never filled, so it sent a preset with no devices, which the server drops (and with
+    the name of a saved preset, that preset went with it). Both pages now capture the lights they drew, in one place, and
+    send that one preset (preset_save), never the screen's copy of the whole list."""
+    b = result["presetBars"]
+    s = b["set"]
+    assert s["pressed"] and len(s["sent"]) == 1, s
+    assert s["sent"][0] == {"type": "padspan_ha/preset_save", "kind": "whole_house", "name": "Movie", "replace": False,
+                            "devices": len(s["devices"]), "whole": False}, s
+    assert {"light.kitchen_pots", "light.kitchen_valance", "fan.great_room"} <= set(s["devices"]), s
+    assert s["stored"] == ["Evening", "Movie"], s
+    assert s["status"].startswith("Set ✓"), s
+    # A name already saved asks before it is replaced, and says the light it can't read now would be left out.
+    assert b["replaceAsk"] == {"sent": 1, "asks": True, "words": True}, b["replaceAsk"]
+    r = b["replace"]
+    assert r["sent"] == 2 and r["msg"]["replace"] is True and r["msg"]["devices"] >= 3 and r["status"].startswith("Set ✓"), r
+
+
+def test_another_screens_preset_is_kept_and_its_name_asks_before_it_is_replaced(result) -> None:
+    """The review's A1: a screen with an old copy of the list deleted what another screen had saved, and said Set ✓."""
+    t = result["presetBars"]["twoScreens"]
+    assert t["kept"] == ["Evening", "Theirs", "Night"], t
+    f = t["first"]
+    assert f["msg"]["name"] == "Fresh" and f["msg"]["replace"] is False, f
+    assert f["asks"] and f["status"] == "A preset with this name is saved already", f
+    assert f["freshDevices"] == ["light.x"], "the first tap replaced another screen's preset"
+    assert t["second"]["replace"] is True and t["freshDevices"] >= 3 and t["status"].startswith("Set ✓"), t
+
+
+def test_a_full_list_says_so_and_drops_nothing(result) -> None:
+    """The review's B1: the 21st Set dropped the oldest preset and said Set ✓."""
+    f = result["presetBars"]["full"]
+    assert f["status"] == "Not saved: 20 presets are saved; delete one first" and f["stored"] == 20, f
+    assert f["events"] == ["preset_bar:refused:set"], f
+
+
+def test_set_and_delete_wait_for_the_bars_own_save(result) -> None:
+    w = result["presetBars"]["slow"]
+    assert w["waiting"] == {"status": "Saving…", "set": True, "del": True, "sentWhileWaiting": 1, "asked": False}, w
+    assert w["status"].startswith("Set ✓") and w["set"] is False and w["del"] is False, w
+    assert w["afterPick"] == "", "another preset picked: the last press's line goes"
+
+
+def test_set_reads_the_states_at_the_press(result) -> None:
+    """The review's B2: Set saved the states of the last drawing."""
+    assert result["presetBars"]["live"]["kitchen"] == {"state": "off"}, result["presetBars"]["live"]
+
+
+def test_a_set_that_captures_nothing_says_so_and_saves_nothing(result) -> None:
+    e = result["presetBars"]["empty"]
+    assert e["sent"] == 0, e
+    assert e["status"].startswith("Nothing saved"), e
+    assert e["events"] == ["preset_bar:set_empty"], e
+
+
+def test_delete_asks_first_and_takes_out_that_name_only(result) -> None:
+    b = result["presetBars"]
+    assert b["deleteAsk"] == {"sent": 0, "asks": True}, "one tap deleted a preset for good"
+    d = b["delete"]
+    assert d["sent"] == 1 and d["msg"]["type"] == "padspan_ha/preset_delete" and d["msg"]["name"] == "Movie", d
+    assert d["stored"] == ["Evening"] and d["status"] == "Deleted", d
+    assert b["keptEvents"] == [], b["keptEvents"]
+
+
+def test_every_refused_press_says_so_and_never_shows_a_tick(result) -> None:
+    b = result["presetBars"]
+    assert b["setRefused"]["sent"] == 1 and b["setRefused"]["status"].startswith("Not saved:"), b["setRefused"]
+    assert b["deleteRefused"]["status"].startswith("Not deleted:"), b["deleteRefused"]
+    assert b["applyRefused"]["status"].startswith("Not applied:"), b["applyRefused"]
+    # The look's Apply is one tap (a quick button; another look undoes it), and still says a refusal.
+    assert b["lookRefused"]["sent"] == 1 and b["lookRefused"]["status"].startswith("Not applied:"), b["lookRefused"]
+    for k in ("setRefused", "deleteRefused", "applyRefused", "lookRefused"):
+        assert "✓" not in b[k]["status"], (k, b[k])
+    assert sorted(b["refusedEvents"]) == sorted(["preset_bar:refused:set", "preset_bar:refused:delete",
+                                                 "preset_bar:refused:apply", "preset_bar:refused:look_apply"]), b["refusedEvents"]
+
+
+def test_reset_view_asks_before_it_saves_every_screens_view(result) -> None:
+    """B8: the classic layout's Reset view saved the defaults for every screen at one tap."""
+    b = result["presetBars"]
+    assert b["resetAsk"] == {"there": True, "sent": 0, "asks": True}, b["resetAsk"]
+    assert b["reset"]["sent"] == 1 and "overview_iso_floor_gap" in b["reset"]["keys"], b["reset"]
+
+
+def test_no_bar_sends_a_whole_preset_list_any_more() -> None:
+    lm = (_WWW / "views" / "lights_map.js").read_text(encoding="utf-8")
+    bars = lm[lm.index("const presetBars = [];"):lm.index("// Classic: each bar is its own full-width row.")]
+    assert "whole_house_presets:" not in bars and "lights_showcase_presets:" not in bars
+    assert bars.count('type: "padspan_ha/preset_save"') == 2 and bars.count('type: "padspan_ha/preset_delete"') == 2
 
 
 def test_the_iphone_apps_page_is_the_atlas_alone_full_screen_on_every_tier(result) -> None:

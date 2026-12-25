@@ -27,12 +27,33 @@
 //            something moves, then a short ease on the view's capped clock.
 //            With nothing raised and under two words, not even the timer
 //   words    the rooms' names (each with the chip under it) and a chip outside
-//            keep clear of each other the same way, first: one that lies on
-//            another moves up or down on screen to the nearest clear spot
-//            (spreadWords), and is never hidden for it. A name next to an
-//            outdoor chip ("Pantry" on "Entry outside", 2026-11-07)
+//            keep clear of each other, and of the view's own controls, first:
+//            one that lies on another moves up or down on screen to the
+//            nearest clear spot (placeWords), and is never hidden for it. A
+//            name next to an outdoor chip ("Pantry" on "Entry outside",
+//            2026-11-07)
+//   names    then the names of what PadSpan tracks (a tag's, a phone's, a
+//            person's soft marker's, a robovac's) by the flat maps' own rule
+//            (marker_groups.js layoutMarks, in screen px: layoutNames): each
+//            beside its dot, stepped to another side or further out with a
+//            thin line back to it where names would meet, never on a room's
+//            name, a reading's chip, a marker or the view's controls, its line
+//            kept from running under another name; with no spot left, the one
+//            it covers least (the flat maps' too). Dots truly on one spot one
+//            chip ("Sam's phone +2") that a tap opens, nothing else grouped
+//            (the owner, 2026-12-22). A name whose dot stood still HOLDS where
+//            it stands while that is clear, whatever the dots round it do (a
+//            phone read a metre off moves its own name, not its neighbours');
+//            one that must move goes as little as it can. "3d home still not showing peoples
+//            iphones, this needs to be tidied up so they all show when in the
+//            house" (the owner, 2026-12-24): stacked up their lines, five
+//            phones in one room lay on each other
 //
-// Imports no three.js: the view hands it in.
+// Imports no three.js: the view hands it in. The placer is the panel's one
+// (marker_groups.js), every map's.
+const _q = new URL(import.meta.url).search;
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const MG = await import(`./marker_groups.js${_shared}`).catch(() => import(`./marker_groups.js${_q}`));
 
 /** restMs: the camera still this long before working it out. easeMs: how long
  *  a move takes, drawn this often (frameMs, by profile). pad: clear of a word
@@ -47,9 +68,15 @@
 export const LIFT = { restMs: 220, easeMs: 240, frameMs: { high: 33, low: 66 }, pad: 3, keep: 6, gain: 40, nearer: 0.15,
                       downM: 1.6, upM: 0.6, stepM: 0.2, leanPx: [24, 40, 58, 76], leanM: 1.6, steepPx: 14 };
 
-/** spreadWords: a word moves in steps of this much of its own height, at most
+/** placeWords: a word moves in steps of this much of its own height, at most
  *  this many steps up or down. */
 export const SPREAD = { step: 0.25, steps: 12 };
+
+/** layoutNames, in px at a wall's scale 1 (times it on a wall, as the flat maps' BEACON_PX): r, the least a dot counts
+ *  as for "on each other" (the flat Atlas's beacon dot); chip, a group's chip; pad, clear of anything by this much each
+ *  way; keep, a name moves only to a spot clear by this much more; max, a name in a chip's words cut to this many
+ *  letters. */
+export const NAMES = { r: 6, chip: 9, pad: 3, keep: 4, max: 24 };
 
 /** Two boxes' shared area (px²), with one grown by pad all round: 0 when they
  *  stand at least pad apart. */
@@ -80,24 +107,62 @@ export function chooseSpot(spots, cur, others, L = LIFT){
   spots.forEach((s, i) => { const c = costOf(s.parts, others, L.pad); if (c < bestCost) { best = i; bestCost = c; } });
   return curCost - bestCost >= L.gain ? best : cur;
 }
-/** Words that lie on each other, apart: units [{parts (their boxes, px, as
- *  drawn now), dy (px: how far it is moved down now), h (px: its height)}],
- *  in order: each keeps clear of those before it (the first never moves), at
- *  the nearest step up or down that clears, with chooseSpot's margins (it
- *  stays where it clears; once nothing is in its way, home). Returns each
- *  one's dy. */
-export function spreadWords(units, L = LIFT){
-  const placed = [], out = [];
+/** Words that lie on each other, apart, by the panel's one placer (marker_groups.js placeNames): units [{parts (their
+ *  boxes, px, as drawn now), dy (px: how far it is moved down now), h (px: its height)}], over: what they keep clear of
+ *  besides each other ([{x0, y0, x1, y1}]: the view's controls). In order, each keeps clear of those before it where
+ *  they went (the first moves only for a control): at its spot or a step of SPREAD.step of its height up or down, at
+ *  most SPREAD.steps either way, nearest first, LIFT.pad clear; it stays where it stood while that is clear, moves only
+ *  to a spot clear by LIFT.keep, and goes home the first time home is clear by that. Returns each one's dy. */
+export function placeWords(units, over = [], L = LIFT){
+  const fixed = over.slice(), out = [];
   for (const U of units) {
-    const step = Math.max(1, U.h * SPREAD.step), spots = [];
-    const at = (dy) => ({ dy, d: Math.abs(dy), parts: U.parts.map(p => ({ ...p, y0: p.y0 - U.dy + dy, y1: p.y1 - U.dy + dy })) });
-    for (let i = 0; i <= SPREAD.steps; i++) for (const k of i ? [-i, i] : [0]) spots.push(at(k * step));
-    if (!spots.some(s => Math.abs(s.dy - U.dy) < 0.5)) { spots.push(at(U.dy)); spots.sort((a, b) => a.d - b.d); }
-    const S = spots[chooseSpot(spots, spots.findIndex(s => Math.abs(s.dy - U.dy) < 0.5), placed, { ...L, nearer: step / 2 })];
-    placed.push(...S.parts);
-    out.push(S.dy);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of U.parts) { x0 = Math.min(x0, p.x0); y0 = Math.min(y0, p.y0); x1 = Math.max(x1, p.x1); y1 = Math.max(y1, p.y1); }
+    if (!(x1 > x0 && y1 > y0)) { out.push(0); continue; }
+    const step = Math.max(1, U.h * SPREAD.step), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 - U.dy, spots = [];
+    for (let i = 0; i <= SPREAD.steps; i++) for (const k of i ? [-i, i] : [0]) spots.push([cx, cy + k * step, i]);
+    const N = { spots, hw: (x1 - x0 + L.pad) / 2, hh: (y1 - y0 + L.pad) / 2, prefer: spots.findIndex(s => Math.abs(s[1] - cy - U.dy) < 0.5) };
+    const at = MG.placeNames([N], fixed, { keep: L.keep })[0].at, y = at ? at[1] : cy;
+    fixed.push({ x0: cx - N.hw, y0: y - N.hh, x1: cx + N.hw, y1: y + N.hh });
+    out.push(Math.round((y - cy) * 100) / 100);
   }
   return out;
+}
+
+/** The names of what is tracked as the 3D view shows them, by the rule every map's names go by (marker_groups.js
+ *  layoutMarks), in screen px: items [{key, x, y (its dot's middle), r (its dot's radius), ink (how far round that its
+ *  drawing reaches, up to where its name always stood: names stand clear of it), w, h (its name's pill), text}]; opts
+ *  {over: what names keep clear of ([{x0, y0, x1, y1}]: the rooms' names and chips, the codes, the markers, the view's
+ *  controls), bounds: [x0, y0, x1, y1] (the view), memo (layoutMarks': what it drew last time), size (the view's
+ *  width, for the memo), open (a Set of the groups a tap opened), k (a wall's scale), widthOf(text) (a pill's width for
+ *  these words, px)}. Each dot counts at least NAMES.r across for "on each other"; a pill keeps NAMES.pad clear of
+ *  anything. Returns layoutMarks' {dots, chips, labels}. */
+export function layoutNames(items, opts = {}){
+  const k = opts.k > 0 ? opts.k : 1, pad = NAMES.pad;
+  const marks = (items || []).map(it => {
+    const r = Math.max(NAMES.r * k, it.r || 0);
+    return { key: it.key, x: it.x, y: it.y, r, ink: Math.max(r, it.ink || 0), chip: Math.max(NAMES.chip * k, 1.5 * r),
+             name: { hw: it.w / 2 + pad, hh: it.h / 2 + pad, gap: 1 }, label: String(it.text || ""), it };
+  });
+  // gap 1: a dot keeps a px round it (layoutMarks' px), its own name's spots just clear of that.
+  // A closed chip's words: two or three names, else the first and how many more (marker_groups.js chipLabel); the
+  // first and how many more too where all of them would be wider than half the view (a phone).
+  const B = Array.isArray(opts.bounds) ? opts.bounds : null, wide = B ? (B[2] - B[0]) / 2 : Infinity;
+  const widthOf = (text, h) => (typeof opts.widthOf === "function" ? opts.widthOf(text) : text.length * h * 0.55);
+  const chipName = (ms) => {
+    const names = ms.map(m => MG.shortName(m.it.text, NAMES.max)), h = ms[0].it.h;
+    let text = MG.chipLabel(names, ms.length);
+    if (!text) return null;
+    if (widthOf(text, h) > wide && ms.length > 1) text = `${names.find(Boolean)} +${ms.length - 1}`;
+    return { text, hw: widthOf(text, h) / 2 + pad, hh: h / 2 + pad, gap: 1 };
+  };
+  const memo = opts.memo && typeof opts.memo === "object" ? opts.memo : {}, fresh = !(memo.spots instanceof Map && memo.spots.size);
+  const go = () => MG.layoutMarks(marks, { open: opts.open, over: opts.over, bounds: opts.bounds, px: 1, chipName, memo, size: opts.size,
+                                           keep: NAMES.keep * k, slack: pad, lines: true, still: true });
+  // The first layout of a view twice: placed in turn, each first name was held against where the later ones would
+  // first stand, not where they went; laid out again from there, nothing hops at the next reading.
+  if (fresh) go();
+  return go();
 }
 /** The heights along a line, nearest first: 0, then each step within reach
  *  either way (from, to: the metres it may go, up is positive). */
@@ -121,6 +186,30 @@ function spriteBox(_v, sp, c, W, H, tw, th){
   return { x0: cx - w * tw / 2, x1: cx + w * tw / 2, y0: cy - h * th / 2, y1: cy + h * th / 2, text: true };
 }
 
+/** Where world point p is in a view W x H px seen by camera c: [x, y] px, or null behind it (_v: a scratch Vector3). */
+export function screenOf(_v, p, c, W, H){
+  _v.copy(p).project(c);
+  return _v.z > -1 && _v.z < 1 ? [(_v.x * 0.5 + 0.5) * W, (-_v.y * 0.5 + 0.5) * H] : null;
+}
+/** How many metres a px is at world point p, for camera c and a view H px high. */
+export function perPx(p, c, H){
+  if (c.isOrthographicCamera) return (c.top - c.bottom) / (c.zoom || 1) / Math.max(1, H);
+  return 2 * Math.tan((c.fov || 40) / 2 * Math.PI / 180) * c.position.distanceTo(p) / Math.max(1, H);
+}
+/** The tracked things' names as they stand in a view (layoutNames' items, and ax, ay: where each name hangs from on
+ *  the screen), from the tracked layer's names().items: those whose dot is in the view (one past its edge keeps its
+ *  name over it, off the view with it). */
+export function namesOnScreen(_v, items, c, W, H){
+  const out = [];
+  for (const it of items || []) {
+    const d = screenOf(_v, it.at, c, W, H), a = d && screenOf(_v, it.top, c, W, H);
+    if (!a || d[0] < 0 || d[0] > W || d[1] < 0 || d[1] > H) continue;
+    const r = (it.rad || 0) / perPx(it.at, c, H);
+    out.push({ key: it.key, x: d[0], y: d[1], r, ink: Math.max(r, Math.hypot(a[0] - d[0], a[1] - d[1])), w: it.w, h: it.h, text: it.text, ax: a[0], ay: a[1] });
+  }
+  return out;
+}
+
 /**
  * ctx = {THREE, camera(), size() ([W, H] px), any() (is anything raised at
  *        all), raised() ([{id, shown, hold (it stays this time: it is on the
@@ -133,12 +222,25 @@ function spriteBox(_v, sp, c, W, H, tw, th){
  *        last move), off() (real heights: editing), quality(), draw() (a frame,
  *        please), settled() (a move ended: what hides what, again), words()
  *        (optional: the names and chips to keep apart, in order: [{id, h, dy,
- *        parts ([{sprite, tw, th}]), set(dy)}])}
+ *        parts ([{sprite, tw, th}]), set(dy)}]), covers() (optional: the
+ *        view's controls over it, [{x0, y0, x1, y1}] px in the view), names()
+ *        (optional: the tracked things' names, {k (a wall's scale), items:
+ *        [{key, at (world: its dot's middle), top (world: where its name
+ *        hangs from), rad (m: its dot's radius), w, h (px: its pill), text}],
+ *        widthOf(text), lay(layout | null, at (Map key -> its top on the
+ *        screen, [x, y]), toggle(groupKey)): true when anything moved}),
+ *        count(word) (optional: an opt-in count, live_aboard_house.js
+ *        NAME_WORDS)}
  */
 export function createRaisedLayer(ctx){
   const { THREE } = ctx;
   const _v = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3();
   let timer = null, lastSig = null, moving = [], runs = 0, moves = 0, lastMs = 0, disabled = false;
+  // The names' layout (layoutNames): what it drew last time (layoutMarks' memo), the groups a tap opened, how it went.
+  const memo = {}, open = new Set();
+  let named = { n: 0, chips: 0, crowded: 0, ms: 0, runs: 0 };
+  // An opt-in count (ctx.count: the house module's NAME_WORDS, once per page load each).
+  const count = (word) => { if (ctx.count) ctx.count(word); };
 
   function boxesOf(I, x, y, z, c, W, H){
     _v.set(I.home.x + x, I.home.y + y, I.home.z + z).project(c);
@@ -216,17 +318,21 @@ export function createRaisedLayer(ctx){
     moves++;
     return true;
   }
-  /** The names and chips, apart (spreadWords), before anything on a line
-   *  looks for its spot: those see them where they go. They ease there. */
-  function spread(c, W, H, off){
+  /** The view's controls over it (ctx.covers): [{x0, y0, x1, y1}] px. */
+  const coversNow = () => (ctx.covers ? ctx.covers() || [] : [])
+    .filter(o => o && [o.x0, o.y0, o.x1, o.y1].every(Number.isFinite) && o.x1 > o.x0 && o.y1 > o.y0);
+  /** The names and chips, apart (placeWords) and off the controls, before the
+   *  names of what is tracked and anything on a line look for their spots:
+   *  those see them where they go. They ease there. */
+  function spread(c, W, H, off, covers){
     if (!ctx.words) return false;
     const units = ctx.words();
     const dys = off ? units.map(() => 0)
-      : spreadWords(units.map(U => ({ h: U.h, dy: U.dy, parts: U.parts.map(p => spriteBox(_v, p.sprite, c, W, H, p.tw, p.th)) })));
+      : placeWords(units.map(U => ({ h: U.h, dy: U.dy, parts: U.parts.map(p => spriteBox(_v, p.sprite, c, W, H, p.tw, p.th)) })), covers);
     let changed = false;
     units.forEach((U, i) => {
       const from = U.dy, to = dys[i];
-      if (from === to) return;
+      if (Math.abs(from - to) < 0.5) return;                   // the same spot, worked out again to a hair: no ease
       U.set(to);                                             // where it goes, for the look below
       moving = moving.filter(m => m.id !== "word " + U.id);
       moving.push({ id: "word " + U.id, set: (x, y) => { void x; U.set(y); }, from: [0, from, 0], to: [0, to, 0], t0: performance.now(), word: true, back: () => U.set(from) });
@@ -235,12 +341,71 @@ export function createRaisedLayer(ctx){
     });
     return changed;
   }
+  const onScreen = (p, c, W, H) => screenOf(_v, p, c, W, H);
+  /** What stands on a line, as drawn now: its marker and code, and its line down to its spot in short boxes. */
+  function lineBoxes(items, c, W, H){
+    const out = [];
+    for (const I of items) {
+      if (!I.shown) continue;
+      const b = boxesOf(I, I.lift.x, I.lift.y, I.lift.z, c, W, H);
+      // A marker's round face, not the square round it (its corners are empty): what a name keeps clear of.
+      if (b) out.push(...b.parts.map(q => (q.text ? q : { ...q, x0: q.x0 + (q.x1 - q.x0) * 0.12, x1: q.x1 - (q.x1 - q.x0) * 0.12,
+                                                           y0: q.y0 + (q.y1 - q.y0) * 0.12, y1: q.y1 - (q.y1 - q.y0) * 0.12 })));
+      const foot = I.foot ? onScreen(I.foot, c, W, H) : null;
+      if (!b || !foot) continue;
+      const n = Math.max(1, Math.ceil(Math.hypot(foot[0] - b.px, foot[1] - b.py) / 10));
+      for (let i = 0; i < n; i++) {
+        const x0 = b.px + (foot[0] - b.px) * i / n, y0 = b.py + (foot[1] - b.py) * i / n;
+        const x1 = b.px + (foot[0] - b.px) * (i + 1) / n, y1 = b.py + (foot[1] - b.py) * (i + 1) / n;
+        // dot: a thin line, as a dot is: a name standing still keeps its place when a marker's line comes under it.
+        out.push({ x0: Math.min(x0, x1) - 1.5, y0: Math.min(y0, y1) - 1.5, x1: Math.max(x0, x1) + 1.5, y1: Math.max(y0, y1) + 1.5, text: false, dot: true });
+      }
+    }
+    return out;
+  }
+  /** The names of what is tracked, by every map's rule (layoutNames), clear of the rooms' names and chips where they
+   *  go (spread, first), the other words, what stands on a line and the controls. Set at once, as the flat maps draw
+   *  them; true when any moved. */
+  function name(items, c, W, H, off, covers){
+    const N = ctx.names ? ctx.names() : null;
+    if (!N) return false;
+    if (off) return !!N.lay(null);                          // editing: each name over its own dot
+    const t0 = performance.now(), list = namesOnScreen(_v, N.items, c, W, H), at = new Map(list.map(it => [it.key, [it.ax, it.ay]]));
+    const over = [...covers, ...ctx.texts().filter(t => !t.name).map(t => spriteBox(_v, t.sprite, c, W, H, t.tw, t.th)), ...lineBoxes(items, c, W, H)];
+    const L = layoutNames(list, { over, bounds: [0, 0, W, H], memo, size: W, open, k: N.k, widthOf: N.widthOf });
+    // Names it could not keep apart, as drawn (each pill NAMES.pad inside its box): one on another, on a word or a
+    // control, or cut off by the view's edge. Where no spot is clear, a name takes the one covered least, as the flat
+    // maps do; this says how often.
+    const pad = NAMES.pad;
+    const boxes = L.labels.map(l => ({ x0: l.x - l.hw + pad, y0: l.y - l.hh + pad, x1: l.x + l.hw - pad, y1: l.y + l.hh - pad }));
+    let crowded = 0;
+    boxes.forEach((b, i) => {
+      if (b.x0 < 0 || b.y0 < 0 || b.x1 > W || b.y1 > H || boxes.some((o, j) => j !== i && overlapArea(b, o) > 0) || over.some(o => overlapArea(b, o) > 0)) crowded++;
+    });
+    named = { n: list.length, chips: L.chips.length, crowded, ms: Math.round((performance.now() - t0) * 100) / 100, runs: named.runs + 1,
+              // What it was given, as it was given (the harness records a house's own readings to lay them out again).
+              input: { W, H, k: N.k, items: list, over } };
+    if (list.length > 1) count("laid");
+    if (L.chips.length) count("grouped");
+    if (crowded) count("crowded");
+    return !!N.lay(L, at, toggle);
+  }
+  /** A tap on a group's chip: it opens round itself, or closes; laid out again at once. */
+  function toggle(key){
+    if (open.has(key)) open.delete(key); else { open.add(key); count("opened"); }
+    lastSig = null;
+    run();
+  }
   function signature(items, c, W, H, off){
     const s = [c.matrixWorld.elements.map(v => v.toFixed(3)).join(), W, H, off ? 1 : 0];
     for (const I of items) s.push(I.id, I.shown ? 1 : 0, I.hold ? 1 : 0, Math.round(I.home.x * 2), Math.round(I.home.y * 2), Math.round(I.home.z * 2), I.parts.map(p => Math.round(p.w)).join("/"));
     let n = 0, sum = 0, wide = 0;
     for (const t of ctx.texts()) { n++; sum += t.sprite.id; wide += Math.round(t.tw * 100); }
     s.push(n, sum, wide);
+    // The names: each one's dot on the screen to 2 px, and its words; the controls to 2 px.
+    const N = ctx.names ? ctx.names() : null;
+    if (N) for (const it of N.items) { const d = onScreen(it.at, c, W, H); s.push(it.key, it.text, d ? `${Math.round(d[0] / 2)},${Math.round(d[1] / 2)}` : "-"); }
+    for (const o of coversNow()) s.push([o.x0, o.y0, o.x1, o.y1].map(v => Math.round(v / 2)).join(","));
     return s.join("|");
   }
   function run(){
@@ -250,8 +415,9 @@ export function createRaisedLayer(ctx){
     const items = ctx.raised(), off = disabled || ctx.off(), sig = signature(items, c, W, H, off);
     if (sig === lastSig) return;
     lastSig = sig;
-    const t0 = performance.now();
-    let changed = spread(c, W, H, off);
+    const t0 = performance.now(), covers = coversNow();
+    let changed = spread(c, W, H, off, covers);
+    changed = name(items, c, W, H, off, covers) || changed;
     if (off) { for (const I of items) changed = go(I, 0, 0, 0) || changed; }
     else {
       const to = settle(items, wordsOf(items, c, W, H), c, W, H);
@@ -288,10 +454,14 @@ export function createRaisedLayer(ctx){
     /** What it stood on was built afresh: nothing is owed to the old one. */
     forget(){ moving = []; lastSig = null; },
     /** The words each raised thing lies on now: {pairs: [{a, b, area}], count,
-     *  area, items, words} (the harness counts them; the view never asks). */
+     *  area, items, words, crowd (the rooms' names and chips on each other),
+     *  names: {pairs, count, area, pills, out (cut off by the view's edge)}
+     *  (the tracked things' names and chips on each other, on a word, a
+     *  marker or its line, or a control)} (the harness counts them; the view
+     *  never asks). */
     overlaps(){
       const c = ctx.camera(), [W, H] = ctx.size(), pairs = [];
-      if (!c || !W || !H) return { pairs, count: 0, area: 0, items: 0, words: 0 };
+      if (!c || !W || !H) return { pairs, count: 0, area: 0, items: 0, words: 0, crowd: [], names: { pairs: [], count: 0, area: 0, pills: 0, out: [] } };
       c.updateMatrixWorld();
       const items = ctx.raised().filter(I => I.shown), words = wordsOf(items, c, W, H);
       const placed = items.map(I => { const b = boxesOf(I, I.lift.x, I.lift.y, I.lift.z, c, W, H); return { id: I.id, parts: b ? b.parts : [] }; });
@@ -301,19 +471,41 @@ export function createRaisedLayer(ctx){
           placed.forEach((B, j) => { if (j > i) for (const o of B.parts) if (p.text || o.text) { const area = Math.round(overlapArea(p, o)); if (area > 0) pairs.push({ a: A.id, b: B.id, area }); } });
         }
       });
-      // The names and chips on each other (spreadWords).
+      // The rooms' names and chips on each other (placeWords).
       const units = ctx.words ? ctx.words().map(U => ({ id: U.id, parts: U.parts.map(p => spriteBox(_v, p.sprite, c, W, H, p.tw, p.th)) })) : [], crowd = [];
       units.forEach((A, i) => units.forEach((B, j) => {
         if (j <= i) return;
         const area = Math.round(A.parts.reduce((s, p) => s + B.parts.reduce((t, o) => t + overlapArea(p, o), 0), 0));
         if (area > 0) crowd.push({ a: A.id, b: B.id, area });
       }));
-      return { pairs, count: pairs.length, area: pairs.reduce((s, q) => s + q.area, 0), items: items.length, words: words.length, crowd };
+      // The tracked things' names (layoutNames): on each other, on anything else that shows, past the view's edge.
+      const texts = ctx.texts(), box = (t) => ({ ...spriteBox(_v, t.sprite, c, W, H, t.tw, t.th), id: t.id });
+      // (A group's chip and an opened group's dots are markers where they stand, as a tag's dot is: names keep off them.
+      // A motion marker counts; its thin line, as a dot, does not: a name standing still may keep its place over it.)
+      const pills = texts.filter(t => t.name && !t.dot).map(box);
+      const others = [...texts.filter(t => !t.name || t.dot).map(box), ...coversNow().map((o, i) => ({ ...o, id: o.id || `control ${i}` })),
+                      ...lineBoxes(items, c, W, H).filter(o => !o.dot).map(o => ({ ...o, id: "marker" }))];
+      const np = [];
+      pills.forEach((A, i) => {
+        pills.forEach((B, j) => { if (j > i) { const area = Math.round(overlapArea(A, B)); if (area > 0) np.push({ a: A.id, b: B.id, area }); } });
+        for (const O of others) { const area = Math.round(overlapArea(A, O)); if (area > 0) np.push({ a: A.id, b: O.id, area }); }
+      });
+      const out = pills.filter(b => b.x0 < -0.5 || b.y0 < -0.5 || b.x1 > W + 0.5 || b.y1 > H + 0.5).map(b => b.id);
+      return { pairs, count: pairs.length, area: pairs.reduce((s, q) => s + q.area, 0), items: items.length, words: words.length, crowd,
+               names: { pairs: np, count: np.length, area: np.reduce((s, q) => s + q.area, 0), pills: pills.length, out,
+                        boxes: pills.map(b => ({ id: b.id, box: [b.x0, b.y0, b.x1, b.y1].map(v => Math.round(v * 10) / 10) })) } };
     },
+    /** A group's chip tapped (its key): opened round itself, or closed. */
+    toggle(key){ if (key) toggle(key); },
     /** The harness's "before": every one at its real height (on: true), at once. */
     disable(on){
       disabled = !!on; lastSig = null; moving = [];
-      if (disabled) { for (const I of ctx.raised()) I.set(0, 0, 0); if (ctx.words) for (const U of ctx.words()) U.set(0); }
+      if (disabled) {
+        for (const I of ctx.raised()) I.set(0, 0, 0);
+        if (ctx.words) for (const U of ctx.words()) U.set(0);
+        const N = ctx.names ? ctx.names() : null;
+        if (N) N.lay(null);
+      }
       ctx.settled();
       ctx.draw();
       if (!disabled) run();
@@ -321,7 +513,8 @@ export function createRaisedLayer(ctx){
     state(){
       return { armed: timer !== null, runs, moves, lastMs, easing: moving.length, disabled,
                items: ctx.raised().map(I => ({ id: I.id, shown: I.shown, lift: [I.lift.x, I.lift.y, I.lift.z].map(v => Math.round(v * 1000) / 1000) })),
-               words: ctx.words ? ctx.words().map(U => ({ id: U.id, dy: Math.round(U.dy * 10) / 10 })) : [] };
+               words: ctx.words ? ctx.words().map(U => ({ id: U.id, dy: Math.round(U.dy * 10) / 10 })) : [],
+               names: { ...named, open: [...open] } };
     },
     dispose(){ if (timer !== null) clearTimeout(timer); timer = null; moving = []; lastSig = null; },
   };

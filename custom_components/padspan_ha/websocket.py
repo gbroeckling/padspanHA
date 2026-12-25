@@ -125,6 +125,8 @@ from .ws_settings import (  # noqa: F401  (re-exported: registration, tests, cal
     ws_atlas_carries_add,
     ws_settings_get,
     ws_settings_set,
+    ws_preset_save,
+    ws_preset_delete,
 )
 from .ws_calibration import (  # noqa: F401  (re-exported: registration, tests, callers)
     _get_cal_store,
@@ -329,6 +331,8 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_version)
     websocket_api.async_register_command(hass, ws_settings_get)
     websocket_api.async_register_command(hass, ws_settings_set)
+    websocket_api.async_register_command(hass, ws_preset_save)
+    websocket_api.async_register_command(hass, ws_preset_delete)
     websocket_api.async_register_command(hass, ws_atlas_carries_add)
     websocket_api.async_register_command(hass, ws_scanner_offset_set)
     websocket_api.async_register_command(hass, ws_live_snapshot)
@@ -550,6 +554,9 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     # A motion sensor's last real change across an offline blip (motion_reconnects.py).
     from .motion_reconnects import ws_motion_reconnects
     websocket_api.async_register_command(hass, ws_motion_reconnects)
+    # When each temperature and humidity sensor last reported, for a reading that holds steady (sensor_reports.py).
+    from .sensor_reports import ws_sensor_reports
+    websocket_api.async_register_command(hass, ws_sensor_reports)
     # Open screens: listed, reloaded and spoken to (screens.py, off by default).
     from .screens import register_ws as _screens_ws
     _screens_ws(hass)

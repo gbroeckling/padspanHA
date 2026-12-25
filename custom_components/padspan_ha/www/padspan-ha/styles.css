@@ -374,6 +374,10 @@ input.input[type="email"]{min-height:37px}
 /* Finger-sized wherever there is a touchscreen: a wall panel has no Escape
    key, so Close (or a tap outside) is the only way out. */
 @media (any-pointer:coarse){.modal .close{min-height:44px;min-width:64px}}
+/* The Flat map's −, Reset zoom and + (views/plan_viewer.js): finger-sized on a touchscreen. */
+@media (any-pointer:coarse){.flat-zoom .btn{min-height:44px;min-width:44px;font-size:16px!important}}
+/* Its map takes the keyboard's focus for its keys (pan_zoom.js sets outline none): a ring when the keyboard put it there. */
+[data-flat-map]:focus-visible{outline:2px solid #52b788!important;outline-offset:2px}
 
 /* Release notes over the panel (views/release_notes.js), from the Overview's
    "PadSpan HA updated" card. Wall screens are touch only: ✕ and Close are

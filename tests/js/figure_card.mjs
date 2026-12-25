@@ -19,6 +19,10 @@
 //             nothing to save or remove
 //   refused   Home Assistant's own words, the card and the changes kept
 //   cancel    Cancel and Escape send nothing
+//   unsaved   changed, a tap beside the card, Escape or ✕ asks first, the 3D
+//             editor's three answers (unsaved_work.js): Keep editing keeps
+//             the card and the changes, Discard closes it, Save saves; with
+//             nothing changed they close it at once
 //   german    its words in German
 //
 // usage: figure_card.mjs <www/padspan-ha dir>
@@ -165,6 +169,47 @@ await tryCase("cancel", async () => {
   check("cancel", all(document.body, "div").filter(d => d.className === "ps-figure-card").length === 1);
   FC.closeFigureCard();
   check("cancel", !sheet());
+});
+
+await tryCase("unsaved", async () => {
+  // Escape is the window's keydown (figure_card.js st.esc), a tap beside the card the overlay's click on itself.
+  const keys = [];
+  const realAdd = globalThis.addEventListener, realRemove = globalThis.removeEventListener;
+  globalThis.addEventListener = (type, f) => { if (type === "keydown") keys.push(f); };
+  globalThis.removeEventListener = (type, f) => { const i = keys.indexOf(f); if (i >= 0) keys.splice(i, 1); };
+  const beside = async () => { const o = sheet().parentNode; for (const f of (o._listeners.click || []).slice()) await f({ target: o }); await tick(); };
+  const escape = async () => { for (const f of keys.slice()) await f({ key: "Escape" }); await tick(); };
+  try {
+    // Nothing changed: a tap beside it closes it at once, as before.
+    open(clone(LIFE));
+    await beside();
+    check("unsaved", !sheet(), "unchanged: closed by a tap beside it");
+    // Changed: a tap beside it asks the three things; Keep editing keeps the card and the change.
+    const h = open(clone(LIFE));
+    await pick(all(sheet(), "select")[2], "hoodie");
+    await beside();
+    const asked = { open: !!sheet(), text: sheet() && sheet().textContent, state: FC.figureCardState(),
+                    answers: all(sheet(), "button").filter(b => b.getAttribute("data-unsaved")).map(b => b.textContent) };
+    check("unsaved", asked.open && asked.state.asking && asked.text.includes("Your changes to this figure are not saved yet.")
+      && asked.answers.join() === "Save,Discard,Keep editing" && h.sent.length === 0, asked);
+    await press(btn("Keep editing"));
+    check("unsaved", !!sheet() && !FC.figureCardState().asking && FC.figureCardState().params.top === "hoodie" && h.sent.length === 0, FC.figureCardState());
+    // Escape asks the same; Discard closes it and sends nothing.
+    await escape();
+    check("unsaved", !!sheet() && FC.figureCardState().asking, "Escape asks");
+    await press(btn("Discard"));
+    check("unsaved", !sheet() && h.sent.length === 0 && h.got.length === 0, h.sent);
+    // ✕ asks too; Save saves that one figure and closes the card.
+    const s2 = open(clone(LIFE));
+    await pick(all(sheet(), "select")[3], "skirt");
+    await press(all(sheet(), "button").find(b => b.getAttribute("aria-label") === "Close"));
+    check("unsaved", !!sheet() && FC.figureCardState().asking, "✕ asks");
+    await press(btn("Save"));
+    check("unsaved", !sheet() && s2.sent.length === 1 && s2.sent[0].figures["person.alex"].params.bottom === "skirt" && s2.said[0][0] === "Saved Alex's figure", s2.sent);
+  } finally {
+    globalThis.addEventListener = realAdd; globalThis.removeEventListener = realRemove;
+    FC.closeFigureCard();
+  }
 });
 
 await tryCase("german", async () => {

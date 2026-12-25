@@ -19,7 +19,7 @@ const { assignLightCodes, resolveLightShape, LIGHT_SHAPES, LIGHT_TYPE_OVERRIDES,
         TEMP_BORDER, healthOf,
         AIR_QUALITY_CLASSES, AIR_BORDER, airQualityBadness, airQualityWord, isAirQualityEntity,
         classBorder, isControllable, hasFixedGlyph, isAtlasEntity, inWholeHousePresets, castsLight, deviceClassOf, emergencyWord, emergencyKind, openingOpen, coverPercent,
-        floodLatchActive, floodAlarming } =
+        floodLatchActive, floodAlarming, reportedAt, readingFresh } =
   await import(`./light_codes.js${new URL(import.meta.url).search}`);
 const { tierAtLeast, addonAllowed, addonGate, addonPrice, addonOfferSeen, ADDONS_URL, vacuumAllowed, placementTier, house3dTier, tipUsed } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
@@ -58,19 +58,13 @@ const _holdKeys = (box, o) => (KEYS ? KEYS.holdKeys(box, o) : () => {});
 // The maps' shared wheel zoom (pan_zoom.js wheelZoom): ctrl or ⌘ + the wheel, stepped by how far it turned.
 const PZ = await import(`./pan_zoom.js${new URL(import.meta.url).search}`).catch(() => null);
 let _wheelCounted = false;          // the opt-in report's atlas_zoom:wheel, once a page load
-// Live Aboard's view beside the sidebar's rail, the rail as wide as its words need (buildLightsMapCard): over its own
-// sheet's 44 px (live_aboard.js), by :host's weight. Its own rules for the hidden rail stay as they are.
-const RAIL_3D_CSS = `:host .lv-mapcard.lv-display > .lv-rail:not(.hidden) ~ .la3d{width:calc(100% - var(--lv-rail-w));margin-left:var(--lv-rail-w)}
-:host .lv-mapcard.lv-display.lv-wall > .lv-rail:not(.hidden) ~ .la3d{width:calc(100% - var(--lv-rail-w) * var(--wall-ctl,var(--wall-ui,1)));
-  margin-left:calc(var(--lv-rail-w) * var(--wall-ctl,var(--wall-ui,1)))}
-@media(max-width:600px){:host .lv-mapcard.lv-display:not(.lv-wall) > .lv-rail:not(.hidden) ~ .la3d{width:100%;margin-left:0;
-  height:calc(100vh - 175px - var(--lv-rail-h))}}`;
 // What a word or sign laid over the map must never cover: a control of the map's, flat or 3D (the rail, the alarm's
-// dial and its label, Live Aboard's compass, ⋯, Rooms ▾, its People and Motion line, its bar, the robovac's corner, the
-// visitors, the scene row, ⛶), the Vacation banner and a wall's alert bar. Not what is inside a drawer: a drawer lies
-// over everything for a moment.
+// dial and its label, Live Aboard's compass, ⋯, Rooms ▾ and its chips, its People and Motion line, its 44 px bar and each
+// group on it, its cards, the robovac's corner, the visitors, the scene row, ⛶), the Vacation banner and a wall's alert
+// bar. Not what is inside a drawer: a drawer lies over everything for a moment.
 const _AVOID = "button,select,input,[role=button],.lv-emerg-dial,.lv-emerg-label.on,.lv-vacation,.lv-alertbar,.la3d-chiprow > *,"
-  + ".la3d-mchip,.la3d-hud,.ps-robot-atlas,.ps-visitors-atlas,.psc-tile,.psc-new,.lv-railword";
+  + ".la3d-mchip,.la3d-pchip,.la3d-rchips > *,.la3d-compass,.la3d-more,.la3d-bar > *,.la3d-card,.la3d-hud,"
+  + ".ps-robot-atlas,.ps-visitors-atlas,.psc-tile,.psc-new,.lv-railword";
 /** The first place, of `places` ([x, y] screen points, in order), where a w x h box lies inside `area` and covers none of
  *  `card`'s controls (_AVOID) but those inside `self`; null when there is none. One rule for every overlay. */
 function _freePlace(card, self, w, h, area, places, avoid = _AVOID){
@@ -264,7 +258,7 @@ export function lightsHostForTier(host){
     collapseUnplaced: place ? host.collapseUnplaced : false,
     ...(looks || design ? {} : { showcase: false, onShowcase: null }),
     ...(looks ? {} : { showcaseTheme: "classic", onShowcaseTheme: null, showcasePresets: [],
-                       onSavePreset: null, onApplyPreset: null, onDeletePreset: null }),
+                       lookValues: null, onApplyPreset: null }),
     ...(design ? {} : {
       fitRooms: false, onFitRooms: null,
       hideUntouched: false, untouchedCount: 0, onHideUntouched: null, hiddenEidsMap: host.hiddenEids,
@@ -801,6 +795,8 @@ const _WHP_COLOR_ATTR = { hs: "hs_color", xy: "xy_color", rgb: "rgb_color", rgbw
 // What Set remembers: every eligible device (DEVICE_CLASSES.inPresets — real
 // lights and fans, never a lock) that is plainly on or off right now. An
 // unavailable device has no state worth restoring and is counted, not stored.
+// On or off as the map draws it (effectiveState): a light just tapped counts as
+// the tap left it, before Home Assistant reports it; its look only once it has.
 export function captureWholeHouse(lights, states){
   const entities = {}; let skipped = 0;
   for (const l of lights || []) {
@@ -808,7 +804,9 @@ export function captureWholeHouse(lights, states){
     if (!eid || !inWholeHousePresets(l) || !_WHP_DOMAIN.test(eid)) continue;
     const st = states && states[eid];
     if (!st || (st.state !== "on" && st.state !== "off")) { skipped++; continue; }
-    if (st.state === "off") { entities[eid] = { state: "off" }; continue; }
+    const drawn = effectiveState(eid, st.state).state;
+    if (drawn === "off") { entities[eid] = { state: "off" }; continue; }
+    if (st.state === "off") { entities[eid] = { state: "on" }; continue; }
     const a = st.attributes || {}, e = { state: "on" };
     if (eid.startsWith("light.")) {
       if (typeof a.brightness === "number") e.brightness = a.brightness;
@@ -3593,6 +3591,9 @@ function _realLastChanged(lc, r){
 // reconnects = the host's motion_reconnects subscription (motion_reconnects.py):
 // {entity_id: {at, last_changed}} for each motion sensor back from an offline
 // blip in the state it had before — see _realLastChanged.
+// reports = the host's sensor_reports subscription (sensor_reports.py):
+// {entity_id: ISO time} when each temperature or humidity sensor's device last
+// gave anything, for a reading that holds steady (light_codes.js readingFresh).
 /** gatherLights' devices without a Zigbee device's duplicate copy (zigbee_twins.js:
  *  the same unit in ZHA and Zigbee2MQTT, the Zigbee2MQTT one kept), unless that
  *  copy is in use (inUse(eid): placed, or linked to a wall): {lights, twins}.
@@ -3609,7 +3610,7 @@ export function withoutZigbeeDuplicates(lights, settings, inUse){
   for (const eid of used) { const w = TW.duplicateWarning(eid, settings, byEid); if (w) rows[eid] = w; }
   return { lights: lights.filter(l => ok.has(l.entity_id)), twins: { hidden: r.hidden, note: TW.hiddenNote(r.hidden, r.via), rows } };
 }
-export function gatherLights(states, areaMap, shapeOverrides, tier, platformMap, typeOverrides, pairMap, manufacturerMap, nowMs, historical = false, reconnects = null, linkedCovers = null){
+export function gatherLights(states, areaMap, shapeOverrides, tier, platformMap, typeOverrides, pairMap, manufacturerMap, nowMs, historical = false, reconnects = null, linkedCovers = null, reports = null){
   // tier: the tier, or {tier, addons} (the install's add-ons): the W- and P-series strips and the fixture shapes are
   // the light design tools (designUnlocked: Bright, Pro or Advanced smart lighting).
   const paid = designUnlocked(tier);
@@ -3684,10 +3685,10 @@ export function gatherLights(states, areaMap, shapeOverrides, tier, platformMap,
       // paired primary reads its OWN last_changed only — see the fold
       // comment above "state" for why the occupancy half is never
       // consulted, here or there.
-      // last_reported first (HA 2024.3+): a sensor that reports the same
-      // reading with the same attributes moves only that one, so a room
-      // holding 21.5° for an hour went to "–°" on last_updated alone.
-      last_changed:  eid.startsWith("sensor.") ? (states[eid].last_reported || states[eid].last_updated || null)
+      // When it last GAVE its reading (light_codes.js reportedAt): its state's
+      // last_reported (never in a browser's states) or last_updated, or the
+      // integration's report (`reports`, sensor_reports.py), the newest.
+      last_changed:  eid.startsWith("sensor.") ? reportedAt(states[eid], reports && reports[eid])
                      : eid.startsWith("binary_sensor.") || eid.startsWith("cover.") ? _realLastChanged(states[eid].last_changed, reconnects && reconnects[eid])
                      : null,
       // The reading itself, rounded — "inside is simply the temperature, 3
@@ -3937,7 +3938,7 @@ const _la3dPickers = new Map();       // slot -> the newest card's Map / 3D swit
 // three.js nor looks again. Too slow is kept for this browser session only
 // (one frame-time check: a tablet busy at boot, or a GPU process that crashed
 // once, is not slow for good). A tap on the greyed 3D button, or on the
-// reason beside it, forgets either and tries once more (la3dRetry).
+// reason beside it, tries once more, whatever stopped it (la3dRetry, _laTry).
 // A browser that has drawn Live Aboard before (the view marks it "drawn" as
 // it opens: live_aboard.js decideQuality) and has no WebGL2 now has switched
 // its graphics off, as Chrome does after a graphics crash until it is
@@ -4000,12 +4001,20 @@ function _laHasGl(){
     return true;
   } catch (_) { return false; }
 }
-// 3D that stopped for something time can mend is tried again by itself on a later poll (_laHeal, from mount3d), a few
-// times per page load, waiting longer each time, so a wall nobody taps or reloads gets it back: a code download that
-// failed (load), a lost graphics context the browser never gave back (context_lost: the view waited for it first), and
-// on a wall a "too slow" verdict (slow_gpu: one check, on a wall busy at boot or with a GPU that crashed once, is
-// not slow for good; elsewhere a tap tries again, la3dRetry). The first wait (ms); each try doubles it.
-const _LA_HEAL_MS = { load: 30000, context_lost: 60000, slow_gpu: 180000 }, _LA_HEAL_TRIES = 3;
+// 3D that stopped is tried again by itself on a later poll (_laHeal, from mount3d), a few times per page load, waiting
+// longer each time, so a wall nobody taps or reloads gets it back. On every screen: a code download that failed (load),
+// a lost graphics context the browser never gave back (context_lost: the view waited for it first) and an error (one
+// throw is not broken for good: a kiosk wall stayed flat until someone restarted its browser, 2026-12-24). On a wall
+// also (_LA_WALL_ONLY) a "too slow" verdict (slow_gpu: one check, on a wall busy at boot or with a GPU that crashed
+// once, is not slow for good) and no WebGL (no_webgl: a browser that switched its graphics off may switch them back
+// on); elsewhere those two wait for a tap, so a slow desktop never flips into 3D and back by itself. A tap always
+// tries now (la3dRetry); both go through _laTry. The first wait (ms); each try doubles it.
+const _LA_HEAL_MS = { load: 30000, context_lost: 60000, error: 60000, slow_gpu: 180000, no_webgl: 180000 }, _LA_HEAL_TRIES = 3;
+const _LA_WALL_ONLY = ["slow_gpu", "no_webgl"];
+/** A wall: kiosk (?kiosk=1), and not the iPhone app's page (kiosk too, but a phone in a hand: lights_panel.js _app). */
+const _laWall = (h3) => !!h3 && h3.kiosk === true && h3.app !== true;
+/** Does `why` heal by itself on this screen (wall: _laWall)? */
+const _laHealsHere = (why, wall) => !!_LA_HEAL_MS[why] && (wall || !_LA_WALL_ONLY.includes(why));
 const _laHeals = new Map();           // "<from>" or "<from>:<slot>" -> {n: tries made, at: when the next is due}
 // A screen whose 3D view then runs an hour without stopping (_LA_HEAL_LASTS) gets its tries back: a wall left on for
 // weeks is not held flat for good by a few bad nights. A wall that really is too slow never runs that long, so it
@@ -4033,29 +4042,41 @@ function _laHealDue(key, from, now = Date.now()){
   h.at = now + _LA_HEAL_MS[from] * 2 ** h.n;
   return true;
 }
-/** Forget what was kept (no WebGL, too slow) and make each of `slots`' failed views afresh: a tap (la3dRetry) or by
- *  itself (_laHeal). The next attach starts it again. */
+/** Forget what was kept (no WebGL, too slow) and make each of `slots`' failed views afresh. The next attach starts it again. */
 function _laAfresh(slots){
   _laForget();
   if (_LA) for (const k of slots) if (_LA.liveAboardSlot(k).failed) _LA.releaseLiveAboardSlot(k);
+}
+/** Try 3D again now, whatever stopped it: the one way back, a tap's (la3dRetry) and by itself (_laHeal). The code
+ *  download asked for again (under &retry=n), or what was kept forgotten and each of `slots`' failed views made afresh. */
+function _laTry(slots){
+  if (_laLoadFailed) { _laLoadFailed = false; _laLoading = null; _laLoadTry++; return; }
+  _laAfresh(slots);
+}
+/** When `slot`'s next try by itself at `why` is due (ms), or null with none left this page load or none made by
+ *  itself on this screen (wall: _laWall; elsewhere too slow and no WebGL wait for a tap). Not yet seen (the
+ *  next poll starts its wait): a whole wait from now. */
+function _laNextTry(why, slot, wall, now = Date.now()){
+  if (!_laHealsHere(why, wall)) return null;
+  const h = _laHeals.get(why === "load" ? "load" : `${why}:${slot}`);
+  if (!h) return now + _LA_HEAL_MS[why];
+  return h.n >= _LA_HEAL_TRIES ? null : h.at;
 }
 // A context lost in the view's first seconds (live_aboard.js .lostEarly): the GPU could not cope with the start, so the
 // view starts lighter (p.lighter: Auto on Low) the next time in this browser session, for this build, as too slow is kept.
 const _LA_LIGHTER = "padspan_la3d_lighter";
 const _laLighter = () => { try { return sessionStorage.getItem(_LA_LIGHTER) === _LA_BUILD; } catch (_) { return false; } };
 const _laLostEarly = (s) => { if (s && s.lostEarly && !_laLighter()) { try { sessionStorage.setItem(_LA_LIGHTER, _LA_BUILD); } catch (_) {} } };
-/** The screen's 3D wanted and stopped for something time can mend: tried again once its wait is over (see above). */
+/** The screen's 3D wanted and stopped: tried again once its wait is over (see above), whatever stopped it. */
 function _laHeal(h3){
   if (_laLoadFailed) {
-    if (!_laHealDue("load", "load")) return;
-    _laLoadFailed = false; _laLoading = null; _laLoadTry++;
+    if (_laHealDue("load", "load")) _laTry([]);
     return;
   }
   const why = _laCannotHere() || (_LA ? _LA.liveAboardSlot(h3.slot).failed : null);
   if (_LA && !why) { _laLasts(h3.slot); return; }
   _laWorking.delete(h3.slot);
-  const from = why === "context_lost" || (why === "slow_gpu" && h3.kiosk === true && h3.app !== true) ? why : null;
-  if (from && _laHealDue(`${from}:${h3.slot}`, from)) { _laAfresh([h3.slot]); _laRetryFor.set(h3.slot, from); }
+  if (why && _laHealsHere(why, _laWall(h3)) && _laHealDue(`${why}:${h3.slot}`, why)) { _laTry([h3.slot]); _laRetryFor.set(h3.slot, why); }
 }
 /** The slot's 3D view seen working on this poll: an hour of it gives back the slot's tries (the code, once it has
  *  arrived, is never asked for again). */
@@ -4063,8 +4084,7 @@ function _laLasts(slot, now = Date.now()){
   const since = _laWorking.get(slot);
   if (since === undefined) { _laWorking.set(slot, now); return; }
   if (now - since < _LA_HEAL_LASTS) return;
-  _laHeals.delete(`context_lost:${slot}`);
-  _laHeals.delete(`slow_gpu:${slot}`);
+  for (const why of Object.keys(_LA_HEAL_MS)) _laHeals.delete(`${why}:${slot}`);
 }
 function _laRetryTake(slot){ const r = _laRetryFor.get(slot) || null; _laRetryFor.delete(slot); return r; }
 /** One report word through the card's sender; a try at the download that worked is counted in _laLoad's .then. */
@@ -4076,6 +4096,8 @@ function _laLoad(slot, mount, telemetry){
     if (!_laNoGlSent) { _laNoGlSent = true; try { if (typeof telemetry === "function") telemetry("house3d_fallback:no_webgl"); } catch (_) {} }
     _laNoGl = true;
     _laRemember("no_webgl");
+    // A try by itself at no WebGL (_laHeal) that found none again; one that found it is counted by the view it opens.
+    if (_laRetryFor.get(slot) === "no_webgl") { _laRetryFor.delete(slot); _laSay(telemetry, "house3d_retry:no_webgl:fail"); }
     return;
   }
   _laWaiting.set(slot, mount);
@@ -4100,15 +4122,25 @@ function _laLoad(slot, mount, telemetry){
       for (const fn of waiting) { try { fn(); } catch (_) {} }
     });
 }
-// kiosk: a wall (?kiosk=1, not the iPhone app's page), where the graphics switched off get one line more.
+// What stopped 3D, said plainly; then what happens next (_laNextWords). wall: a wall (?kiosk=1, not the iPhone app's
+// page: _laWall) with no try left by itself, where the graphics switched off get one line more (while a try is left the
+// next-try words say what happens, and the two never contradict each other).
 const _LA_WHY = {
-  no_webgl: (kiosk) => (!_laDrawn() ? t("This screen can't draw Live Aboard (no WebGL). Tap to try again")
+  no_webgl: (wall) => (!_laDrawn() ? t("This screen can't draw Live Aboard (no WebGL).")
     : t("This browser has switched its graphics off (it does that after a graphics crash). Restart the browser to get Live Aboard back.")
-      + (kiosk ? " " + t("This wall screen's browser needs restarting.") : "")),
-  slow_gpu: () => t("This screen is too slow for Live Aboard. Tap to try again"),
-  context_lost: () => t("Live Aboard stopped (the graphics were reset). Reload to try again"),
-  error: () => t("Live Aboard stopped with an error. Reload to try again"),
+      + (wall ? " " + t("This wall screen's browser needs restarting.") : "")),
+  slow_gpu: () => t("This screen is too slow for Live Aboard."),
+  context_lost: () => t("Live Aboard stopped (the graphics were reset)."),
+  error: () => t("Live Aboard stopped with an error."),
+  load: () => t("Live Aboard's files didn't arrive."),
 };
+/** What happens next, in words: the try it makes by itself while one is left, and that a tap tries now. */
+function _laNextWords(why, slot, wall, now = Date.now()){
+  const at = _laNextTry(why, slot, wall, now);
+  if (at === null) return t("Tap to try again.");
+  const min = Math.max(1, Math.ceil((at - now) / 60000));
+  return tn(min, "Trying again by itself in {n} minute. Tap to try now.", "Trying again by itself in {n} minutes. Tap to try now.");
+}
 // A hold then a drag in 3D dims exactly as wirePress does, with its two helpers.
 export { _exactBrightness, _tellProblems };
 
@@ -4277,6 +4309,83 @@ function _forestLoad(){
 
 // How long Whole house's "Yes, change the whole house" stays armed untouched.
 export const WH_ARM_MS = 10000;
+
+// ── The preset bars' one rule (Look and Whole house, on the Atlas and in Mapping) ──
+// A press says what the server answered: done, or not done and why. A press that deletes or overwrites what the house
+// has saved asks first, in two taps on the same button (as Whole house Apply always did): never a confirm() box, which
+// a wall screen can't be read from. The classic toolbar's Reset view asks the same way. A Set or a Delete changes one
+// preset in the list as the server holds it now (padspan_ha/preset_save, preset_delete), never this screen's copy of
+// the list: what another screen saved meanwhile is kept, and a name it saved asks before it is replaced.
+
+/** Two taps on one button: ask(key, question) turns the button into its question and is false; the next press for the
+ *  same key is true. Untouched for WH_ARM_MS, or disarm(), the button has its own words again. */
+export function twoTap(btn, words){
+  let armed = null, tm = null;
+  const disarm = () => { armed = null; btn.textContent = words; if (tm) { clearTimeout(tm); tm = null; } };
+  const ask = (key, question) => {
+    if (armed === key) { disarm(); return true; }
+    armed = key; btn.textContent = question;
+    if (tm) clearTimeout(tm);
+    tm = setTimeout(disarm, WH_ARM_MS);
+    return false;
+  };
+  return { ask, disarm, armed: (key) => armed === key };
+}
+
+// How long a bar waits for an answer before it says none has come (the answer, when it comes, is said over it).
+const BAR_ANSWER_MS = 15000;
+/** A press's answer; meanwhile, past BAR_ANSWER_MS, the bar says no answer has come yet. */
+async function barWait(say, run){
+  const tm = setTimeout(() => say(t("No answer from Home Assistant yet"), 120000), BAR_ANSWER_MS);
+  try { return await run(); }
+  finally { clearTimeout(tm); }
+}
+
+/** One press from a preset bar to the server: the host's call (it sends `msg` and returns the answer, or throws the
+ *  refusal), then whether the answer's settings hold what was meant (kept). A refused or failed call changed nothing.
+ *  { stored: true, settings, trimmed } or { stored: false, why, code, settings } (code: the refusal's, e.g.
+ *  preset_exists; settings: what the server holds, when its answer carried them; trimmed: {kept, of}, when it kept
+ *  only the first lights a preset holds). */
+export async function presetStore(say, call, msg, kept){
+  let reply;
+  try { reply = await barWait(say, () => call(msg)); }
+  catch (e) { return { stored: false, why: errorText(e), code: e && e.code }; }
+  const s = reply && reply.settings;
+  if (s && kept(s)) return { stored: true, settings: s, trimmed: reply.trimmed || null };
+  return { stored: false, why: t("the server did not take the change"), settings: s || null };
+}
+
+/** A preset bar's status line and its press in flight, kept on the view: a save draws the page again and a new card,
+ *  whose line shows what the press got for as long as it was to show (view.barSaid), and whose buttons wait while the
+ *  bar's own press is unanswered (view.barBusy). say(text, ms) writes on the newest card's line (view.barCards, held
+ *  weakly: the view must not keep a card that was left); paint(fn) is called
+ *  with true or false as the bar's press goes and comes back; run(press) says "Saving…" and holds the bar meanwhile. */
+function barStatus(el, view, key){
+  const node = el("span", { class: "lv-status" }, "");
+  // What outlives a card is kept on the view as plain words and a flag (barSaid, barBusy). The newest card's own line
+  // and button painters are reached through a weak hold (barCards): the view lives as long as the page, and a line or
+  // a painter kept on it would keep the whole card, and Mapping's Atlas with it, after the card is left.
+  const said = view.barSaid || (view.barSaid = {}), busy = view.barBusy || (view.barBusy = {});
+  const cards = view.barCards || (view.barCards = {});
+  const mine = { node, paints: [] };
+  cards[key] = new WeakRef(mine);
+  const newest = () => { const c = cards[key] && cards[key].deref(); return c || null; };
+  const show = () => { const c = newest(); if (!c) return; const s = said[key]; c.node.textContent = s && s.until > Date.now() ? s.text : ""; };
+  const later = (ms) => setTimeout(show, ms + 50);
+  show();
+  if (said[key] && said[key].until > Date.now()) later(said[key].until - Date.now());
+  const say = (text, ms = 2600) => { said[key] = { text, until: Date.now() + ms }; show(); later(ms); };
+  const paint = (fn) => { mine.paints.push(fn); fn(!!busy[key]); };
+  const all = (on) => { const c = newest(); if (c) for (const f of c.paints) f(on); };
+  const run = async (press) => {
+    busy[key] = true;
+    all(true);
+    say(t("Saving…"), 120000);
+    try { return await press(); }
+    finally { busy[key] = false; all(false); }
+  };
+  return { node, say, paint, run, busy: () => !!busy[key] };
+}
 // The scene row's counts sent once a page load (the row shown).
 const _sceneCounted = new Set();
 
@@ -4723,17 +4832,20 @@ export function buildLightsMapCard(hostIn){
   const la3dDo = (fn) => { if (!la3dOn()) return false; const s = la3dSlot(); if (!s) return false; fn(s); return true; };
   let la3dZoomLbl = null;
   const la3dSlot = () => (_LA && h3 ? _LA.liveAboardSlot(h3.slot) : null);
-  // Why this screen cannot show 3D right now: the fallback kind, or null.
+  // Why this screen cannot show 3D right now: the fallback kind (load: the code never arrived), or null.
   const la3dWhy = () => {
     const s = la3dSlot(), failed = s && s.failed;
     if (failed) _laRemember(failed);                  // no WebGL, too slow: kept (see _LA_FAILED)
-    return (_laLoadFailed ? "error" : _laCannotHere() || failed) || null;
+    return (_laLoadFailed ? "load" : _laCannotHere() || failed) || null;
   };
-  // The same, said plainly ("" when it can). The graphics-off line counted as shown, and a word waiting sent (_laGfxCount).
+  // The same, said plainly, and what happens next ("" when it can). The graphics-off line counted as shown, and a word
+  // waiting sent (_laGfxCount).
   const la3dWhyNot = () => {
     const why = la3dWhy();
     _laGfxCount(why === "no_webgl" && _laDrawn() ? "shown" : null, h3 && h3.telemetry);
-    return why ? (_LA_WHY[why] || _LA_WHY.error)(!!h3 && h3.kiosk === true && h3.app !== true) : "";
+    if (!why) return "";
+    const kind = _LA_WHY[why] ? why : "error", wall = _laWall(h3), slot = h3 ? h3.slot : "";
+    return `${_LA_WHY[kind](wall && _laNextTry(kind, slot, wall) === null)} ${_laNextWords(kind, slot, wall)}`;
   };
   // The 3D house's basics on the free rung (editions.js house3dTier): no longer called experimental.
   const la3dBasics = () => !!h3 && house3dTier(h3.settings) === "free";
@@ -5014,17 +5126,15 @@ export function buildLightsMapCard(hostIn){
     }
     mount3d();
   };
-  // Greyed for no WebGL or too slow: a tap tries once more. What was kept is
-  // forgotten, and a screen's view that failed is made afresh (its failure
-  // is kept for the page load); failing again, the reason is back. An error
-  // still says to reload; a lost context and a failed download are tried again
-  // by themselves (_laHeal).
+  // Greyed, whatever stopped it: a tap tries once more now (_laTry, the way a try by itself goes too). What was kept
+  // is forgotten, a screen's view that failed is made afresh, a download that failed is asked for again; failing
+  // again, the reason is back.
   // The graphics-off line tapped and the graphics there again: counted (back_tap).
   const la3dRetry = () => {
     const why = la3dWhy();
-    if (!_LA_KEEP.includes(why)) return;
+    if (!why) return;
     const off = why === "no_webgl" && _laDrawn();
-    _laAfresh(_la3dPickers.keys());
+    _laTry([..._la3dPickers.keys()]);
     pick3d(true);
     if (off && !_laCannotHere()) _laGfxCount("back_tap", h3 && h3.telemetry);
   };
@@ -5949,6 +6059,8 @@ export function buildLightsMapCard(hostIn){
     onclick: async () => {
       // Live Aboard showing: the whole house.
       if (la3dDo(s => s.wholeHouse())) return;
+      // It saves the defaults as every screen's view (the Overview's and Mapping's too): two taps, as the preset bars.
+      if (!resetAsk.ask("reset", t("Yes, reset it for every screen"))) return;
       view.floorGap = 150; view.horizGap = 0; view.focusIdx = 0; view.zoom = 1.0;
       view.fitByHand = false;
       gapSlider.value = "150"; gapLbl.textContent = "150";
@@ -5960,9 +6072,10 @@ export function buildLightsMapCard(hostIn){
         await host.saveView();
         saveLbl.textContent = t("Reset ✓");
         setTimeout(() => { saveLbl.textContent = ""; resetBtn.disabled = false; }, 2000);
-      } catch (e) { saveLbl.textContent = t("Error"); resetBtn.disabled = false; }
+      } catch (e) { saveLbl.textContent = t("Not saved: {why}", { why: errorText(e) }); resetBtn.disabled = false; }
     },
   }, t("Reset view"));
+  const resetAsk = twoTap(resetBtn, t("Reset view"));
   if (!DISPLAY) {
     layoutTarget.appendChild(saveBtn);
     layoutTarget.appendChild(resetBtn);
@@ -5980,6 +6093,8 @@ export function buildLightsMapCard(hostIn){
       for (const n of [gapName, gapSlider, gapLbl, horizName, horizSlider, horizLbl]) n.style.display = on ? "none" : "";
       saveBtn.title = on ? t("Keep this view in Live Aboard's Views") : "";
       resetBtn.title = on ? t("Back to the whole house") : "";
+      // There a press only moves the camera: a question left from the flat map goes.
+      resetAsk.disarm();
     });
   }
 
@@ -6085,8 +6200,18 @@ export function buildLightsMapCard(hostIn){
   // tab for quick changes") get quick-apply only — no Save/Delete, the same
   // read-only-for-modes line this card draws for showcase/automorph/etc.
   // elsewhere: editing the underlying looks stays in Mapping -> Lights.
+  // A preset bar's press that was not done: said with its reason, long enough to read, and counted for the opt-in
+  // report (through the host's telemetry, as the scene row's counts: closed words, never a name).
+  const barRefused = (say, what, text) => { sceneCount(`preset_bar:refused:${what}`); say(text, 9000); };
+  // A bar's Set, Save current or Delete through the host (host.presetCall only sends it): one rule for both pages. The
+  // host takes the server's list and draws the page again only from an answer that carries it (host.presetsStored);
+  // a refusal draws nothing, so the bar, the typed name and an armed "Yes, replace it" stay as they are.
+  const presetVia = (status, msg, kept) => status.run(() => presetStore(status.say, host.presetCall, msg, kept)).then((r) => {
+    if (r.settings && typeof host.presetsStored === "function") host.presetsStored(r.settings);
+    return r;
+  });
   const presetBars = [];
-  if (host.showcase && (host.onSavePreset || host.onApplyPreset)) {
+  if (host.showcase && (host.lookValues || host.onApplyPreset)) {
     const presets = host.showcasePresets || [];
     const presetBar = el("div", { class: "lv-presetbar" });
     presetBar.appendChild(el("span", { class: "lv-lbl" }, t("Presets")));
@@ -6103,21 +6228,26 @@ export function buildLightsMapCard(hostIn){
     for (const p of presets) presetSel.appendChild(el("option", { value: p.name }, p.name));
     presetBar.appendChild(presetSel);
 
-    const presetStatus = el("span", { class: "lv-status" }, "");
-    const flashPreset = (msg) => { presetStatus.textContent = msg; setTimeout(() => { presetStatus.textContent = ""; }, 2000); };
+    const presetStatus = barStatus(el, view, "look");
+    const flashPreset = presetStatus.say;
 
-    presetBar.appendChild(el("button", {
+    const lookApply = el("button", {
       class: "lv-act primary",
       title: t("Apply this preset's Theme, Automorph, other Showcase settings and layout (Floor / Spacing / L-R)"),
-      onclick: async () => {
-        const p = presets.find((x) => x.name === presetSel.value);
-        if (!p) { flashPreset(t("Pick a preset first")); return; }
-        await host.onApplyPreset(p.values);
-        flashPreset(t("Applied ✓"));
-      },
-    }, t("Apply")));
+    }, t("Apply"));
+    // One tap (a quick button, 2026-09-11): another look undoes it. What the server answered is said.
+    lookApply.addEventListener("click", async () => {
+      const p = presets.find((x) => x.name === presetSel.value);
+      if (!p) { flashPreset(t("Pick a preset first")); return; }
+      const r = await presetStatus.run(() => presetStore(flashPreset, host.onApplyPreset, p.values, () => true));
+      if (r.stored) flashPreset(t("Applied ✓"));
+      else barRefused(flashPreset, "look_apply", t("Not applied: {why}", { why: r.why }));
+    });
+    presetBar.appendChild(lookApply);
 
-    if (host.onSavePreset) {
+    // Save current and Delete change one look in the list as the server holds it now (host.presetCall), with this
+    // screen's look as it is (host.lookValues): Mapping's.
+    if (host.lookValues && host.presetCall) {
       const nameInput = document.createElement("input");
       nameInput.type = "text";
       nameInput.className = "lv-preset-name";
@@ -6125,32 +6255,51 @@ export function buildLightsMapCard(hostIn){
       nameInput.maxLength = 60;
       presetBar.appendChild(nameInput);
 
-      presetBar.appendChild(el("button", {
+      const lookSave = el("button", {
         class: "lv-act",
         title: t("Save the current Theme, Automorph, other Showcase settings and layout (Floor / Spacing / L-R) under this name — overwrites a saved look with the same name"),
-        onclick: async () => {
-          const name = nameInput.value.trim();
-          if (!name) { flashPreset(t("Type a name first")); return; }
-          await host.onSavePreset(name);
-          nameInput.value = "";
-          flashPreset(t("Saved ✓"));
-        },
-      }, t("Save current")));
-    }
-
-    if (host.onDeletePreset) {
-      const delBtn = el("button", { class: "lv-act", title: t("Delete the selected preset") }, t("Delete"));
-      delBtn.disabled = !presetSel.value;
-      delBtn.addEventListener("click", async () => {
-        if (!presetSel.value) return;
-        const name = presetSel.value;
-        await host.onDeletePreset(name);
-        flashPreset(t("Deleted"));
+      }, t("Save current"));
+      // A name already saved is overwritten: two taps then.
+      const lookSaveAsk = twoTap(lookSave, t("Save current"));
+      lookSave.addEventListener("click", async () => {
+        if (presetStatus.busy()) return;
+        const name = nameInput.value.trim();
+        if (!name) { flashPreset(t("Type a name first")); return; }
+        let replace = false;
+        if (presets.some((x) => x.name === name) || lookSaveAsk.armed(name)) {
+          if (!lookSaveAsk.ask(name, t("Yes, replace it"))) return;
+          replace = true;
+        }
+        const r = await presetVia(presetStatus,
+          { type: "padspan_ha/preset_save", kind: "look", name, values: host.lookValues(), replace },
+          (st) => (st.lights_showcase_presets || []).some((x) => x && x.name === name));
+        if (r.code === "preset_exists") { lookSaveAsk.ask(name, t("Yes, replace it")); flashPreset(r.why, 9000); return; }
+        if (!r.stored) { barRefused(flashPreset, "look_save", t("Not saved: {why}", { why: r.why })); return; }
+        nameInput.value = "";
+        flashPreset(t("Saved ✓"));
       });
-      presetSel.addEventListener("change", () => { delBtn.disabled = !presetSel.value; });
+      presetStatus.paint((on) => { lookSave.disabled = on; });
+      presetBar.appendChild(lookSave);
+
+      const delBtn = el("button", { class: "lv-act", title: t("Delete the selected preset") }, t("Delete"));
+      const delAsk = twoTap(delBtn, t("Delete"));
+      const delPaint = () => { delBtn.disabled = presetStatus.busy() || !presetSel.value; };
+      delBtn.addEventListener("click", async () => {
+        if (!presetSel.value || presetStatus.busy()) return;
+        const name = presetSel.value;
+        if (!delAsk.ask(name, t("Yes, delete it"))) return;
+        const r = await presetVia(presetStatus,
+          { type: "padspan_ha/preset_delete", kind: "look", name },
+          (st) => Array.isArray(st.lights_showcase_presets) && !st.lights_showcase_presets.some((x) => x && x.name === name));
+        if (r.stored) flashPreset(t("Deleted"));
+        else barRefused(flashPreset, "look_delete", t("Not deleted: {why}", { why: r.why }));
+      });
+      presetSel.addEventListener("change", () => { delPaint(); delAsk.disarm(); });
+      presetStatus.paint(delPaint);
       presetBar.appendChild(delBtn);
     }
-    presetBar.appendChild(presetStatus);
+    presetSel.addEventListener("change", () => { if (!presetStatus.busy()) flashPreset("", 0); });
+    presetBar.appendChild(presetStatus.node);
 
     presetBars.push({ key: "look", label: t("Look"), node: presetBar });
   }
@@ -6180,36 +6329,33 @@ export function buildLightsMapCard(hostIn){
     whSel.appendChild(el("option", { value: "" }, whp.length ? t("▾ Choose a whole house preset") : t("▾ No whole house presets yet")));
     for (const p of whp) whSel.appendChild(el("option", { value: p.name }, `${p.name} (${Object.keys(p.entities || {}).length})`));
     whBar.appendChild(whSel);
-    const whStatus = el("span", { class: "lv-status" }, "");
-    const whFlash = (msg, ms = 2600) => { whStatus.textContent = msg; setTimeout(() => { whStatus.textContent = ""; }, ms); };
+    const whStatus = barStatus(el, view, "house");
+    const whFlash = whStatus.say;
 
     const whApply = el("button", { class: "lv-act primary", title: t("Put every light and fan back the way this preset remembers it — including turning OFF what was off") }, t("Apply"));
     // The "Yes, …" goes back to Apply after WH_ARM_MS untouched: the sidebar
     // keeps this card between polls (host.keepCard), and a confirm left armed
     // on a wall screen must not wait hours for one stray tap.
-    let whArmed = null, whArmT = null;
-    const whDisarm = () => { whArmed = null; whApply.textContent = t("Apply"); if (whArmT) { clearTimeout(whArmT); whArmT = null; } };
-    const whArm = (what, text) => {
-      whArmed = what; whApply.textContent = text;
-      if (whArmT) clearTimeout(whArmT);
-      whArmT = setTimeout(whDisarm, WH_ARM_MS);
-    };
+    const whApplyAsk = twoTap(whApply, t("Apply"));
     whApply.addEventListener("click", async () => {
       if (whSel.value === VACATION_VALUE) {
-        if (whArmed !== VACATION_VALUE) { whArm(VACATION_VALUE, t("Yes, turn on Vacation Mode")); return; }
-        whDisarm();
-        const ok = await host.onVacationModeEnable();
+        if (!whApplyAsk.ask(VACATION_VALUE, t("Yes, turn on Vacation Mode"))) return;
+        let ok = false, why = null;
+        try { ok = await barWait(whFlash, () => host.onVacationModeEnable()); } catch (e) { why = errorText(e); }
         if (ok) whFlash(t("Vacation Mode on ✓"), 4000);
+        else barRefused(whFlash, "vacation", t("Vacation Mode not turned on: {why}", { why: why || errorText(null) }));
         return;
       }
       const p = whp.find((x) => x.name === whSel.value);
       if (!p) { whFlash(t("Pick a preset first")); return; }
-      if (whArmed !== p.name) { whArm(p.name, t("Yes, change the whole house")); return; }
-      whDisarm();
-      const r = await host.onWholeHouseApply(p);
+      if (!whApplyAsk.ask(p.name, t("Yes, change the whole house"))) return;
+      let r = null, why = null;
+      try { r = await barWait(whFlash, () => host.onWholeHouseApply(p)); } catch (e) { why = errorText(e); }
       if (r) whFlash(wholeHouseText(r), (r.problems || []).length ? 8000 : 4000);
+      else barRefused(whFlash, "apply", t("Not applied: {why}", { why: why || errorText(null) }));
     });
-    whSel.addEventListener("change", whDisarm);
+    // Another preset picked: the last press's line goes (not the one of a press still on its way).
+    whSel.addEventListener("change", () => { whApplyAsk.disarm(); if (!whStatus.busy()) whFlash("", 0); });
     whBar.appendChild(whApply);
     if (host.onVacationOptions) {
       const whVacOpts = el("button", { class: "lv-act", title: t("Vacation Mode's options: after dark, end date, pause while someone is home, bedtime, longest on, most at once, evening lights, preview") }, t("Options"));
@@ -6220,32 +6366,75 @@ export function buildLightsMapCard(hostIn){
       whBar.appendChild(whVacOpts);
     }
 
-    if (host.onWholeHouseSet) {
+    // Set and Delete change one preset in the list as the server holds it now, through the host (host.presetCall:
+    // padspan_ha/preset_save or preset_delete, its answer returned). Set remembers the lights and fans THIS map drew
+    // (host.lightsByEid), as they are at the press (host.liveStates): one capture for both pages.
+    if (host.presetCall) {
       const whName = document.createElement("input");
       whName.type = "text";
       whName.className = "lv-preset-name";
       whName.placeholder = t("Type a name to set…");
       whName.maxLength = 60;
       whBar.appendChild(whName);
-      whBar.appendChild(el("button", {
+      const whSet = el("button", {
         class: "lv-act",
         title: t("Remember how every light and fan is set right now, under this name — overwrites a preset with the same name"),
-        onclick: async () => {
-          const name = whName.value.trim();
-          if (!name) { whFlash(t("Type a name first")); return; }
-          const r = await host.onWholeHouseSet(name);
-          if (r) { whName.value = ""; whFlash(t("Set ✓ — {n} devices", { n: r.count }) + (r.skipped ? ", " + t("{n} unavailable", { n: r.skipped }) : ""), 4000); }
-        },
-      }, t("Set")));
-    }
-    if (host.onWholeHouseDelete) {
+      }, t("Set"));
+      const whSetAsk = twoTap(whSet, t("Set"));
+      whSet.addEventListener("click", async () => {
+        if (whStatus.busy()) return;
+        const name = whName.value.trim();
+        if (!name) { whFlash(t("Type a name first")); return; }
+        const cap = captureWholeHouse(Object.values(host.lightsByEid || {}), host.liveStates ? host.liveStates() : {});
+        if (!cap.count) {
+          whSetAsk.disarm();
+          sceneCount("preset_bar:set_empty");
+          whFlash(t("Nothing saved: no light or fan could be read right now"), 9000);
+          return;
+        }
+        // Replacing a saved preset asks, and says how many lights can't be read now (they would be left out).
+        const ask = cap.skipped ? t("Yes, replace it ({n} unavailable)", { n: cap.skipped }) : t("Yes, replace it");
+        let replace = false;
+        if ((host.wholeHousePresets || []).some((x) => x.name === name) || whSetAsk.armed(name)) {
+          if (!whSetAsk.ask(name, ask)) return;
+          replace = true;
+        }
+        // The card the save draws next types no name in again (the scene row's ✎ left it on the view).
+        view.whPick = null;
+        const r = await presetVia(whStatus,
+          { type: "padspan_ha/preset_save", kind: "whole_house", name, entities: cap.entities, replace },
+          (st) => (st.whole_house_presets || []).some((x) => x && x.name === name && Object.keys(x.entities || {}).length));
+        // Another screen saved this name meanwhile: the server says so, and the next tap replaces it.
+        if (r.code === "preset_exists") { whSetAsk.ask(name, ask); whFlash(r.why, 9000); return; }
+        if (!r.stored) { barRefused(whFlash, "set", t("Not saved: {why}", { why: r.why })); return; }
+        const kept = r.settings.whole_house_presets.find((x) => x && x.name === name);
+        whName.value = "";
+        // More lights and fans than a preset holds: the server kept the first ones, and the bar says so.
+        const told = r.trimmed ? t("Set ✓ — saved the first {n} of {of} devices", { n: r.trimmed.kept, of: r.trimmed.of })
+          : t("Set ✓ — {n} devices", { n: Object.keys(kept.entities).length });
+        whFlash(told + (cap.skipped ? ", " + t("{n} unavailable", { n: cap.skipped }) : ""), r.trimmed ? 9000 : 4000);
+      });
+      whStatus.paint((on) => { whSet.disabled = on; });
+      whBar.appendChild(whSet);
+
       const whDel = el("button", { class: "lv-act", title: t("Delete the selected whole house preset") }, t("Delete"));
-      whDel.disabled = true;
-      whDel.addEventListener("click", async () => { if (whSel.value && whSel.value !== VACATION_VALUE) { await host.onWholeHouseDelete(whSel.value); whFlash(t("Deleted")); } });
-      whSel.addEventListener("change", () => { whDel.disabled = !whSel.value || whSel.value === VACATION_VALUE; });
+      const whDelAsk = twoTap(whDel, t("Delete"));
+      const whDelPaint = () => { whDel.disabled = whStatus.busy() || !whSel.value || whSel.value === VACATION_VALUE; };
+      whDel.addEventListener("click", async () => {
+        const name = whSel.value;
+        if (!name || name === VACATION_VALUE || whStatus.busy()) return;
+        if (!whDelAsk.ask(name, t("Yes, delete it"))) return;
+        const r = await presetVia(whStatus,
+          { type: "padspan_ha/preset_delete", kind: "whole_house", name },
+          (st) => Array.isArray(st.whole_house_presets) && !st.whole_house_presets.some((x) => x && x.name === name));
+        if (r.stored) whFlash(t("Deleted"));
+        else barRefused(whFlash, "delete", t("Not deleted: {why}", { why: r.why }));
+      });
+      whSel.addEventListener("change", () => { whDelPaint(); whDelAsk.disarm(); });
+      whStatus.paint(whDelPaint);
       whBar.appendChild(whDel);
     }
-    whBar.appendChild(whStatus);
+    whBar.appendChild(whStatus.node);
     presetBars.push({ key: "house", label: t("Whole house"), node: whBar });
     // A preset's ✎ on the scene row: this bar, that preset chosen and its
     // name typed in, so Set keeps the house as it is now under it.
@@ -6430,10 +6619,6 @@ export function buildLightsMapCard(hostIn){
     // object, so the 5s re-render neither closes an open drawer nor brings
     // a hidden rail back.
     const rail = el("div", { class: "lv-rail" + (view.railHidden ? " hidden" : "") });
-    // Live Aboard's view sits beside the rail (or under its row on a phone) where its own sheet counts a 44 px rail:
-    // as wide (and the row as tall) as the rail is now, with its words (styles.css --lv-rail-w, --lv-rail-h). Always,
-    // so the card with Live Aboard on and showing the Map differs from one without it by its switch alone.
-    mapCard.appendChild(el("style", {}, RAIL_3D_CSS));
     const drawerBtns = [];
     // Escape puts an open drawer away too (dialog_keys.js), and the focus goes back to its rail button. Held again
     // for the drawer of a card the poll built anew (view._drawerKeys outlives the card), in the same place among the

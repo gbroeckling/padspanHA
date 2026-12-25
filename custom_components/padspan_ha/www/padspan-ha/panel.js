@@ -57,7 +57,7 @@ const _FIRST_OPEN = [
   "views/iso_motion.js", "views/iphone_irk.js", "views/whos_where.js", "views/location_health.js",
   "views/room_spot.js", "views/marker_groups.js", "views/switched_off.js", "views/locate.js",
   "views/door_types.js", "views/atlas_heatmap.js", "views/outdoor_space.js", "views/wall_geom.js",
-  "views/stack_transform.js", "views/receiver_room.js", "views/wall_materials.js",
+  "views/stack_transform.js", "views/pan_zoom.js", "views/receiver_room.js", "views/wall_materials.js",
 ];
 // And this page's start, for how long its first screen took (first_open.js loadWord: client_load).
 const _OPENED_AT = Date.now();
@@ -434,7 +434,7 @@ function _sampleKind(payload){
     + "notify_services_list object_label_list occupancy_estimate positioning_diag private_ble_status propagation_health radio_audit "
     + "room_connections_get room_tags rooms_overlap setup_phones setup_tips status store_backup_list subzones_list system_critics tags_status tester_preview tester_status traceback_get "
     + "traceback_objects vacation_log_get vacation_preview vacuum_cal_pending_list vacuum_robot_status vacuum_status wled_backups wled_devices "
-    + "wled_exact_list wled_get wled_look_get wled_teams_get power_teams_get lights_follow_get motion_reconnects vacuum_import_preview irk_validate "
+    + "wled_exact_list wled_get wled_look_get wled_teams_get power_teams_get lights_follow_get motion_reconnects sensor_reports vacuum_import_preview irk_validate "
     + "companion_discover energy_get energy_spikes ripple_links").split(" ").map(t => "padspan_ha/" + t));
   for (const t of ["config/entity_registry/list", "config/entity_registry/list_for_display", "config/entity_registry/get",
                    "config/device_registry/list", "config/area_registry/list", "config/floor_registry/list",
@@ -764,7 +764,7 @@ const [
   { roomColor, roomColorAlpha },
   { placedLine },
   { buildEvidenceSvg, roomScoreBars },
-  { keepSubscribed },
+  { keepSubscribed, sharedSubscription },
 ] = await Promise.all([
   // Room colour lives in views/room_color.js — ONE implementation, shared with
   // the lights renderer. panel.js hands it to every view as ctx.helpers.roomColor.
@@ -936,6 +936,11 @@ class PadSpanHaApp extends HTMLElement {
       this._reconnectsConn = hass.connection;
       this._reconnectsStop = keepSubscribed(hass.connection, { type: "padspan_ha/motion_reconnects" },
         m => { this.state._motionReconnects = m || {}; });
+      // When each temperature and humidity reading last counts as given (sensor_reports.py): a steady reading stays
+      // shown. One subscription a page, shared with the Atlas the Overview embeds (sharedSubscription).
+      if(this._reportsStop) this._reportsStop();
+      this._reportsStop = sharedSubscription(hass.connection, { type: "padspan_ha/sensor_reports" },
+        m => { this.state._sensorReports = m || {}; });
     }
     // Listed as an open screen while Settings → Wall screens → Open screens is on (screens_client.js).
     this._screenSync();
@@ -1054,7 +1059,7 @@ class PadSpanHaApp extends HTMLElement {
             <button class="status-dot hidden" type="button" data-status-dot="mobile"></button>
             <button class="mobile-topbar-pill" id="mobileDataPill">…</button>
             <button class="mobile-topbar-pill" id="mobileModePill">${esc(t("Advanced"))}</button>
-            <button class="mobile-topbar-pill hidden" id="mobileEmergencyPill" style="background:#7f1d1d;border-color:#dc2626;color:#fecaca">🚨 0</button>
+            <button class="mobile-topbar-pill hidden" id="mobileEmergencyPill" title="${esc(t("Open the alarm list"))}" style="background:#7f1d1d;border-color:#dc2626;color:#fecaca">🚨 0</button>
           </div>
           <div class="row desktop-topbar" style="margin-bottom:10px;align-items:center">
             <span class="pill" id="cloudBadge">${esc(t("Cloud disabled"))}</span>
@@ -1167,7 +1172,10 @@ class PadSpanHaApp extends HTMLElement {
     this._openDrawer = _openDrawer;
     this._closeDrawer = _closeDrawer;
 
-    // Mobile topbar pills mirror the desktop toggles
+    // Mobile topbar pills mirror the desktop toggles: each does what its desktop twin does (a pill with nothing to do
+    // is no button). The 🚨 pill was added as a copy of the sidebar's alarm count without its action: a tap did
+    // nothing, and the list with its Reset sat behind ☰ (_openAlarmList).
+    this.$("#mobileEmergencyPill").addEventListener("click", () => this._openAlarmList());
     this.$("#mobileDataPill").addEventListener("click", () => this._onDataModeClick());
     this.$("#mobileDataPill").addEventListener("keydown", (e) => { if(e.repeat && e.key === "Enter") e.preventDefault(); });
     this.$("#mobileModePill").addEventListener("click", () => {
@@ -2170,7 +2178,8 @@ class PadSpanHaApp extends HTMLElement {
     this._stopClientPerf();
     this._pollInFlight = false;
     if(this._reconnectsStop) this._reconnectsStop();
-    this._reconnectsStop = null; this._reconnectsConn = null;
+    if(this._reportsStop) this._reportsStop();
+    this._reconnectsStop = null; this._reportsStop = null; this._reconnectsConn = null;
     if(this._screen) this._screen.leave();
     if(this._activityTimer){ clearInterval(this._activityTimer); this._activityTimer = null; }
     if(this._watchdogTimer){ clearInterval(this._watchdogTimer); this._watchdogTimer = null; }
@@ -4139,6 +4148,18 @@ class PadSpanHaApp extends HTMLElement {
    *  latched; views/light_codes.js's floodLatchActive() (flood_latch.py's
    *  is_active() mirror) decides. A latch shows even on a sensor left out
    *  since (issue #112): it ends at its time or on a Reset. */
+  /** The phone's 🚨 pill: the menu drawer open at the alarm list, each latch's Reset in reach (on a desktop that list
+   *  is always beside every view). Counted for the opt-in report (overview_ui:alarm_pill). */
+  _openAlarmList(){
+    if (this._openDrawer) this._openDrawer();
+    const banner = this.$("#emergencyBanner");
+    if (banner) {
+      try { banner.scrollIntoView({ block: "start" }); } catch (_) { /* nothing to scroll */ }
+      const head = this.$("#emergencyBannerHead");
+      if (head) { head.tabIndex = -1; try { head.focus(); } catch (_) { /* no focus to give */ } }
+    }
+    this._telemetryEvent("overview_ui:alarm_pill");
+  }
   _updateEmergencyBanner(){
     const latches = this.state.settings?.flood_latches || {};
     const nowMs = Date.now();
@@ -4712,6 +4733,8 @@ class PadSpanHaApp extends HTMLElement {
     const self = this;
     return {
       hass: this._hass,
+      // Home Assistant's states as they are now (ctx.hass is the one this ctx was made with): what a press reads.
+      liveStates: () => self._hass?.states || {},
       state: this.state,
       helpers: {
         el, esc, pill,

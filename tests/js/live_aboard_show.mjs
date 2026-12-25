@@ -479,7 +479,7 @@ await tryCase("people: anyone else is told an administrator turns it on, and not
   const toast = q(".la3d-toast");
   H.admin = true; H.settings = SET(); poll(); await settle();
   check("people: anyone else is told an administrator turns it on, and nothing opens",
-    /an administrator turns them on \(Views ▾ → Show people\)/.test(line) && !btn && links === 0 && toast && /administrator/.test(toast.textContent)
+    /an administrator turns them on \(Views ▾, or View ▾ on a phone → Show people\)/.test(line) && !btn && links === 0 && toast && /administrator/.test(toast.textContent)
     && !q(".la3d-menu"), { line, toast: toast && toast.textContent });
 });
 
@@ -733,6 +733,22 @@ await tryCase("setup: with no Audio line (the classic layout) the speakers follo
   const none = S().audio.length;
   store.delete("show_show-a"); H.looks = null; H.top = null; poll(); await settle();
   check(name, JSON.stringify(drawn) === JSON.stringify(["Kitchen"]) && asked >= 1 && none === 0, { drawn, asked, none });
+});
+
+// ── a saved choice on its button (the owner's wall: roof Off, Roof lit) ────
+await tryCase("prefs: a saved choice shows on its button from the first draw: Roof Off is not lit, and one tap lights it", async () => {
+  store.set("roof_show-roof", "off");
+  await open("show-roof");
+  const rb = q("[data-la3d-roof]");
+  const first = rb ? rb.getAttribute("aria-pressed") : null;
+  click(rb); await settle();
+  const after = { pressed: rb ? rb.getAttribute("aria-pressed") : null, saved: store.get("roof_show-roof") };
+  click(rb); await settle();
+  const again = { pressed: rb ? rb.getAttribute("aria-pressed") : null, saved: store.get("roof_show-roof") };
+  LA.releaseLiveAboardSlot("show-roof");
+  check("prefs: a saved choice shows on its button from the first draw: Roof Off is not lit, and one tap lights it",
+    first === "false" && after.pressed === "true" && after.saved === "auto" && again.pressed === "false" && again.saved === "off",
+    { first, after, again });
 });
 
 LA.releaseLiveAboardSlot("show-a");

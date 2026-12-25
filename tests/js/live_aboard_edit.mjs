@@ -566,6 +566,30 @@ await tryCase("leave: with nothing unsaved, leaving ends Edit", async () => {
   check("leave: with nothing unsaved, leaving ends Edit", !ed().editing && !ed().draft, { editing: ed().editing });
 });
 
+// An hour of doors and furniture was lost to a reload without a word (the review of 2026-12-24): while the draft holds
+// changes the browser's own "Leave this page?" asks first (beforeunload); saved or discarded, it no longer does.
+await tryCase("leave: while the draft holds changes a reload or a closed tab asks first; saved or discarded, it no longer does", async () => {
+  const unloads = () => (winL.beforeunload || []).length;
+  const ask = () => { let stopped = false; const e = { preventDefault(){ stopped = true; }, returnValue: undefined };
+                      for (const f of (winL.beforeunload || []).slice()) f(e); return stopped && e.returnValue === ""; };
+  await openEdit();
+  const clean = unloads();
+  const id = await drawOne(6.4, 7.6);
+  const dirty = { n: unloads(), asks: ask() };
+  click("Save", "la3d-tools");
+  await settle();
+  const saved = unloads();
+  const id2 = await drawOne(8.4, 9.6);
+  const again = unloads();
+  click("Discard", "la3d-tools");
+  await settle();
+  const discarded = unloads();
+  await closeEdit();
+  check("leave: while the draft holds changes a reload or a closed tab asks first; saved or discarded, it no longer does",
+    id && id2 && clean === 0 && dirty.n === 1 && dirty.asks && saved === 0 && again === 1 && discarded === 0 && unloads() === 0,
+    { id, id2, clean, dirty, saved, again, discarded });
+});
+
 // ── widths ──────────────────────────────────────────────────────────────────
 // Drawn on the basement's Bay (its walls at 45°), with the floor chips on
 // Basement so it is the floor the tool looks down on: lines drawn and ends

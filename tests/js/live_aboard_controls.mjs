@@ -18,7 +18,7 @@
 //            flat map's own zoom is left alone
 //   layout   Mapping's Layout & view: Spacing and L / R step aside while
 //            Live Aboard shows; Save view keeps the camera in its Views,
-//            Reset view goes to the whole house; on the flat map, as today
+//            Reset view goes to the whole house; on the flat map, as today (two taps there: it saves every screen's view)
 //   flood    a leak sensor: a quiet puck dry; wet or latched, the Atlas's
 //            alarm (rings across its room, the floor tinted, its word over
 //            everything), moving only while it alarms
@@ -884,7 +884,11 @@ await tryCase("card: ⚙ Zoom, ◎ Find active and the layout bar drive Live Abo
   await settle();
   flat.saves = saves - s1;
   b.view.floorGap = 200;
+  // On the flat map Reset view saves every screen's view: the first tap asks (lights_map.js twoTap), the second does it.
+  // (No settle between the taps: it runs every timer, and the question goes back after 10 s.)
   btn(b.c, "Reset view").click();
+  flat.asked = { gap: b.view.floorGap, saves: saves - s1, words: !!btn(b.c, "Yes, reset it for every screen") };
+  btn(b.c, "Yes, reset it for every screen").click();
   await settle();
   flat.gap = b.view.floorGap; flat.saves2 = saves - s1;
   LA.releaseLiveAboardSlot("ctl-card");
@@ -896,7 +900,7 @@ await tryCase("card: ⚙ Zoom, ◎ Find active and the layout bar drive Live Abo
     && kept.length === 1 && reset.saves === 0 && reset.gap === 150 && reset.flying
     && find.focus !== 1 && find.topBefore === 0 && find.top === 2.8 && find.flying && find.target[1] > 2.5
     && flat.spacing !== "none" && flat.lr !== "none" && Math.abs(flat.zoom - 1.1) < 1e-9 && flat.lbl === "110%" && flat.saves === 1
-    && flat.gap === 150 && flat.saves2 === 2,
+    && flat.asked.gap === 200 && flat.asked.saves === 1 && flat.asked.words && flat.gap === 150 && flat.saves2 === 2,
     { shown, lbl0, plus, fit, minus, layout, kept: kept.length, reset, find, flat });
 });
 

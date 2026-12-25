@@ -252,6 +252,14 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
     the alarm on the Atlas's emergency button: its controls shown, an arm,
         a disarm, one Home Assistant refused (ALARM_BUTTON_EVENTS); never a
         code, a mode or which alarm
+    the preset bars on the Atlas and in Mapping: a Whole house Set that
+        found no light or fan to remember, and a press the server or Home
+        Assistant refused, by which button (PRESET_BAR_EVENTS); never a
+        preset's name or a device
+    the Overview's faults fixed (2026-12-24): the phone's alarm pill opened,
+        the Flat map zoomed by wheel, pinch, keys or a button, a Flat-map
+        device placed by its real position or by its room
+        (OVERVIEW_UI_EVENTS); counts only, never a device, a room or a place
     leak alarms (issue #112): a moisture sensor going on that was not taken
         for a leak, by why (rain sensor, rain by its integration),
         "Not a leak sensor" and "Count it as a leak sensor" chosen and
@@ -935,6 +943,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "robovac_setup",                                # its Set up step: map the floor, name its rooms, then presets
     "robovac_card",                                 # the robot vacuum's card: a hold on it, on the Atlas or in 3D
     "figure_card",                                  # a person's figure card: a hold on them in 3D
+    "unsaved_work",                                 # a card holding unsaved work asks first (the figure card, Edit's draft)
     "figure_body",                                  # the lifelike figure's shapes and walk (the builders use them)
     "view_tone",                                    # the 3D house's tone mapping: Studio's, and Classic's roll-off
     "robovac_findings",                             # its Find mistakes card: receivers the runs say are misplaced
@@ -1233,6 +1242,29 @@ HOUSE3D_ROBOT_EVENTS: frozenset[str] = frozenset(
 # find the card and set north there. Never a bearing, a place or a time.
 HOUSE3D_COMPASS_WORDS: tuple[str, ...] = ("opened", "north_saved", "copied", "go_ha", "go_bridge")
 HOUSE3D_COMPASS_EVENTS: frozenset[str] = frozenset(f"house3d_compass:{w}" for w in HOUSE3D_COMPASS_WORDS)
+# Live Aboard's bottom bar (2026-12-24, views/live_aboard.js; views/live_aboard_house.js BAR_WORDS, the same words), each
+# time: each button pressed, one word per button (Walls' Cut, Up, Down, Glass and the roof; the floor stepper's ▲, the
+# floor's name, ▼, All and Explode; Walk; Iso, Top, ⟳ 90° and Fit; Views ▾; the narrow bar's Walls ▾ and View ▾; full
+# screen; Furnish's 3D and Plan). And its "How it works" card opened (HELP_FROM, HELP_SCREENS): from Views ▾ (or View ▾)
+# or the ⋯ list's foot, on a wall, a touch screen or with a mouse. Which controls are used, before the bar is rearranged.
+# Never a room, a floor's name or a time.
+HOUSE3D_BAR_WORDS: tuple[str, ...] = ("cut", "up", "down", "glass", "roof", "floor_up", "floor", "floor_down", "all", "explode",
+                                      "walk", "iso", "top", "turn", "fit", "views", "walls_menu", "view_menu", "full", "plan_3d", "plan")
+HOUSE3D_HELP_FROM: tuple[str, ...] = ("views", "show")
+HOUSE3D_HELP_SCREENS: tuple[str, ...] = ("wall", "touch", "mouse")
+HOUSE3D_BAR_EVENTS: frozenset[str] = frozenset(
+    {f"house3d_bar:{w}" for w in HOUSE3D_BAR_WORDS}
+    | {f"house3d_help:{f}:{k}" for f in HOUSE3D_HELP_FROM for k in HOUSE3D_HELP_SCREENS}
+)
+# The names of what is tracked in the 3D house (2026-12-24, views/live_aboard_raised.js layoutNames; views/
+# live_aboard_house.js NAME_WORDS, the same words), once per page load each: names laid out (two or more), a chip shown
+# for dots on each other, a chip opened by a tap, and a layout that could not keep every name apart (on another, on a
+# word or a control, or cut off). How often real houses get names they cannot read; never a name, a room or how many.
+HOUSE3D_NAME_WORDS: tuple[str, ...] = ("laid", "grouped", "opened", "crowded")
+HOUSE3D_NAME_EVENTS: frozenset[str] = frozenset(f"house3d_names:{w}" for w in HOUSE3D_NAME_WORDS)
+# Going home by itself (2026-12-24, views/live_aboard_house.js REST_WORDS, the same words), once per page load: a wall's
+# bars, hidden by a pinch, shown again as the view flew back to its home view (bars_back). Never where.
+HOUSE3D_REST_WORDS: tuple[str, ...] = ("bars_back",)
 HOUSE3D_EVENTS: frozenset[str] = frozenset(
     {"house3d_opened", "house3d_wet_window", "house3d_loft_rail", "house3d_mezzanine", "house3d_wall_capped",
      # Furnish, from a phone's room scan (2026-11-16): a piece sized to the scan's, and a room filled with the scan's guess.
@@ -1250,7 +1282,14 @@ HOUSE3D_EVENTS: frozenset[str] = frozenset(
     | {f"house3d_walk:{w}" for w in HOUSE3D_WALK_WAYS}
     | HOUSE3D_ROBOT_EVENTS
     | HOUSE3D_COMPASS_EVENTS
+    | HOUSE3D_BAR_EVENTS
+    | HOUSE3D_NAME_EVENTS
+    | {f"house3d_rest:{w}" for w in HOUSE3D_REST_WORDS}
 )
+# A placed temperature or humidity reading shown only because its sensor reported though its number held
+# (2026-12-24, lights_panel.js; sensor_reports.py), once per page load: whether real houses' steady rooms keep their
+# number. Never which sensor, room or reading.
+READING_EVENTS: frozenset[str] = frozenset({"reading_reported:shown"})
 # Its photo step (ws_house3d_photo.py), counted by the server once per photo
 # sent: photo_read:ok, :no_ai_task (none chosen, gone, can't read pictures, or
 # Home Assistant older than 2025.8), :bad_answer (nothing usable in the
@@ -2124,6 +2163,19 @@ LOCATION_EVENTS: frozenset[str] = frozenset({
 # refused (a wrong code, most often). Counts only, never a code, a mode or which alarm.
 ALARM_BUTTON_WORDS: tuple[str, ...] = ("shown", "arm", "disarm", "refused")
 ALARM_BUTTON_EVENTS: frozenset[str] = frozenset(f"alarm_button:{w}" for w in ALARM_BUTTON_WORDS)
+# The preset bars (views/lights_map.js barRefused, 2026-12-24), on the Atlas and in Mapping: a Whole house Set that found
+# no light or fan to remember (set_empty), and a press the server or Home Assistant refused or did not keep, by its
+# button: Whole house Set, Delete, Apply and Vacation Mode, the look's Apply, Save current and Delete. Whether the fix
+# of the empty Set holds on real houses. Counts only, never a preset's name or a device.
+PRESET_BAR_REFUSED: tuple[str, ...] = ("set", "delete", "apply", "vacation", "look_apply", "look_save", "look_delete")
+PRESET_BAR_EVENTS: frozenset[str] = frozenset({"preset_bar:set_empty"} | {f"preset_bar:refused:{w}" for w in PRESET_BAR_REFUSED})
+# The Overview's faults fixed (2026-12-24, the interface review): the phone's 🚨 pill opened (each tap, panel.js
+# _openAlarmList), and once per page load each the Flat map zoomed by the wheel, a pinch, keys or a button (− + Reset
+# zoom), and a Flat-map device placed by its real position or by its room (views/plan_viewer.js). Counts only, never a
+# device, a room or a place.
+OVERVIEW_UI_WORDS: tuple[str, ...] = ("alarm_pill", "flat_zoom_wheel", "flat_zoom_pinch", "flat_zoom_keys",
+                                      "flat_zoom_button", "flat_place_position", "flat_place_room")
+OVERVIEW_UI_EVENTS: frozenset[str] = frozenset(f"overview_ui:{w}" for w in OVERVIEW_UI_WORDS)
 # Room controls on the flat Atlas (views/room_controls.js, 2026-11-25, off unless a screen ticks it): on once per page
 # load while a screen has them on; the matching card opened and saved; a player's volume up or down, mute and off; a
 # thermostat's setpoint; the shades; a room's Room off. The full card (2026-11-26): a source or a sound mode picked,
@@ -2300,7 +2352,8 @@ ROBOT_LINK_EVENTS: frozenset[str] = frozenset(f"robot_link:{w}" for w in ROBOT_L
 # 2026-12-22: link_refused a clean's end found a reading not yet decided recorded through another link than the robovac's
 # now (a floor moved, or its move undone, since), which stays out of calibration; at most once a clean. 2026-12-22:
 # room_read a small room's whole visit recorded as one reading (robot.beacon.small_rooms, off by default), room_short
-# a visit to one given up as too short (under 30 s or 4 places inside).
+# a visit to one given up as too short (under 30 s or 4 places inside). 2026-12-24: take_back_not_backed_up a clean's
+# points found not good taken out with no backup, none could be made (robot_beacon._take_back: they go out all the same).
 # Counts only, never a room, a place, a cell, a heading, an entity, a network name or address.
 ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "on", "outing_padspan", "outing_outside",
@@ -2314,7 +2367,7 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "seeded",
     "pct_0_9", "pct_10_19", "pct_20_30", "secs_0_119", "secs_120_299", "secs_300_plus",
     # The calibration slider's points and the fell-off alarm (2026-12-11).
-    "point_added", "points_not_backed_up", "points_undone",
+    "point_added", "points_not_backed_up", "points_undone", "take_back_not_backed_up",
     "tag_off_live", "tag_off_dock", "tag_back_on", "tag_back_owner", "tag_off_notified", "tag_off_wrong",
     # One clean's stops and the calibration points they became (2026-12-15: the 30 % alone decides how many, and a clean
     # with a level picked that adds nothing is the fault to look for), one of each a clean; clean_no_level: nobody has
@@ -2491,7 +2544,8 @@ CLIENT_EVENTS: frozenset[str] = frozenset(
 #   house3d_context_restored        the 3D house got its graphics back after the browser took them,
 #                                   once per page load
 # The house3d_ words here are views/live_aboard_house.js GFX_EVENTS (held equal by tests/test_gfx_report_words.py).
-#   house3d_retry:<from>:<result>   each (capped) retry after context_lost, slow_gpu or load: ok, fail
+#   house3d_retry:<from>:<result>   each (capped) retry made by itself after context_lost, slow_gpu, load, and
+#                                   from 2026-12-24 error and no_webgl too: ok, fail
 #   house3d_frame:<ms>              the median frame of each drawing run of 30 frames or more: lt17,
 #                                   17_34, 34_67, 67up ms
 #   house3d_quality:<w>             what Auto chose, once per page load: high_fast (frames of 20 ms or
@@ -2502,7 +2556,7 @@ CLIENT_EVENTS: frozenset[str] = frozenset(
 OVERVIEW_LIVE_FORMS: tuple[str, ...] = ("house", "flat", "room_grid", "purelive")
 ATLAS_POLL_LOOKS: tuple[str, ...] = ("flat", "3d")
 ATLAS_POLL_MS: tuple[str, ...] = ("lt20", "20_50", "50_100", "100up")
-HOUSE3D_RETRY_FROM: tuple[str, ...] = ("context_lost", "slow_gpu", "load")
+HOUSE3D_RETRY_FROM: tuple[str, ...] = ("context_lost", "slow_gpu", "load", "error", "no_webgl")
 HOUSE3D_RETRY_RESULTS: tuple[str, ...] = ("ok", "fail")
 HOUSE3D_FRAME_MS: tuple[str, ...] = ("lt17", "17_34", "34_67", "67up")
 HOUSE3D_QUALITY: tuple[str, ...] = ("high_fast", "high", "low", "flat")
@@ -2997,7 +3051,7 @@ def enabled(hass: HomeAssistant) -> bool:
 def event_allowed(name: str) -> bool:
     return (name in EVENTS or name in TAB_EVENTS or name in UI_ERRORS or ui_error_at_allowed(name) or name in OFFER_EVENTS
             or name in ROBOT_ATLAS_EVENTS
-            or name in WEATHER_EVENTS or name in HOUSE3D_EVENTS or name in PHOTO_EVENTS or name in STAIR_EVENTS
+            or name in WEATHER_EVENTS or name in HOUSE3D_EVENTS or name in PHOTO_EVENTS or name in STAIR_EVENTS or name in READING_EVENTS
             or name in PLAN_AI_EVENTS or name in AI_USAGE_EVENTS or name in PLAN_BUILD_EVENTS
             or name in CLIENT_EVENTS or name in GFX_FIX_EVENTS or name in SCREEN_EVENTS or name in OVERVIEW_EVENTS or name in TIP_EVENTS
             or name in ATLAS_RAIL_EVENTS
@@ -3007,7 +3061,7 @@ def event_allowed(name: str) -> bool:
             or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS or name in SCAN_OUTLINE_EVENTS or name in SCAN_LOFTS_EVENTS
             or name in SCAN_STOREY_EVENTS or name in SCAN_STAIRS_EVENTS or name in SCAN_HISTORY_EVENTS or name in FLOOR_STACK_EVENTS
             or name in TEAM_CARD_EVENTS or name in TEAM_SWITCH_EVENTS
-            or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in ROBOT_WIFI_EVENTS
+            or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in PRESET_BAR_EVENTS or name in OVERVIEW_UI_EVENTS or name in ROBOT_WIFI_EVENTS
             or name in ROBOT_DRIVER_EVENTS
             or name in ROBOT_LINK_EVENTS
             or name in ROBOT_DWELL_EVENTS

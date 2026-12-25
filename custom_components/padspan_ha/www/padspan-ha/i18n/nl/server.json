@@ -296,5 +296,10 @@
 "That key is no longer offered: it was saved, dropped, or waited longer than 30 minutes.": "Die sleutel wordt niet meer aangeboden: hij is bewaard, weggegooid of wachtte langer dan 30 minuten.",
 "Pick a person or name a new one, not both.": "Kies een persoon of geef een nieuwe een naam, niet allebei.",
 "{person} is not a person in Home Assistant.": "{person} is geen persoon in Home Assistant.",
-"PadSpan could not take its backup first, so nothing was saved. Try again.": "PadSpan kon eerst geen back-up maken, dus er is niets opgeslagen. Probeer het opnieuw."
+"PadSpan could not take its backup first, so nothing was saved. Try again.": "PadSpan kon eerst geen back-up maken, dus er is niets opgeslagen. Probeer het opnieuw.",
+"That name is kept for Vacation Mode; choose another": "Die naam is gereserveerd voor Vacation Mode; kies een andere",
+"There is nothing in this preset that can be saved": "Er staat niets in deze preset dat kan worden opgeslagen",
+"A preset with this name is saved already": "Er is al een preset met deze naam opgeslagen",
+"{n} presets are saved; delete one first": "Er zijn {n} presets opgeslagen; verwijder er eerst een",
+"The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.": "De veiligheidsback-up kon niet worden gemaakt, dus er is niets veranderd. Controleer de opslag van Home Assistant en probeer het opnieuw."
 }

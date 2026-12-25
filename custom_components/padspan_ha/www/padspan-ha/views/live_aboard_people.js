@@ -537,7 +537,7 @@ export async function peopleFlow(ctx){
       const out = [el("h3", {}, t("People, beacons and scanners")),
         el("p", { class: "muted" }, t("A figure is a few simple shapes, never a likeness.") + " " + t("People's figures stay in this house: they are never shared."))];
       if (ctx.settings && ctx.settings.atlas_3d_people === false) {
-        out.push(el("p", { class: "note" }, t("Figures show in Live Aboard when Show people is on (Live Aboard: Views ▾ → Show people).")));
+        out.push(el("p", { class: "note" }, t("Figures show in Live Aboard when Show people is on (Live Aboard: Views ▾, or View ▾ on a phone → Show people).")));
       }
       if (m.warn) out.push(el("p", { class: "warn" }, m.warn));
       out.push(el("h3", {}, t("People")));

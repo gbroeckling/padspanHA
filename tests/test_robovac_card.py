@@ -124,8 +124,9 @@ def test_a_hold_on_the_robot_in_3d_opens_its_card():
     hold = act.index('if (isVacuum(tgt.key) && r === "open") {')
     assert hold < act.index('if (tgt.kind === "tag" || tgt.kind === "scanner" || tgt.kind === "person") { showCard(tgt); return; }')
     assert "import(`./robovac_card.js${_shared}`)" in act
-    # live_aboard.js itself is not touched for it: the target it picks already carries the key "vacuum".
-    assert "robovac" not in _src("live_aboard.js")
+    # live_aboard.js itself is not touched for it: the target it picks already carries the key "vacuum". (It names the
+    # robovac only in How it works' line for it, 2026-12-24: tests/test_live_aboard_readable.py.)
+    assert "robovac_card" not in _src("live_aboard.js") and "isVacuum" not in _src("live_aboard.js")
 
 
 def test_a_hold_on_the_robot_on_the_flat_atlas_opens_its_card():

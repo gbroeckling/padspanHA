@@ -361,7 +361,9 @@ _GFX_FIX = (("overview_live:", "a poll moved a marker on this live map (page loa
             ("atlas_poll:", "the Atlas's poll, each minute's median (look:ms)"),
             ("client_load:", "navigation to first drawing (page:s)"),
             ("house3d_context_restored", "3D graphics given back after the browser took them"),
-            ("house3d_retry:", "3D retries (after:result)"),
+            ("house3d_retry:", "3D retries made by themselves (after:result)"),
+            ("house3d_rest:", "a wall back home by itself with its bars shown again (page loads)"),
+            ("reading_reported:", "a steady temperature or humidity shown because its sensor reported (page loads)"),
             ("house3d_fallback:load", "3D house files failed to load (error is then the guard alone)"),
             ("house3d_frame:", "3D median frame per drawing run (ms)"),
             ("house3d_quality:", "what Auto chose for 3D"),
@@ -954,6 +956,33 @@ def floor_unsure_section(reports: list[dict]) -> list[str]:
     return ["Floor unsure where the signal map never measured (events; installs)"] + (rows or ["  none reported"])
 
 
+# The preset bars on the Atlas and in Mapping (telemetry.PRESET_BAR_EVENTS, 2026-12-24), each time: a Whole house Set that
+# found no light or fan to remember, and a press the server or Home Assistant refused, by its button. Whether the empty
+# Set's fix holds on real houses: set_empty should stay near none.
+_PRESET_BAR = (("preset_bar:set_empty", "Set found nothing to remember"),
+               ("preset_bar:refused:set", "Whole house Set refused"),
+               ("preset_bar:refused:delete", "Whole house Delete refused"),
+               ("preset_bar:refused:apply", "Whole house Apply refused"),
+               ("preset_bar:refused:vacation", "Vacation Mode refused"),
+               ("preset_bar:refused:look_apply", "look Apply refused"),
+               ("preset_bar:refused:look_save", "look Save current refused"),
+               ("preset_bar:refused:look_delete", "look Delete refused"))
+
+
+def preset_bar_section(reports: list[dict]) -> list[str]:
+    """The preset bars' empty Sets and refused presses over the window: each count and its installs."""
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    words = dict(_PRESET_BAR)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in words and _num(v):
+                use[k] += int(_num(v))
+                who[k].add(r.get("install_id"))
+    rows = [f"  {name:<40} {use[k]:>9}  {len(who[k]):>4} installs" for k, name in _PRESET_BAR if use[k]]
+    return ["Preset bars: empty Sets and refused presses (events; installs)"] + (rows or ["  none reported"])
+
+
 # The drawn house's shape in positioning (telemetry.HOUSE_SHAPE_EVENTS, 2026-12-21): each choice switched on (features),
 # what the house's own test said of it once a day, the rooms-right bands, the floor value's bands, and the stairs gate's
 # decisions. Words and bands only.
@@ -1073,6 +1102,46 @@ def compass_card_section(reports: list[dict]) -> list[str]:
                            reports, _COMPASS_CARD, 14)
 
 
+# Live Aboard's bottom bar and its "How it works" card (telemetry.HOUSE3D_BAR_EVENTS, 2026-12-24): each bar button pressed,
+# one word each; the card opened from Views ▾ or the ⋯ list, on a wall, a touch screen or with a mouse.
+_BAR_BUTTONS = tuple(f"house3d_bar:{w}" for w in ("cut", "up", "down", "glass", "roof", "floor_up", "floor", "floor_down", "all",
+                                                  "explode", "walk", "iso", "top", "turn", "fit", "views", "walls_menu", "view_menu",
+                                                  "full", "plan_3d", "plan"))
+_HOW_IT_WORKS = tuple(f"house3d_help:{f}:{k}" for f in ("views", "show") for k in ("wall", "touch", "mouse"))
+
+
+def la3d_bar_section(reports: list[dict]) -> list[str]:
+    """Live Aboard's bar and How it works over the window: each word, events and installs, the words not seen left out."""
+    return (_events_section("Live Aboard's bottom bar: each button pressed (events; installs)", reports, _BAR_BUTTONS, 10)
+            + _events_section("Live Aboard's How it works opened, from:screen (events; installs)",
+                              reports, _HOW_IT_WORKS, 12))
+
+
+# Live Aboard's names of what is tracked (telemetry.HOUSE3D_NAME_EVENTS, 2026-12-24), once per page load each: names laid
+# out, a chip for dots on each other, one opened by a tap, and a layout that could not keep every name apart.
+_NAME_LAYOUT = tuple(f"house3d_names:{w}" for w in ("laid", "grouped", "opened", "crowded"))
+
+
+def name_layout_section(reports: list[dict]) -> list[str]:
+    """Live Aboard's names over the window: page loads with names laid out, a chip, one opened, and names it could not
+    keep apart (crowded), each with its installs; the words not seen left out."""
+    return _events_section("Live Aboard's names of tags and people: laid out, chips, opened, crowded (page loads; installs)",
+                           reports, _NAME_LAYOUT, 10)
+
+
+# The Overview's faults fixed (telemetry.OVERVIEW_UI_EVENTS, 2026-12-24): the phone's alarm pill opened (each tap), and
+# once per page load each the Flat map zoomed by wheel, pinch, keys or a button, a Flat-map device placed by its real
+# position or by its room.
+_OVERVIEW_UI = tuple(f"overview_ui:{w}" for w in ("alarm_pill", "flat_zoom_wheel", "flat_zoom_pinch", "flat_zoom_keys",
+                                                  "flat_zoom_button", "flat_place_position", "flat_place_room"))
+
+
+def overview_ui_section(reports: list[dict]) -> list[str]:
+    """The Overview's fixed faults over the window: each word, events and installs, the words not seen left out."""
+    return _events_section("Overview: phone alarm pill opened; Flat map zoomed (page loads) and its devices placed by "
+                           "position or room (page loads) (events; installs)", reports, _OVERVIEW_UI, 20)
+
+
 # Small rooms read as the robovac cleans (telemetry.ROBOT_DWELL_EVENTS, robot.beacon.small_rooms, 2026-12-22): a small
 # room's whole visit recorded as one reading, and a visit given up as too short for one.
 _SMALL_ROOMS = ("robot_dwell:room_read", "robot_dwell:room_short")
@@ -1081,6 +1150,19 @@ _SMALL_ROOMS = ("robot_dwell:room_read", "robot_dwell:room_short")
 def small_rooms_section(reports: list[dict]) -> list[str]:
     """Small rooms read as the robovac cleans over the window: readings made and visits too short, events and installs."""
     return _events_section("Small rooms read as the robovac cleans (events; installs)", reports, _SMALL_ROOMS, 14)
+
+
+# A robovac clean's backups that could not be made (telemetry.ROBOT_DWELL_EVENTS): points_not_backed_up a clean's points
+# left out because the backup before its first point failed; take_back_not_backed_up (2026-12-24) points PadSpan took
+# back out as not good though no backup of them could be made first. Both should stay at nothing: a count here is a
+# house whose storage could not be written.
+_CLEAN_NO_BACKUP = ("robot_dwell:points_not_backed_up", "robot_dwell:take_back_not_backed_up")
+
+
+def clean_no_backup_section(reports: list[dict]) -> list[str]:
+    """A robovac clean's backups that could not be made, over the window: each word, events and installs."""
+    return _events_section("Robovac clean: a backup that could not be made (events; installs)", reports,
+                           _CLEAN_NO_BACKUP, 26)
 
 
 # Ripple's radio links on the Atlas (ripple.report, env.ripple links_*, 2026-12-22; atlas_ripple_enabled, the feature
@@ -2038,10 +2120,22 @@ def main() -> int:
     for line in compass_card_section(reports):
         print(line)
     print()
+    for line in la3d_bar_section(reports):
+        print(line)
+    print()
+    for line in name_layout_section(reports):
+        print(line)
+    print()
+    for line in overview_ui_section(reports):
+        print(line)
+    print()
     for line in small_rooms_section(reports):
         print(line)
     print()
     for line in atlas_rail_section(reports):
+        print(line)
+    print()
+    for line in clean_no_backup_section(reports):
         print(line)
     print()
     for line in ripple_links_section(latest):
@@ -2051,6 +2145,9 @@ def main() -> int:
         print(line)
     print()
     for line in floor_unsure_section(reports):
+        print(line)
+    print()
+    for line in preset_bar_section(reports):
         print(line)
     print()
     for line in plans_section(latest):

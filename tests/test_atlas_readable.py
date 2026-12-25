@@ -183,3 +183,16 @@ def test_the_sign_keeps_its_place_while_it_is_free():
     free = js[js.index("function _freePlace("):]
     free = free[:free.index("\n}\n")]
     assert 'cs.visibility === "hidden" || cs.display === "none"' in free and "opacity" not in free
+
+
+def test_the_sign_keeps_clear_of_the_3d_bar_and_live_aboard_reads_the_rail():
+    """At the merge with the 3D view's finger-sized bar: the sign's avoid list holds the bar's groups, the chips, the
+    compass and the cards; Live Aboard's view takes the rail's width from --lv-rail-w itself (no override from here)."""
+    js = _src("views/lights_map.js")
+    avoid = js[js.index("const _AVOID = "):js.index("function _freePlace(")]
+    for sel in (".la3d-bar > *", ".la3d-pchip", ".la3d-rchips > *", ".la3d-compass", ".la3d-card", ".la3d-chiprow > *"):
+        assert sel in avoid, sel
+    assert "RAIL_3D_CSS" not in js
+    la = _src("views/live_aboard.js")
+    assert "width:calc(100% - var(--lv-rail-w,44px));margin-left:var(--lv-rail-w,44px)" in la
+    assert "margin-left:calc(var(--lv-rail-w,44px) * var(--wall-ctl,var(--wall-ui,1)))" in la

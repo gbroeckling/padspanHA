@@ -844,6 +844,8 @@ export function createMotionLayer(ctx){
         if (!S.stem) continue;
         const L = S.look || markerLook(null);
         out.push({ id: S.eid, shown: S.shownNow, hold: false, home: S.home, lift: S.lift, parts: [{ ox: 0, oy: 0, w: L.size, h: L.size, text: false }],
+                   // Where its drop line ends on the floor, while it shows (names keep off the line too).
+                   foot: S.stem.line.visible ? new THREE.Vector3(S.home.x, S.F.fl.elev + 0.012, S.home.z) : null,
                    minY: S.F.fl.elev + STEM.lowest,
                    // Under the floor above while that shows; else free to rise.
                    maxY: ctx.floorAbove && ctx.floorAbove(S.F) ? S.F.fl.elev + S.F.fl.h - HOUSE.SLAB_T - MARK_UNDER : Infinity,
@@ -975,9 +977,25 @@ export function createMotionChip(o){
   }
   keyEl.appendChild(kb); keyEl.appendChild(kr);
   o.root.appendChild(keyEl);
-  let shownKey = "", rows = [];
+  let shownKey = "", rows = [], keyOff = null;
   const stop = (e) => { if (e && e.stopPropagation) e.stopPropagation(); };
   for (const ev of ["pointerdown", "pointerup", "wheel", "dblclick"]) el.addEventListener(ev, stop);
+  /** The colour key open or shut. Open, it closes as every other panel here does (2026-12-24: only ⓘ again did): a
+   *  tap anywhere but on it or on ⓘ (whose own tap shuts it), or Escape. */
+  function setKey(open){
+    if (keyOff) { const f = keyOff; keyOff = null; f(); }
+    keyEl.hidden = !open;
+    const win = doc.defaultView || (typeof window !== "undefined" ? window : null);
+    if (!open || !win || typeof win.addEventListener !== "function") return;
+    const away = (e) => {
+      const path = e && e.composedPath ? e.composedPath() : [];
+      if (!path.includes(keyEl) && !path.some(n => n && n.classList && n.classList.contains("la3d-minfo"))) setKey(false);
+    };
+    const esc = (e) => { if (e && e.key === "Escape") setKey(false); };
+    win.addEventListener("pointerdown", away, true);
+    win.addEventListener("keydown", esc);
+    keyOff = () => { win.removeEventListener("pointerdown", away, true); win.removeEventListener("keydown", esc); };
+  }
   return {
     update(list){
       rows = list || [];
@@ -985,7 +1003,7 @@ export function createMotionChip(o){
       if (key === shownKey) return false;
       shownKey = key;
       while (el.firstChild) el.removeChild(el.firstChild);
-      if (!rows.length) { el.hidden = true; keyEl.hidden = true; return true; }
+      if (!rows.length) { el.hidden = true; setKey(false); return true; }
       el.hidden = false;
       const lbl = doc.createElement("span");
       lbl.textContent = t("Motion:");
@@ -1012,14 +1030,14 @@ export function createMotionChip(o){
       info.textContent = "ⓘ";
       info.title = t("What the colours mean");
       info.setAttribute("aria-label", t("What the motion colours mean"));
-      info.addEventListener("click", (e) => { stop(e); keyEl.hidden = !keyEl.hidden; });
+      info.addEventListener("click", (e) => { stop(e); setKey(keyEl.hidden); });
       el.appendChild(info);
       return true;
     },
     state(){ return { shown: !el.hidden, text: el.hidden ? "" : el.textContent, rows: rows.map(r => ({ ...r })), key: !keyEl.hidden, keyText: keyEl.textContent }; },
     /** A press on room `i` (tests): flies there. */
     press(i){ const r = rows[i]; if (r) o.fly(r.eid); return !!r; },
-    toggleKey(){ keyEl.hidden = !keyEl.hidden; return !keyEl.hidden; },
-    dispose(){ try { el.remove(); keyEl.remove(); css.remove(); } catch (_) { /* gone with the view */ } },
+    toggleKey(){ setKey(keyEl.hidden); return !keyEl.hidden; },
+    dispose(){ setKey(false); try { el.remove(); keyEl.remove(); css.remove(); } catch (_) { /* gone with the view */ } },
   };
 }
