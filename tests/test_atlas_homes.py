@@ -1,0 +1,190 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+"""The Atlas regrouped: the five homes (views/atlas_homes.js), behind the layout switch, off for every house.
+
+tests/js/atlas_homes.mjs runs the sidebar's map card with the arrangement on, for real under the DOM shim: the switch
+(?layout= kept per browser), the rail of four homes, Layers (sets, one kind, the lines under their keys), the map's
+edge, This screen, Scenes, the counts, one home for every line. tests/js/atlas_homes_off.mjs dumps the card of every
+layout with it off; run on this branch's files and on the release the branch started from, the dumps must be the
+same, character for character. What needs a real layout (sizes, nothing covering the dial or the robovac) is measured
+in a real browser by tests/test_atlas_touch_sizes.py.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+import shutil
+import subprocess
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from custom_components.padspan_ha import settings_store as SS
+from custom_components.padspan_ha import telemetry as T
+from custom_components.padspan_ha import ws_settings as WS
+
+_ROOT = Path(__file__).resolve().parents[1]
+_WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
+_JS = Path(__file__).parent / "js"
+_NODE = shutil.which("node")
+_MAPPING = Path(r"C:\Users\Garry\PadspanResearch\reviews\ui-ergonomics-20261224\homes-mapping.md")
+
+
+def _src(rel: str) -> str:
+    return (_WWW / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
+
+
+def _node(script: str, www: Path) -> dict:
+    r = subprocess.run([_NODE, str(_JS / script), str(www)], capture_output=True, text=True, encoding="utf-8", timeout=240)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+@pytest.fixture(scope="module")
+def run():
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    return _node("atlas_homes.mjs", _WWW)
+
+
+@pytest.mark.parametrize("case", ["layout", "rail", "layers", "edge", "screen", "scenes", "homes"])
+def test_the_atlas_regrouped(run, case):
+    assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1, ensure_ascii=False)[:4000]
+
+
+def _git(*args: str) -> bytes | None:
+    try:
+        r = subprocess.run(["git", "-C", str(_ROOT), *args], capture_output=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return r.stdout if r.returncode == 0 else None
+
+
+def test_off_draws_every_layout_exactly_as_the_release_did(tmp_path):
+    """With the arrangement off, the rail, classic, wall and builder cards (and every press on their rails) are the same,
+    character for character, as the release this branch started from drew them. Skipped where that release is not at
+    hand (a shallow checkout) or is this very code (after the merge)."""
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    base = _git("merge-base", "HEAD", "origin/main")
+    if not base:
+        pytest.skip("no origin/main to compare with")
+    base = base.decode().strip()
+    rel = "custom_components/padspan_ha/www/padspan-ha/views/lights_map.js"
+    old = _git("show", f"{base}:{rel}")
+    if old is None or old.replace(b"\r\n", b"\n") == (_ROOT / rel).read_bytes().replace(b"\r\n", b"\n"):
+        pytest.skip("the release's lights_map.js is this one: nothing to compare")
+    tar = _git("archive", "--format=tar", base, "custom_components/padspan_ha/www")
+    assert tar, "git archive failed"
+    with tarfile.open(fileobj=io.BytesIO(tar)) as tf:
+        tf.extractall(tmp_path, filter="data")
+    then = _node("atlas_homes_off.mjs", tmp_path / "custom_components" / "padspan_ha" / "www" / "padspan-ha")["cases"]
+    now = _node("atlas_homes_off.mjs", _WWW)["cases"]
+    assert set(then) == set(now)
+    for name in then:
+        assert now[name] == then[name], f"{name}: the card with the arrangement off differs from the release's"
+
+
+def test_the_switch_is_a_new_house_key_off_for_every_house():
+    """atlas_layout_homes is off by default; atlas_layout_v2 is as it was (an older version still finds a layout it
+    knows); the command takes the new key alone, as a yes or no."""
+    assert SS.DEFAULT_SETTINGS["atlas_layout_homes"] is False
+    assert SS.DEFAULT_SETTINGS["atlas_layout_v2"] is True
+    assert "atlas_layout_homes" not in WS._EVERYONE_KEYS   # an administrator's under Enhanced security, as the layout's
+    src = (_ROOT / "custom_components" / "padspan_ha" / "ws_settings.py").read_text(encoding="utf-8")
+    assert 'vol.Optional("atlas_layout_homes"): bool,' in src
+    assert 'payload["atlas_layout_homes"] = bool(msg["atlas_layout_homes"])' in src
+
+
+def test_regrouped_keeps_the_rail_layout_on_for_an_older_version():
+    """Settings → Atlas and Mapping both store Regrouped with atlas_layout_v2 on: 0.38.373 shows the rail layout."""
+    st = _src("views/settings.js")
+    assert '{ atlas_layout_v2: want !== "classic", atlas_layout_homes: want === "homes" }' in st
+    assert '[["classic", t("Classic")], ["rail", t("Icon rail")], ["homes", t("Regrouped (try it)")]]' in st
+    mp = _src("views/maps.js")
+    assert "settingsSet(on ? { atlas_layout_v2: true, atlas_layout_homes: true } : { atlas_layout_homes: false })" in mp
+    assert re.search(r"onLayoutHomes:\s*proTier\s*\?", mp)
+
+
+def test_the_page_decides_the_layout_in_one_place():
+    """lights_panel.js: the layout a screen wants (its own ?layout=, else the house's), the tier still deciding; the host
+    gets layoutHomes only for the regrouped arrangement, never otherwise."""
+    lp = _src("lights_panel.js")
+    assert 'return layoutOf(this._askedLayout, { atlas_layout_v2: !!st._atlasLayoutV2, atlas_layout_homes: st._atlasLayoutHomes === true });' in lp
+    assert '...(layoutNow === "homes" ? { layoutHomes: true, homesReady: ()=>this._render(), homesDoors: this._homesDoors(kiosk) } : {}),' in lp
+    assert 'layoutV2: (String(this.state._tier||"").toLowerCase()==="pro" && this._layoutWant()!=="classic") || this.hasAttribute("data-wall"),' in lp
+    assert 'const v2 = pro ? this._layoutWant() !== "classic" : tierAtLeast(' in lp
+    # The one place the house's own value is still read alone: what a screen kept before the room's card had lines.
+    assert lp.count("!!this.state._atlasLayoutV2") == 1 and "const wasSwitches = !(String(this.state._tier||\"\").toLowerCase()===\"pro\" && !!this.state._atlasLayoutV2);" in lp
+
+
+def test_the_3d_view_hands_its_controls_only_while_asked():
+    """live_aboard.js: the bar's controls, ⋯ and Rooms ▾ step aside only for p.homes, and a zoom never hides the regrouped
+    Atlas's controls; its scene row and compass stay."""
+    la = _src("views/live_aboard.js")
+    assert "homesOn = p.homes === true;" in la
+    assert ".la3d.la3d-homes .la3d-bar > .la3d-side,.la3d.la3d-homes .la3d-more,.la3d.la3d-homes .la3d-rchips.la3d-rcompact{display:none}" in la
+    assert "if (mapOnly && !homesOn && !wallScreen()" in la
+    lm = _src("views/lights_map.js")
+    assert "...(HOMES ? { homes: true } : {})," in lm
+
+
+def test_the_counts_are_closed_words_the_backend_allows():
+    """atlas_layout:<layout> once a page load, atlas_home:<home>, atlas_set:<set>: the words atlas_homes.js and
+    lights_panel.js send are exactly the ones telemetry.py allows, and each has its line in the summary."""
+    hm = _src("views/atlas_homes.js")
+    homes = re.findall(r'^\s*\["(\w+)", \(\) => t\("', hm[hm.index("export const HOMES"):hm.index("export const HOME_NAMES")], re.M)
+    sets = re.search(r'SET_NAMES = \[([^\]]+)\]', hm).group(1)
+    assert tuple(homes) == T.ATLAS_HOMES
+    assert tuple(re.findall(r'"(\w+)"', sets)) == T.ATLAS_SETS
+    for w in T.ATLAS_LAYOUTS:
+        assert T.event_allowed(f"atlas_layout:{w}")
+    assert T.ATLAS_LAYOUTS == ("classic", "rail", "homes")
+    assert all(T.event_allowed(f"atlas_home:{w}") for w in T.ATLAS_HOMES) and all(T.event_allowed(f"atlas_set:{w}") for w in T.ATLAS_SETS)
+    assert not T.event_allowed("atlas_home:kitchen") and not T.event_allowed("atlas_set:anything")
+    import server.telemetry_summary as TS
+    assert {k for k, _ in TS._ATLAS_HOMES} == T.ATLAS_HOMES_EVENTS
+    assert "house3d_help:homes:wall" in T.HOUSE3D_EVENTS and "house3d_show:hide:visitors" in T.HOUSE3D_EVENTS
+
+
+def test_the_arrangement_is_loaded_only_where_it_shows():
+    """atlas_homes.js is asked for by lights_map.js alone, lazily, under the page's stamp; nothing loads it at start."""
+    lm = _src("views/lights_map.js")
+    assert "import(`./atlas_homes.js${new URL(import.meta.url).search}`)" in lm
+    assert "if (HOMES && !_HOMES) homesModule(host);" in lm
+    for f in _WWW.rglob("*.js"):
+        if f.name in ("lights_map.js", "atlas_homes.js") or "vendor" in f.parts or "lib" in f.parts:
+            continue
+        assert not re.search(r"import\([^)]*atlas_homes\.js", f.read_text(encoding="utf-8")), f
+
+
+def test_nothing_kept_on_the_view_holds_a_node():
+    """The view outlives every card (a release was stopped by a kept node): atlas_homes.js keeps only plain words on it
+    (which panel is open, the rail hidden)."""
+    hm = _src("views/atlas_homes.js")
+    for m in re.finditer(r"h\.view\.(\w+)\s*=\s*([^;]+);", hm):
+        assert m.group(1) in ("homes", "railHidden"), m.group(0)
+        assert not re.search(r"\b(panel|menu|card|rail|edge|foot|btn|el)\b", m.group(2)), m.group(0)
+
+
+def test_the_mapping_file_names_every_line_of_the_list():
+    """homes-mapping.md (the owner's research folder; not in a checkout elsewhere): every key of the per-screen list is in
+    its table of lines, with the home atlas_homes.js gives it."""
+    if not _MAPPING.exists():
+        pytest.skip("the mapping file lives in the owner's research folder")
+    text = _MAPPING.read_text(encoding="utf-8")
+    start = text.index("### 1g-lines")
+    table = text[start:text.index("### 1h.", start)]
+    keys = set(re.findall(r"^\| [^|]+ \| (\w+) \|", table, re.M))
+    show = _src("views/live_aboard_show.js")
+    items = set(re.findall(r'\{ key: "(\w+)", group:', show))
+    assert items <= keys, sorted(items - keys)
+    hm = _src("views/atlas_homes.js")
+    lines = dict(re.findall(r'(\w+): \["(layers|screen|edge)", "\w+"\]', hm))
+    home_word = {"L": "layers", "T": "screen", "E": "edge"}
+    for row in re.findall(r"^\| [^|]+ \| (\w+) \| ([LTE]) → ", table, re.M):
+        assert lines.get(row[0]) == home_word[row[1]], row

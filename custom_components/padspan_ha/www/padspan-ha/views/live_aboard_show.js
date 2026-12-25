@@ -160,6 +160,9 @@ export const SHOW_ITEMS = [
   { key: "rain", group: "look", get words() { return t("Rain and snow"); }, get hint() { return t("Rain and snow falling round the house"); }, link: "weather" },
   { key: "theme", group: "look", get words() { return t("Theme colours"); }, get hint() { return t("Off: the Classic look on this screen"); }, link: "showcase" },
   { key: "forest", group: "look", get words() { return t("West Coast Forest trees"); }, get hint() { return t("The trees round the house"); }, link: "showcase" },
+  // The visitors' card at the map's lower left (atlas_visitors.js): a line of the regrouped Atlas's only (views/atlas_homes.js,
+  // This screen → Cards and buttons; homes: never listed by rowsOf, so neither ⋯ list shows it). On unless a screen unticks it.
+  { key: "visitors", group: "house", get words() { return t("Visitors"); }, get hint() { return t("Who is visiting now, and the room each is in, at the map's lower left"); }, flat: true, homes: true },
 ];
 const BY_KEY = new Map(SHOW_ITEMS.map(it => [it.key, it]));
 // The groups' names in the panel's language (SHOW_GROUPS stays the English list).
@@ -296,7 +299,7 @@ export function rowsOf(on, ready){
   for (const [g, gw] of SHOW_GROUPS) {
     const rows = [];
     for (const it of SHOW_ITEMS) {
-      if (it.group !== g || it.later) continue;
+      if (it.group !== g || it.later || it.homes) continue;
       const r = ready && ready[it.key];
       const link = it.link && LINK_WORDS[it.link] ? { where: it.link, words: linkWords(it.link)[0], title: linkWords(it.link)[1] } : null;
       rows.push({ key: it.key, words: it.words, hint: it.hint, brief: it.brief || null, always: !!it.always, on: !!on[it.key],

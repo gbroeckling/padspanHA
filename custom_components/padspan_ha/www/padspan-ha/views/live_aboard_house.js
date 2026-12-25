@@ -129,7 +129,7 @@ export const COMPASS_WORDS = ["opened", "north_saved", "copied", "go_ha", "go_br
 // or the ⋯ list's foot, on a wall, a touch screen or with a mouse. Never a room, a floor's name or a time.
 export const BAR_WORDS = ["cut", "up", "down", "glass", "roof", "floor_up", "floor", "floor_down", "all", "explode", "walk",
   "iso", "top", "turn", "fit", "views", "walls_menu", "view_menu", "full", "plan_3d", "plan"];
-export const HELP_FROM = ["views", "show"];
+export const HELP_FROM = ["views", "show", "homes"];
 export const HELP_SCREENS = ["wall", "touch", "mouse"];
 // The names of what is tracked (2026-12-24, live_aboard_raised.js layoutNames), once per page load each: names laid out
 // (two or more), one shown as a chip of dots on each other, one a tap opened, and a layout that could not keep every

@@ -1,0 +1,735 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+// See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
+//
+// The Atlas regrouped: five homes (the interface review of 2026-12-24, its proposal; the owner's pick of 2026-12-24:
+// a new arrangement behind the layout switch, off for every house, tried on his house first). Every control of the
+// Atlas and of Live Aboard is one of five kinds, and each kind has one home:
+//
+//   the map's edge  which floor, Flat or 3D, − Fit +, Go to ▾; in 3D also Walls ▾ and the camera's angles
+//   Layers          everything that decides what is drawn: ready-made sets, show only one kind, the lines in groups
+//   Scenes          what changes the house now: Vacation Mode, scenes, whole-house presets
+//   Announce        speak in a room (as the rail's 📢 always did)
+//   This screen     what a tap does, the cards and buttons, the look, the layout of the picture, full screen, hiding
+//                   the controls, How it works, and the doors out (whole-house settings, editing, PadSpan)
+//
+// This file draws the arrangement only. Every action is the host's (lights_map.js hands them in: the same functions the
+// rail and classic layouts call, and Live Aboard's own through its slot), every tick is a line of the per-screen list
+// (live_aboard_show.js: the same keys, kept where they always were), and nothing here is kept but plain words on the
+// host's view (which panel is open, the rail hidden): never a node (a card the poll drops leaves nothing behind).
+// Loaded only where a screen shows this arrangement (lights_map.js host.layoutHomes); off, it is never asked for.
+
+const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+
+/** The homes on the rail, in order: [name, words, icon path]. Announce only where the house has it. */
+export const HOMES = [
+  ["layers", () => t("Layers"), "M-13,-4 L0,-11 13,-4 0,3Z M-13,3 L0,10 13,3"],
+  ["scenes", () => t("Scenes"), "M0,-12 3.5,-3.5 12,-3 5.5,2.5 7.5,11 0,6.5 -7.5,11 -5.5,2.5 -12,-3 -3.5,-3.5Z"],
+  ["announce", () => t("Announce"), "M-11,-4 -4,-4 7,-11 7,11 -4,4 -11,4Z"],
+  ["screen", () => t("This screen"), "M-13,-10 H13 V6 H-13Z M-6,11 H6"],
+];
+/** The opt-in report's words (telemetry.py ATLAS_HOMES_EVENTS holds the same): a home opened by its rail button, a set
+ *  picked. Closed lists, never a name. */
+export const HOME_NAMES = HOMES.map(h => h[0]);
+export const SET_NAMES = ["everyday", "lights", "comfort", "security", "cleaning", "everything"];
+
+/** Each line of the per-screen list (live_aboard_show.js SHOW_ITEMS, its key unchanged) in its home: [home, group].
+ *  Glass walls and the roof are Walls ▾ on the map's edge (3D). */
+export const LINE_HOMES = {
+  lights: ["layers", "lights"], glow: ["layers", "lights"], strips: ["layers", "lights"], fans: ["layers", "lights"],
+  motion_sensors: ["layers", "sensors"], motion_rooms: ["layers", "sensors"], motion_reach: ["layers", "sensors"],
+  readouts: ["layers", "sensors"], ripple_links: ["layers", "sensors"], alarms: ["layers", "sensors"],
+  doors: ["layers", "openings"], windows: ["layers", "openings"], covers: ["layers", "openings"], locks: ["layers", "openings"],
+  railings: ["layers", "openings"],
+  people: ["layers", "people"], tags: ["layers", "people"], radios: ["layers", "people"], trails: ["layers", "people"],
+  codes: ["layers", "people"],
+  furniture: ["layers", "house"], devices: ["layers", "house"], stairs: ["layers", "house"], scan_furniture: ["layers", "house"],
+  room_names: ["layers", "house"], room_outlines: ["layers", "house"],
+  rain: ["layers", "weather"],
+  light_taps: ["screen", "taps"], light_buttons: ["screen", "taps"], room_switch: ["screen", "taps"],
+  scenes: ["screen", "cards"], room_controls: ["screen", "cards"], energy: ["screen", "cards"], room_climate: ["screen", "cards"],
+  room_shades: ["screen", "cards"], robot_vacuum: ["screen", "cards"], robot_button: ["screen", "cards"],
+  emergency_button: ["screen", "cards"], visitors: ["screen", "cards"], room_row: ["screen", "cards"],
+  theme: ["screen", "look"], forest: ["screen", "look"], floor_outlines: ["screen", "look"],
+  edgecut: ["screen", "layout"], puzzle: ["screen", "layout"], other_floors: ["screen", "layout"],
+  glass_walls: ["edge", "walls"], roof: ["edge", "walls"],
+};
+/** The groups of each panel, in order. */
+export const GROUPS = {
+  layers: [["lights", () => t("Lights")], ["sensors", () => t("Motion and sensors")], ["openings", () => t("Doors, windows and locks")],
+           ["people", () => t("People and tags")], ["house", () => t("The house")], ["weather", () => t("Weather")]],
+  screen: [["taps", () => t("What a tap does")], ["cards", () => t("Cards and buttons")], ["look", () => t("Look")],
+           ["layout", () => t("Layout of the picture")]],
+};
+/** The lines a set writes (Layers' drawing lines): every one, so a set reads the same in flat and in 3D. */
+export const SET_KEYS = ["lights", "glow", "strips", "fans", "motion_sensors", "motion_rooms", "motion_reach", "readouts",
+  "ripple_links", "doors", "windows", "covers", "locks", "railings", "people", "tags", "radios", "codes", "furniture",
+  "devices", "stairs", "scan_furniture", "room_names", "room_outlines", "rain"];
+const ON = (keys) => Object.fromEntries(SET_KEYS.map(k => [k, keys.includes(k)]));
+/** The ready-made sets: {name: {lines: {key: on} | null (every line at its default), heat: "off" | "first"}}.
+ *  Everyday is what a screen nobody changed shows (every line at its default, the heat map off). */
+export const SETS = {
+  everyday: { words: () => t("Everyday"), lines: null, heat: "off" },
+  lights: { words: () => t("Lights"), heat: "off", lines: ON(["lights", "glow", "strips", "fans", "doors", "windows", "railings", "people", "codes",
+    "furniture", "devices", "stairs", "room_names", "room_outlines", "rain"]) },
+  comfort: { words: () => t("Comfort"), heat: "first", lines: ON(["lights", "strips", "fans", "readouts", "doors", "windows", "railings", "people",
+    "furniture", "devices", "stairs", "room_names", "room_outlines", "rain"]) },
+  security: { words: () => t("Security"), heat: "off", lines: ON(["lights", "motion_sensors", "motion_rooms", "motion_reach", "ripple_links", "doors",
+    "windows", "covers", "locks", "railings", "people", "tags", "radios", "stairs", "room_names", "room_outlines", "rain"]) },
+  cleaning: { words: () => t("For cleaning"), heat: "off", lines: ON(["lights", "doors", "railings", "people", "tags", "furniture", "stairs", "scan_furniture",
+    "room_names", "room_outlines"]) },
+  everything: { words: () => t("Everything"), heat: "first", lines: ON(SET_KEYS) },
+};
+
+const CSS = `
+.lv-mapcard.lv-homes{--lv-rail-w:84px;--lv-rail-h:72px}
+:host([data-touch]) .lv-mapcard.lv-homes{--lv-rail-w:88px;--lv-rail-h:76px}
+.lv-mapcard.lv-homes.lv-homes-hidden > .lv-stage,.lv-mapcard.lv-homes.lv-homes-hidden > .la3d{width:100%;margin-left:0}
+.lv-mapcard.lv-homes .lv-alone-anchor > .lv-alone-full{display:none}
+.lv-homes-rail{gap:8px;padding:10px 0}
+.lv-homes-rail > .lv-railbtn{width:calc(var(--lv-rail-w) - 12px);min-height:56px;gap:4px;padding:6px 2px}
+:host([data-touch]) .lv-homes-rail > .lv-railbtn{min-height:64px}
+.lv-homes-rail .lv-railicon svg{display:block;width:22px;height:22px}
+.lv-homes-rail .lv-railword{font-size:12px;line-height:1.15}
+.lv-homes-rail:not(.hidden) > .lv-homes-show{display:none}
+.lv-homes-edge,.lv-homes-foot,.lv-homes-panel,.lv-homes-menu{font:13px/1.3 system-ui,"Segoe UI",Roboto,sans-serif;color:#e2e8f0;box-sizing:border-box}
+.lv-homes-edge{position:absolute;right:12px;top:100px;z-index:6;width:156px;display:flex;flex-direction:column;gap:8px}
+.lv-homes-edge button,.lv-homes-foot button,.lv-homes-panel button,.lv-homes-menu button{all:unset;box-sizing:border-box;cursor:pointer}
+.lv-homes-box{border-radius:14px;background:rgba(6,14,9,.9);border:1px solid rgba(120,190,155,.26);box-shadow:0 6px 18px rgba(0,0,0,.4);overflow:hidden}
+.lv-homes-floors{display:flex;flex-direction:column;padding:4px}
+.lv-homes-floor{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 8px;border-radius:10px;font-weight:600;font-size:14px}
+.lv-homes-floor[aria-pressed="true"]{background:rgba(45,106,79,.92)}
+.lv-homes-floor:hover,.lv-homes-floor:focus-visible{background:rgba(82,183,136,.16)}
+.lv-homes-floor[aria-pressed="true"]:hover{background:rgba(45,106,79,.92)}
+.lv-homes-fb{flex:none;width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;color:#08110d}
+.lv-homes-fn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lv-homes-floor .lv-dot{position:static;flex:none}
+.lv-homes-all{justify-content:center;color:#b9d3c6}
+.lv-homes-seg{display:flex;gap:0;padding:3px}
+.lv-homes-seg > button{flex:1;min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;border-radius:10px;font-weight:700;font-size:14px;color:#b9d3c6}
+.lv-homes-seg > button[aria-pressed="true"]{background:rgba(45,106,79,.92);color:#fff}
+.lv-homes-seg > button[aria-disabled="true"]{opacity:.45}
+.lv-homes-seg > button:hover,.lv-homes-seg > button:focus-visible{background:rgba(82,183,136,.16)}
+.lv-homes-seg > button + button{margin-left:8px}
+.lv-homes-zoom > button:first-child,.lv-homes-zoom > button:last-child{font-size:22px;font-weight:600;color:#e2e8f0}
+.lv-homes-why{padding:6px 10px 8px;font-size:12px;line-height:1.3;color:#cbd5e1}
+.lv-homes-btn{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 14px;font-weight:700;font-size:14px}
+.lv-homes-btn:hover,.lv-homes-btn:focus-visible,.lv-homes-btn[aria-expanded="true"]{background:rgba(45,106,79,.6)}
+.lv-homes-foot{position:absolute;left:0;bottom:0;z-index:6;display:flex;gap:8px;align-items:stretch}
+.lv-homes-foot .lv-homes-seg > button{padding:0 12px;white-space:nowrap}
+.lv-homes-panel{position:absolute;left:var(--lv-rail-w);top:0;bottom:0;z-index:7;width:min(470px,calc(100% - var(--lv-rail-w) - 190px));
+  min-width:260px;display:flex;flex-direction:column;background:rgba(6,14,9,.97);border-right:1px solid rgba(120,190,155,.3);
+  box-shadow:12px 0 32px rgba(0,0,0,.5)}
+.lv-homes-head{display:flex;align-items:center;gap:10px;padding:10px 8px 8px 16px;border-bottom:1px solid rgba(120,190,155,.16)}
+.lv-homes-head b{font-size:20px;font-weight:700}
+.lv-homes-head span{flex:1;text-align:right;color:#8fb3a2;font-size:12px}
+.lv-homes-x{min-width:44px;height:44px;border-radius:10px;text-align:center;line-height:44px;font-size:18px;color:#94a3b8}
+.lv-homes-x:hover,.lv-homes-x:focus-visible{background:rgba(255,255,255,.08);color:#e2e8f0}
+.lv-homes-body{flex:1 1 auto;min-height:0;overflow:auto;padding:4px 12px 10px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.lv-homes-sec{padding:10px 0 2px}
+.lv-homes-sec > i{display:flex;align-items:baseline;gap:8px;font-style:normal;padding:4px 4px 6px;font-size:12px;font-weight:700;letter-spacing:.06em;
+  text-transform:uppercase;color:#8fb3a2}
+.lv-homes-sec > i > small{margin-left:auto;font-weight:600;letter-spacing:0;text-transform:none}
+.lv-homes-chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 2px}
+.lv-homes-chip{min-height:44px;display:inline-flex;align-items:center;gap:6px;padding:0 14px;border-radius:22px;font-weight:600;font-size:14px;
+  background:#13221c;border:1px solid #2a4038}
+.lv-homes-chip[aria-pressed="true"]{background:#1f5c47;border-color:#3ecfa0}
+.lv-homes-chip .lv-chipn{font-size:12px;opacity:.8}
+.lv-homes-row{display:flex;align-items:flex-start;gap:8px;border-radius:10px}
+.lv-homes-row:hover{background:rgba(82,183,136,.08)}
+.lv-homes-tick{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:48px;padding:4px 6px;border-radius:10px}
+.lv-homes-tick:focus-visible{outline:2px solid #52b788}
+.lv-homes-box2{flex:none;width:24px;height:24px;border-radius:6px;border:2px solid #64748b;box-sizing:border-box;display:flex;align-items:center;
+  justify-content:center;font:900 15px/1 system-ui,sans-serif;color:#071008}
+.lv-homes-tick[aria-checked="true"] .lv-homes-box2{background:#52b788;border-color:#52b788}
+.lv-homes-tick[aria-checked="true"] .lv-homes-box2::before{content:"✓"}
+.lv-homes-tick[aria-disabled="true"]{cursor:default}
+.lv-homes-tick[aria-disabled="true"] .lv-homes-box2{background:#3f5a4b;border-color:#3f5a4b}
+.lv-homes-tick.lv-homes-not .lv-homes-box2{background:none;border:2px dashed #475569}
+.lv-homes-name{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px;font-weight:600;font-size:15px}
+.lv-homes-tick[aria-checked="false"] .lv-homes-name{color:#a6b8b0}
+.lv-homes-where{font-size:12px;font-weight:700;color:#7dd3fc;padding:1px 6px;border-radius:6px;border:1px solid rgba(125,211,252,.35)}
+.lv-homes-hint{display:block;font-size:12px;line-height:1.35;color:#94a3b8;margin-top:2px}
+.lv-homes-link{flex:none;min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;padding:0 8px;border-radius:8px;
+  font-size:12px;font-weight:700;color:#7dd3fc;white-space:nowrap}
+.lv-homes-link:hover,.lv-homes-link:focus-visible{background:rgba(125,211,252,.12)}
+.lv-homes-setup{margin:-2px 6px 6px 42px;padding:6px 6px 6px 10px;border-radius:9px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.28);
+  font-size:12px;color:#fde68a;display:flex;align-items:center;gap:8px}
+.lv-homes-setup span{flex:1;min-width:0}
+.lv-homes-setup button{flex:none;min-height:44px;padding:0 12px;border-radius:8px;font-weight:700;color:#071008;background:#fbbf24;display:inline-flex;align-items:center}
+.lv-homes-state{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:44px;padding:4px 6px;font-size:13px;color:#cbd5e1}
+.lv-homes-state b{color:#e2e8f0}
+.lv-homes-act{min-height:44px;display:inline-flex;align-items:center;padding:0 14px;border-radius:10px;font-weight:700;font-size:14px;
+  background:rgba(82,183,136,.14);border:1px solid rgba(82,183,136,.4)}
+.lv-homes-act:hover,.lv-homes-act:focus-visible{background:rgba(82,183,136,.26)}
+.lv-homes-act[aria-disabled="true"]{opacity:.45;cursor:default}
+.lv-homes-acts{display:flex;flex-wrap:wrap;gap:8px;padding:6px 2px}
+.lv-homes-door{display:flex;align-items:center;min-height:44px;padding:0 6px;border-radius:10px;font-weight:600;font-size:14px;color:#7dd3fc}
+.lv-homes-door:hover,.lv-homes-door:focus-visible{background:rgba(125,211,252,.1)}
+.lv-homes-note{padding:4px 6px;font-size:12px;color:#94a3b8;line-height:1.4}
+.lv-homes-foot2{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px 10px;border-top:1px solid rgba(120,190,155,.18)}
+.lv-homes-panel .lv-presetbar{margin:4px 0;padding:6px 0;border:none;background:none;flex-wrap:wrap}
+.lv-homes-panel .lv-ctrlgroup{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0}
+.lv-homes-panel .psc-row,.lv-homes-panel .psc-tiles{position:static}
+.lv-homes-menu{position:absolute;z-index:8;min-width:200px;max-width:min(340px,calc(100% - 24px));overflow:auto;padding:6px;border-radius:12px;
+  background:rgba(6,14,9,.97);border:1px solid rgba(120,190,155,.3);box-shadow:0 12px 32px rgba(0,0,0,.55)}
+.lv-homes-menu hr{border:none;border-top:1px solid rgba(120,190,155,.18);margin:4px 2px}
+.lv-homes-mrow{display:flex;gap:8px}
+.lv-homes-mrow > button:first-child{flex:1;min-width:0;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 10px;border-radius:9px;font-size:14px}
+.lv-homes-mrow > button:first-child:hover,.lv-homes-mrow > button:first-child:focus-visible{background:rgba(82,183,136,.16)}
+.lv-homes-mrow > button[aria-checked="true"]{background:rgba(45,106,79,.85)}
+.lv-homes-mx{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;color:#94a3b8}
+.lv-homes-mhead{padding:8px 10px 2px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#8fb3a2}
+.lv-homes-mnote{padding:4px 10px;font-size:12px;color:#94a3b8}
+:host([data-wall]) .lv-homes-edge,:host([data-wall]) .lv-homes-foot,:host([data-wall]) .lv-homes-panel,:host([data-wall]) .lv-homes-menu{zoom:var(--wall-ctl,var(--wall-ui,1))}
+@media(max-width:600px){
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-rail:not(.hidden){position:relative;inset:auto;width:auto;height:var(--lv-rail-h);flex-direction:row;
+    justify-content:space-around;padding:4px 4px;border-right:none;border-top:1px solid rgba(120,190,155,.18);overflow:visible}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-rail:not(.hidden) > .lv-railbtn{flex:1;width:auto;min-width:44px;min-height:calc(var(--lv-rail-h) - 8px)}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-rail.hidden{position:absolute;left:0;bottom:var(--lv-homes-foot,0px);top:auto}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-stage,.lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .la3d{width:100%;margin-left:0}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-panel{left:0;right:auto;top:auto;bottom:var(--lv-homes-sheet-b,0px);width:auto;min-width:0;
+    max-height:var(--lv-homes-sheet-h,70%);border-right:none;border-top:1px solid rgba(120,190,155,.3);border-radius:16px 16px 0 0;box-shadow:0 -12px 32px rgba(0,0,0,.5)}
+  .lv-homes-edge{width:116px}
+  .lv-homes-floor{font-size:13px;gap:6px;padding:0 6px}
+}`;
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+/** The rail's icon: a small path drawn in the button's own colour. */
+function iconOf(doc, d){
+  const span = doc.createElement("span");
+  span.className = "lv-railicon";
+  span.setAttribute("aria-hidden", "true");
+  const svg = doc.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "-14 -14 28 28");
+  const p = doc.createElementNS(SVG_NS, "path");
+  p.setAttribute("d", d);
+  for (const [k, v] of [["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2.4"], ["stroke-linejoin", "round"]]) p.setAttribute(k, v);
+  svg.appendChild(p);
+  span.appendChild(svg);
+  return span;
+}
+
+/** The current set: its name when every line it names reads as it says (Everyday: no line changed), else null. */
+export function setNow(over, resolved, heat, firstHeat){
+  for (const name of SET_NAMES) {
+    const s = SETS[name];
+    if ((heat || null) !== (s.heat === "first" ? firstHeat || null : null)) continue;
+    if (s.lines === null) { if (!SET_KEYS.some(k => over && typeof over[k] === "boolean")) return name; continue; }
+    if (SET_KEYS.every(k => !!resolved[k] === s.lines[k])) return name;
+  }
+  return null;
+}
+
+/**
+ * The arrangement on `card` (the map card, lights_map.js), drawn from `h`, the host's:
+ *   el, doc, view (the persistent view: .homes the open panel, .railHidden), wall, phone(), count(name),
+ *   announce: null | fn, floors() → null | {items: [{idx, n, name, color, dot}] top first, at}, pickFloor(idx),
+ *   la3d: null | {on(), why(), pick(on), retry()}, zoom: {out(), fit(), in(), pct()},
+ *   go() → menu items, walls() → null | {label, items}, camera() → null | {tilted(), top(), turn()},
+ *   layers() → {sets, kinds, heat, groups, reset}, scenes() → {vacation, tiles, house}, screen() → {...},
+ *   freePlace(self, w, h, area, places), menu(anchor, items) (optional: Live Aboard's own)
+ * Returns {paint(h), open(name), close(), get isOpen, dispose()}.
+ */
+export function mountHomes(card, h0){
+  let h = h0;
+  const doc = card.ownerDocument || document;
+  const d = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; };
+  const btn = (cls, text, onclick, title) => {
+    const b = d("button", cls, text);
+    b.type = "button";
+    if (title) { b.title = title; b.setAttribute("aria-label", title); }
+    if (onclick) b.addEventListener("click", (e) => { if (e && e.stopPropagation) e.stopPropagation(); onclick(e); });
+    return b;
+  };
+  const style = d("style");
+  style.textContent = CSS;
+  card.appendChild(style);
+  card.classList.add("lv-homes");
+
+  // ── the rail: four homes with their words ───────────────────────────────
+  const rail = d("div", "lv-rail lv-homes-rail" + (h.view.railHidden ? " hidden" : ""));
+  rail.setAttribute("data-homes-rail", "");
+  const railBtns = [];
+  for (const [name, words, path] of HOMES) {
+    if (name === "announce" && !h.announce) continue;
+    const b = btn("lv-railbtn", null, () => press(name), words());
+    b.setAttribute("data-home", name);
+    b.removeAttribute("aria-label");
+    b.append(iconOf(doc, path), d("span", "lv-railword", words()));
+    if (name !== "announce") b.setAttribute("aria-haspopup", "dialog");
+    railBtns.push(b);
+    rail.appendChild(b);
+  }
+  // Hidden (This screen → Hide the controls): one button brings them back, the rail's own hidden form.
+  const show = btn("lv-railbtn lv-homes-show", null, () => hide(false), t("Show the controls"));
+  show.append(d("span", "lv-railicon", "›"), d("span", "lv-railword", t("Controls")));
+  rail.appendChild(show);
+  card.appendChild(rail);
+
+  // ── the map's edge ───────────────────────────────────────────────────────
+  const edge = d("div", "lv-homes-edge");
+  edge.setAttribute("data-homes-edge", "");
+  const foot = d("div", "lv-homes-foot");
+  foot.setAttribute("data-homes-foot", "");
+  card.appendChild(edge);
+  card.appendChild(foot);
+
+  let panel = null, panelName = null, menu = null, menuFrom = null, off = null, compact = false;
+  const stop = (e) => { if (e && e.stopPropagation) e.stopPropagation(); };
+  for (const n of [rail, edge, foot]) for (const ev of ["pointerdown", "pointerup", "wheel", "dblclick"]) n.addEventListener(ev, stop);
+
+  function hide(on){
+    h.view.railHidden = !!on;
+    if (on) close();
+    paint();
+  }
+  function press(name){
+    if (name === "announce") { closeAll(); if (h.announce) h.announce(); h.count("atlas_home:announce"); return; }
+    if (panelName === name) { close(); return; }
+    open(name, true);
+  }
+  // ── a panel beside the rail (from the bottom on a phone) ────────────────
+  function open(name, byHand = false){
+    closeMenu();
+    if (!["layers", "scenes", "screen"].includes(name)) return false;
+    panelName = name;
+    h.view.homes = name;
+    if (byHand) h.count(`atlas_home:${name}`);
+    drawPanel();
+    listen();
+    return true;
+  }
+  function close(){
+    closeMenu();
+    if (panel && panel.parentNode) panel.parentNode.removeChild(panel);
+    panel = null; panelName = null;
+    h.view.homes = null;
+    if (off) { off(); off = null; }
+    paintRail();
+  }
+  function closeAll(){ close(); }
+  function listen(){
+    if (off) return;
+    const win = doc.defaultView || (typeof window !== "undefined" ? window : null);
+    if (!win || !win.addEventListener) return;
+    const away = (e) => {
+      const path = e.composedPath ? e.composedPath() : [];
+      if (menu && !path.includes(menu) && !path.includes(menuFrom)) closeMenu();
+      if (panel && !path.includes(panel) && !path.includes(rail) && !(menu && path.includes(menu)) && !path.includes(edge) && !path.includes(foot)) close();
+    };
+    const esc = (e) => { if (e.key !== "Escape") return; if (menu) { closeMenu(); return; } if (panel) close(); };
+    win.addEventListener("pointerdown", away, true);
+    win.addEventListener("keydown", esc);
+    off = () => { win.removeEventListener("pointerdown", away, true); win.removeEventListener("keydown", esc); };
+  }
+  function drawPanel(){
+    const was = panel ? panel.querySelector(".lv-homes-body") : null, top = was ? was.scrollTop : 0;
+    const p = d("div", "lv-homes-panel");
+    p.setAttribute("role", "dialog");
+    p.setAttribute("data-homes-panel", panelName);
+    for (const ev of ["pointerdown", "pointerup", "wheel", "dblclick", "contextmenu"]) p.addEventListener(ev, stop);
+    const head = d("div", "lv-homes-head");
+    const title = panelName === "layers" ? t("Layers") : panelName === "scenes" ? t("Scenes") : t("This screen");
+    p.setAttribute("aria-label", title);
+    head.append(d("b", null, title), d("span", null, panelName === "scenes" ? t("For the whole house") : t("Only this screen changes")),
+      btn("lv-homes-x", "✕", () => close(), t("Close")));
+    const body = d("div", "lv-homes-body");
+    const footer = d("div", "lv-homes-foot2");
+    if (panelName === "layers") layersInto(body, footer);
+    else if (panelName === "scenes") scenesInto(body);
+    else screenInto(body, footer);
+    p.append(head, body, ...(footer.children.length ? [footer] : []));
+    if (panel && panel.parentNode) panel.parentNode.replaceChild(p, panel); else card.appendChild(p);
+    panel = p;
+    body.scrollTop = top;
+    placePanel();
+    paintRail();
+  }
+  const sec = (into, words, count) => {
+    const s = d("div", "lv-homes-sec");
+    const i = d("i", null, words);
+    if (count) i.appendChild(d("small", null, count));
+    s.appendChild(i);
+    into.appendChild(s);
+    return s;
+  };
+  /** One line of the per-screen list: its tick, its words and explanation (on every screen), where it acts when that
+   *  is not the view showing, its link and its "not set up" note. */
+  const lineRow = (into, r, toggle, setup, go, canGo) => {
+    const row = d("div", "lv-homes-row");
+    row.setAttribute("data-line", r.key);
+    const tick = d("button", "lv-homes-tick");
+    tick.type = "button";
+    tick.setAttribute("role", "checkbox");
+    tick.setAttribute("aria-checked", String(!!r.on));
+    const words = d("span");
+    words.style.minWidth = "0";
+    const name = d("span", "lv-homes-name");
+    name.appendChild(doc.createTextNode(r.words));
+    if (r.acts) name.appendChild(d("span", "lv-homes-where", r.acts === "3d" ? t("In 3D") : t("On the flat map")));
+    words.appendChild(name);
+    words.appendChild(d("span", "lv-homes-hint", r.always ? t("Always shown") : r.hint));
+    tick.append(d("span", "lv-homes-box2"), words);
+    const locked = r.setup && !r.setup.perm && !r.setup.note;
+    if (r.setup && !r.setup.note) tick.classList.add("lv-homes-not");
+    if (r.always || locked) { tick.setAttribute("aria-disabled", "true"); if (r.setup) tick.title = r.setup.text; }
+    else tick.addEventListener("click", (e) => { stop(e); toggle(r); });
+    row.appendChild(tick);
+    if (r.link && canGo(r.link.where) && !(r.setup && r.setup.button)) {
+      const a = btn("lv-homes-link", `${r.link.words} ›`, () => { close(); go(r.link.where, r.key); }, t("Open {where}", { where: r.link.title }));
+      a.setAttribute("data-go", r.link.where);
+      row.appendChild(a);
+    }
+    into.appendChild(row);
+    if (r.setup) {
+      const s = d("div", "lv-homes-setup");
+      s.setAttribute("data-setup", r.key);
+      s.appendChild(d("span", null, r.setup.text));
+      if (r.setup.button && (r.setup.perm || (r.setup.go && canGo(r.setup.go)))) s.appendChild(btn(null, r.setup.button, () => { close(); setup(r); }));
+      into.appendChild(s);
+    }
+  };
+  const linesInto = (into, home, L) => {
+    for (const [g, words] of GROUPS[home]) {
+      const rows = L.rows.filter(r => LINE_HOMES[r.key] && LINE_HOMES[r.key][0] === home && LINE_HOMES[r.key][1] === g);
+      const extra = L.extra && L.extra[g] ? L.extra[g] : null;
+      if (!rows.length && !extra) continue;
+      const s = sec(into, words(), rows.length ? t("{n} of {m}", { n: rows.filter(r => r.on).length, m: rows.length }) : null);
+      if (extra) extra(s);
+      for (const r of rows) lineRow(s, r, L.toggle, L.setup, L.go, L.canGo);
+    }
+  };
+  function layersInto(body, footer){
+    const L = h.layers();
+    if (L.tip) body.appendChild(L.tip);
+    // Ready-made sets.
+    const sets = d("div", "lv-homes-chips");
+    sets.setAttribute("data-homes-sets", "");
+    for (const name of SET_NAMES) {
+      const b = btn("lv-homes-chip", SETS[name].words(), () => { L.applySet(name); h.count(`atlas_set:${name}`); drawPanel(); });
+      b.setAttribute("data-set", name);
+      b.setAttribute("aria-pressed", String(L.setNow === name));
+      sets.appendChild(b);
+    }
+    sec(body, t("Ready-made")).appendChild(sets);
+    // Show only one kind (the class chips; the sign on the map says it while one is picked).
+    if (L.kinds && L.kinds.length) {
+      const k = d("div", "lv-homes-chips");
+      k.setAttribute("data-homes-kinds", "");
+      for (const c of L.kinds) {
+        const b = btn("lv-homes-chip", null, () => { L.pickKind(c.cls); drawPanel(); }, c.title);
+        b.removeAttribute("aria-label");
+        b.append(d("span", null, c.label), d("span", "lv-chipn", String(c.n)));
+        b.setAttribute("data-kind", c.cls);
+        b.setAttribute("aria-pressed", String(!!c.on));
+        k.appendChild(b);
+      }
+      sec(body, t("Show only one kind")).appendChild(k);
+    }
+    linesInto(body, "layers", L);
+    footer.appendChild(btn("lv-homes-act", t("Back to house defaults"), () => { L.reset(); drawPanel(); }, t("Show everything as the house's settings say, on this screen")));
+  }
+  function scenesInto(body){
+    const S = h.scenes();
+    if (S.vacation) S.vacation(sec(body, t("Vacation Mode")));
+    if (S.tiles) sec(body, t("Scenes")).appendChild(S.tiles);
+    if (S.house) sec(body, t("Whole house presets")).appendChild(S.house);
+    if (!S.vacation && !S.tiles && !S.house) body.appendChild(d("div", "lv-homes-note", t("No lighting scenes yet: a Home Assistant scene with a placed light, or a Whole house preset that lights one floor.")));
+  }
+  function screenInto(body, footer){
+    const T = h.screen();
+    linesInto(body, "screen", T);
+    const acts = d("div", "lv-homes-acts");
+    for (const a of T.actions) {
+      const b = btn("lv-homes-act", a.words, () => { if (a.closes !== false) close(); a.act(); }, a.title || null);
+      if (a.title) b.removeAttribute("aria-label");
+      b.setAttribute("data-homes-act", a.id);
+      acts.appendChild(b);
+    }
+    if (acts.children.length) body.appendChild(acts);
+    if (T.doors.length) {
+      const s = sec(body, t("Elsewhere"));
+      for (const door of T.doors) {
+        const b = btn("lv-homes-door" + (door.cls ? " " + door.cls : ""), door.words, () => { close(); door.act(); });
+        b.setAttribute("data-homes-door", door.id);
+        s.appendChild(b);
+      }
+    }
+    footer.appendChild(btn("lv-homes-act", t("Back to house defaults"), () => { T.reset(); drawPanel(); }, t("Show everything as the house's settings say, on this screen")));
+  }
+
+  // ── menus from the edge (Go to ▾, Walls ▾, the floors folded) ───────────
+  function closeMenu(){
+    if (menu && menu.parentNode) menu.parentNode.removeChild(menu);
+    if (menuFrom) menuFrom.setAttribute("aria-expanded", "false");
+    menu = null; menuFrom = null;
+    if (!panel && off) { off(); off = null; }
+  }
+  /** items: {text, act, on?, del?, title?} | {head} | {note} | {seg: [{text, on, act}]} | null (a line between). */
+  function openMenu(anchor, items, side){
+    const again = menuFrom === anchor;
+    closeMenu();
+    if (again) return;
+    const m = d("div", "lv-homes-menu");
+    m.setAttribute("role", "menu");
+    for (const ev of ["pointerdown", "pointerup", "wheel", "dblclick"]) m.addEventListener(ev, stop);
+    for (const it of items) {
+      if (!it) { m.appendChild(d("hr")); continue; }
+      if (it.head || it.note) { m.appendChild(d("div", it.head ? "lv-homes-mhead" : "lv-homes-mnote", it.head || it.note)); continue; }
+      if (it.seg) {
+        const s = d("div", "lv-homes-seg");
+        for (const x of it.seg) {
+          const b = btn(null, x.text, () => { closeMenu(); x.act(); paint(); });
+          b.setAttribute("aria-pressed", String(!!x.on));
+          s.appendChild(b);
+        }
+        m.appendChild(s);
+        continue;
+      }
+      const row = d("div", "lv-homes-mrow");
+      const b = btn(null, it.text, () => { closeMenu(); it.act(); paint(); });
+      if (it.title) b.title = it.title;
+      if (it.data) b.setAttribute(`data-${it.data}`, "");
+      b.setAttribute("role", it.on === undefined ? "menuitem" : "menuitemradio");
+      if (it.on !== undefined) b.setAttribute("aria-checked", String(!!it.on));
+      row.appendChild(b);
+      if (it.del) row.appendChild(btn("lv-homes-mx", "✕", () => { closeMenu(); it.del(); }, t("Forget \"{name}\"", { name: it.text })));
+      m.appendChild(row);
+    }
+    card.appendChild(m);
+    menu = m; menuFrom = anchor;
+    anchor.setAttribute("aria-expanded", "true");
+    placeMenu(m, anchor, side);
+    listen();
+  }
+  const kOf = () => {
+    if (!h.wall || typeof getComputedStyle !== "function") return 1;
+    const v = parseFloat(getComputedStyle(card).getPropertyValue("--wall-ctl")) || parseFloat(getComputedStyle(card).getPropertyValue("--wall-ui")) || 1;
+    return v > 0 ? v : 1;
+  };
+  function placeMenu(m, anchor, side){
+    if (typeof anchor.getBoundingClientRect !== "function") return;
+    const c = card.getBoundingClientRect(), a = anchor.getBoundingClientRect(), k = kOf();
+    const vh = Math.min(c.bottom, (doc.defaultView && doc.defaultView.innerHeight) || c.bottom);
+    if (side === "up") {
+      m.style.left = `${Math.max(8, a.left - c.left) / k}px`;
+      m.style.bottom = `${Math.max(8, c.bottom - a.top + 8) / k}px`;
+      m.style.maxHeight = `${Math.max(140, a.top - Math.max(c.top, 0) - 16) / k}px`;
+    } else {
+      m.style.right = `${Math.max(8, c.right - a.left + 8) / k}px`;
+      const top = Math.max(8, a.top - c.top);
+      m.style.top = `${top / k}px`;
+      m.style.maxHeight = `${Math.max(160, vh - c.top - top - 12) / k}px`;
+    }
+  }
+
+  // ── painting the edge and the rail ───────────────────────────────────────
+  function paintRail(){
+    rail.classList.toggle("hidden", !!h.view.railHidden);
+    card.classList.toggle("lv-homes-hidden", !!h.view.railHidden);
+    for (const b of railBtns) {
+      const on = b.getAttribute("data-home") === panelName;
+      b.classList.toggle("on", on);
+      if (b.hasAttribute("aria-haspopup")) b.setAttribute("aria-expanded", String(on));
+    }
+  }
+  function floorsBox(F){
+    const box = d("div", "lv-homes-box lv-homes-floors");
+    box.setAttribute("data-homes-floors", "");
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", t("Floor"));
+    if (compact) {
+      const cur = F.items.find(i => i.idx === F.at);
+      const b = btn("lv-homes-floor", null, () => openMenu(b, [...F.items.map(i => ({ text: `${i.n} · ${i.name}`, on: i.idx === F.at, act: () => h.pickFloor(i.idx) })),
+        { text: t("All floors"), on: F.at === 0, act: () => h.pickFloor(0) }]), t("Floor"));
+      b.removeAttribute("aria-label");
+      b.setAttribute("aria-haspopup", "menu");
+      if (cur) b.appendChild(badge(cur));
+      b.append(d("span", "lv-homes-fn", cur ? cur.name : t("All floors")), d("span", null, "▾"));
+      box.appendChild(b);
+      return box;
+    }
+    for (const i of F.items) {
+      const b = btn("lv-homes-floor", null, () => { h.pickFloor(i.idx); paint(); }, i.title || null);
+      b.removeAttribute("aria-label");
+      b.setAttribute("data-floor", String(i.idx));
+      b.setAttribute("aria-pressed", String(i.idx === F.at));
+      b.append(badge(i), d("span", "lv-homes-fn", i.name));
+      if (i.dot && (i.dot.on || i.dot.motion)) b.appendChild(d("span", "lv-dot" + (i.dot.motion ? " motion" : ""), i.dot.on ? String(i.dot.on) : ""));
+      box.appendChild(b);
+    }
+    const all = btn("lv-homes-floor lv-homes-all", t("All floors"), () => { h.pickFloor(0); paint(); });
+    all.setAttribute("data-floor", "0");
+    all.setAttribute("aria-pressed", String(F.at === 0));
+    box.appendChild(all);
+    return box;
+  }
+  const badge = (i) => { const b = d("span", "lv-homes-fb", String(i.n)); b.style.background = i.color; b.setAttribute("aria-hidden", "true"); return b; };
+  function paintEdge(){
+    const F = h.floors();
+    const parts = [];
+    if (F) parts.push(floorsBox(F));
+    if (h.la3d) {
+      const on = h.la3d.on(), why = h.la3d.why();
+      const box = d("div", "lv-homes-box");
+      const seg = d("div", "lv-homes-seg");
+      seg.setAttribute("data-homes-look", "");
+      const flat = btn(null, t("Flat"), () => { h.la3d.pick(false); paint(); }, t("The flat map"));
+      flat.removeAttribute("aria-label");
+      flat.setAttribute("aria-pressed", String(!on));
+      const d3 = btn(null, t("3D"), () => { if (!h.la3d.why()) h.la3d.pick(true); else h.la3d.retry(); paint(); }, why || t("Live Aboard: your house in 3D, to turn, pan and zoom"));
+      d3.removeAttribute("aria-label");
+      d3.setAttribute("aria-pressed", String(on));
+      if (why) d3.setAttribute("aria-disabled", "true");
+      seg.append(flat, d3);
+      box.appendChild(seg);
+      if (why) { const w = d("div", "lv-homes-why", why); w.setAttribute("role", "note"); w.addEventListener("click", () => { h.la3d.retry(); paint(); }); box.appendChild(w); }
+      parts.push(box);
+    }
+    const zbox = d("div", "lv-homes-box");
+    const z = d("div", "lv-homes-seg lv-homes-zoom");
+    z.setAttribute("data-homes-zoom", "");
+    const zb = (text, fn, title) => { const b = btn(null, text, () => { fn(); paintSoon(); }, title); return b; };
+    z.append(zb("−", h.zoom.out, t("Zoom out")), zb(t("Fit"), h.zoom.fit, `${t("The whole house")} (${h.zoom.pct()})`), zb("+", h.zoom.in, t("Zoom in")));
+    zbox.appendChild(z);
+    parts.push(zbox);
+    const gbox = d("div", "lv-homes-box");
+    const g = btn("lv-homes-btn", t("Go to ▾"), () => openMenu(g, h.go(), "left"), t("Go to a room, a saved view or the whole house"));
+    g.removeAttribute("aria-label");
+    g.setAttribute("data-homes-goto", "");
+    g.setAttribute("aria-haspopup", "menu");
+    gbox.appendChild(g);
+    parts.push(gbox);
+    edge.replaceChildren(...parts);
+    // 3D: Walls ▾ and the camera's angles, in a row at the map's foot.
+    const W = h.walls(), C = h.camera();
+    const fparts = [];
+    if (W) {
+      const wb = d("div", "lv-homes-box");
+      const w = btn("lv-homes-btn", t("Walls: {mode} ▾", { mode: W.label }), () => openMenu(w, W.items(), "up"), t("Cut, Up, Down or Glass, and the roof"));
+      w.removeAttribute("aria-label");
+      w.setAttribute("data-homes-walls", "");
+      w.setAttribute("aria-haspopup", "menu");
+      wb.appendChild(w);
+      fparts.push(wb);
+    }
+    if (C) {
+      const cb = d("div", "lv-homes-box");
+      const s = d("div", "lv-homes-seg");
+      s.setAttribute("data-homes-camera", "");
+      s.append(btn(null, t("Tilted"), () => C.tilted(), t("The Atlas's angle")), btn(null, t("Top"), () => C.top(), t("Straight down")),
+        btn(null, t("Turn 90°"), () => C.turn(), t("Turn the house a quarter")));
+      for (const b of s.children) b.removeAttribute("aria-label");
+      cb.appendChild(s);
+      fparts.push(cb);
+    }
+    foot.replaceChildren(...fparts);
+    foot.style.display = fparts.length ? "" : "none";
+    edge.style.display = h.view.railHidden ? "none" : "";
+    if (h.view.railHidden) foot.style.display = "none";
+  }
+  // ── where things go (measured: the dial, the robovac, the bar under 3D) ──
+  const rectOf = (sel) => {
+    const n = card.querySelector(sel);
+    if (!n || typeof n.getBoundingClientRect !== "function") return null;
+    const r = n.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? r : null;
+  };
+  function laBox(){
+    const rn = card.getRootNode ? card.getRootNode() : null;
+    const la = card.querySelector(".la3d") || (rn && rn.querySelector ? rn.querySelector(".la3d") : null);
+    if (!la || typeof la.getBoundingClientRect !== "function" || !(h.la3d && h.la3d.on())) return null;
+    const r = la.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 ? { r, la } : null;
+  }
+  function place(){
+    if (!card.isConnected || typeof card.getBoundingClientRect !== "function") return;
+    const c = card.getBoundingClientRect(), k = kOf();
+    if (!(c.width > 0)) return;
+    const vh = (doc.defaultView && doc.defaultView.innerHeight) || c.bottom;
+    const L = laBox();
+    const shows = L ? L.r : (rectOf(".lv-stage") || c);
+    const bottom = Math.min(shows.bottom, vh, c.bottom);
+    const dial = rectOf(".lv-emerg-dial"), robo = rectOf('[data-robot-atlas="open-card"]');
+    const top0 = Math.max(shows.top, c.top, 0) + 12;
+    const top = Math.max(top0, dial ? dial.bottom + 12 : top0);
+    const floor = robo && robo.top > top ? robo.top - 12 : bottom - 12;
+    edge.style.top = `${(top - c.top) / k}px`;
+    // The floors folded into one button where the list does not fit between the dial and the robovac.
+    const need = edge.scrollHeight || 0;
+    const wantCompact = need > 0 && top + need * k > floor;
+    if (wantCompact !== compact && !(compact && top + (need + 44 * ((h.floors() || { items: [] }).items.length)) * k <= floor)) {
+      compact = wantCompact;
+      paintEdge();
+    }
+    // The foot row (3D): above Live Aboard's bar (its scene row), left of the robovac, clear of the visitors.
+    if (foot.style.display !== "none" && L) {
+      const bar = L.la.querySelector(".la3d-bar"), br = bar && bar.getBoundingClientRect ? bar.getBoundingClientRect() : null;
+      const barTop = br && br.height > 0 ? br.top : L.r.bottom - 10;
+      const fw = (foot.scrollWidth || 0) * k, fh = (foot.offsetHeight || 52) * k;
+      const railR = rectOf("[data-homes-rail]");
+      const left0 = Math.max(L.r.left, railR && !h.view.railHidden ? railR.right : L.r.left) + 12;
+      const y = barTop - 8 - fh;
+      const places = [];
+      for (let x = left0; x + fw <= L.r.right - 12; x += 16) places.push([x, y]);
+      const at = h.freePlace ? h.freePlace(foot, fw, fh, { left: L.r.left, top: L.r.top, right: L.r.right, bottom: L.r.bottom }, places) : null;
+      const p = at || [left0, y];
+      foot.style.left = `${(p[0] - c.left) / k}px`;
+      foot.style.top = `${(p[1] - c.top) / k}px`;
+      foot.style.bottom = "auto";
+    }
+    placePanel();
+  }
+  function placePanel(){
+    if (!panel || typeof card.getBoundingClientRect !== "function") return;
+    const c = card.getBoundingClientRect();
+    if (!(c.width > 0) || !h.phone()) { panel.style.right = ""; return; }
+    // A phone: the sheet rises from the map's foot over its left part, clear of the right-hand column (the alarm dial,
+    // the edge, the robovac button), above the rail's row.
+    const r = rectOf("[data-homes-rail]"), e = edge.getBoundingClientRect ? edge.getBoundingClientRect() : null;
+    const keep = Math.max(e && e.width > 0 ? c.right - e.left : 0, 96) + 8;
+    panel.style.right = `${Math.round(keep)}px`;
+    const b = r ? c.bottom - r.top : 0;
+    if (typeof card.style.setProperty === "function") {
+      card.style.setProperty("--lv-homes-sheet-b", `${Math.round(b)}px`);
+      card.style.setProperty("--lv-homes-sheet-h", `${Math.max(200, Math.round(c.height - b - 8))}px`);
+    }
+  }
+  let placeAsked = false;
+  function paintSoon(){
+    if (placeAsked) return;
+    placeAsked = true;
+    const later = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f) => setTimeout(f, 0);
+    later(() => { placeAsked = false; paint(); });
+  }
+  function paint(next){
+    if (next) h = next;
+    paintRail();
+    paintEdge();
+    if (panel && panelName) drawPanel();
+    place();
+  }
+  paint();
+  if (h.view.homes) open(h.view.homes);
+  // Placed again once the card is on the page and as it changes size (no window listener: a card the poll drops
+  // leaves nothing behind).
+  const later = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f) => setTimeout(f, 0);
+  later(() => {
+    place();
+    if (!card.isConnected || typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(() => { if (!card.isConnected) { ro.disconnect(); return; } place(); });
+    ro.observe(card);
+  });
+  for (const ms of [700, 2000]) setTimeout(() => { if (card.isConnected) place(); }, ms);
+
+  return {
+    paint, open: (name) => open(name), close, place, hide,
+    get isOpen(){ return !!(panel || menu); },
+    get panel(){ return panelName; },
+    /** This card leaves the page (a new one comes): its listeners go, the open panel is kept for the next (view.homes). */
+    dispose(){ const was = h.view.homes; close(); h.view.homes = was; },
+    _state(){ return { panel: panelName, menu: !!menu, compact, hidden: !!h.view.railHidden }; },
+  };
+}

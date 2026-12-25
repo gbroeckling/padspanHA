@@ -13,7 +13,7 @@
 
 const { buildIsoSVG, shapeSvg, fabricFrame, floorIdAtLevel, floorNameAtLevel, sampleSceneField, pointInPolygon, offsetPolygonInward,
         lightClassOf, SHOWCASE_THEMES, AUTOMORPH_STYLE_LABELS, barrierNoReading,
-        isOutdoorFloorId, relayBeacons } =
+        isOutdoorFloorId, relayBeacons, LAYER_PAL } =
   await import(`./iso_lights.js${new URL(import.meta.url).search}`);
 const { assignLightCodes, resolveLightShape, LIGHT_SHAPES, LIGHT_TYPE_OVERRIDES, lightShapes, lightTypeOverrides,
         TEMP_BORDER, healthOf,
@@ -186,6 +186,15 @@ const SCENES = await import(`./scene_row.js${new URL(import.meta.url).search}`)
 // (or at once where the screen already has a tick of its own, for ⋯'s dot),
 // so a card nobody touches loads nothing it did not before.
 let _showList = null, _showLoading = null;
+// The regrouped arrangement (views/atlas_homes.js): asked for only where a screen shows it (host.layoutHomes), its
+// page drawn again once it is in (host.homesReady). Never asked for otherwise.
+let _HOMES = null, _homesLoading = null;
+export const homesModule = (host = null) => {
+  if (!_homesLoading) _homesLoading = import(`./atlas_homes.js${new URL(import.meta.url).search}`)
+    .then(m => (_HOMES = m), err => { console.warn("PadSpan: atlas_homes failed to load", err); _homesLoading = null; return null; });
+  if (host && typeof host.homesReady === "function") _homesLoading.then((m) => { if (m) host.homesReady(); });
+  return _homesLoading;
+};
 const _loadShowList = () => _showLoading || (_showLoading = import(`./live_aboard_show.js${new URL(import.meta.url).search}`)
   .then(m => (_showList = m), err => { console.warn("PadSpan: live_aboard_show failed to load", err); _showLoading = null; return null; }));
 
@@ -2145,6 +2154,31 @@ const _CAL_S = {
   cellOff: "width:100%;aspect-ratio:1;border-radius:3px;background:rgba(255,255,255,.04)",
   cellOn: "width:100%;aspect-ratio:1;border-radius:3px;background:#3b82f6;box-shadow:0 0 5px rgba(59,130,246,.6)",
 };
+// How it works on the flat map, in the regrouped Atlas (views/atlas_homes.js, This screen): every tap and hold on it, by
+// thing, in the words the first-run box and the header already use; Live Aboard has its own card (live_aboard.js showHint).
+function _flatHowto(from){
+  const mk = (tag, style, text) => { const n = document.createElement(tag); if (style) n.style.cssText = style; if (text !== undefined) n.textContent = text; return n; };
+  const overlay = mk("div", _S.overlay);
+  if (typeof window !== "undefined" && window.innerWidth > 768) overlay.style.alignItems = "center";
+  let release = () => {};
+  const close = () => { overlay.remove(); release(); };
+  const sheet = mk("div", _S.sheet + ";border-radius:16px;max-width:520px");
+  sheet.setAttribute("role", "dialog");
+  sheet.setAttribute("data-homes-howto", "");
+  const head = mk("div", _S.head);
+  head.appendChild(mk("div", _S.title, t("How it works")));
+  head.appendChild(_closeX(close, _S.act));
+  sheet.appendChild(head);
+  const ul = mk("ul", "margin:0;padding:0 0 0 18px;font-size:14px;line-height:1.5;color:#e2e8f0");
+  for (const line of [t("Tap a light to switch it. Press and hold it for brightness, colour, effects and fan speed; hold a dimmable light and slide up or down to dim it. Tap a room name for everything in the room. Tap a sensor to read it; hold a motion tile for its last 7 days."),
+                      t("Tap a floor's numbered badge for everything on that floor. Double tap a room's floor to zoom in on it; pinch, or ctrl and the wheel, to zoom."),
+                      t("Layers decides what this screen draws, Scenes changes the whole house, This screen holds the rest. The floors, Flat or 3D and the zoom are on the map's right edge.")]) {
+    ul.appendChild(mk("li", "margin:0 0 8px", line));
+  }
+  sheet.appendChild(ul);
+  overlay.appendChild(sheet);
+  release = _showCard(sheet, { overlay, close, from });
+}
 // hass.callApi is the standard authenticated REST helper every HA frontend
 // panel already has (the same connection object as callWS) — plain history
 // isn't cleanly a websocket command, so this is the one place this file
@@ -4514,6 +4548,11 @@ export function buildLightsMapCard(hostIn){
   // and the drawing fits it both ways, in CSS only (styles.css .lv-wall).
   const WALL = DISPLAY && !!host.wall;
   if (WALL) mapCard.classList.add("lv-wall");
+  // The regrouped arrangement (views/atlas_homes.js; host.layoutHomes, lights_panel.js): the display layout's map with
+  // the five homes (Layers, Scenes, Announce, This screen, the map's edge) in place of its rail and drawers. Never set,
+  // nothing below that reads HOMES runs: the rail and classic layouts are drawn as they always were.
+  const HOMES = DISPLAY && !!host.layoutHomes;
+  if (HOMES && !_HOMES) homesModule(host);
 
   // Alert pulse (host.alertPulse: Settings → Atlas → Atlas — Mapped Light Control, off by
   // default; safetyAlerts above). Off, nothing here is read or drawn. On, a
@@ -4554,6 +4593,7 @@ export function buildLightsMapCard(hostIn){
   };
   const drawers = {};
   const mount = (node, name) => {
+    if (HOMES) return;                        // the regrouped arrangement hosts these parts in its own homes
     if (!DISPLAY) { mapCard.appendChild(node); return; }
     if (!drawers[name]) {
       drawers[name] = el("div", { class: "lv-drawer" + (view.drawer === name ? " open" : "") });
@@ -4734,6 +4774,8 @@ export function buildLightsMapCard(hostIn){
   const la3dPaints = [];
   let la3dCloseDrawer = null;
   let flatMenu = null;              // the flat Map's ⋯ list once wired (an open one keeps this card: refresh, keep.drop)
+  let homes = null;                 // the regrouped arrangement once mounted (views/atlas_homes.js; HOMES only)
+  let keepHomes = null;             // ...and its paint from the newest host (a kept card's refresh)
 
   // ── The scene row (scene_row.js) ─────────────────────────────────────────
   // host.scenes is the sidebar's {slot, states, entities, admin, kiosk,
@@ -4948,7 +4990,7 @@ export function buildLightsMapCard(hostIn){
   };
   let visitorsEl = null;
   const visitorsMount = () => {
-    const vc = host.visitorsCard ? host.visitorsCard.node({ on: DISPLAY, wall: !!host.wall, foot: () => cornerFoot(false), pin: robotPin,
+    const vc = host.visitorsCard ? host.visitorsCard.node({ on: DISPLAY && !(HOMES && flatShow("visitors") === false), wall: !!host.wall, foot: () => cornerFoot(false), pin: robotPin,
       left: railClear }) : null;
     if (visitorsEl && visitorsEl !== vc && visitorsEl.parentNode) visitorsEl.parentNode.removeChild(visitorsEl);
     if (vc) { const home = robotHome(); if (vc.parentNode !== home) home.appendChild(vc); }
@@ -5063,6 +5105,9 @@ export function buildLightsMapCard(hostIn){
             }),
             go: (i) => la3dFocus(i < 0 ? 0 : isoPos.findIndex(q => q === sortedLevels[i])) } : null,
           mapOnly: h3.mapOnly === true,
+          // The regrouped arrangement (views/atlas_homes.js): the map's edge and its homes stand for the view's bar,
+          // ⋯ and Rooms ▾ (its scene row and compass stay); only ever passed while it shows.
+          ...(HOMES ? { homes: true } : {}),
           experimental: !la3dBasics(),
           prefs: _laPrefs,
           // P5: furniture that is a device follows a renamed entity (the
@@ -5279,7 +5324,7 @@ export function buildLightsMapCard(hostIn){
     if (zoomLbl && !(h3 && la3dOn())) zoomLbl.textContent = zoomPct();
     placeSoon();                                              // the map alone or back: the sign's free place again
     // By hand past the whole house: the map alone; back out (any way): the bars.
-    if (scr) scr.zoomed(view.zoom, byHand);
+    if (scr && !HOMES) scr.zoomed(view.zoom, byHand);   // the regrouped arrangement keeps its controls on the map
     const svg = isoDiv.querySelector("svg");
     if (!svg) return;
     // Width, V2 or classic alike: a plain CSS percentage of the stage,
@@ -5718,6 +5763,23 @@ export function buildLightsMapCard(hostIn){
     }, { once: true });
   }
 
+  // The zoom's presses (the ⚙ drawer's − 100% +, the regrouped arrangement's − Fit +): in Live Aboard its camera.
+  const zoomFit = () => {
+    if (la3dDo(s => s.zoom("fit"))) return;
+    // Edgecut on (the owner, 2026-11-24: moved, then Fit, and it forgot Edgecut): its own frame again, centred.
+    if (edgecutOn()) { view.zoomByHand = false; view.edgecut = false; edgecut(); return; }
+    view.zoom = 1.0; applyZoom(true);
+  };
+  const zoomOut = () => {
+    if (la3dDo(s => s.zoom("out"))) return;
+    view.zoom = Math.max(0.4, Math.round((view.zoom - 0.1) * 10) / 10);
+    applyZoom(true);
+  };
+  const zoomIn = () => {
+    if (la3dDo(s => s.zoom("in"))) return;
+    view.zoom = Math.min(2.5, Math.round((view.zoom + 0.1) * 10) / 10);
+    applyZoom(true);
+  };
   // Grouped, not a flat run of controls: view shaping, then saving, then zoom.
   // A single undifferentiated row of eight things reads as clutter and gives
   // no clue which control affects what. Everything here wears the lv-
@@ -6125,26 +6187,14 @@ export function buildLightsMapCard(hostIn){
   ctrlRow.appendChild(SEP());
   ctrlRow.appendChild(el("span", { class: "lv-lbl" }, t("Zoom")));
   // While Live Aboard shows they drive its camera: 100% is its whole-house
-  // fit, and the middle says its zoom against that fit.
-  const zoomMid = el("button", { title: t("Reset zoom"), onclick: () => {
-    if (la3dDo(s => s.zoom("fit"))) return;
-    // Edgecut on (the owner, 2026-11-24: moved, then Fit, and it forgot Edgecut): its own frame again, centred.
-    if (edgecutOn()) { view.zoomByHand = false; view.edgecut = false; edgecut(); return; }
-    view.zoom = 1.0; applyZoom(true);
-  } }, zoomPct());
+  // fit, and the middle says its zoom against that fit. One set of presses, the ⚙ drawer's and the regrouped
+  // arrangement's map edge alike (zoomFit, zoomOut, zoomIn).
+  const zoomMid = el("button", { title: t("Reset zoom"), onclick: () => zoomFit() }, zoomPct());
   zoomLbl = zoomMid;
   ctrlRow.appendChild(el("span", { class: "lv-zoomseg" }, [
-    el("button", { title: t("Zoom out"), onclick: () => {
-      if (la3dDo(s => s.zoom("out"))) return;
-      view.zoom = Math.max(0.4, Math.round((view.zoom - 0.1) * 10) / 10);
-      applyZoom(true);
-    } }, "−"),
+    el("button", { title: t("Zoom out"), onclick: () => zoomOut() }, "−"),
     zoomMid,
-    el("button", { title: t("Zoom in"), onclick: () => {
-      if (la3dDo(s => s.zoom("in"))) return;
-      view.zoom = Math.min(2.5, Math.round((view.zoom + 0.1) * 10) / 10);
-      applyZoom(true);
-    } }, "+"),
+    el("button", { title: t("Zoom in"), onclick: () => zoomIn() }, "+"),
   ]));
   if (h3) {
     la3dZoomLbl = zoomMid;
@@ -6216,7 +6266,6 @@ export function buildLightsMapCard(hostIn){
       onclick: () => host.onLayoutHomes(!host.layoutHomes),
     }, host.layoutHomes ? t("▦ Leave Regrouped") : t("▦ Regrouped (try it)")));
   }
-
 
   mount(ctrlRow, "view");
 
@@ -6513,6 +6562,37 @@ export function buildLightsMapCard(hostIn){
   // many devices are on / sensors tripped up there) — and each floor keeps
   // its own camera (zoom + scroll), restored when you come back to it.
   let allLights = Object.values(host.lightsByEid || {});
+  // A floor shown (the ☰ drawer's floor chips, the classic layer row, the regrouped arrangement's floor picker): each
+  // floor keeps its own camera (zoom + scroll) for the visit, restored when it is shown again; `chips`: the buttons
+  // marked with it (each button carrying its _floorIdx).
+  const floorPick = (idx, chips = mapCard) => {
+    // Per-floor camera: remember where this storey was left, restore the
+    // next one's if it has been visited.
+    view.cameras = view.cameras || {};
+    view.cameras[view.focusIdx] = { zoom: view.zoom, sl: isoDiv.scrollLeft, st: isoDiv.scrollTop };
+    view.focusIdx = idx;
+    const cam = view.cameras[idx];
+    if (cam) view.zoom = cam.zoom;
+    resetFocusCtl(view.focusIdx);
+    rebuildISO();
+    if (cam) { isoDiv.scrollLeft = cam.sl; isoDiv.scrollTop = cam.st; }
+    for (const b of chips.querySelectorAll("button")) if (b._floorIdx !== undefined) b.classList.toggle("on", b._floorIdx === idx);
+  };
+  // Find active (the same press wherever it is): to the first device doing something, a tripped sensor first, then a
+  // lit light; in Live Aboard the camera flies there.
+  const findActive = () => {
+    const pick = allLights.find(l => l.isMotion && l.state === "on") || allLights.find(l => l.state === "on");
+    if (!pick) { if (host.toast) host.toast(t("Nothing is on")); return; }
+    if (la3dDo(s => s.findDevice(pick.entity_id))) return;
+    const g = isoDiv.querySelector(`.lhex[data-eid="${CSS.escape(String(pick.entity_id))}"]`);
+    const svg = isoDiv.querySelector("svg");
+    // A floor drawn alone: what is on may be on a floor that isn't drawn.
+    if (!g && svg && view.focusIdx && host.toast) host.toast(t("It is on another floor: choose All to see it"));
+    if (!g || !svg || !g.getBoundingClientRect) return;
+    const gr = g.getBoundingClientRect(), sr = isoDiv.getBoundingClientRect();
+    isoDiv.scrollLeft += (gr.left + gr.width / 2) - (sr.left + sr.width / 2);
+    isoDiv.scrollTop += (gr.top + gr.height / 2) - (sr.top + sr.height / 2);
+  };
   // The heatmap chip: offered for the kinds this house has a sensor of,
   // cycling Off → Temperature → Humidity → CO₂ → Off.
   const heatKindsOf = (h, all) => (h.onHeatmap ? [
@@ -6553,19 +6633,7 @@ export function buildLightsMapCard(hostIn){
     if (sortedLevels.length > 1) {
       if (host.onClassFilter) bar.appendChild(SEP());
       const floorIdx = (z) => isoPos.findIndex(p => p === z);
-      const switchTo = (idx) => {
-        // Per-floor camera: remember where this storey was left, restore the
-        // next one's if it has been visited.
-        view.cameras = view.cameras || {};
-        view.cameras[view.focusIdx] = { zoom: view.zoom, sl: isoDiv.scrollLeft, st: isoDiv.scrollTop };
-        view.focusIdx = idx;
-        const cam = view.cameras[idx];
-        if (cam) view.zoom = cam.zoom;
-        resetFocusCtl(view.focusIdx);
-        rebuildISO();
-        if (cam) { isoDiv.scrollLeft = cam.sl; isoDiv.scrollTop = cam.st; }
-        for (const b of bar.querySelectorAll("button")) if (b._floorIdx !== undefined) b.classList.toggle("on", b._floorIdx === idx);
-      };
+      const switchTo = (idx) => floorPick(idx, bar);
       const mk = (label, idx, act) => {
         const b = el("button", {
           class: "lv-chipbtn floor" + (view.focusIdx === idx ? " on" : ""),
@@ -6591,19 +6659,7 @@ export function buildLightsMapCard(hostIn){
       // Find active — scroll the drawing to the first device that is doing
       // something (a tripped sensor first, then a lit light).
       bar.appendChild(el("button", { class: "lv-act", title: t("Scroll to the first tripped sensor or lit light"),
-        onclick: () => {
-          const pick = allLights.find(l => l.isMotion && l.state === "on") || allLights.find(l => l.state === "on");
-          if (!pick) { if (host.toast) host.toast(t("Nothing is on")); return; }
-          if (la3dDo(s => s.findDevice(pick.entity_id))) return;
-          const g = isoDiv.querySelector(`.lhex[data-eid="${CSS.escape(String(pick.entity_id))}"]`);
-          const svg = isoDiv.querySelector("svg");
-          // A floor drawn alone: what is on may be on a floor that isn't drawn.
-          if (!g && svg && view.focusIdx && host.toast) host.toast(t("It is on another floor: choose All to see it"));
-          if (!g || !svg || !g.getBoundingClientRect) return;
-          const gr = g.getBoundingClientRect(), sr = isoDiv.getBoundingClientRect();
-          isoDiv.scrollLeft += (gr.left + gr.width / 2) - (sr.left + sr.width / 2);
-          isoDiv.scrollTop += (gr.top + gr.height / 2) - (sr.top + sr.height / 2);
-        } }, t("◎ Find active")));
+        onclick: () => findActive() }, t("◎ Find active")));
     }
     return { node: bar, key: JSON.stringify(notes) };
   };
@@ -6644,7 +6700,53 @@ export function buildLightsMapCard(hostIn){
       setTimeout(() => { spacer.style.height = ctrlRow.getBoundingClientRect().height + "px"; }, 0);
     }
   }
-  if (DISPLAY) {
+  // The flat Map's lines of this screen's list (live_aboard_show.js flatMenu): the ⋯ list's in the rail layout, Layers'
+  // and This screen's in the regrouped arrangement, one set of options for both.
+  // Review 2026-11-11: its buttons go where the 3D look's go (live_aboard_show.js goShow), shown only where they
+  // can; a line is offered only where it can do something (lights to tap, floors to fade), as the 3D list's are.
+  const flatSlot = host.screen && host.screen.slot;
+  const flatOpts = (M, more = []) => {
+    const sc = () => (sceneRow && host.scenes ? scenesNow() : null), hp = host.house3d || {};
+    const canGo = (where) => (where === "scene_new" || where === "audio_setup" || hp.admin === true) && M.canGoTo(where, hp.goTo, sc(), audioSetup());
+    const tapLights = () => Object.keys((host.model && host.model.light_positions_m) || {}).some(eid => isTapLight(eid, (host.lightsByEid || {})[eid]));
+    return { prefs: _laPrefs, slot: flatSlot,
+      lines: () => ["light_taps", "other_floors", "edgecut", "puzzle", ...(host.roomControls ? ["room_controls"] : []), ...(host.roomLines || []), ...(scanLoad ? ["scan_furniture"] : []), ...(sc() ? ["scenes"] : []), ...more],
+      ready: () => {
+        const s = sc(), out = {};
+        if (s && !s.tiles.length) out.scenes = M.setupLine("scenes", s.admin, typeof s.add === "function", null, s.kiosk);
+        if (!tapLights()) out.light_taps = M.setupLine("light_taps", hp.admin === true, typeof hp.goTo === "function", null, hp.kiosk === true);
+        if (sortedLevels.length < 2) out.other_floors = M.setupLine("other_floors", hp.admin === true, false, t("This house has one floor: there is nothing to fade."));
+        // Ripple's links while ticked (asked for only then), where none can be drawn: why, and the way to place the
+        // switches, said under the line, which stays ticked to untick (a note): unticked, they are no longer asked.
+        if (rippleOn() && host.ripple.why()) out.ripple_links = { ...M.setupLine("ripple_links", hp.admin === true, typeof hp.goTo === "function", host.ripple.why(), hp.kiosk === true), note: true };
+        return out;
+      },
+      canGo,
+      go: (where) => { if (canGo(where)) M.goShow(where, hp.goTo, sc(), audioSetup()); },
+      count: (name) => {
+        const tell = h3 && typeof h3.telemetry === "function" ? h3.telemetry : host.scenes && host.scenes.telemetry;
+        try { if (typeof tell === "function") tell(name); } catch (_) { /* the report is never the error */ }
+      },
+      // A tap reads its line when it lands; the floors and the scene row are drawn again.
+      changed: (key) => { if (key === "light_taps") { if (typeof host.onShowLine === "function") host.onShowLine(key); return; }
+        // The Test emergency lighting button is the panel's (lights_panel.js _emergencyOverlay): drawn again there at once.
+        if (key === "emergency_button") { if (typeof host.onShowLine === "function") host.onShowLine(key); return; }
+        // Back to house defaults: the panel draws it again once this map has been drawn again.
+        if (key === null && typeof host.onShowLine === "function") setTimeout(() => host.onShowLine("emergency_button"), 0);
+        // Edgecut ticked: the hand's zoom is let go (the drawing below fits it; unticked, it goes back to the whole house).
+        if ((key === "edgecut" || key === null) && edgecutOn()) view.zoomByHand = false;
+        // Puzzle pieces ticked or unticked: the whole house at 100%, the pieces drawn (or the stack again) below.
+        if (key === "puzzle" || key === null) { view.zoomByHand = false; view.zoom = 1; view.wallCut = false; }
+        // Room controls ticked with nothing matched yet: the matching card opens for an administrator.
+        if (key === "room_controls" && host.roomControls) host.roomControls.switched(roomControlsOn());
+        // "Furniture from scans" ticked: its reader is fetched now, and the map drawn again when it arrives.
+        if (key === "scan_furniture" && scanOn()) { _abRedraw.set(abSlot, () => rebuildISO()); _abLoad(); }
+        // The robot's card comes or goes at once (and the visitors', the regrouped arrangement's line).
+        if (key === "robot_vacuum" || key === "robot_button" || key === null) robotMount();
+        if (HOMES && (key === "visitors" || key === null)) visitorsMount();
+        if (sceneRow) sceneRow.update(scenesFlat()); rebuildISO(); } };
+  };
+  if (DISPLAY && !HOMES) {
     // The slim rail — the only thing allowed beside the house map. Each icon
     // opens its bar OVER the map; tapping the map (or the icon again) puts
     // it away. view.drawer / view.railHidden live on the persistent view
@@ -6720,7 +6822,6 @@ export function buildLightsMapCard(hostIn){
     // ⋯ "Show on this screen" on the Atlas tab and its walls (host.screen):
     // the 3D look's own list (live_aboard_show.js flatMenu) with the lines the
     // flat Map honours, drawn after ‹ (order) so nothing in the rail moves.
-    const flatSlot = host.screen && host.screen.slot;
     if (flatSlot) {
       const more = railFace(el("button", { class: "lv-railbtn lv-railmore la3d-flatmore", type: "button", title: t("Show on this screen: pick what the map shows"),
         "aria-label": t("Show on this screen: pick what the map shows"), "aria-haspopup": "true", "aria-expanded": "false",
@@ -6728,51 +6829,13 @@ export function buildLightsMapCard(hostIn){
       rail.appendChild(more);
       la3dPaints.push(() => { more.style.display = la3dOn() ? "none" : ""; });   // one ⋯ per look: the 3D look has its own
       const wire = (M) => {
-        // Review 2026-11-11: its buttons go where the 3D look's go (live_aboard_show.js goShow), shown only where they
-        // can; a line is offered only where it can do something (lights to tap, floors to fade), as the 3D list's are.
-        const sc = () => (sceneRow && host.scenes ? scenesNow() : null), hp = host.house3d || {};
-        const canGo = (where) => (where === "scene_new" || where === "audio_setup" || hp.admin === true) && M.canGoTo(where, hp.goTo, sc(), audioSetup());
-        const tapLights = () => Object.keys((host.model && host.model.light_positions_m) || {}).some(eid => isTapLight(eid, (host.lightsByEid || {})[eid]));
+        const hp = host.house3d || {};
         return M.createShowMenu({ root: mapCard, button: more, guard: (fn) => fn,
           // The same feature tip as the 3D look's list (views/tips.js menuTip), the host's: none on a wall.
           tip: typeof hp.tip === "function" && hp.kiosk !== true ? hp.tip : null,
           onOpen: () => { if (view.drawer) setDrawer(view.drawer); mapCard.setAttribute("data-la3d-flatmenu", ""); },
           onClose: () => mapCard.removeAttribute("data-la3d-flatmenu"),
-          ...M.flatMenu({ prefs: _laPrefs, slot: flatSlot,
-            lines: () => ["light_taps", "other_floors", "edgecut", "puzzle", ...(host.roomControls ? ["room_controls"] : []), ...(host.roomLines || []), ...(scanLoad ? ["scan_furniture"] : []), ...(sc() ? ["scenes"] : [])],
-            ready: () => {
-              const s = sc(), out = {};
-              if (s && !s.tiles.length) out.scenes = M.setupLine("scenes", s.admin, typeof s.add === "function", null, s.kiosk);
-              if (!tapLights()) out.light_taps = M.setupLine("light_taps", hp.admin === true, typeof hp.goTo === "function", null, hp.kiosk === true);
-              if (sortedLevels.length < 2) out.other_floors = M.setupLine("other_floors", hp.admin === true, false, t("This house has one floor: there is nothing to fade."));
-              // Ripple's links while ticked (asked for only then), where none can be drawn: why, and the way to place the
-              // switches, said under the line, which stays ticked to untick (a note): unticked, they are no longer asked.
-              if (rippleOn() && host.ripple.why()) out.ripple_links = { ...M.setupLine("ripple_links", hp.admin === true, typeof hp.goTo === "function", host.ripple.why(), hp.kiosk === true), note: true };
-              return out;
-            },
-            canGo,
-            go: (where) => { if (canGo(where)) M.goShow(where, hp.goTo, sc(), audioSetup()); },
-            count: (name) => {
-              const tell = h3 && typeof h3.telemetry === "function" ? h3.telemetry : host.scenes && host.scenes.telemetry;
-              try { if (typeof tell === "function") tell(name); } catch (_) { /* the report is never the error */ }
-            },
-            // A tap reads its line when it lands; the floors and the scene row are drawn again.
-            changed: (key) => { if (key === "light_taps") { if (typeof host.onShowLine === "function") host.onShowLine(key); return; }
-              // The Test emergency lighting button is the panel's (lights_panel.js _emergencyOverlay): drawn again there at once.
-              if (key === "emergency_button") { if (typeof host.onShowLine === "function") host.onShowLine(key); return; }
-              // Back to house defaults: the panel draws it again once this map has been drawn again.
-              if (key === null && typeof host.onShowLine === "function") setTimeout(() => host.onShowLine("emergency_button"), 0);
-              // Edgecut ticked: the hand's zoom is let go (the drawing below fits it; unticked, it goes back to the whole house).
-              if ((key === "edgecut" || key === null) && edgecutOn()) view.zoomByHand = false;
-              // Puzzle pieces ticked or unticked: the whole house at 100%, the pieces drawn (or the stack again) below.
-              if (key === "puzzle" || key === null) { view.zoomByHand = false; view.zoom = 1; view.wallCut = false; }
-              // Room controls ticked with nothing matched yet: the matching card opens for an administrator.
-              if (key === "room_controls" && host.roomControls) host.roomControls.switched(roomControlsOn());
-              // "Furniture from scans" ticked: its reader is fetched now, and the map drawn again when it arrives.
-              if (key === "scan_furniture" && scanOn()) { _abRedraw.set(abSlot, () => rebuildISO()); _abLoad(); }
-              // The robot's card comes or goes at once.
-              if (key === "robot_vacuum" || key === "robot_button" || key === null) robotMount();
-              if (sceneRow) sceneRow.update(scenesFlat()); rebuildISO(); } }) });
+          ...M.flatMenu(flatOpts(M)) });
       };
       // ⋯'s dot from the saved pref as the card is built (review 2026-11-11: no mark() was ever called): wired at once
       // where the list is loaded, and where this screen has ticks of its own as soon as it loads; else at the first press.
@@ -6873,6 +6936,282 @@ export function buildLightsMapCard(hostIn){
   }
   mapCard.appendChild(isoDiv);
   if (scr) mapCard.appendChild(scr.anchor);
+  // ── The regrouped arrangement (views/atlas_homes.js) ───────────────────────────────────────────────────────────
+  // The same parts as the rail layout's, in five homes: every press below is one the rail and classic layouts make
+  // too (the lifted zoom, floor and Find active presses, the flat list's options, the bars' own nodes, Live Aboard's
+  // own through its slot), every tick a line of this screen's list under its key. HOMES only.
+  if (HOMES && _HOMES) {
+    const HM = _HOMES, doors = host.homesDoors || {};
+    if (!_showList) _loadShowList().then(() => { if (homes && mapCard.isConnected) homes.paint(homesHost()); });
+    const tell = (name) => {
+      const f = h3 && typeof h3.telemetry === "function" ? h3.telemetry : host.scenes && host.scenes.telemetry;
+      try { if (typeof f === "function") f(name); } catch (_) { /* the report is never the error */ }
+    };
+    const count = (name) => { if (typeof host.count === "function") host.count(name); else tell(name); };
+    // Live Aboard's own controls while it shows (live_aboard.js slot.homes), else null.
+    const H3 = () => { const sl = la3dOn() ? la3dSlot() : null; return sl && typeof sl.homes === "function" ? sl.homes() : null; };
+    const showOver = () => (_showList ? _showList.readShown(_laPrefs.get(_showList.prefKey(flatSlot))) : {});
+    const saveOver = (o) => _laPrefs.set(`show_${flatSlot}`, JSON.stringify(o));
+    // What the house draws on its own, line by line (the 3D view's own when it shows: live_aboard.js showHouseOf).
+    const houseVals = () => {
+      const h = H3();
+      if (h) return h.house();
+      return { people: abSet.atlas_3d_people === true, tags: abSet.atlas_3d_tags === true, radios: abSet.atlas_3d_tags === true,
+               rain: abSet.atlas_3d_weather !== false, codes: !host.hideDeviceCodes, trails: _laPrefs.get("trails") === "1",
+               roof: _laPrefs.get(`roof_${flatSlot}`) !== "off" };
+    };
+    const FLAT_ONLY = ["ripple_links", "puzzle", "other_floors"];
+    const actsIn = (key) => (FLAT_ONLY.includes(key) ? "flat"
+      : key === "alarms" || key === "furniture" || key === "visitors" || (_showList && _showList.FLAT_KEYS.includes(key)) ? "both" : "3d");
+    const flatList = (M) => M.flatMenu(flatOpts(M));
+    const furnOn = () => (H3() ? !!_showList.resolveShown(showOver(), houseVals()).furniture : abFurn());
+    const explodeHere = () => { const v = _laPrefs.get("explode"); return v === "1" || (v !== "0" && !WALL); };
+    // Every line this screen offers, once each: the view showing's own rows (its "not set up" notes and links), then the
+    // other view's, which say where they act ("In 3D", "On the flat map").
+    const lineRows = () => {
+      const M = _showList;
+      if (!M) return [];
+      const h = H3(), view3 = !!h, out = new Map();
+      const add = (r, from) => {
+        if (out.has(r.key)) return;
+        const a = actsIn(r.key);
+        out.set(r.key, { ...r, from, acts: a === "both" || a === (view3 ? "3d" : "flat") ? null : a });
+      };
+      if (h) for (const g of h.rows()) for (const r of g.rows) add(r, "3d");
+      for (const g of flatList(M).rows()) for (const r of g.rows) add(r, "flat");
+      if (!h && h3) {
+        const on = M.resolveShown(showOver(), houseVals());
+        for (const g of M.rowsOf(on, {})) for (const r of g.rows) {
+          if ((actsIn(r.key) !== "3d" && r.key !== "furniture") || (r.key === "room_row" && WALL)) continue;
+          add(r, "pref");
+        }
+      }
+      // Furniture: one switch for the flat map and 3D (both keys written; each view reads its own).
+      if (h3 && out.has("furniture")) out.set("furniture", { ...out.get("furniture"), on: furnOn(), acts: null, from: "furniture" });
+      // The visitors' card, a line of this arrangement's (on unless unticked).
+      if (host.visitorsCard) out.set("visitors", { key: "visitors", words: t("Visitors"), hint: t("Who is visiting now, and the room each is in, at the map's lower left"),
+        on: flatShow("visitors") !== false, acts: null, from: "visitors", setup: null, link: null });
+      // Explode: Live Aboard's floors pulled apart, kept by this browser (live_aboard.js explodeOn).
+      if (h3 && sortedLevels.length > 1) out.set("explode", { key: "explode", words: t("⇕ Explode"), hint: t("Explode: pull the floors apart to see each one"),
+        on: h && h.explode ? h.explode.on() : explodeHere(), acts: view3 ? null : "3d", from: "explode", setup: null, link: null });
+      // People or tags off for the house: their switch is in Settings → Atlas (no Views ▾ in this arrangement).
+      for (const r of out.values()) if (r.setup && r.setup.perm) {
+        r.setup = { ...r.setup, text: r.key === "people" ? t("People are off for the whole house: an administrator turns them on in Settings → Atlas.")
+          : t("Beacons and tags are off for the whole house: an administrator turns them on in Settings → Atlas."), button: doors.settings ? t("Whole-house settings ›") : null };
+      }
+      return [...out.values()];
+    };
+    const afterLine = (key) => {
+      const M = _showList, h = H3();
+      if (h && key !== null) h.applied();
+      // What the flat map hangs on a line (the scene row, the robovac's card, the emergency button, Edgecut…).
+      if (M && (key === null || M.FLAT_KEYS.includes(key))) flatOpts(M).changed(key); else rebuildISO();
+      if (h && key === null) h.applied();
+    };
+    const toggleLine = (r) => {
+      const M = _showList;
+      if (!M) return;
+      if (r.from === "furniture") {
+        const want = !furnOn();
+        saveOver(M.withTick(showOver(), "furniture", want, true));
+        try { localStorage.setItem(abFurnKey, want ? "1" : "0"); } catch (_) { /* this card only */ }
+        tell(`house3d_show:${want ? "show" : "hide"}:furniture`);
+        afterLine("furniture");
+        return;
+      }
+      if (r.from === "visitors") { saveOver(M.withTick(showOver(), "visitors", !r.on, true)); tell(`house3d_show:${r.on ? "hide" : "show"}:visitors`); afterLine("visitors"); return; }
+      if (r.from === "explode") { const h = H3(); if (h && h.explode) h.explode.toggle(); else _laPrefs.set("explode", explodeHere() ? "0" : "1"); return; }
+      if (r.from === "3d") { H3().toggle(r.key); afterLine(M.FLAT_KEYS.includes(r.key) ? r.key : null); return; }
+      if (r.from === "flat") { flatList(M).toggle(r.key); return; }
+      // A line only the 3D view draws, set from the flat map: this screen's list, as the 3D view reads it next.
+      if (r.key === "trails") _laPrefs.set("trails", r.on ? "0" : "1");
+      else saveOver(M.withTick(showOver(), r.key, !r.on, M.houseOn(houseVals(), r.key)));
+      tell(`house3d_show:${r.on ? "hide" : "show"}:${r.key}`);
+    };
+    const setupLine = (r) => {
+      if (r.setup && r.setup.perm) { if (doors.settings) doors.settings(); return; }
+      const h = H3();
+      if (r.from === "3d" && h) h.setup(r); else if (_showList) flatList(_showList).setup(r);
+    };
+    const goLine = (where, key) => { if (_showList) flatList(_showList).go(where, key); };
+    const canGoLine = (where) => !!(_showList && flatList(_showList).canGo(where));
+    const firstHeat = () => heatKinds[0] || null;
+    const applySet = (name) => {
+      const M = _showList, S = HM.SETS[name];
+      if (!M || !S) return;
+      let over = showOver();
+      if (S.lines === null) {
+        over = Object.fromEntries(Object.entries(over).filter(([k]) => !HM.SET_KEYS.includes(k)));
+        try { localStorage.removeItem(abFurnKey); } catch (_) { /* this card only */ }
+      } else {
+        const house = houseVals();
+        for (const k of HM.SET_KEYS) over = M.withTick(over, k, S.lines[k], M.houseOn(house, k));
+        try { localStorage.setItem(abFurnKey, S.lines.furniture ? "1" : "0"); } catch (_) { /* this card only */ }
+      }
+      saveOver(over);
+      if (scanOn()) { _abRedraw.set(abSlot, () => rebuildISO()); _abLoad(); }
+      rebuildISO();
+      const h = H3();
+      if (h) h.applied();
+      if (host.onHeatmap && heatKinds.length) {
+        const want = S.heat === "first" ? firstHeat() : null;
+        if ((heatKinds.includes(host.heatmap) ? host.heatmap : null) !== want) host.onHeatmap(want);
+      }
+    };
+    const kinds = () => {
+      if (!host.onClassFilter) return [];
+      const present = new Set(allLights.map(l => lightClassOf(l))), cur = host.classFilter || "all";
+      return lightClasses().filter(([c]) => c === "all" || present.has(c)).map(([cls, label]) => ({ cls, label, on: cur === cls,
+        n: cls === "all" ? allLights.length : allLights.filter(l => lightClassOf(l) === cls).length,
+        title: cls === "all" ? t("Every device class") : t("Show {what} — the rest dim and stop taking taps", { what: LIGHT_CLASS_LOWER[cls]() }) }));
+    };
+    const stopClick = (fn) => (e) => { if (e && e.stopPropagation) e.stopPropagation(); fn(e); };
+    const repaint = () => { if (homes) homes.paint(homesHost()); };
+    const layers = () => {
+      const M = _showList, over = showOver(), heat = heatKinds.includes(host.heatmap) ? host.heatmap : null;
+      return { rows: lineRows(), toggle: (r) => { toggleLine(r); repaint(); }, setup: setupLine, go: goLine, canGo: canGoLine,
+        setNow: M ? HM.setNow(over, { ...M.resolveShown(over, houseVals()), furniture: furnOn() }, heat, firstHeat()) : null,
+        applySet, kinds: kinds(),
+        pickKind: (cls) => { const cur = host.classFilter || "all"; host.onClassFilter(cls === cur && cls !== "all" ? "all" : cls); },
+        extra: {
+          lights: WALL ? null : (sec) => sec.appendChild(el("button", { class: "lv-homes-door", type: "button", "data-homes-index": "",
+            onclick: stopClick(() => { const rn = mapCard.getRootNode ? mapCard.getRootNode() : null, tc = rn && rn.querySelector ? rn.querySelector(".lv-tablecard") : null;
+              if (homes) homes.close(); if (tc && tc.scrollIntoView) tc.scrollIntoView({ block: "start", behavior: "smooth" }); }) }, t("List of every light ›"))),
+          sensors: heatKinds.length && host.onHeatmap ? (sec) => {
+            const LBL = { temp: t("Temperature"), humidity: t("Humidity"), co2: t("CO₂") };
+            sec.appendChild(el("div", { class: "lv-homes-state" }, [el("b", {}, t("Heat map"))]));
+            const row = el("div", { class: "lv-homes-chips", "data-homes-heat": "" });
+            for (const k of [null, ...heatKinds]) {
+              row.appendChild(el("button", { class: "lv-homes-chip", type: "button", "aria-pressed": String(heat === k), "data-heat": k || "off",
+                onclick: stopClick(() => host.onHeatmap(k)) }, k ? LBL[k] : t("Off")));
+            }
+            sec.appendChild(row);
+          } : null,
+          people: abPro ? (sec) => {
+            for (const [key, words] of [["atlas_3d_people", t("Show people")], ["atlas_3d_tags", t("Show tags & scanners")]]) {
+              const row = el("div", { class: "lv-homes-state", "data-house": key },
+                [el("b", {}, words), el("span", {}, abSet[key] === true ? t("On for the whole house") : t("Off for the whole house"))]);
+              if (doors.settings) row.appendChild(el("button", { class: "lv-homes-link", type: "button", onclick: stopClick(() => { if (homes) homes.close(); doors.settings(); }) }, t("Whole-house settings ›")));
+              sec.appendChild(row);
+            }
+          } : null,
+        },
+        reset: () => {
+          const h = H3();
+          saveOver(Object.fromEntries(Object.entries(showOver()).filter(([k]) => !HM.SET_KEYS.includes(k))));
+          try { localStorage.removeItem(abFurnKey); } catch (_) { /* this card only */ }
+          if (_laPrefs.get("trails") === "1") { if (h) h.toggle("trails"); else _laPrefs.set("trails", "0"); }
+          tell("house3d_show:reset");
+          rebuildISO();
+          if (h) h.applied();
+          if (host.onHeatmap && heatKinds.includes(host.heatmap)) host.onHeatmap(null);
+          if (host.onClassFilter && host.classFilter && host.classFilter !== "all") host.onClassFilter("all");
+        } };
+    };
+    // Scenes: Vacation Mode at the top (a mode; its banner stays), the scenes, the whole-house presets (the bar itself).
+    const vacOk = !!(host.onWholeHouseApply && hostAddon(host, "vacation") && host.onVacationModeEnable);
+    const scenes = () => {
+      const S = scenesNow();
+      return {
+        vacation: vacOk ? (sec) => {
+          const on = !!host.vacationModeEnabled;
+          sec.appendChild(el("div", { class: "lv-homes-state", "data-homes-vacation": on ? "on" : "off" }, [el("b", {}, t("Vacation Mode")), el("span", {}, on ? t("On") : t("Off"))]));
+          const acts = el("div", { class: "lv-homes-acts" });
+          const two = (words, yes, run) => {
+            const b = el("button", { class: "lv-homes-act", type: "button" }, words), ask = twoTap(b, words);
+            b.addEventListener("click", async (e) => {
+              if (e && e.stopPropagation) e.stopPropagation();
+              if (!ask.ask("vacation", yes)) return;
+              try { await run(); } catch (err) { if (host.toast) host.toast(t("Vacation Mode not turned on: {why}", { why: errorText(err) }), true); }
+            });
+            return b;
+          };
+          if (!on) acts.appendChild(two(t("Turn on"), t("Yes, turn on Vacation Mode"), () => host.onVacationModeEnable()));
+          else if (host.onVacationModeDisable) acts.appendChild(two(t("Turn off"), t("Turn off Vacation Mode?"), () => host.onVacationModeDisable()));
+          if (host.onVacationOptions) acts.appendChild(el("button", { class: "lv-homes-act", type: "button",
+            onclick: stopClick(() => { if (homes) homes.close(); _vacOptsToggle(host, true, mapCard); }) }, t("Options")));
+          sec.appendChild(acts);
+        } : null,
+        tiles: S && S.tiles.length ? (() => { const r = SCENES.createSceneRow({ doc: document, place: "atlas" }); r.update(S); return r.el; })() : null,
+        house: (presetBars.find(b => b.key === "house") || {}).node || null,
+      };
+    };
+    const screen = () => {
+      const h = H3();
+      const lp = (presetBars.find(b => b.key === "look") || {}).node || null;
+      return { rows: lineRows(), toggle: (r) => { toggleLine(r); repaint(); }, setup: setupLine, go: goLine, canGo: canGoLine,
+        extra: {
+          look: (h && h.lookItems) || h3 || lp ? (sec) => {
+            if (h && h.lookItems) {
+              for (const it of h.lookItems()) {
+                if (!it) continue;
+                if (it.head || it.note) { sec.appendChild(el("div", { class: "lv-homes-note" }, it.head || it.note)); continue; }
+                if (it.seg) { sec.appendChild(el("div", { class: "lv-homes-chips" }, it.seg.map(x => el("button", { class: "lv-homes-chip", type: "button",
+                  "aria-pressed": String(!!x.on), onclick: stopClick(() => { x.act(); repaint(); }) }, x.text)))); continue; }
+                sec.appendChild(el("div", { class: "lv-homes-row" }, [el("button", { class: "lv-homes-tick", type: "button", role: "radio", "aria-checked": String(!!it.on),
+                  ...(it.data ? { [`data-${it.data}`]: "" } : {}), title: it.title || null, onclick: stopClick(() => { it.act(); repaint(); }) },
+                  [el("span", { class: "lv-homes-box2" }), el("span", { class: "lv-homes-name" }, it.text)])]));
+              }
+            } else if (h3) sec.appendChild(el("div", { class: "lv-homes-note" }, t("The look Live Aboard wears on this screen is picked here while 3D shows.")));
+            if (lp) sec.appendChild(lp);
+          } : null,
+          layout: (sec) => {
+            if (layoutGroup.children.length) sec.appendChild(layoutGroup);
+            if (!WALL) sec.appendChild(el("div", { class: "lv-homes-acts" }, [saveBtn, resetBtn, saveLbl]));
+          },
+        },
+        actions: [
+          { id: "full", words: t("Full screen"), act: () => { if (h) h.full(); else { const f = scr && scr.anchor.querySelector(".lv-alone-full"); if (f) f.click(); } } },
+          { id: "hide", words: t("Hide the controls"), act: () => { if (homes) homes.hide(true); } },
+          { id: "howto", words: t("How it works"), act: () => { if (h) h.howto(); else _flatHowto(mapCard); } },
+          ...(h && h.where ? [{ id: "where", words: t("Where your house is"), act: () => h.where() }] : []),
+        ],
+        doors: [doors.settings && { id: "settings", words: t("Whole-house settings ›"), act: doors.settings },
+                doors.builder && { id: "builder", words: t("Edit the house ›"), act: doors.builder },
+                doors.panel && { id: "panel", words: t("PadSpan ›"), act: doors.panel },
+                doors.refresh && { id: "refresh", words: t("↻ Refresh"), act: doors.refresh },
+                doors.ha && { id: "ha", words: doors.ha.label(), act: doors.ha.toggle, cls: "lv-homes-ha" }].filter(Boolean),
+        reset: () => {
+          const keys = Object.keys(HM.LINE_HOMES).filter(k => HM.LINE_HOMES[k][0] === "screen");
+          saveOver(Object.fromEntries(Object.entries(showOver()).filter(([k]) => !keys.includes(k))));
+          tell("house3d_show:reset");
+          afterLine(null);
+        } };
+    };
+    const homesHost = () => ({
+      el, view, wall: WALL, count,
+      phone: () => !WALL && typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(max-width:600px)").matches,
+      announce: (host.railActions || [])[0] ? () => host.railActions[0].onclick() : null,
+      floors: () => (sortedLevels.length > 1 ? {
+        at: Array.isArray(isoPos[view.focusIdx]) ? -1 : view.focusIdx,
+        items: sortedLevels.map((z, i) => {
+          const fid = floorIdAtLevel(_frame, host.model, floors, z);
+          const agg = fid ? floorAggregate(allLights, host.model, floorIdsOnSlab(_frame, host.model, floors, z)) : { lightsOn: 0, fansOn: 0, motionActive: 0 };
+          const name = floorNameAtLevel(_frame, host.model, floors, z) || `L${z}`, dot = { on: agg.lightsOn + agg.fansOn, motion: agg.motionActive };
+          return { idx: isoPos.findIndex(q => q === z), n: i + 1, color: LAYER_PAL[i % LAYER_PAL.length], name, dot,
+                   title: `${name} · ${t("{n} on", { n: dot.on })}${dot.motion ? " · " + t("{n} motion", { n: dot.motion }) : ""}` };
+        }).reverse() } : null),
+      pickFloor: (idx) => { if (la3dOn()) la3dFocus(idx); else floorPick(idx); },
+      la3d: h3 ? { on: () => la3dOn(), why: () => la3dWhyNot(), pick: (on) => pick3d(on), retry: () => la3dRetry() } : null,
+      zoom: { out: zoomOut, fit: zoomFit, in: zoomIn, pct: () => { const sl = la3dOn() ? la3dSlot() : null; return sl ? `${sl.zoomPct()}%` : zoomPct(); } },
+      go: () => {
+        const h = H3();
+        if (h) return h.goItems(() => findActive());
+        return [{ text: t("Whole house"), act: () => { if (view.focusIdx) floorPick(0); zoomFit(); } }, { text: t("◎ Find active"), act: () => findActive() }];
+      },
+      walls: () => { const h = H3(); return h ? h.walls() : null; },
+      camera: () => { const h = H3(); return h ? { tilted: () => h.angle("iso"), top: () => h.angle("top"), turn: () => h.angle("turn") } : null; },
+      layers, scenes, screen,
+      freePlace: (self, w, hh, area, places) => _freePlace(mapCard, self, w, hh, area, places),
+    });
+    homes = HM.mountHomes(mapCard, homesHost());
+    // The scene row's ✎ on a preset tile: Scenes, that preset chosen (whFocus).
+    openDrawer = (name) => (homes ? homes.open(name === "presets" ? "scenes" : name) : false);
+    la3dPaints.push(() => { if (homes) homes.paint(homesHost()); });
+    // A tap on the map puts the open panel away (as a drawer was).
+    isoDiv.addEventListener("pointerdown", () => { if (homes && homes.panel) homes.close(); });
+    keepHomes = () => (homes ? homes.paint(homesHost()) : null);
+  }
   cornersMount();
   // The scene row under the map (scene_row.js): Live Aboard draws its own.
   if (sceneRow) { mapCard.appendChild(sceneRow.el); sceneRow.update(scenesFlat(host)); }
@@ -6916,11 +7255,13 @@ export function buildLightsMapCard(hostIn){
       // built a new card under it): this card stays as it is until the list closes, as the panel holds a screen still
       // while someone works in it.
       if (flatMenu && flatMenu.isOpen) return true;
-      if (next.model !== hostIn.model || next.floors !== hostIn.floors || next.view !== view) return false;
+      // The regrouped arrangement's panel or menu open: this card stays (someone works in it), drawn from the newest host.
+      const holding = !!(homes && homes.isOpen);
+      if (next.model !== hostIn.model || next.floors !== hostIn.floors || next.view !== view) return holding;
       // A wall whose shape changed (turned, resized): arranged again, in a new card.
-      if (WALL && _fitWall(lightsHostForTier(next), view, next.floors || [])) return false;
+      if (!holding && WALL && _fitWall(lightsHostForTier(next), view, next.floors || [])) return false;
       const h = lightsHostForTier(next), a = _cardAlerts(h), h3n = _cardH3(h), lg = legendOf(h, h3n);
-      if (sigOf(h, a.alerts, lg.key) !== keep.sig) return false;
+      if (!holding && sigOf(h, a.alerts, lg.key) !== keep.sig) return false;
       hostIn = next; host = h; h3 = h3n;
       alerts = a.alerts; alertOpenings = a.openings;
       abSet = host.house3d && host.house3d.settings ? host.house3d.settings : {};
@@ -6934,6 +7275,7 @@ export function buildLightsMapCard(hostIn){
       if (sceneRow) sceneRow.update(scenesFlat(host));
       cornersMount();
       placeOverlays();
+      if (keepHomes) keepHomes();
       // A new drawing (the zoom or the codes changed it whole) empties the
       // stage for a moment, and the browser takes the pan back to 0,0: put
       // it back where it was, as a new card does (view.scrollLeft below).
@@ -6945,7 +7287,7 @@ export function buildLightsMapCard(hostIn){
       }
       return true;
     };
-    Object.assign(keep, { card: mapCard, refresh, sig: sigOf(host, alerts, legend.key), drop: () => { if (flatMenu) flatMenu.close(); } });
+    Object.assign(keep, { card: mapCard, refresh, sig: sigOf(host, alerts, legend.key), drop: () => { if (flatMenu) flatMenu.close(); if (homes) homes.dispose(); } });
   }
   // Restore the pan position a previous rebuild of this same card saved
   // (see the scroll listener above) — skipped on the very first-ever

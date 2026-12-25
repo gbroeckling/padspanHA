@@ -577,6 +577,9 @@ const CSS = `
    the map. While the ⋯ list or a menu is open (the panel's element carries
    data-la3d-menu) it steps under them, and is on top again once they close. */
 :host([data-la3d-menu]) .lv-mapcard > .lv-vacation{z-index:4}
+/* The Atlas regrouped (views/atlas_homes.js): its map's edge and homes stand for the bar's controls, ⋯ and Rooms ▾; the
+   bar keeps its scene row, and the compass, the chips and every card stay. Only while the host says so (p.homes). */
+.la3d.la3d-homes .la3d-bar > .la3d-side,.la3d.la3d-homes .la3d-more,.la3d.la3d-homes .la3d-rchips.la3d-rcompact{display:none}
 /* Over the 3D house (this sheet is in the page only while it shows) the
    banner takes a tap only on its controls: a light under it is still tapped.
    The flat map's banner is left exactly as it is. */
@@ -1029,6 +1032,8 @@ function createSlot(slotKey){
   let keepOff = null;                                       // full screen: the page's cards kept in sight
   let mapOnly = false, bare = false, cover = false, fsOn = false, fsTarget = null, fitR = null, soloHold = null;
   let experimental = true;                                // the first-time card says it is (the host's experimental)
+  let homesOn = false;                                    // the Atlas regrouped hosts this view's controls (p.homes)
+  let wallItemsOf = () => [], wallWordOf = () => "";      // Walls ▾'s lines and the mode's word (buildRoot sets them)
   let dialOn = false;                                     // the emergency dial is in the panel (coverCss puts it in the cover's corner)
   // The view about to show afresh (made, or back after Map): on the sidebar
   // (not a wall, not Furnish) its first frame steps the bars aside (openBare).
@@ -1257,9 +1262,13 @@ function createSlot(slotKey){
     vbtn.classList.add("la3d-w");
     vbtn.setAttribute("data-la3d-saved", "");
     // A narrow screen: one row — Walls ▾, View ▾, the floor stepper, full screen.
-    const wbtn = seg(null, [[t("Walls ▾"), t("Cut, Up, Down or Glass, and the roof"), () => openMenu(wbtn, [
+    // Walls ▾'s lines: the narrow bar's menu and the regrouped Atlas's Walls ▾ (seg: the roof as one row of two).
+    wallItemsOf = (oneRoof = false) => [
       ...WALLS.map(([t, , m]) => ({ text: t, on: wallMode === m, act: () => setWalls(m, true) })),
-      ...(STOREY ? [null, ...ROOF.map(([t, title, v]) => ({ text: t, title, on: roofPick() === v, act: () => setRoof(v) }))] : [])]), "walls_menu"]]);
+      ...(STOREY ? [null, ...(oneRoof ? [{ seg: ROOF.map(([t, , v]) => ({ text: t, on: roofPick() === v, act: () => setRoof(v) })) }]
+        : ROOF.map(([t, title, v]) => ({ text: t, title, on: roofPick() === v, act: () => setRoof(v) })))] : [])];
+    wallWordOf = (m) => { const w = WALLS.find(x => x[2] === m); return w ? w[0] : ""; };
+    const wbtn = seg(null, [[t("Walls ▾"), t("Cut, Up, Down or Glass, and the roof"), () => openMenu(wbtn, wallItemsOf()), "walls_menu"]]);
     wbtn.classList.add("la3d-n");
     const abtn = seg(null, [[t("View ▾"), t("Angles, the floors, the whole house and your views"), () => openMenu(abtn, [
       ...ANGLES.map(([t, , n]) => ({ text: t, act: () => angle(n) })),
@@ -1493,7 +1502,7 @@ function createSlot(slotKey){
     freshShow = false;
     openBareNow();
   }
-  function openBareNow(){ if (mapOnly && !wallScreen() && !furnishOn && !(editor && editor.active)) setBare(true, false); }
+  function openBareNow(){ if (mapOnly && !homesOn && !wallScreen() && !furnishOn && !(editor && editor.active)) setBare(true, false); }
   /** The screen at rest, however its bars were hidden (a pinch past the fit, ⛶ on a kiosk): the sidebar with
    *  them aside (openBareNow), a wall with them shown, as it opens. Going home by itself ends here: on the
    *  owner's wall a visitor's pinch left the bar, the floor stepper and the scene row hidden after the house
@@ -1508,7 +1517,8 @@ function createSlot(slotKey){
    *  fit level, the map alone; back out to it, the bars. */
   function afterZoom(inward){
     if (inward) roomByZoom();                                // in to room scale: the room in the middle opens
-    if (!mapOnly || !fitR || furnishOn || (editor && editor.active)) return;
+    // The Atlas regrouped keeps its controls on the map's edge: a zoom never steps them aside.
+    if (!mapOnly || homesOn || !fitR || furnishOn || (editor && editor.active)) return;
     const s = SCREEN.soloStep({ at: cam.radius, fit: fitR, bare, hold: soloHold, inward });
     soloHold = s.hold;
     if (s.bare !== bare) setBare(s.bare, false);
@@ -1787,6 +1797,25 @@ function createSlot(slotKey){
                               act: () => showMenu.open() }] : []),
             ...(panel ? panel.menuItems() : [])];
   }
+  /** Go to ▾ in the regrouped Atlas (views/atlas_homes.js): every place to go, grouped. The whole house, home, Find
+   *  active (the host's own press: find), Walk; the saved views and Save this view; each room under its floor's name
+   *  (Rooms ▾'s list). Show people and tags are not here: they are Settings → Atlas's, never one tap from a screen. */
+  function homesGoItems(find){
+    const saved = readViews(), out = [{ text: t("Whole house"), act: () => { edgeLeave(); wholeHouse(); } }];
+    if (panel) for (const it of panel.menuItems()) if (it && !/^atlas_3d_/.test(String(it.key || "")) && (it.text === t("Home view") || it.text === t("Set as home"))) out.push(it);
+    if (typeof find === "function") out.push({ text: t("◎ Find active"), act: () => find() });
+    if (WALK) out.push({ text: t("Walk"), title: t("Walk through the house at eye height"), data: "la3d-walk", act: () => startWalk() });
+    out.push(null);
+    if (saved.length) out.push({ head: t("Saved views") });
+    saved.forEach((v, i) => out.push({ text: v.name, act: () => { edgeLeave(); goView(v); }, del: () => { saved.splice(i, 1); writeViews(saved); } }));
+    out.push({ text: t("Save this view"), act: () => saveView() });
+    const groups = ROOMS ? chipGroups() : [];
+    for (const g of groups) {
+      out.push({ head: groups.length > 1 && g.words ? g.words : t("Rooms") });
+      for (const c of g.rooms) out.push({ text: c.name, act: () => { HOUSE.countHouse3d("house3d_rooms:list", send); goRoom(c.fid, c.top, c.name); } });
+    }
+    return out;
+  }
   // The frame-rate readout: off unless this browser turned it on (Settings
   // → Live Aboard → Frame rate); each card the host builds asks again.
   function fpsOn(){ return prefGet(PREF_FPS) === "1"; }
@@ -1864,6 +1893,7 @@ function createSlot(slotKey){
   }
   /** The list over Views ▾ (View ▾ on a narrow screen), where the Look line was. */
   function openLookMenu(){
+    if (homesOn) return;                                     // the regrouped Atlas lists the looks in its own panel
     const a = menuAnchor && menuAnchor.isConnected !== false ? menuAnchor
       : bar ? bar.querySelector(narrowBar ? "[data-la3d-view] button" : "[data-la3d-saved] button") : null;
     if (a) openMenu(a, lookItems());
@@ -7890,6 +7920,8 @@ function createSlot(slotKey){
         setFurnishView(!!furnishP);
         // The sidebar: the map alone when zoomed in, and full screen.
         mapOnly = p.mapOnly === true;
+        homesOn = p.homes === true;
+        if (root) root.classList.toggle("la3d-homes", homesOn);
         // Its basics no longer experimental where the host says so (editions.js house3dTier).
         experimental = p.experimental !== false;
         if (panelCss) panelCss.textContent = mapOnly ? CSS_PANEL : "";
@@ -7939,6 +7971,23 @@ function createSlot(slotKey){
     wholeHouse(){ try { if (renderer && !failed && camera) { wholeHouse(); return true; } } catch (_) { /* stays where it is */ } return false; },
     /** ☰'s ◎ Find active while this shows: fly to the Atlas's pick. */
     findDevice(eid){ try { return findDevice(String(eid)); } catch (_) { return false; } },
+    /** The Atlas regrouped (views/atlas_homes.js, through lights_map.js): this view's own controls for its map's edge
+     *  and its panels, the very functions the bar, Views ▾ and the ⋯ list call. Only while it shows (null: not drawn). */
+    homes(){
+      if (!renderer || failed) return null;
+      return {
+        rows: guard(() => showRows()), toggle: guard((key) => toggleShow(key)), setup: guard((r) => showSetup(r.key, r.setup)),
+        applied: guard(() => applyShow()), house: () => ({ ...showHouse }),
+        walls: () => ({ label: wallWordOf(wallMode), items: guard(() => wallItemsOf(true)) }),
+        angle: guard((n) => angle(n)),
+        goItems: guard((find) => homesGoItems(find)),
+        lookItems: LOOKPICK && !furnishOn ? guard(() => lookItems()) : null,
+        explode: floorSteps && floorSteps.names.length > 1 ? { on: () => explodeOn(), toggle: guard(() => toggleExplode()) } : null,
+        howto: guard(() => showHint(true, "homes")),
+        where: guard(() => openWhere(false)),
+        full: guard(() => toggleFull()),
+      };
+    },
     /** The feature is off: the flat Atlas back and the GL context given up. */
     release(){ try { writeCam(); cancelNorth(); endScreen(); showFlat(); teardown(); } catch (_) { /* best effort */ } },
     // A window on it, for the harness and for poking at it from the console.

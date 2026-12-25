@@ -1,0 +1,279 @@
+// PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+// Copyright (C) 2026 Garry Broeckling
+// Licensed under the GNU General Public License v3.0
+//
+// The Atlas regrouped (views/atlas_homes.js, the five homes), run for real under the DOM shim on the sidebar's display
+// card (lights_map.js), and the switch that turns it on:
+//
+//   layout     ?layout=homes|rail|classic is kept by the browser, ?layout=house forgets it; neither: the house's
+//   rail       the rail is the four homes with their words; none of the rail layout's buttons or drawers
+//   layers     the sets, show only one kind, the lines in their groups; a tick and a set write this screen's list under
+//              the same keys; Everyday is what an unchanged screen shows; Back to house defaults forgets them
+//   edge       the floor picker (each floor by name with its badge, All floors), − Fit +, Go to ▾ (Whole house, Find
+//              active), all through the same presses the rail layout makes
+//   screen     What a tap does, Cards and buttons, Layout of the picture, Full screen, Hide the controls, How it works,
+//              the doors out the host hands in; hidden, one button brings the controls back
+//   scenes     Vacation Mode at the top, the whole-house presets' own bar
+//   counts     a home opened and a set picked are counted (atlas_home:<home>, atlas_set:<set>)
+//   homes      every line of the per-screen list has one home
+//
+// usage: atlas_homes.mjs <www/padspan-ha dir>
+// prints one JSON line: { cases: {name: result}, failures: [...] }
+
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { install } from "./dom_shim.mjs";
+
+const WWW = process.argv[2];
+if (!WWW) { console.error("usage: atlas_homes.mjs <www/padspan-ha dir>"); process.exit(2); }
+install(globalThis);
+const kept = new Map();
+globalThis.localStorage = { getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) };
+const winL = [];
+globalThis.addEventListener = (t, fn) => { winL.push({ t, fn }); };
+globalThis.removeEventListener = (t, fn) => { const i = winL.findIndex((l) => l.t === t && l.fn === fn); if (i >= 0) winL.splice(i, 1); };
+const proto = Object.getPrototypeOf(document.createElement("div"));
+const topOf = (n) => { while (n.parentNode) n = n.parentNode; return n; };
+Object.defineProperty(proto, "isConnected", { configurable: true, get() { return topOf(this) === document; } });
+proto.getRootNode = function () { return topOf(this); };
+if (!document.createElementNS) document.createElementNS = (_ns, tag) => document.createElement(tag);
+
+const LM = await import(pathToFileURL(join(WWW, "views", "lights_map.js")).href);
+const SHOW = await import(pathToFileURL(join(WWW, "views", "live_aboard_show.js")).href);
+
+const failures = [];
+const cases = {};
+const check = (name, ok, detail) => { if (cases[name] !== false) cases[name] = !!ok; if (!ok) failures.push({ name, detail: detail === undefined ? null : detail }); };
+const tryCase = async (name, fn) => { try { await fn(); } catch (e) { failures.push({ name, detail: String(e && e.stack || e).slice(0, 900) }); cases[name] = false; } };
+
+const NOW = Date.UTC(2026, 11, 25, 12);
+const S = (state, attributes) => ({ state, attributes, last_changed: new Date(NOW - 3600e3).toISOString(), last_updated: new Date(NOW - 3600e3).toISOString() });
+const STATES = {
+  "light.kitchen": S("on", { friendly_name: "Kitchen pots", brightness: 200, supported_color_modes: ["brightness"] }),
+  "light.office":  S("on", { friendly_name: "Office light", brightness: 120 }),
+  "binary_sensor.hall_motion": S("off", { friendly_name: "Hall motion", device_class: "motion" }),
+  "sensor.kitchen_temp": S("21.5", { friendly_name: "Kitchen temperature", device_class: "temperature", unit_of_measurement: "°C" }),
+};
+const AREAS = { "light.kitchen": "Kitchen", "light.office": "Office", "binary_sensor.hall_motion": "Kitchen", "sensor.kitchen_temp": "Kitchen" };
+const rect = (floor_id, x0, y0, x1, y1) => ({ type: "poly", floor_id, points_m: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] });
+const MODEL = {
+  floors: [{ id: "main", name: "Main", level: 0 }, { id: "upper", name: "Upper", level: 1 }],
+  room_geometry_m: { Kitchen: rect("main", 0, 0, 6, 4), Office: rect("upper", 0, 0, 10, 8) },
+  light_positions_m: { "light.kitchen": { x_m: 3, y_m: 2, floor_id: "main" }, "light.office": { x_m: 5, y_m: 4, floor_id: "upper" },
+                       "binary_sensor.hall_motion": { x_m: 1, y_m: 1, floor_id: "main" }, "sensor.kitchen_temp": { x_m: 2, y_m: 2, floor_id: "main" } },
+};
+const L = (() => {
+  const all = LM.gatherLights(STATES, AREAS, undefined, "pro", undefined, undefined, undefined, undefined, NOW);
+  const byEid = Object.fromEntries(all.map(l => [l.entity_id, l])), byRoom = {};
+  for (const l of all) (byRoom[l.area_name] = byRoom[l.area_name] || []).push(l);
+  return { byEid, byRoom };
+})();
+function el(tag, attrs = {}, children = []) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") n.className = v;
+    else if (k === "style") n.setAttribute("style", v);
+    else if (k.startsWith("on") && typeof v === "function") n.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null) n.setAttribute(k, String(v));
+  }
+  for (const c of (Array.isArray(children) ? children : [children])) {
+    if (c === null || c === undefined) continue;
+    n.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c)) : c);
+  }
+  return n;
+}
+const COUNTED = [], DOORS = [];
+const newView = () => ({ floorGap: 150, horizGap: 0, focusIdx: 0, zoom: 1 });
+await LM.homesModule();
+await (async () => { /* the list module, as the card asks for it */ })();
+function card(view, extra = {}) {
+  const host = { el, view, floors: MODEL.floors, model: MODEL, byRoom: L.byRoom, hiddenEids: new Set(), lightsByEid: L.byEid, lightsLoading: false,
+    tier: "pro", layoutV2: true, displayMode: true, codeChip: true, hitHalo: true, saveView: async () => {}, onHexesBuilt() {},
+    screen: { slot: "homes", shownAt: 1 }, layoutHomes: true,
+    railActions: [{ icon: "📢", word: "Announce", title: "Announce in a room", onclick() { COUNTED.push("announce-pressed"); } }],
+    house3d: { slot: "homes", settings: { atlas_3d_enabled: true }, telemetry: (n) => COUNTED.push(n), admin: true },
+    onClassFilter(c) { host.classFilter = c; COUNTED.push(`class:${c}`); }, classFilter: "all", count: (n) => COUNTED.push(n), toast() {},
+    onHeatmap(k) { host.heatmap = k; COUNTED.push(`heat:${k}`); }, heatmap: null,
+    homesDoors: { settings: () => DOORS.push("settings"), builder: () => DOORS.push("builder"), panel: () => DOORS.push("panel"), refresh: () => DOORS.push("refresh") },
+    ...extra };
+  const c = LM.buildLightsMapCard(host);
+  document.body.appendChild(c);
+  return { c, host, all: () => c._all() };
+}
+const click = (b) => b && b.dispatchEvent({ type: "click", detail: 1, stopPropagation() {}, preventDefault() {}, composedPath: () => [b] });
+const byAttr = (root, name, val) => root._all().filter(n => n.attributes && name in n.attributes && (val === undefined || n.attributes[name] === val));
+const wordOf = (b) => { const w = b.querySelector(".lv-railword"); return w ? w.textContent : null; };
+const pref = () => JSON.parse(localStorage.getItem("padspan_la3d_show_homes") || "{}");
+// The list module is fetched by the card (lights_map.js _loadShowList): wait for it.
+const settle = async () => { await LM.homesModule(); for (let i = 0; i < 5; i++) await new Promise(r => globalThis._realSetTimeout(r, 5)); };
+
+await tryCase("layout", async () => {
+  const st = { m: new Map(), getItem(k) { return this.m.has(k) ? this.m.get(k) : null; }, setItem(k, v) { this.m.set(k, String(v)); }, removeItem(k) { this.m.delete(k); } };
+  check("layout", LM.layoutAsked("", st) === null, "nothing asked");
+  check("layout", LM.layoutOf(null, { atlas_layout_v2: true }) === "rail" && LM.layoutOf(null, { atlas_layout_v2: false }) === "classic", "the house's, as ever");
+  check("layout", LM.layoutOf(null, { atlas_layout_v2: true, atlas_layout_homes: true }) === "homes", "the house's homes");
+  check("layout", LM.layoutAsked("?kiosk=1&layout=homes", st) === "homes" && st.getItem(LM.LAYOUT_KEY) === "homes", "asked and kept");
+  check("layout", LM.layoutAsked("?kiosk=1", st) === "homes", "kept by the browser");
+  check("layout", LM.layoutOf(LM.layoutAsked("", st), { atlas_layout_v2: false }) === "homes", "this screen's over the house's");
+  check("layout", LM.layoutAsked("?layout=rail", st) === "rail", "another asked");
+  check("layout", LM.layoutAsked("?layout=nonsense", st) === "rail", "a word it does not know: what was kept");
+  check("layout", LM.layoutAsked("?layout=house", st) === null && st.getItem(LM.LAYOUT_KEY) === null, "house forgets it");
+});
+
+await tryCase("rail", async () => {
+  const k = card(newView());
+  await settle();
+  const rail = byAttr(k.c, "data-homes-rail")[0];
+  check("rail", !!rail, "a rail");
+  const homes = rail ? rail.children.filter(b => b.getAttribute("data-home")).map(b => [b.getAttribute("data-home"), wordOf(b)]) : [];
+  check("rail", JSON.stringify(homes) === JSON.stringify([["layers", "Layers"], ["scenes", "Scenes"], ["announce", "Announce"], ["screen", "This screen"]]), homes);
+  check("rail", !k.all().some(n => typeof n.className === "string" && /\blv-drawer\b/.test(n.className)), "no drawers");
+  const icons = k.all().filter(n => n.className === "lv-railicon").map(n => n.textContent);
+  check("rail", !icons.some(i => ["☰", "★", "⚙", "⋯", "🏠"].includes(i)), icons);
+  // No Announce in a house without it.
+  const k2 = card(newView(), { railActions: [] });
+  const r2 = byAttr(k2.c, "data-homes-rail")[0];
+  check("rail", r2 && !r2.children.some(b => b.getAttribute("data-home") === "announce"), "no Announce without Tell");
+  // Announce presses the rail's own action.
+  click(rail.children.find(b => b.getAttribute("data-home") === "announce"));
+  check("rail", COUNTED.includes("announce-pressed") && COUNTED.includes("atlas_home:announce"), COUNTED.slice(-3));
+});
+
+await tryCase("layers", async () => {
+  localStorage.removeItem("padspan_la3d_show_homes");
+  const view = newView(), k = card(view);
+  await settle();
+  const layersBtn = byAttr(k.c, "data-home", "layers")[0];
+  click(layersBtn);
+  let panel = byAttr(k.c, "data-homes-panel", "layers")[0];
+  check("layers", !!panel && view.homes === "layers", "Layers opens");
+  check("layers", COUNTED.includes("atlas_home:layers"), "counted");
+  const sets = byAttr(panel, "data-set").map(b => [b.getAttribute("data-set"), b.getAttribute("aria-pressed")]);
+  check("layers", sets.length === 6 && sets[0][0] === "everyday" && sets[0][1] === "true", sets);
+  const kinds = byAttr(panel, "data-kind").map(b => b.getAttribute("data-kind"));
+  check("layers", kinds.includes("all") && kinds.includes("light") && kinds.includes("motion"), kinds);
+  click(byAttr(panel, "data-kind", "motion")[0]);
+  check("layers", k.host.classFilter === "motion", k.host.classFilter);
+  // The heat map's choices where the house has a temperature sensor.
+  panel = byAttr(k.c, "data-homes-panel", "layers")[0];
+  const heat = byAttr(panel, "data-heat").map(b => b.getAttribute("data-heat"));
+  check("layers", heat.join(",") === "off,temp", heat);
+  // Lines: the 3D view's drawing lines from the flat map, "In 3D", under this screen's own key.
+  const lines = byAttr(panel, "data-line").map(r => r.getAttribute("data-line"));
+  for (const key of ["lights", "glow", "motion_sensors", "doors", "people", "furniture", "room_names", "rain"]) check("layers", lines.includes(key), { key, lines });
+  for (const key of ["light_taps", "scenes", "edgecut", "glass_walls", "roof", "theme"]) check("layers", !lines.includes(key), { notIn: key, lines });
+  const glow = byAttr(panel, "data-line", "glow")[0];
+  check("layers", glow.textContent.includes("In 3D"), glow.textContent);
+  click(glow.querySelector(".lv-homes-tick") || glow.children[0]);
+  check("layers", pref().glow === false, pref());
+  // A set: Lights writes the lines it names, and is marked.
+  panel = byAttr(k.c, "data-homes-panel", "layers")[0];
+  click(byAttr(panel, "data-set", "security")[0]);
+  const p = pref();
+  check("layers", p.motion_sensors === undefined && p.glow === false && p.strips === false && p.locks === undefined && p.ripple_links === true, p);
+  check("layers", COUNTED.includes("atlas_set:security"), "counted");
+  panel = byAttr(k.c, "data-homes-panel", "layers")[0];
+  check("layers", byAttr(panel, "data-set", "security")[0].getAttribute("aria-pressed") === "true", "Security marked");
+  click(byAttr(panel, "data-set", "comfort")[0]);
+  check("layers", k.host.heatmap === "temp", k.host.heatmap);
+  // Back to house defaults: Layers' lines forgotten, the heat map off, every kind again.
+  panel = byAttr(k.c, "data-homes-panel", "layers")[0];
+  const foot = panel._all().find(n => n.textContent === "Back to house defaults" && n.localName === "button");
+  click(foot);
+  const after = pref();
+  check("layers", !Object.keys(after).some(k2 => ["glow", "strips", "motion_sensors", "readouts", "ripple_links"].includes(k2)), after);
+  check("layers", k.host.heatmap === null && k.host.classFilter === "all", [k.host.heatmap, k.host.classFilter]);
+  // Escape puts it away.
+  for (const l of winL.filter(l => l.t === "keydown")) l.fn({ key: "Escape" });
+  check("layers", !byAttr(k.c, "data-homes-panel")[0] && view.homes === null, "Escape closes");
+});
+
+await tryCase("edge", async () => {
+  const view = newView(), k = card(view);
+  await settle();
+  const edge = byAttr(k.c, "data-homes-edge")[0];
+  check("edge", !!edge, "an edge");
+  const floors = byAttr(edge, "data-floor").map(b => [b.getAttribute("data-floor"), b.textContent]);
+  check("edge", floors.length === 3 && floors[0][1].includes("Upper") && floors[1][1].includes("Main") && floors[2][1].includes("All floors"), floors);
+  check("edge", byAttr(edge, "data-floor")[0].querySelector(".lv-homes-fb").textContent === "2", "the top floor's badge is 2");
+  click(byAttr(edge, "data-floor")[1]);
+  check("edge", view.focusIdx !== 0, view.focusIdx);
+  click(byAttr(byAttr(k.c, "data-homes-edge")[0], "data-floor", "0")[0]);
+  check("edge", view.focusIdx === 0, view.focusIdx);
+  const zoom = byAttr(byAttr(k.c, "data-homes-edge")[0], "data-homes-zoom")[0];
+  click(zoom.children[2]);
+  check("edge", Math.abs(view.zoom - 1.1) < 1e-9, view.zoom);
+  click(zoom.children[0]); click(zoom.children[0]);
+  check("edge", Math.abs(view.zoom - 0.9) < 1e-9, view.zoom);
+  click(zoom.children[1]);
+  check("edge", view.zoom === 1, view.zoom);
+  const go = byAttr(byAttr(k.c, "data-homes-edge")[0], "data-homes-goto")[0];
+  click(go);
+  const menu = k.c._all().find(n => n.className === "lv-homes-menu");
+  const items = menu ? menu._all().filter(n => n.localName === "button").map(b => b.textContent) : [];
+  check("edge", items.includes("Whole house") && items.some(x => x.includes("Find active")), items);
+  // No Walls ▾ or angles on the flat map.
+  const foot = byAttr(k.c, "data-homes-foot")[0];
+  check("edge", foot && foot.children.length === 0, foot && foot.children.length);
+});
+
+await tryCase("screen", async () => {
+  localStorage.removeItem("padspan_la3d_show_homes");
+  const view = newView(), k = card(view, { roomLines: ["robot_vacuum", "emergency_button"], robotCard: { node: () => null } });
+  await settle();
+  click(byAttr(k.c, "data-home", "screen")[0]);
+  const panel = byAttr(k.c, "data-homes-panel", "screen")[0];
+  check("screen", !!panel, "This screen opens");
+  const lines = byAttr(panel, "data-line").map(r => r.getAttribute("data-line"));
+  for (const key of ["light_taps", "light_buttons", "room_switch", "robot_vacuum", "emergency_button", "edgecut", "puzzle", "other_floors", "theme", "forest", "floor_outlines"]) check("screen", lines.includes(key), { key, lines });
+  const secs = panel._all().filter(n => n.className === "lv-homes-sec").map(s => s.children[0].textContent);
+  check("screen", ["What a tap does", "Cards and buttons", "Look", "Layout of the picture"].every(w => secs.some(x => x.startsWith(w))), secs);
+  const acts = byAttr(panel, "data-homes-act").map(b => b.getAttribute("data-homes-act"));
+  check("screen", ["full", "hide", "howto"].every(a => acts.includes(a)), acts);
+  const doors = byAttr(panel, "data-homes-door").map(b => b.getAttribute("data-homes-door"));
+  check("screen", ["settings", "builder", "panel", "refresh"].every(d => doors.includes(d)), doors);
+  click(byAttr(panel, "data-homes-door", "settings")[0]);
+  check("screen", DOORS.includes("settings"), DOORS);
+  // A tick here writes the same key the ⋯ list wrote.
+  click(byAttr(k.c, "data-home", "screen")[0]);
+  const p2 = byAttr(k.c, "data-homes-panel", "screen")[0];
+  click(byAttr(p2, "data-line", "edgecut")[0].children[0]);
+  check("screen", pref().edgecut === true, pref());
+  // Hide the controls: the rail folds to one button that brings them back.
+  click(byAttr(byAttr(k.c, "data-homes-panel", "screen")[0], "data-homes-act", "hide")[0]);
+  const rail = byAttr(k.c, "data-homes-rail")[0];
+  check("screen", view.railHidden === true && rail.classList.contains("hidden"), "hidden");
+  click(rail.children[rail.children.length - 1]);
+  check("screen", view.railHidden === false && !rail.classList.contains("hidden"), "back");
+});
+
+await tryCase("scenes", async () => {
+  const view = newView();
+  const k = card(view, { addons: ["vacation"], wholeHousePresets: [{ name: "Evening", entities: { "light.kitchen": { state: "on" } } }],
+    onWholeHouseApply: async () => ({}), onVacationModeEnable: async () => true, onVacationOptions: async () => true, presetCall: async () => ({}) });
+  await settle();
+  click(byAttr(k.c, "data-home", "scenes")[0]);
+  const panel = byAttr(k.c, "data-homes-panel", "scenes")[0];
+  check("scenes", !!panel, "Scenes opens");
+  const secs = panel ? panel._all().filter(n => n.className === "lv-homes-sec").map(s => s.children[0].textContent) : [];
+  check("scenes", secs[0] === "Vacation Mode" && secs.includes("Whole house presets"), secs);
+  check("scenes", !!panel._all().find(n => typeof n.className === "string" && n.className.includes("lv-presetbar")), "the bar itself");
+  check("scenes", byAttr(panel, "data-homes-vacation", "off").length === 1, "Vacation off");
+});
+
+await tryCase("homes", async () => {
+  const HM = await import(pathToFileURL(join(WWW, "views", "atlas_homes.js")).href);
+  for (const key of SHOW.SHOW_KEYS) check("homes", !!HM.LINE_HOMES[key], { key });
+  for (const it of SHOW.SHOW_ITEMS) check("homes", !!HM.LINE_HOMES[it.key], { key: it.key });
+  for (const [key, [home, group]] of Object.entries(HM.LINE_HOMES)) {
+    check("homes", SHOW.SHOW_ITEMS.some(it => it.key === key), { unknown: key });
+    check("homes", home === "edge" || HM.GROUPS[home].some(([g]) => g === group), { key, home, group });
+  }
+  for (const k of HM.SET_KEYS) check("homes", HM.LINE_HOMES[k] && HM.LINE_HOMES[k][0] === "layers", { setKey: k });
+  // The visitors' line is never in either ⋯ list (rowsOf leaves it out), and the 3D list's lines stay as they were.
+  const rows = SHOW.rowsOf(SHOW.resolveShown({}, {}), {}).flatMap(g => g.rows.map(r => r.key));
+  check("homes", !rows.includes("visitors") && rows.length === SHOW.SHOW_ITEMS.length - 1, rows.length);
+});
+
+console.log(JSON.stringify({ cases, failures }));
+process.exit(0);
