@@ -348,14 +348,17 @@ export function createRaisedLayer(ctx){
     for (const I of items) {
       if (!I.shown) continue;
       const b = boxesOf(I, I.lift.x, I.lift.y, I.lift.z, c, W, H);
-      if (b) out.push(...b.parts);
+      // A marker's round face, not the square round it (its corners are empty): what a name keeps clear of.
+      if (b) out.push(...b.parts.map(q => (q.text ? q : { ...q, x0: q.x0 + (q.x1 - q.x0) * 0.12, x1: q.x1 - (q.x1 - q.x0) * 0.12,
+                                                           y0: q.y0 + (q.y1 - q.y0) * 0.12, y1: q.y1 - (q.y1 - q.y0) * 0.12 })));
       const foot = I.foot ? onScreen(I.foot, c, W, H) : null;
       if (!b || !foot) continue;
       const n = Math.max(1, Math.ceil(Math.hypot(foot[0] - b.px, foot[1] - b.py) / 10));
       for (let i = 0; i < n; i++) {
         const x0 = b.px + (foot[0] - b.px) * i / n, y0 = b.py + (foot[1] - b.py) * i / n;
         const x1 = b.px + (foot[0] - b.px) * (i + 1) / n, y1 = b.py + (foot[1] - b.py) * (i + 1) / n;
-        out.push({ x0: Math.min(x0, x1) - 1.5, y0: Math.min(y0, y1) - 1.5, x1: Math.max(x0, x1) + 1.5, y1: Math.max(y0, y1) + 1.5, text: false });
+        // dot: a thin line, as a dot is: a name standing still keeps its place when a marker's line comes under it.
+        out.push({ x0: Math.min(x0, x1) - 1.5, y0: Math.min(y0, y1) - 1.5, x1: Math.max(x0, x1) + 1.5, y1: Math.max(y0, y1) + 1.5, text: false, dot: true });
       }
     }
     return out;
@@ -477,10 +480,11 @@ export function createRaisedLayer(ctx){
       }));
       // The tracked things' names (layoutNames): on each other, on anything else that shows, past the view's edge.
       const texts = ctx.texts(), box = (t) => ({ ...spriteBox(_v, t.sprite, c, W, H, t.tw, t.th), id: t.id });
-      // (A group's chip and an opened group's dots are markers where they stand, as a tag's dot is: names keep off them.)
+      // (A group's chip and an opened group's dots are markers where they stand, as a tag's dot is: names keep off them.
+      // A motion marker counts; its thin line, as a dot, does not: a name standing still may keep its place over it.)
       const pills = texts.filter(t => t.name && !t.dot).map(box);
       const others = [...texts.filter(t => !t.name || t.dot).map(box), ...coversNow().map((o, i) => ({ ...o, id: o.id || `control ${i}` })),
-                      ...lineBoxes(items, c, W, H).map(o => ({ ...o, id: "marker or its line" }))];
+                      ...lineBoxes(items, c, W, H).filter(o => !o.dot).map(o => ({ ...o, id: "marker" }))];
       const np = [];
       pills.forEach((A, i) => {
         pills.forEach((B, j) => { if (j > i) { const area = Math.round(overlapArea(A, B)); if (area > 0) np.push({ a: A.id, b: B.id, area }); } });

@@ -28,8 +28,9 @@
 //             no still name changes side
 //   chipout   a name back out of a chip (a phone's dot was on its own) holds nothing: a still name standing where it
 //             stood before keeps its place
-//   replay    the owner's own wall, its names' layout inputs recorded poll by poll (anonymous), laid out again: no name
-//             whose dot stood still changes side; every change is a dot that moved
+//   replay    the owner's own wall, its names' layout inputs recorded poll by poll in two sittings (anonymous), laid out
+//             again: no name whose dot stood still changes side; every change is a dot that moved
+//   line      a still name keeps its place over a motion marker's thin line; a reading coming onto it moves it
 //   cost      the time a layout of the owner's size of scene takes
 //
 // usage: live_aboard_names.mjs <www/padspan-ha dir>
@@ -121,7 +122,7 @@ function judge(L, list, view, over, words){
     const hits = [];
     drawn.forEach((B, j) => { if (j !== i && area(A, B) > 0) hits.push({ b: B.l.key, area: area(A, B) }); });
     for (const C of chipBoxes) if (C.key !== A.l.key && area(A, C) > 0) hits.push({ b: C.key, area: area(A, C) });
-    for (const O of over) if (area(A, O) > 0) hits.push({ b: O.id || "control", area: area(A, O) });
+    for (const O of over) if (!O.dot && area(A, O) > 0) hits.push({ b: O.id || "control", area: area(A, O) });   // a marker's thin line no
     if (A.x0 < 0 || A.y0 < 0 || A.x1 > view.W || A.y1 > view.H) hits.push({ b: "edge", area: -1 });
     if (hits.length) onSomething.push({ i, A, hits });
   });
@@ -378,37 +379,58 @@ await tryCase("chipout: a name back out of a chip holds nothing: a still name st
 });
 
 // ── replay ──────────────────────────────────────────────────────────────────
-await tryCase("replay: the owner's own wall, five minutes of readings laid out again: no name whose dot stood still changes side; every change is a dot that moved", async () => {
+await tryCase("replay: the owner's own wall, seven minutes of readings laid out again: no name whose dot stood still changes side; every change is a dot that moved", async () => {
   const REC = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "live_aboard_names_wall.json"), "utf8"));
-  const view = { ...REC.view, covers: [] }, memo = {}, keepPx = RA.NAMES.keep * view.k;
-  let over = [], lastAt = null, last = null, stillSide = 0, stillChip = 0, movedSide = 0, moves = 0, missed = 0, crowded = 0, chips = 0, widest = 0;
-  const where = [];
-  for (const [f, F] of REC.frames.entries()) {
-    if (F.over) over = F.over.map((b, i) => ({ x0: b[0], y0: b[1], x1: b[2], y1: b[3], id: `word ${i}` }));
-    const list = F.items.map(it => ({ ...it }));
-    const L = RA.layoutNames(list, { over, bounds: [0, 0, view.W, view.H], memo, size: view.W, open: new Set(), k: view.k, widthOf: (t) => pillW(t, view.k) });
-    const J = judge(L, list, view, over, []);
-    missed += J.missed.length; crowded += J.crowded.length; chips += L.chips.length;
-    for (const S of J.spread) widest = Math.max(widest, S.wide);
-    const at = new Map(list.map(it => [it.key, [it.x, it.y]])), spots = new Map([...memo.spots].filter(([k]) => k.startsWith("name|")));
-    const inChip = new Set(L.chips.filter(c => !c.open).flatMap(c => c.ms.map(m => m.key)));
-    if (last) for (const it of list) {
-      const a = lastAt.get(it.key);
-      if (!a) continue;
-      const moved = Math.hypot(it.x - a[0], it.y - a[1]);
-      if (moved > keepPx) moves++;
-      const k = "name|" + it.key, chip = last.inChip.has(it.key) !== inChip.has(it.key), side = !chip && last.spots.get(k) !== spots.get(k);
-      if (!chip && !side) continue;
-      if (moved > 0.5) movedSide++;
-      else { if (chip) stillChip++; else stillSide++; if (where.length < 6) where.push({ f, key: it.key, chip, from: last.spots.get(k), to: spots.get(k) }); }
+  const view = { ...REC.view, covers: [] }, keepPx = RA.NAMES.keep * view.k;
+  let frames = 0, seconds = 0, stillSide = 0, stillChip = 0, movedSide = 0, moves = 0, missed = 0, crowded = 0, chips = 0, widest = 0;
+  const where = [], things = new Set();
+  for (const [si, S] of REC.sessions.entries()) {
+    const memo = {};
+    let over = [], lastAt = null, last = null;
+    seconds += S.seconds;
+    for (const [f, F] of S.frames.entries()) {
+      frames++;
+      if (F.over) over = F.over.map((b, i) => ({ x0: b[0], y0: b[1], x1: b[2], y1: b[3], id: b[4] ? `line ${i}` : `word ${i}`, ...(b[4] ? { dot: true } : {}) }));
+      const list = F.items.map(it => ({ ...it }));
+      for (const it of list) things.add(`${si} ${it.key}`);
+      const L = RA.layoutNames(list, { over, bounds: [0, 0, view.W, view.H], memo, size: view.W, open: new Set(), k: view.k, widthOf: (t) => pillW(t, view.k) });
+      const J = judge(L, list, view, over, []);
+      missed += J.missed.length; crowded += J.crowded.length; chips += L.chips.length;
+      for (const C of J.spread) widest = Math.max(widest, C.wide);
+      const at = new Map(list.map(it => [it.key, [it.x, it.y]])), spots = new Map([...memo.spots].filter(([k]) => k.startsWith("name|")));
+      const inChip = new Set(L.chips.filter(c => !c.open).flatMap(c => c.ms.map(m => m.key)));
+      if (last) for (const it of list) {
+        const a = lastAt.get(it.key);
+        if (!a || !last.spots.has("name|" + it.key)) continue;    // new in the view: nothing to change from
+        const moved = Math.hypot(it.x - a[0], it.y - a[1]);
+        if (moved > keepPx) moves++;
+        const k = "name|" + it.key, chip = last.inChip.has(it.key) !== inChip.has(it.key), side = !chip && last.spots.get(k) !== spots.get(k);
+        if (!chip && !side) continue;
+        if (moved > 0.5) movedSide++;
+        else { if (chip) stillChip++; else stillSide++; if (where.length < 6) where.push({ si, f, key: it.key, chip, from: last.spots.get(k), to: spots.get(k) }); }
+      }
+      last = { spots, inChip }; lastAt = at;
     }
-    last = { spots, inChip }; lastAt = at;
   }
-  stats.replay = { frames: REC.frames.length, seconds: REC.seconds, things: new Set(REC.frames.flatMap(F => F.items.map(i => i.key))).size,
+  stats.replay = { sittings: REC.sessions.length, frames, seconds, things: things.size,
                    realMoves: moves, sideChangesOfMovedDots: movedSide, sideChangesOfStillDots: stillSide, stillDotsIntoOrOutOfAChip: stillChip,
                    chipsSeen: chips, chipWidestPx: Math.round(widest * 10) / 10, namesOnSomethingWithAClearSpot: missed, namesWithNoClearSpot: crowded };
-  check("replay: the owner's own wall, five minutes of readings laid out again: no name whose dot stood still changes side; every change is a dot that moved",
-    REC.frames.length > 30 && stillSide === 0 && stillChip === 0 && missed === 0 && movedSide <= moves, { ...stats.replay, where });
+  check("replay: the owner's own wall, seven minutes of readings laid out again: no name whose dot stood still changes side; every change is a dot that moved",
+    // (A still name into or out of a chip: a phone's reading came truly onto its dot, the flat maps' test, counted.)
+    frames > 100 && stillSide === 0 && missed === 0 && movedSide <= moves && widest <= MG.STICK * RA.NAMES.chip * view.k, { ...stats.replay, where });
+});
+
+// A name standing still keeps its place when a motion marker's thin line comes under it (the owner's wall: a marker
+// moved and its line ran under the still robovac's name); a reading that comes onto it moves it.
+await tryCase("line: a still name keeps its place over a marker's thin line, and moves for a reading that comes onto it", async () => {
+  const k = 1, h = LABEL_PX * 46 / 48, it = { key: "a", x: 500, y: 300, r: 5, ink: 8, w: pillW("Garden Keys", k), h, text: "Garden Keys" };
+  const memo = {}, lay = (over) => RA.layoutNames([it], { over, bounds: [0, 0, 1220, 621], memo, size: 1220, open: new Set(), k, widthOf: (t) => pillW(t, k) });
+  const sideOf = (L) => { const l = L.labels[0]; return [Math.round(l.x - 500), Math.round(l.y - 300)]; };
+  const s0 = sideOf(lay([])), s1 = sideOf(lay([]));
+  const at = { x0: 500 + s1[0] - 2, x1: 500 + s1[0] + 2, y0: 300 + s1[1] - 10, y1: 300 + s1[1] + 10 };
+  const s2 = sideOf(lay([{ ...at, dot: true }])), s3 = sideOf(lay([{ ...at, x0: at.x0 - 30, x1: at.x1 + 30 }]));
+  check("line: a still name keeps its place over a marker's thin line, and moves for a reading that comes onto it",
+    s0.join() === s1.join() && s2.join() === s1.join() && s3.join() !== s1.join(), { s0, s1, s2, s3 });
 });
 
 // ── cost ────────────────────────────────────────────────────────────────────

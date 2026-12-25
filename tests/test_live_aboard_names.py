@@ -46,7 +46,7 @@ def names() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["scenes:", "steady:", "carried:", "crowd:", "apart:", "wobble:", "chipout:", "replay:", "cost:"])
+@pytest.mark.parametrize("prefix", ["scenes:", "steady:", "carried:", "crowd:", "apart:", "wobble:", "chipout:", "replay:", "line:", "cost:"])
 def test_the_names_harness_covers_each_part(names, prefix) -> None:
     got = {k: v for k, v in names["cases"].items() if k.startswith(prefix)}
     assert got, f"no {prefix} case ran: {sorted(names['cases'])}"
@@ -83,6 +83,8 @@ def test_one_placer_for_every_maps_names() -> None:
     calls = re.findall(r"MG\.layoutMarks\(([^;]*?)\);", raised, re.S)
     assert calls and not re.search(r"\bcrowd\b|CROWD_HOLD|joinGroups|joined", mg) and not any(re.search(r"\bcrowd\s*:", c) for c in calls)
     assert "still: true" in raised and "lines: true" in raised
+    # A motion marker's thin line is drawn as a dot is (a name standing still is not pushed off it).
+    assert "text: false, dot: true });" in raised
     for f in ("iso_lights.js", "overview.js", "plan_viewer.js", "atlas_aboard.js"):
         for call in re.findall(r"MG\.(?:layoutMarks|placeNames)\(([^;]*?)\);", _code(_VIEWS / f), re.S):
             assert not re.search(r"\b(crowd|still|keep|lines|slack|nearest)\s*:", call), (f, call[:200])
