@@ -558,6 +558,24 @@ async def test_a_map_is_never_deleted_with_its_points_left_behind(backups):
     assert "m" in ms.maps and backups.calls
 
 
+@pytest.mark.parametrize("way", ["delete", "migrate"])
+async def test_a_map_is_not_deleted_while_calibration_is_not_loaded(backups, way):
+    """Calibration not loaded yet (starting up) or not readable: whether points are on the map can't be told, and a map
+    deleted then left its points on a map that is gone (the review of 2026-12-24). Refused, as a robovac's Undo is: the
+    map as it was, no backup tried, the words PadSpan says while it loads."""
+    from custom_components.padspan_ha import ws_maps as WM
+    from custom_components.padspan_ha.const import DATA_MAPS, NOT_LOADED_MESSAGE
+    handler, m = ((WM.ws_maps_delete, {"map_id": "m"}) if way == "delete"
+                  else (WM.ws_maps_delete_migrate, {"map_id": "m", "target_map_id": "t", "extend_canvas": False}))
+    ms = _Maps()
+    hass = MagicMock()
+    hass.data = {DOMAIN: {DATA_MAPS: ms}}
+    conn = MagicMock()
+    await _bare(handler)(hass, conn, {"id": 1, **m})
+    assert conn.send_error.call_args.args[1:] == ("not_ready", NOT_LOADED_MESSAGE) and not conn.send_result.called
+    assert set(ms.maps) == {"m", "t"} and not ms.maps["t"]["receivers"] and not backups.calls
+
+
 @pytest.mark.parametrize("ways", [("delete", "delete"), ("migrate", "migrate"), ("delete", "migrate")])
 async def test_two_deletes_of_one_map_at_once_take_one_backup(monkeypatch, ways):
     """A double-clicked Delete, or a second tab (the review of 2026-12-24): two deletes of one map landing together,
