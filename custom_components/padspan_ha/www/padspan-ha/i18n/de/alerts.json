@@ -32,9 +32,11 @@
 "Also send them to:": "Außerdem senden an:",
 "Nothing in your Home Assistant could mail {address}.": "Nichts in deinem Home Assistant konnte an {address} mailen.",
 "PadSpan waits for Home Assistant to finish starting.": "PadSpan wartet, bis Home Assistant fertig gestartet ist.",
-"It waits for {names} to load in Home Assistant (Settings → Devices & services).": "Es wartet, bis {names} in Home Assistant geladen ist (Einstellungen → Geräte & Dienste).",
-"It waits for {names}, which is unavailable.": "Es wartet auf {names}, das nicht verfügbar ist.",
 "Who it would pick keeps changing between two readings: {names}.": "Wen es wählen würde, ändert sich zwischen zwei Messungen immer wieder: {names}.",
-"Fix that, or choose the places yourself: your choice is used at once.": "Behebe das, oder wähle die Ziele selbst: Deine Wahl gilt sofort.",
-"PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below.": "PadSpan speichert, wohin sie gehen, sobald Home Assistant fertig eingerichtet ist. Bis dahin gehen sie dorthin, wohin sie bisher gingen, und an die unten hinzugefügten Ziele."
+"PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below.": "PadSpan speichert, wohin sie gehen, sobald Home Assistant fertig eingerichtet ist. Bis dahin gehen sie dorthin, wohin sie bisher gingen, und an die unten hinzugefügten Ziele.",
+"It waits for {names} to load in Home Assistant (Settings → Devices & services): fix it there, or disable it there if you don't use it.": "Es wartet, bis {names} in Home Assistant geladen ist (Einstellungen → Geräte & Dienste): Behebe es dort, oder deaktiviere es dort, wenn du es nicht nutzt.",
+"It waits for {names}, which is unavailable: fix it, or disable it if you don't use it.": "Es wartet auf {names}, das nicht verfügbar ist: Behebe es, oder deaktiviere es, wenn du es nicht nutzt.",
+"Until then the places you add below are told as well as the automatic pick, not instead of it. Giving your Follow alerts their places changes where alarms go at once.": "Bis dahin bekommen die Ziele, die du unten hinzufügst, die Alarme zusätzlich zur automatischen Wahl, nicht statt ihr. Gibst du deinen Follow-Hinweisen ihre Ziele, ändert das sofort, wohin Alarme gehen.",
+"Or pick this alert's places: they are used at once, and the automatic pick no longer gets it.": "Oder wähle die Ziele dieses Hinweises: Sie gelten sofort, und die automatische Wahl bekommt ihn nicht mehr.",
+"Until PadSpan saves this alert's places it goes where Auto-detect sends it, and so did the test.": "Bis PadSpan die Ziele dieses Hinweises speichert, geht er dorthin, wohin „Automatisch“ ihn schickt, und der Test auch."
 }

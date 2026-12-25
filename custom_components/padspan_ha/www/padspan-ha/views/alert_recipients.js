@@ -10,7 +10,7 @@
 //
 //   alertRecipients(cfg)        the rows a saved alert has, [[target, address]], read as the server reads them
 //   waiting(cfg)                on Auto-detect and the house not saved yet: it goes where it went before until it is
-//   waitWords(list)             what a house not saved yet waits for, in words, and that choosing the places ends it
+//   waitWords(list, where)      what a house not saved yet waits for, in words, and what ends it (an alert, the alarms)
 //   keepRows(cfg, rows)         the rows being edited, kept on the open form's alert until Save
 //   recipientRows(el, ctx, opt) the editor: {node, rows()}. opt: {rows, picked (the rows PadSpan picked at the update,
 //                               or none), unused (an address typed before and never told), nobody (the words for no
@@ -45,15 +45,18 @@ export function waiting(cfg) {
   return !!cfg && typeof cfg === "object" && cfg._places_state === "waiting";
 }
 
-/** What a house not saved yet waits for, [[word, what]] (alert_recipients.py waiting_for), in words, with the way out. */
-export function waitWords(list) {
+/** What a house not saved yet waits for, [[word, what]] (alert_recipients.py waiting_for), in words, and what ends it.
+ *  where: "alert" (an alert's form) or "alarms" (Settings' Where alarms go). */
+export function waitWords(list, where) {
   const out = [];
   const names = (word) => (list || []).filter((w) => w[0] === word && w[1]).map((w) => w[1]).join(", ");
   if ((list || []).some((w) => w[0] === "starting" || w[0] === "loading")) out.push(t("PadSpan waits for Home Assistant to finish starting."));
-  if (names("integration")) out.push(t("It waits for {names} to load in Home Assistant (Settings → Devices & services).", { names: names("integration") }));
-  if (names("mailbox")) out.push(t("It waits for {names}, which is unavailable.", { names: names("mailbox") }));
+  if (names("integration")) out.push(t("It waits for {names} to load in Home Assistant (Settings → Devices & services): fix it there, or disable it there if you don't use it.", { names: names("integration") }));
+  if (names("mailbox")) out.push(t("It waits for {names}, which is unavailable: fix it, or disable it if you don't use it.", { names: names("mailbox") }));
   if (names("changing")) out.push(t("Who it would pick keeps changing between two readings: {names}.", { names: names("changing") }));
-  out.push(t("Fix that, or choose the places yourself: your choice is used at once."));
+  out.push(where === "alarms"
+    ? t("Until then the places you add below are told as well as the automatic pick, not instead of it. Giving your Follow alerts their places changes where alarms go at once.")
+    : t("Or pick this alert's places: they are used at once, and the automatic pick no longer gets it."));
   return out.join(" ");
 }
 
@@ -109,7 +112,7 @@ export function recipientRows(el, ctx, opt) {
     const note = (text, colour) => node.appendChild(el("div", { style: `font-size:11px;line-height:1.4;color:${colour}` }, text));
     if (opt.waiting && !now.length) {
       note(t("Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it goes where Auto-detect sent it.")
-        + " " + waitWords(state._notifyWaiting), "#fbbf24");
+        + " " + waitWords(state._notifyWaiting, "alert"), "#fbbf24");
     } else if (!now.length) {
       if (opt.nobody !== "") note(opt.nobody || t("Nobody gets these alerts until you pick where to send them."), "#fbbf24");
       const offered = state._notifySuggested;
@@ -167,7 +170,7 @@ export function noticePlaces(el, ctx, settings, save) {
       : t("Your Follow alerts have no place to send to."));
     if (fallback === null) {
       line(t("PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below."), "#fbbf24");
-      line(waitWords(view.waiting), "#fbbf24");
+      line(waitWords(view.waiting, "alarms"), "#fbbf24");
     } else if (fallback.length) {
       const rm = el("button", { class: "btn tiny", style: "font-size:11px;padding:1px 8px" }, t("Remove"));
       rm.addEventListener("click", async () => { if (await put({ notice_fallback: [] })) { view.fallback = []; draw(); } });
@@ -208,5 +211,8 @@ export function testedWords(r) {
     if (code === "not_allowed") return t("{target} is not a notification target.", { target: x.target });
     return t("{target} did not take the test.", { target: x.target || x.address });
   });
-  return [sent.length ? t("Test sent to {places}.", { places: sent.join("; ") }) : t("Nobody got the test."), ...why].join(" ");
+  const said = [sent.length ? t("Test sent to {places}.", { places: sent.join("; ") }) : t("Nobody got the test."), ...why];
+  // An alert still on Auto-detect, the house not saved yet: the test went where the alert goes now.
+  if (r && r.automatic) said.unshift(t("Until PadSpan saves this alert's places it goes where Auto-detect sends it, and so did the test."));
+  return said.join(" ");
 }

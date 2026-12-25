@@ -32,9 +32,11 @@
 "Also send them to:": "Ook versturen naar:",
 "Nothing in your Home Assistant could mail {address}.": "Niets in je Home Assistant kon naar {address} mailen.",
 "PadSpan waits for Home Assistant to finish starting.": "PadSpan wacht tot Home Assistant klaar is met opstarten.",
-"It waits for {names} to load in Home Assistant (Settings → Devices & services).": "Het wacht tot {names} geladen is in Home Assistant (Instellingen → Apparaten & diensten).",
-"It waits for {names}, which is unavailable.": "Het wacht op {names}, dat niet beschikbaar is.",
 "Who it would pick keeps changing between two readings: {names}.": "Wie het zou kiezen verandert steeds tussen twee metingen: {names}.",
-"Fix that, or choose the places yourself: your choice is used at once.": "Los dat op, of kies de bestemmingen zelf: je keuze geldt meteen.",
-"PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below.": "PadSpan slaat op waar ze heen gaan zodra Home Assistant klaar is met instellen. Tot dan gaan ze waar ze eerder heen gingen, en naar de bestemmingen hieronder."
+"PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below.": "PadSpan slaat op waar ze heen gaan zodra Home Assistant klaar is met instellen. Tot dan gaan ze waar ze eerder heen gingen, en naar de bestemmingen hieronder.",
+"It waits for {names} to load in Home Assistant (Settings → Devices & services): fix it there, or disable it there if you don't use it.": "Het wacht tot {names} geladen is in Home Assistant (Instellingen → Apparaten & diensten): los het daar op, of schakel het daar uit als je het niet gebruikt.",
+"It waits for {names}, which is unavailable: fix it, or disable it if you don't use it.": "Het wacht op {names}, dat niet beschikbaar is: los het op, of schakel het uit als je het niet gebruikt.",
+"Until then the places you add below are told as well as the automatic pick, not instead of it. Giving your Follow alerts their places changes where alarms go at once.": "Tot dan krijgen de bestemmingen die je hieronder toevoegt de alarmen naast de automatische keuze, niet in plaats ervan. Je Follow-meldingen hun bestemmingen geven verandert meteen waar alarmen heen gaan.",
+"Or pick this alert's places: they are used at once, and the automatic pick no longer gets it.": "Of kies de bestemmingen van deze melding: ze gelden meteen, en de automatische keuze krijgt hem niet meer.",
+"Until PadSpan saves this alert's places it goes where Auto-detect sends it, and so did the test.": "Tot PadSpan de bestemmingen van deze melding opslaat, gaat hij waar Automatisch hem heen stuurt, en de test ook."
 }

@@ -171,11 +171,14 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
         if pairs is None:
             connection.send_error(msg["id"], "not_readable", "These alert settings could not be read.")
             return
-        from .alert_recipients import recipients  # noqa: PLC0415
+        from .alert_recipients import house_saved, recipients, waiting  # noqa: PLC0415
         from .const import DATA_ALERTS, DOMAIN  # noqa: PLC0415
         store, addr = hass.data.get(DOMAIN, {}).get(DATA_ALERTS), str(msg.get("addr") or "").strip()
-        kept = recipients(store.get_config(addr)) if store is not None and addr else []
-        why = problem(hass, pairs, kept=kept)        # the one check Save makes: a row Save keeps is a row Test sends
+        stored = store.get_config(addr) if store is not None and addr else None
+        kept = recipients(stored)
+        # An alert still on Auto-detect, the house not saved yet: it goes where v0.38.374 sends it, so its Test does too.
+        automatic = not pairs and waiting(stored) and not house_saved(hass)
+        why = None if automatic else problem(hass, pairs, kept=kept)   # the one check Save makes: a row Save keeps, Test sends
         if why is not None:
             send_problem(connection, msg["id"], why)
             return
@@ -192,11 +195,15 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)
         return
     hide = await hider_for(hass, connection)
-    results = await async_send_follow_alert(
-        hass, pairs, "PadSpan HA — Test Notification",
-        "This is a test from PadSpan HA. If you see this, your notification pipeline is working correctly.",
-        context=connection.context(msg), link=follow_page(hass, key, hide),
-    )
+    words = ("PadSpan HA — Test Notification",
+             "This is a test from PadSpan HA. If you see this, your notification pipeline is working correctly.")
+    if rows is not None and automatic:
+        from .alert_recipients import async_send_alert  # noqa: PLC0415
+        results = [(label, "", label, err) for _t, _a, label, err in await async_send_alert(
+            hass, stored, *words, link=follow_page(hass, key, hide), context=connection.context(msg))]
+    else:
+        results = await async_send_follow_alert(hass, pairs, *words, context=connection.context(msg),
+                                                link=follow_page(hass, key, hide))
     sent = [label for _t, _a, label, err in results if err is None]
     # The opt-in report (#151): a Test that failed somewhere, as alerts to it would.
     if len(sent) == len(results):
@@ -204,7 +211,7 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     else:
         bump(hass, "follow_test_failed")
     if rows is not None:
-        connection.send_result(msg["id"], {"ok": bool(sent), "results": [
+        connection.send_result(msg["id"], {"ok": bool(sent), "automatic": automatic, "results": [
             {"target": t, "address": a, "sent": err is None, "code": "" if err is None else err.code} for t, a, _l, err in results]})
         return
     (_t, _a, used, err) = results[0]
