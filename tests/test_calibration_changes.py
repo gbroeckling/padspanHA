@@ -15,6 +15,9 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
+import shutil
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -602,20 +605,20 @@ async def test_two_deletes_of_one_map_at_once_take_one_backup(monkeypatch, ways)
     assert calls == [CS.BACKUP_SLOT] and "m" not in ms.maps and all(p.get("map_id") != "m" for p in s.data["points"])
 
 
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
 def test_the_map_dialogs_delete_buttons_are_all_off_while_one_runs():
-    """The panel's side of the same: in the delete dialog, every button that deletes (Delete, Delete anyway, Delete
-    without migrating, Migrate & Delete) is made by its one press(), which turns every one of them off while a call
-    runs and on again when the server refused."""
-    import re
-    src = (_CC / "www" / "padspan-ha" / "views" / "maps.js").read_text(encoding="utf-8")
-    at = src.index("function _deleteMapModal(")
-    body = src[at:src.index("\n}\n", at)]
-    writes = [m.start() for m in re.finditer(r"await deleted\(\)|ctx\.actions\.mapsDeleteMigrate\(", body)]
-    presses = [m.start() for m in re.finditer(r"\bpress\(\{", body)]
-    assert len(writes) == len(presses) == 4 and body.count("ctx.actions.mapsDelete(") == 1
-    assert all(p < w < (presses + [len(body)])[i + 1] for i, (p, w) in enumerate(zip(presses, writes)))
-    assert "if(presses.some(x => x.disabled)) return;" in body
-    assert "presses.forEach(x => { x.disabled = true; });" in body and "finally { presses.forEach(x => { x.disabled = false; }); }" in body
+    """The panel's side of the same, run in the real view (tests/js/maps_delete_presses.mjs): in each of the delete
+    dialog's three shapes, every button that deletes, pressed, sends one call; while it runs every one of them is off
+    and a press of any sends nothing; refused by the server, the dialog stays and they are on again; done, it closes."""
+    res = subprocess.run([shutil.which("node"), str(Path(__file__).parent / "js" / "maps_delete_presses.mjs"),
+                          str(_CC / "www" / "padspan-ha" / "views")],
+                         capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert res.returncode == 0, res.stderr[-2000:]
+    got = json.loads(res.stdout.strip().splitlines()[-1])
+    # Four buttons that delete over the three dialogs, eight checks each, and one per dialog.
+    assert len(got) == 4 * 8 + 3, sorted(got)
+    bad = {k: v for k, v in got.items() if not v["ok"]}
+    assert not bad, bad
 
 
 def _robot_pt(pid: str, owner: str, spot: str | None = None) -> dict:
