@@ -723,6 +723,30 @@ def votes_needed(window: int, majority: int, *, far: bool, outdoor: bool = False
     return majority
 
 
+# What a device's room confidence means while the votes say another room than the one shown (room_confidence):
+# False, as it has always been: the shown room's share only where Still things stay is on for the device or a shut
+# door holds the move, the vote's top room's share on every other path (the vote's own gate, the stairs, the room
+# connections), so 6 of 8 votes for the Pantry with the Kitchen shown reads 0.75. True: the shown room's share
+# wherever the shown room is not the vote's top room (0.25 there). The owner's decision, since it changes a number
+# every house sees (the voice answer's "is in" or "is probably in", the device tracker's accuracy, the records); no
+# setting reads it.
+CONFIDENCE_SHOWN_ROOM_EVERYWHERE = False
+
+
+def room_confidence(counts: dict[str, int], window: int, shown: str | None = None, top: str | None = None, *,
+                    still_on: bool = False, door_held: bool = False) -> float:
+    """A device's room confidence, the one place it is worked out (presence_coordinator._smooth_room asks nothing
+    else): the vote's top room's share of the window (counts: votes per room; window: its size, not how full it is,
+    so a single poll after a reset never reads 1.0). Where the room shown is not the vote's top room (top: the room
+    the vote is for this poll), the shown room's share instead where Still things stay is on for the device
+    (still_on) or a shut door holds the move (door_held), or everywhere with CONFIDENCE_SHOWN_ROOM_EVERYWHERE."""
+    if not counts:
+        return 0.0
+    if shown and top != shown and (CONFIDENCE_SHOWN_ROOM_EVERYWHERE or still_on or door_held):
+        return round(counts.get(shown, 0) / window, 2)
+    return round(max(counts.values()) / window, 2)
+
+
 # ── One poll's room, as the room vote names it from one reading ───────────────────────────────────────────────────
 # The live vote (presence_coordinator._smooth_room) and the house's test of the room connections (room_graph.judge,
 # which works out each test spot's poll from its own reading) both call these, so the room a spot votes for, and
