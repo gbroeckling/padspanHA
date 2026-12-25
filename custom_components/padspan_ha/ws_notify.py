@@ -183,7 +183,10 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     )
     sent = [label for _t, _a, label, err in results if err is None]
     # The opt-in report (#151): a Test that failed somewhere, as alerts to it would.
-    bump(hass, "follow_test_sent" if len(sent) == len(results) else "follow_test_failed")
+    if len(sent) == len(results):
+        bump(hass, "follow_test_sent")
+    else:
+        bump(hass, "follow_test_failed")
     if rows:
         connection.send_result(msg["id"], {"ok": bool(sent), "results": [
             {"target": t, "address": a, "sent": err is None, "code": "" if err is None else err.code} for t, a, _l, err in results]})

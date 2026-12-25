@@ -2010,7 +2010,8 @@ function _buildNotifications(ctx, el){
   // An email or a picked notify target: a phone-only alert (no email) is a
   // saved alert too, and was missing from this list — so it could not be
   // seen or deleted here.
-  const savedEntries = Object.entries(configs).filter(([,c]) => c && REC.alertRecipients(c).length);
+  // One still waiting for its places (no notify target in Home Assistant at the update) is listed too, to delete.
+  const savedEntries = Object.entries(configs).filter(([,c]) => c && (REC.alertRecipients(c).length || c.email || c.notify_service));
   const savedCard = el("div",{class:"card"});
   const activeCount = savedEntries.filter(([,c]) => c.on_room_change).length;
   savedCard.appendChild(el("div",{class:"row",style:"margin-bottom:6px"},[
@@ -2043,7 +2044,7 @@ function _buildNotifications(ctx, el){
       const obj = allObjects.find(o => (o.address||o.entity_id||"") === addr);
       const label = (obj && (obj.user_label || obj.name)) || addr;
       const places = REC.alertRecipients(cfg);
-      const svc = places.map(p => p[0]).join(", ");
+      const svc = places.map(p => p[0]).join(", ") || "—";
       const mails = places.map(p => p[1]).filter(Boolean).join(", ");
       const rooms = (cfg.watch_rooms && cfg.watch_rooms.length) ? cfg.watch_rooms.join(", ") : "all";
       const active = cfg.on_room_change;

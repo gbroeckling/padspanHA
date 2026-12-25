@@ -871,6 +871,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "placed",                                       # how a spot was found, in words (the maps and lists, 2026-12-14)
     "house_shape",                                  # the drawn house's shape in positioning: choices, Height (2026-12-21)
     "parked_things",                                # the things chosen as parked things, under Parked things outside (2026-12-22)
+    "alert_recipients",                             # who an alert tells: Follow, Manage and Settings' alarms (2026-12-25)
     "held_objects",                                 # a big crowd's older strangers, asked for by Objects and Overview (#91)
     "aged_points",                                  # calibration points taken with other receivers (2026-12-14)
     "switched_off",                                 # the reminder that a receiver switched off in PadSpan still works

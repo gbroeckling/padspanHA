@@ -94,7 +94,8 @@ def test_follows_movement_log_refreshes():
 def test_buttons_come_back_after_a_failed_call():
     assert 'cancelBtn.disabled = false; cancelBtn.textContent = t("Resume Normal");' in _src("views/overview.js")   # through t()
     assert "try { await ctx.actions.mapsRefreshQuiet(); }" in _src("views/manage.js")
-    assert "ctx.state._notifyServices = null;" in _src("views/follow.js")
+    # Follow's places (views/alert_recipients.js): a failed read of the notify targets is not cached as none.
+    assert '}, () => {});          // not cached as "no targets"' in _src("views/alert_recipients.js")
 
 
 def test_enable_and_track_says_only_what_it_did():

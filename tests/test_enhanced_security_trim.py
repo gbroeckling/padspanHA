@@ -444,11 +444,11 @@ def _notify_link(monkeypatch, h, conn, key):
     from custom_components.padspan_ha import ws_notify as N
     sent = {}
 
-    async def _send(hass, chosen, email, title, message, context=None, link=""):
+    async def _send(hass, pairs, title, message, context=None, link=""):
         sent["link"] = link
-        return "notify.x", False, []
+        return [(t, a, t, None) for t, a in pairs]
     monkeypatch.setattr(PC, "async_send_follow_alert", _send)
-    _run(N.ws_notify_test(h, conn, {"id": 1, "key": key}))
+    _run(N.ws_notify_test(h, conn, {"id": 1, "key": key, "recipients": [["notify.x", ""]]}))
     return sent["link"]
 
 

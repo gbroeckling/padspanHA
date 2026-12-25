@@ -100,7 +100,7 @@ export function recipientRows(el, ctx, opt) {
       state._notifyServices = (r && r.services) || [];
       state._notifySuggested = (r && r.suggested) || "";
       draw();
-    }, () => {});
+    }, () => {});          // not cached as "no targets": a failed read is tried again at the next drawing
   }
   return { node, rows: filled };
 }
