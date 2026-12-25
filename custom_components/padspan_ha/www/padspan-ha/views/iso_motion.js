@@ -284,7 +284,9 @@ const TRAIL_MAX_AGE_MS = 10 * 60 * 1000;
 const TRAIL_MIN_STEP_PX = 6;   // ignore sub-jitter moves
 
 /** Record a position for `key` in `trails` (a Map). Dedupes jitter, caps
- *  length and age. nowMs injectable for tests. */
+ *  length and age. nowMs injectable for tests. opts.at: where it is in the
+ *  map's own terms (the Overview's: metres and storey), kept with the point so
+ *  the map can place it again when it is drawn another way (trailReframe). */
 export function trailPush(trails, key, x, y, nowMs, opts = {}) {
   if (!trails || !key || !isFinite(x) || !isFinite(y)) return;
   const minStep = opts.minStepPx != null ? opts.minStepPx : TRAIL_MIN_STEP_PX;
@@ -296,10 +298,26 @@ export function trailPush(trails, key, x, y, nowMs, opts = {}) {
   if (last && Math.hypot(x - last.x, y - last.y) < minStep) {
     last.t = nowMs; // refresh age; the object is simply still here
   } else {
-    arr.push({ x, y, t: nowMs });
+    arr.push(opts.at === undefined ? { x, y, t: nowMs } : { x, y, t: nowMs, at: opts.at });
   }
   while (arr.length > maxPts) arr.shift();
   while (arr.length && (nowMs - arr[0].t) > maxAge) arr.shift();
+}
+
+/** Every kept point placed again, for a map now drawn another way (the
+ *  Overview turned a quarter): place(at) -> [x, y], from the `at` the point
+ *  was pushed with. A point with no `at`, or one `place` has no spot for, is
+ *  let go; a trail left with no point goes too. */
+export function trailReframe(trails, place) {
+  if (!trails) return;
+  for (const [key, arr] of trails) {
+    const kept = [];
+    for (const p of arr) {
+      const q = p.at === undefined ? null : place(p.at);
+      if (q && isFinite(q[0]) && isFinite(q[1])) kept.push({ ...p, x: q[0], y: q[1] });
+    }
+    if (kept.length) trails.set(key, kept); else trails.delete(key);
+  }
 }
 
 /** Fading breadcrumb segments for every trail with 2+ points. Newest
