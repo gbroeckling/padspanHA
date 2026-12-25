@@ -538,8 +538,10 @@ async def test_a_map_deleted_either_way_takes_calibrations_backup_first_only_whe
             continue
         assert conn.send_result.called and "m" not in ms.maps, (way, ok, conn.mock_calls)
         if on_map:
-            ((_note, keys, kw),) = backups.calls
+            ((note, keys, kw),) = backups.calls
             assert keys == [CALIBRATION_STORE_KEY] and kw["slot"] == CS.BACKUP_SLOT, way
+            # Said where a restore is chosen: it holds calibration, not the map (its picture is deleted with it).
+            assert "The map itself is not in this backup" in note and len(note) <= 200, note
             assert all(p.get("map_id") != "m" for p in s.data["points"]), way
         else:
             assert not backups.calls and s.data["points"] == pts, way

@@ -583,8 +583,12 @@ async def _refused_for(cal: Any, map_id: str) -> tuple[str, str] | None:
         return ("not_ready", NOT_LOADED_MESSAGE)
     if not any(isinstance(p, dict) and p.get("map_id") == map_id for p in cal.data.get("points") or []):
         return None
+    # What it brings back, said where a restore is chosen (the review of 2026-12-24): calibration, the map's points in
+    # it. Not the map: the delete removes its picture file, and an automatic backup never holds pictures
+    # (ws_backup._auto_backup), so a restore of this one puts the points back on no plan.
     try:
-        await cal.async_backup_first("Before a map with calibration points on it was deleted")
+        await cal.async_backup_first("Before a map was deleted: calibration with that map's points. The map itself is "
+                                     "not in this backup, so its points come back with no plan to show them on.")
     except PointsChangeRefused:
         return ("backup_failed", _MAP_BACKUP_FAILED)
     return None
