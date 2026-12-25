@@ -1626,11 +1626,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # ...and what it did since the last poll's count, a word each (telemetry.STAY_PUT_WORDS).
         self._stay_did: list[str] = []
         # positioning_quiet_receivers (_quiet_receivers): on this poll; per receiver the polls in a row it heard no
-        # device at all; per smoothing address the readings its last poll held, for the signal map's reading.
+        # device at all; per smoothing address the readings the last poll held, for the signal map's reading (and
+        # this poll's, for the next one: a device not smoothed in a poll hands the map nothing after it).
         self._quiet_on = False
         self._rx_quiet: dict[str, int] = {}
         self._rx_quiet_long: dict[str, float] = {}       # ...and the longest such silence lately, fading (polls)
         self._held_for_map: dict[str, dict[str, float]] = {}
+        self._held_next: dict[str, dict[str, float]] = {}
         # positioning_room_connections (room_graph.py): the graph the vote reads, with what it was made of; and per
         # device the room a move to was last held back for (counted once until the device moves).
         self._room_graph: tuple[Any, Any] | None = None
@@ -3641,8 +3643,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     _miss.pop(src, None)
                     _gaps.pop(src, None)
         if self._quiet_on and self.is_identified_object(key):      # what the map's next reading may take
-            self._held_for_map[addr] = {s: v for s, v in ema.items()        # (_signal_devices)
-                                        if s not in live_srcs and _miss.get(s, 0) < _grace(s)}
+            self._held_next[addr] = {s: v for s, v in ema.items()           # (_signal_devices)
+                                     if s not in live_srcs and _miss.get(s, 0) < _grace(s)}
 
         # Live subset: only sources that reported THIS poll.  Synthetic
         # hold/decay values stay in `ema` for room-score hysteresis and
@@ -5363,8 +5365,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         between one device's adverts). A receiver's silence is only its own for 2.5 times that (_quiet_receivers):
         one that never went quiet before is judged as today the first time it does."""
         self._quiet_on = self._choice_on("positioning_quiet_receivers")
+        self._held_for_map, self._held_next = (self._held_next, {}) if self._quiet_on else ({}, {})
         if not self._quiet_on:
-            self._rx_quiet, self._rx_quiet_long, self._held_for_map = {}, {}, {}
+            self._rx_quiet, self._rx_quiet_long = {}, {}
             return
         for s, n in self._rx_quiet.items():
             if n and s in heard:

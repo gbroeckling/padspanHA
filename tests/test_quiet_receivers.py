@@ -129,6 +129,18 @@ def test_a_quiet_receivers_reading_neither_ages_nor_decays_but_grows_less_sure()
     assert got[False][0] is None or got[False][0] < -70.0
 
 
+def test_the_map_reads_only_what_the_last_poll_held() -> None:
+    """A device that went away and came back hands the map nothing from before: only the poll before's held readings."""
+    c = _coord(True)
+    c._note_quiet_receivers({"q", "x"})
+    c._smooth_room("K", "DEV", {"DEV": {"q": -55.0, "x": -80.0}}, {"q": "", "x": ""}, 6, 4, {}, set(), now=0.0)
+    c._smooth_room("K", "DEV", {"DEV": {"x": -80.0}}, {"q": "", "x": ""}, 6, 4, {}, set(), now=10.0)
+    c._note_quiet_receivers({"x"})
+    assert c._held_for_map == {"DEV": {"q": -55.0}}
+    c._note_quiet_receivers({"x"})           # a poll in which the device was not smoothed
+    assert c._held_for_map == {}
+
+
 def test_the_map_reading_takes_a_held_reading_only_where_it_has_nothing() -> None:
     loc = _sl.SignalLocator(MagicMock())
     one = {"a": -80.0, "b": -84.0}
