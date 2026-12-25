@@ -99,6 +99,7 @@ def test_a_rise_at_a_faint_receiver_is_no_move_but_one_near_the_loudest_is() -> 
     assert c._what_ends_a_hold("K", ema, {"mid": -62.0}, {"mid": 5.0}, 10.0)[0] is True        # as near as the loudest
     assert c._what_ends_a_hold("K", ema, {"far": -50.0}, {"far": 10.0}, 10.0)[0] is True       # louder than it
     assert "quiet_not_moved" in c._stay_did
+    assert c._what_ends_a_hold("K", {}, {}, {}, 10.0) == (False, frozenset())     # a device nothing hears
 
 
 def test_a_receivers_silence_is_its_own_only_as_long_as_its_habit() -> None:

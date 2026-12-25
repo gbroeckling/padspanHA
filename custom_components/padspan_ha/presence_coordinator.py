@@ -5362,7 +5362,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         receiver to where no receiver hears it closer waits for that receiver's own readings: minutes, not seconds."""
         if not self._quiet_on:
             return bool(rises), frozenset()
-        loudest = max([*ema.values(), *live.values()])
+        loudest = max([*ema.values(), *live.values()], default=-math.inf)
         moved = any(live[s] >= loudest - _RISE_SIGMAS * (live[s] - ema[s]) / z for s, z in rises.items())
         if rises and not moved and len(live) < len(ema) and self.is_identified_object(key):
             self._stay_did.append("quiet_not_moved")        # today's rule would have ended the holds here
