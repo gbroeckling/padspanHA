@@ -645,7 +645,7 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
     testBtn.disabled = true;
     try {
       // To exactly the places shown, and to nobody else: a Test that passes is an alert that arrives there.
-      const r = await ctx.actions.wsCall("padspan_ha/notify_test", { recipients: places.rows(), key: chosen.key || addr });
+      const r = await ctx.actions.wsCall("padspan_ha/notify_test", { recipients: places.rows(), key: chosen.key || addr, addr });
       saveStatus.textContent = REC.testedWords(r);
       saveStatus.style.color = ((r && r.results) || []).every(x => x.sent) ? "#52b788" : "#fbbf24";
     } catch (e) {

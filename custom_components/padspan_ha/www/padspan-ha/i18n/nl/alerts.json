@@ -28,9 +28,13 @@
 "Reading where they go...": "Lezen waar ze heen gaan...",
 "From your Follow alerts (they follow what you choose there): {places}.": "Uit je Follow-meldingen (ze volgen wat je daar kiest): {places}.",
 "Your Follow alerts have no place to send to.": "Je Follow-meldingen hebben geen bestemming.",
-"PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before.": "PadSpan slaat op waar ze heen gaan zodra Home Assistant klaar is met instellen. Tot dan gaan ze waar ze eerder heen gingen.",
-"Waiting for: {names}.": "Wacht op: {names}.",
 "PadSpan picked this when it was updated, for alarms while your Follow alerts have no place: {places}.": "PadSpan heeft dit bij de update gekozen, voor alarmen zolang je Follow-meldingen geen bestemming hebben: {places}.",
 "Also send them to:": "Ook versturen naar:",
-"Nothing in your Home Assistant could mail {address}.": "Niets in je Home Assistant kon naar {address} mailen."
+"Nothing in your Home Assistant could mail {address}.": "Niets in je Home Assistant kon naar {address} mailen.",
+"PadSpan waits for Home Assistant to finish starting.": "PadSpan wacht tot Home Assistant klaar is met opstarten.",
+"It waits for {names} to load in Home Assistant (Settings → Devices & services).": "Het wacht tot {names} geladen is in Home Assistant (Instellingen → Apparaten & diensten).",
+"It waits for {names}, which is unavailable.": "Het wacht op {names}, dat niet beschikbaar is.",
+"Who it would pick keeps changing between two readings: {names}.": "Wie het zou kiezen verandert steeds tussen twee metingen: {names}.",
+"Fix that, or choose the places yourself: your choice is used at once.": "Los dat op, of kies de bestemmingen zelf: je keuze geldt meteen.",
+"PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below.": "PadSpan slaat op waar ze heen gaan zodra Home Assistant klaar is met instellen. Tot dan gaan ze waar ze eerder heen gingen, en naar de bestemmingen hieronder."
 }

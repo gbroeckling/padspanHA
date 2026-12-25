@@ -31,7 +31,8 @@ const orAny = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : any()) });
 
 const ME = "jordan@example.com", TYPO = "jordan@exmaple.con";
 const FROZEN = [["", ME], ["notify.pushover", ""]];
-const SERVICES = { services: ["notify.mobile_app_pixel", "notify.pushover", "notify.smtp_home"], suggested: "notify.pushover" };
+const SERVICES = { services: ["notify.mobile_app_pixel", "notify.pushover", "notify.smtp_home"], suggested: "notify.pushover",
+  waiting: [["integration", "Google Mail"], ["changing", "notify.pixel"]] };
 const TESTED = { ok: true, results: [{ target: "", address: ME, sent: true, code: "" },
                                      { target: "notify.pushover", address: "", sent: false, code: "unavailable" }] };
 
@@ -87,7 +88,8 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
                                  recipients_of: ["notify.pushover", ""], picked_at_update: FROZEN }),
     unused: await form(which, { on_arrive: true, notify_service: "notify.pushover", recipients: [["notify.pushover", ""]],
                                 recipients_of: ["notify.pushover", ""], address_not_used: TYPO }),
-    waiting: await form(which, { on_arrive: true, email: ME }),
+    waiting: await form(which, { on_arrive: true, email: ME, _places_state: "waiting" }),
+    nobody: await form(which, { on_arrive: true, email: ME, _places_state: "nobody" }),
     roomNever: await form(which, { on_arrive: true, on_room_change: true, recipients: [["notify.pushover", ""]], recipients_of: ["", ""],
                                    picked_at_update: [["notify.pushover", ""]] }),
     new: await form(which, { on_arrive: true }, { use: true }),
@@ -112,6 +114,6 @@ out.settings = {
   picked: await settings({ follow: [], fallback: [["notify.pushover", ""]], added: [], unsettled: [] }),
   follow: await settings({ follow: [["notify.mobile_app_pixel", ""], ["", ME]], fallback: [["notify.pushover", ""]], added: [["notify.smtp_home", ""]], unsettled: [] }),
   none: await settings({ follow: [], fallback: [], added: [], unsettled: [] }),
-  waiting: await settings({ follow: [], fallback: null, added: [], unsettled: ["google_mail"] }),
+  waiting: await settings({ follow: [], fallback: null, added: [], waiting: [["integration", "Google Mail"], ["mailbox", "notify.home_jordan"]] }),
 };
 process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));

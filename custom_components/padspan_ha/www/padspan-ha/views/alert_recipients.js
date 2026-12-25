@@ -9,7 +9,8 @@
 // Shared by Follow's Movement Alerts, Manage → Events and Settings' alarms (one way to show and choose them).
 //
 //   alertRecipients(cfg)        the rows a saved alert has, [[target, address]], read as the server reads them
-//   waiting(cfg)                on Auto-detect and not saved yet: it goes where it went before until it is
+//   waiting(cfg)                on Auto-detect and the house not saved yet: it goes where it went before until it is
+//   waitWords(list)             what a house not saved yet waits for, in words, and that choosing the places ends it
 //   keepRows(cfg, rows)         the rows being edited, kept on the open form's alert until Save
 //   recipientRows(el, ctx, opt) the editor: {node, rows()}. opt: {rows, picked (the rows PadSpan picked at the update,
 //                               or none), unused (an address typed before and never told), nobody (the words for no
@@ -38,11 +39,22 @@ export function alertRecipients(cfg) {
   return old[0] ? [old] : [];
 }
 
-/** Saved on Auto-detect before the update and not saved with its places yet: it goes where it went before until
- *  PadSpan saves them. (A new alert not saved at all has no padspan_id and no address: it has nobody.) */
+/** On Auto-detect from before the update, and the house not saved yet: it goes where v0.38.374 sent it until it is
+ *  (the server says so: _places_state "waiting"; "nobody" once the house is saved and nobody was picked). */
 export function waiting(cfg) {
-  return !!cfg && typeof cfg === "object" && !_decided(cfg) && !_old(cfg)[0]
-    && (Object.prototype.hasOwnProperty.call(cfg, "padspan_id") || !!_old(cfg)[1]);
+  return !!cfg && typeof cfg === "object" && cfg._places_state === "waiting";
+}
+
+/** What a house not saved yet waits for, [[word, what]] (alert_recipients.py waiting_for), in words, with the way out. */
+export function waitWords(list) {
+  const out = [];
+  const names = (word) => (list || []).filter((w) => w[0] === word && w[1]).map((w) => w[1]).join(", ");
+  if ((list || []).some((w) => w[0] === "starting" || w[0] === "loading")) out.push(t("PadSpan waits for Home Assistant to finish starting."));
+  if (names("integration")) out.push(t("It waits for {names} to load in Home Assistant (Settings → Devices & services).", { names: names("integration") }));
+  if (names("mailbox")) out.push(t("It waits for {names}, which is unavailable.", { names: names("mailbox") }));
+  if (names("changing")) out.push(t("Who it would pick keeps changing between two readings: {names}.", { names: names("changing") }));
+  out.push(t("Fix that, or choose the places yourself: your choice is used at once."));
+  return out.join(" ");
 }
 
 /** The rows being edited, kept on the open form's alert so a redraw before Save shows them (alertRecipients reads them
@@ -96,7 +108,8 @@ export function recipientRows(el, ctx, opt) {
     const now = filled();
     const note = (text, colour) => node.appendChild(el("div", { style: `font-size:11px;line-height:1.4;color:${colour}` }, text));
     if (opt.waiting && !now.length) {
-      note(t("Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it goes where Auto-detect sent it."), "#94a3b8");
+      note(t("Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it goes where Auto-detect sent it.")
+        + " " + waitWords(state._notifyWaiting), "#fbbf24");
     } else if (!now.length) {
       if (opt.nobody !== "") note(opt.nobody || t("Nobody gets these alerts until you pick where to send them."), "#fbbf24");
       const offered = state._notifySuggested;
@@ -123,6 +136,7 @@ export function recipientRows(el, ctx, opt) {
     Promise.resolve().then(() => ctx.ws({ type: "padspan_ha/notify_services_list" })).then((r) => {
       state._notifyServices = (r && r.services) || [];
       state._notifySuggested = (r && r.suggested) || "";
+      state._notifyWaiting = (r && r.waiting) || [];
       draw();
     }, () => {});          // not cached as "no targets": a failed read is tried again at the next drawing
   }
@@ -152,8 +166,8 @@ export function noticePlaces(el, ctx, settings, save) {
     line(follow.length ? t("From your Follow alerts (they follow what you choose there): {places}.", { places: follow.map(placeName).join("; ") })
       : t("Your Follow alerts have no place to send to."));
     if (fallback === null) {
-      line(t("PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before."));
-      if ((view.unsettled || []).length) line(t("Waiting for: {names}.", { names: view.unsettled.join(", ") }));
+      line(t("PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below."), "#fbbf24");
+      line(waitWords(view.waiting), "#fbbf24");
     } else if (fallback.length) {
       const rm = el("button", { class: "btn tiny", style: "font-size:11px;padding:1px 8px" }, t("Remove"));
       rm.addEventListener("click", async () => { if (await put({ notice_fallback: [] })) { view.fallback = []; draw(); } });
@@ -174,6 +188,7 @@ export function noticePlaces(el, ctx, settings, save) {
   Promise.resolve().then(() => ctx.ws({ type: "padspan_ha/notify_services_list" })).then((r) => {
     state._notifyServices = (r && r.services) || [];
     state._notifySuggested = (r && r.suggested) || "";
+    state._notifyWaiting = (r && r.waiting) || [];
     view = (r && r.notices) || { follow: [], fallback: Array.isArray(settings.notice_fallback) ? settings.notice_fallback : null,
       added: Array.isArray(settings.notice_targets) ? settings.notice_targets : [] };
     draw();

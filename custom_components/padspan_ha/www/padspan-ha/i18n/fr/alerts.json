@@ -28,9 +28,13 @@
 "Reading where they go...": "Lecture de leurs destinations...",
 "From your Follow alerts (they follow what you choose there): {places}.": "Depuis vos alertes Follow (elles suivent ce que vous y choisissez) : {places}.",
 "Your Follow alerts have no place to send to.": "Vos alertes Follow n’ont aucune destination.",
-"PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before.": "PadSpan enregistre où elles partent dès que Home Assistant a fini de se configurer. D’ici là, elles partent là où elles partaient avant.",
-"Waiting for: {names}.": "En attente de : {names}.",
 "PadSpan picked this when it was updated, for alarms while your Follow alerts have no place: {places}.": "PadSpan l’a choisi lors de la mise à jour, pour les alarmes tant que vos alertes Follow n’ont aucune destination : {places}.",
 "Also send them to:": "Les envoyer aussi à :",
-"Nothing in your Home Assistant could mail {address}.": "Rien dans votre Home Assistant n’a pu écrire à {address}."
+"Nothing in your Home Assistant could mail {address}.": "Rien dans votre Home Assistant n’a pu écrire à {address}.",
+"PadSpan waits for Home Assistant to finish starting.": "PadSpan attend que Home Assistant ait fini de démarrer.",
+"It waits for {names} to load in Home Assistant (Settings → Devices & services).": "Il attend que {names} se charge dans Home Assistant (Paramètres → Appareils et services).",
+"It waits for {names}, which is unavailable.": "Il attend {names}, qui n’est pas disponible.",
+"Who it would pick keeps changing between two readings: {names}.": "Celui qu’il choisirait change d’une lecture à l’autre : {names}.",
+"Fix that, or choose the places yourself: your choice is used at once.": "Corrigez cela, ou choisissez vous-même les destinations : votre choix s’applique tout de suite.",
+"PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below.": "PadSpan enregistre où elles partent dès que Home Assistant a fini de se configurer. D’ici là, elles partent là où elles partaient avant, et vers les destinations ajoutées ci-dessous."
 }

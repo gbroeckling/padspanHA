@@ -28,9 +28,13 @@
 "Reading where they go...": "Lese, wohin sie gehen...",
 "From your Follow alerts (they follow what you choose there): {places}.": "Aus deinen Follow-Hinweisen (sie folgen dem, was du dort wählst): {places}.",
 "Your Follow alerts have no place to send to.": "Deine Follow-Hinweise haben kein Ziel.",
-"PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before.": "PadSpan speichert, wohin sie gehen, sobald Home Assistant fertig eingerichtet ist. Bis dahin gehen sie dorthin, wohin sie bisher gingen.",
-"Waiting for: {names}.": "Wartet auf: {names}.",
 "PadSpan picked this when it was updated, for alarms while your Follow alerts have no place: {places}.": "PadSpan hat das beim Update gewählt, für Alarme, solange deine Follow-Hinweise kein Ziel haben: {places}.",
 "Also send them to:": "Außerdem senden an:",
-"Nothing in your Home Assistant could mail {address}.": "Nichts in deinem Home Assistant konnte an {address} mailen."
+"Nothing in your Home Assistant could mail {address}.": "Nichts in deinem Home Assistant konnte an {address} mailen.",
+"PadSpan waits for Home Assistant to finish starting.": "PadSpan wartet, bis Home Assistant fertig gestartet ist.",
+"It waits for {names} to load in Home Assistant (Settings → Devices & services).": "Es wartet, bis {names} in Home Assistant geladen ist (Einstellungen → Geräte & Dienste).",
+"It waits for {names}, which is unavailable.": "Es wartet auf {names}, das nicht verfügbar ist.",
+"Who it would pick keeps changing between two readings: {names}.": "Wen es wählen würde, ändert sich zwischen zwei Messungen immer wieder: {names}.",
+"Fix that, or choose the places yourself: your choice is used at once.": "Behebe das, oder wähle die Ziele selbst: Deine Wahl gilt sofort.",
+"PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below.": "PadSpan speichert, wohin sie gehen, sobald Home Assistant fertig eingerichtet ist. Bis dahin gehen sie dorthin, wohin sie bisher gingen, und an die unten hinzugefügten Ziele."
 }

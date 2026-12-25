@@ -2241,7 +2241,7 @@ function _buildNotifications(ctx, el){
       testBtn.disabled = true;
       try {
         // To exactly the places shown, and to nobody else.
-        const payload = { recipients: places.rows(), key: obj.key || addr };
+        const payload = { recipients: places.rows(), key: obj.key || addr, addr };
         const r = await ctx.actions.wsCall("padspan_ha/notify_test", payload);
         saveStatus.textContent = REC.testedWords(r);
         saveStatus.style.color = ((r && r.results) || []).every(x => x.sent) ? "#52b788" : "#fbbf24";
