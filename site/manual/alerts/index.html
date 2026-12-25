@@ -180,17 +180,22 @@ its places ends the wait for it at once: the automatic pick no longer gets it. F
 add under <b>Where alarms go</b> are told as well as the automatic pick, not instead of it, until the
 house is saved; giving your Follow alerts their places changes where alarms go at once. <b>Send Test</b>
 on an alert still waiting goes where the alert goes, and says so. While an alert waits, its form shows
-where it goes now, the automatic pick, which is what it will be saved with; saving the form without
-picking a place keeps that and changes only what else you changed. In the seconds before PadSpan's
+the automatic pick that PadSpan will save as its places, and the places alarms go to through it.
+Saving that form without picking a place keeps its places as they are, also if PadSpan saved them
+while the form was open, and changes only what else you changed; after a save the form shows what was
+saved. In the seconds before PadSpan's
 alerts have loaded at a start (in any house, saved or not), where a notice goes cannot be known: an
 alarm, the robovac's beacon notice or Vacation Mode's goes to nobody and only shows in Home Assistant's
 own notifications, and is sent once to all its places as soon as they have loaded. Two things it cannot see: a mail platform set up in YAML that
 failed once at the start and never retries, and a custom integration that registers its notify
 services long after the start.</li>
-<li><b>Then for good.</b> After the save the old pick never sends again: an alert that has no place later (one
-changed back to Auto-detect in 0.38.360, say) tells nobody, and the form says so. The form shows the places with <b>PadSpan picked this when it was updated: it is
+<li><b>Then for good.</b> After the save the old pick sends only for an alert from before the update that
+comes back later (see below), until that one is saved too. An alert that has no place later (one
+changed back to Auto-detect in 0.38.360, say) tells nobody, and the form says so; a new alert always
+needs a place. The form shows the places with <b>PadSpan picked this when it was updated: it is
 where these went until then. You can change it.</b> Nobody new is told and nobody stops being told. An
-address that nothing could mail was never told, and the form says so. A house with no notify target
+alert saved with no place of its own whose address still gets your alarms says so: <b>Alarms go to …
+through this alert.</b> An address that nothing could mail was never told, and the form says so. A house with no notify target
 at all is saved to nobody: alerts send nothing, as before, and a target added later is never picked
 for them. You pick.</li>
 <li><b>Room changes never sent stay unsent.</b> An alert with no address and no target never sent its room
@@ -208,8 +213,10 @@ Auto-detect, which may tell the old pick). What it does with the choices it does
 <li>an alert with several places sends only to that one;</li>
 <li>it knows nothing of <b>Where alarms go</b>: places you added there get no alarms, and the place PadSpan
 kept for a house whose Follow alerts give none is picked again there, also if you removed it;</li>
-<li>it reads at most five different places from the alerts for alarms, where this version reads five
-alerts;</li>
+<li>for alarms it reads one target and one address from each of the first five alerts that differ in
+them; this version reads all the places of the first five alerts whose places differ;</li>
+<li>an alert PadSpan saved with the automatic pick is on Auto-detect there again, so it is picked anew at
+each send, as before the update;</li>
 <li>an alert still waiting for the update's save goes there as it went before the update.</li>
 </ul></li>
 <li><b>An alert from before the update that comes back later</b> (a backup of your alerts restored, one made
