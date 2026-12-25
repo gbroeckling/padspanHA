@@ -147,18 +147,20 @@ def alert_places(hass: Any, cfg: Any) -> list[tuple[str, str]]:
     return [] if waiting(cfg) else recipients(cfg)
 
 
-async def async_send_alert(hass: Any, cfg: Any, title: str, message: str, *, link: str = "") -> list[tuple[str, str, str, Any]]:
+async def async_send_alert(hass: Any, cfg: Any, title: str, message: str, *, link: str = "",
+                           context: Any = None) -> list[tuple[str, str, str, Any]]:
     """A Follow alert (see the module's words): (target, address, what it went through or "", why not or None) for each
     place."""
     from .presence_coordinator import FollowNotifyNotSent, async_send_follow_alert  # noqa: PLC0415
     if not waiting(cfg):
-        return await async_send_follow_alert(hass, recipients(cfg), title, message, link=link)
+        return await async_send_follow_alert(hass, recipients(cfg), title, message, context, link=link)
     if house_saved(hass):
         return []
     from . import alert_rule_374  # noqa: PLC0415
     email = _old_fields(cfg)[1]
     try:
-        label, _to_address, _also = await alert_rule_374.async_send_follow_alert(hass, "", email, title, message, link=link)
+        label, _to_address, _also = await alert_rule_374.async_send_follow_alert(hass, "", email, title, message, context,
+                                                                                link=link)
         return [("", email, label, None)]
     except FollowNotifyNotSent as err:
         return [("", email, "", err)]
@@ -389,14 +391,49 @@ def todays_notice_pick(hass: Any, targets: list[tuple[str, str]], has: bool = Fa
 
 # ── Saving it, once the house has settled ───────────────────────────────────
 
+_DATA_KINDS = "_alert_recipients_kinds"     # {integration: whether it has a notify platform}, as the loader said
+
+
 def _may_give_notify(hass: Any, entry: Any) -> bool:
-    """Whether a config entry's integration may give a notify target. Not known: it may."""
+    """Whether a config entry's integration may give a notify target. Each "can't tell" fails the way that hides no
+    target: an integration Home Assistant cannot find has no code to give one (an entry left by an integration since
+    removed): no; one it finds but cannot read, or not yet: it may. async_learn_integrations asks the loader first."""
+    domain = getattr(entry, "domain", None)
+    known = (hass.data.get(DOMAIN) or {}).get(_DATA_KINDS) or {}
+    if domain in known:
+        return known[domain]
     try:
         from homeassistant.loader import async_get_loaded_integration  # noqa: PLC0415
-        return bool(async_get_loaded_integration(hass, entry.domain).platforms_exists(("notify",)))
-    except Exception:  # noqa: BLE001 — not known: waited for
+        return bool(async_get_loaded_integration(hass, domain).platforms_exists(("notify",)))
+    except Exception:  # noqa: BLE001 — found but not read yet: it may
         _quiet_error("alert_recipients:may_give_notify")
         return True
+
+
+async def async_learn_integrations(hass: Any) -> None:
+    """Ask the loader, for each config entry not loaded, whether its integration has a notify platform; one it cannot
+    find (IntegrationNotFound) has none. Kept for _may_give_notify. One it cannot answer for is left out: it may."""
+    try:
+        from homeassistant import loader  # noqa: PLC0415
+        entries = list(hass.config_entries.async_entries())
+    except Exception:  # noqa: BLE001 — every entry not loaded is waited for
+        _quiet_error("alert_recipients:learn_integrations")
+        return
+    known = hass.data.setdefault(DOMAIN, {}).setdefault(_DATA_KINDS, {})
+    not_found = getattr(loader, "IntegrationNotFound", None)
+    for entry in entries:
+        state = getattr(getattr(entry, "state", None), "value", getattr(entry, "state", None))
+        domain = getattr(entry, "domain", None)
+        if state == "loaded" or domain in known or not domain:
+            continue
+        try:
+            integration = await loader.async_get_integration(hass, domain)
+            known[domain] = bool(integration.platforms_exists(("notify",)))
+        except Exception as err:  # noqa: BLE001 — not found: no notify target; anything else: not known, it may
+            if isinstance(not_found, type) and isinstance(err, not_found):
+                known[domain] = False
+            else:
+                _quiet_error("alert_recipients:learn_integration")
 
 
 # Why a house waits, the words the usage report and Settings use (env.alerts_waiting: the first of them, never a name).
@@ -438,7 +475,8 @@ def unsettled(hass: Any) -> list[tuple[str, str]]:
 
 
 def waiting_for(hass: Any) -> list[tuple[str, str]]:
-    """What a house not saved yet waits for: unsettled, or the targets that came and went between two readings."""
+    """What a house not saved yet waits for: unsettled, or the notify targets (never an address) that came and went
+    between two readings."""
     if house_saved(hass):
         return []
     return unsettled(hass) or [("changing", name) for name in (hass.data.get(DOMAIN) or {}).get(_DATA_CHANGING) or []]
@@ -488,9 +526,10 @@ def pending(hass: Any) -> bool:
 
 
 def _targets_in(worked: dict[str, Any]) -> set[str]:
-    out = {t or a for t, a in worked["fallback"]}
+    """The notify targets in a reading, never an address (an address does not come and go: the house's targets do)."""
+    out = {t for t, _a in worked["fallback"] if t}
     for places, notices, _unused in worked["alerts"].values():
-        out |= {t or a for t, a in [*places, *notices]}
+        out |= {t for t, _a in [*places, *notices] if t}
     return out
 
 
@@ -507,6 +546,7 @@ async def async_freeze(hass: Any) -> None:
         if not pending(hass):
             _stop_checks(hass)
             return
+        await async_learn_integrations(hass)
         if unsettled(hass):
             dom.pop(_DATA_SEEN, None)
             dom.pop(_DATA_CHANGING, None)
@@ -541,6 +581,19 @@ async def async_freeze(hass: Any) -> None:
         _say_first_notices(hass, only_shown=True)
     except Exception:  # noqa: BLE001 — said at the next start
         _quiet_error("alert_recipients:say_shown")
+
+
+async def async_alerts_loaded(hass: Any) -> None:
+    """PadSpan's alerts have loaded (its background start): the house is looked at, and every alarm that only Home
+    Assistant's own notification showed meanwhile (it could not read the Follow alerts) is said to its places now, by
+    the rule that applies now: v0.38.374's while the house waits. The latch says each first notice once
+    (flood_latch._async_first_notice), so it is never said twice."""
+    await async_freeze(hass)
+    try:
+        from .flood_latch import _say_first_notices  # noqa: PLC0415
+        _say_first_notices(hass, only_shown=True)
+    except Exception:  # noqa: BLE001 — said at the next start
+        _quiet_error("alert_recipients:say_loaded")
 
 
 def _now() -> float:

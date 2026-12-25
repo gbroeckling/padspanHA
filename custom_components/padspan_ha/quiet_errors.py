@@ -200,10 +200,13 @@ alert_recipients:can_take_address
 alert_recipients:distinct
 alert_recipients:freeze
 alert_recipients:freeze_save
+alert_recipients:learn_integration
+alert_recipients:learn_integrations
 alert_recipients:may_give_notify
 alert_recipients:notice_places
 alert_recipients:on_stop
 alert_recipients:on_stop_listen
+alert_recipients:say_loaded
 alert_recipients:say_shown
 alert_recipients:settled
 alert_recipients:suggestion

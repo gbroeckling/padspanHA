@@ -478,11 +478,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         except Exception as err:
             _quiet_error("setup:background_stores")
             _LOGGER.debug("Deferred store init error: %s", err)
-        # The alerts are in: worked out now if Home Assistant has started before
-        # they loaded (alert_recipients.async_freeze does nothing before that).
+        # The alerts are in: the house looked at, and an alarm only shown while
+        # they loaded said to its places now (alert_recipients.async_alerts_loaded).
         try:
-            from .alert_recipients import async_freeze
-            await async_freeze(hass)
+            from .alert_recipients import async_alerts_loaded
+            await async_alerts_loaded(hass)
         except Exception as err:
             _quiet_error("setup:background_alert_recipients")
             _LOGGER.debug("Alert recipients not worked out: %s", err)

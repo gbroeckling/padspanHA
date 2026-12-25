@@ -533,6 +533,89 @@ async def test_r8_readings_that_keep_changing_say_which_target(monkeypatch):
     assert AR.report_word(h.hass) == "changing" and AR.waiting(store.data[TAG])
 
 
+# ── the second re-check: R-9 to R-12 ────────────────────────────────────────
+
+def _loader(monkeypatch, notify: dict):
+    """homeassistant.loader as Home Assistant has it: an integration it finds says whether it has a notify platform;
+    one it can't find (removed) raises IntegrationNotFound; one it can't read, something else."""
+    import sys
+    import types
+
+    class IntegrationNotFound(Exception):
+        pass
+    mod = types.ModuleType("homeassistant.loader")
+    mod.IntegrationNotFound = IntegrationNotFound
+
+    async def async_get_integration(_hass, domain):
+        if domain not in notify:
+            raise IntegrationNotFound(domain)
+        if notify[domain] is None:
+            raise RuntimeError("manifest unreadable")
+        return NS(platforms_exists=lambda names: ["notify"] if notify[domain] else [])
+    mod.async_get_integration = async_get_integration
+    monkeypatch.setitem(sys.modules, "homeassistant.loader", mod)
+    import homeassistant
+    monkeypatch.setattr(homeassistant, "loader", mod, raising=False)
+
+
+async def test_r9_an_entry_whose_integration_is_gone_does_not_keep_the_house_waiting(monkeypatch):
+    """Each "can't tell" fails the way that hides no target: an integration Home Assistant can't find has no code to give
+    one; one it finds without a notify platform neither; one it can't read may, and is waited for."""
+    _loader(monkeypatch, {"google_mail": True, "sun": False, "broken": None})
+    h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}}, {TAG: {"on_arrive": True}})
+    entries = [NS(domain=d, title=d.title(), state=NS(value="setup_error"), disabled_by=None, source="user") for d in ("old_thing", "sun")]
+    h.hass.config_entries.async_entries = lambda domain=None: list(entries)
+    await _settle(monkeypatch, h)
+    assert AR.recipients(store.data[TAG]) == [("notify.pushover", "")], "settled: neither can give a notify target"
+    for domain, waits in (("broken", True), ("google_mail", True)):
+        h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}}, {TAG: {"on_arrive": True}})
+        h.hass.data[DOMAIN].pop(AR._DATA_KINDS, None)
+        h.hass.config_entries.async_entries = lambda domain=None, d=domain: [NS(domain=d, title=d, state=NS(value="setup_error"),
+                                                                                disabled_by=None, source="user")]
+        await _settle(monkeypatch, h)
+        assert AR.waiting(store.data[TAG]) is waits, domain
+
+
+async def test_r10_send_test_on_an_alert_still_waiting_goes_where_the_alert_goes_and_says_so(monkeypatch):
+    h, _store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "pushover": OTHER}}, {TAG: {"on_arrive": True}})
+    _entries(h, "google_mail")
+    conn = MagicMock()
+    await ws_notify.ws_notify_test(h.hass, conn, {"id": 1, "recipients": [], "addr": TAG})
+    got = conn.send_result.call_args.args[1]
+    assert got["automatic"] is True and [r["target"] for r in got["results"] if r["sent"]] == ["smtp_home"]
+    assert _sent(h) == [("smtp_home", {})], "where v0.38.374 sends the alert now"
+    _entries(h)
+    await _settle(monkeypatch, h)
+    conn = MagicMock()
+    _store.data[TAG] = {"on_arrive": True}                              # back on Auto-detect after the save
+    await ws_notify.ws_notify_test(h.hass, conn, {"id": 2, "recipients": [], "addr": TAG})
+    assert conn.send_error.call_args.args[1] == "no_target", "after the save: pick where to send"
+
+
+async def test_r11_the_names_that_come_and_go_are_targets_never_an_address(monkeypatch):
+    h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}, "entities": E_ME}, {TAG: {"on_arrive": True, "email": ME}})
+    clock = [1000.0]
+    monkeypatch.setattr(AR, "_now", lambda: clock[0])
+    await AR.async_freeze(h.hass)
+    h.registry["aaa_mail"] = h.registry["pushover"]
+    clock[0] += AR.CHECK_EVERY_S
+    await AR.async_freeze(h.hass)
+    names = [n for w, n in AR.waiting_for(h.hass) if w == "changing"]
+    assert names and not any("@" in n for n in names), names
+
+
+async def test_r12_an_alarm_only_shown_while_the_alerts_loaded_is_said_once_they_are_in_while_the_house_waits(monkeypatch):
+    from custom_components.padspan_ha import flood_latch
+    said = []
+    monkeypatch.setattr(flood_latch, "_say_first_notices", lambda _h, only_shown=False: said.append(only_shown))
+    h, _store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}}, {TAG: {"on_arrive": True}})
+    _entries(h, "google_mail")                                          # the house waits
+    await AR.async_alerts_loaded(h.hass)
+    assert said == [True] and AR.pending(h.hass)
+    src = (_PKG / "__init__.py").read_text(encoding="utf-8")
+    assert "await async_alerts_loaded(hass)" in src.split("await _ensure_deferred_stores(hass)", 1)[1].split("async def ", 1)[0]
+
+
 def test_the_report_counts_houses_waiting_by_a_word_only():
     from custom_components.padspan_ha import telemetry as T
     src = (_ROOT / "server" / "telemetry_summary.py").read_text(encoding="utf-8")
@@ -983,8 +1066,9 @@ def test_the_form_shows_the_places_by_name_and_says_padspan_picked_them(run, for
                                           "it, so it never got these.")
     assert got["waiting"]["lines"] == ["Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it "
                                        "goes where Auto-detect sent it. It waits for Google Mail to load in Home Assistant "
-                                       "(Settings → Devices & services). Who it would pick keeps changing between two readings: "
-                                       "notify.pixel. Fix that, or choose the places yourself: your choice is used at once."]
+                                       "(Settings → Devices & services): fix it there, or disable it there if you don't use it. "
+                                       "Who it would pick keeps changing between two readings: notify.pixel. Or pick this alert's "
+                                       "places: they are used at once, and the automatic pick no longer gets it."]
     assert got["nobody"]["lines"][0] == "Nobody gets these alerts until you pick where to send them.", "R-6: never the old rule"
     assert ("Its room changes were never sent: nobody to tell for them. Save to send them to these places too."
             in got["roomNever"]["lines"]), "left ticked, and said"
@@ -1013,6 +1097,8 @@ def test_settings_shows_where_alarms_go_and_that_they_follow_the_follow_alerts(r
     assert got["follow"]["saved"][-1] == {"notice_targets": [["notify.smtp_home", ""]]}
     assert ("Nobody is chosen, so they show only in Home Assistant's own notifications. Pick where to send them."
             in got["none"]["lines"])
-    assert ("It waits for Google Mail to load in Home Assistant (Settings → Devices & services). It waits for "
-            "notify.home_jordan, which is unavailable. Fix that, or choose the places yourself: your choice is used at once."
+    assert ("It waits for Google Mail to load in Home Assistant (Settings → Devices & services): fix it there, or disable it "
+            "there if you don't use it. It waits for notify.home_jordan, which is unavailable: fix it, or disable it if you don't "
+            "use it. Until then the places you add below are told as well as the automatic pick, not instead of it. Giving your "
+            "Follow alerts their places changes where alarms go at once."
             in got["waiting"]["lines"])

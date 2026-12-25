@@ -13,6 +13,8 @@ from a real Home Assistant:
   waiting, names it, and alerts and alarms meanwhile go by v0.38.374's rule;
   the loader says which integrations have a notify platform (mobile_app, google_mail, group) and which not (sun, met);
   a house with no notify target settles to nobody;
+  an entry left by an integration Home Assistant cannot find, and one the owner disabled or ignored, keep nobody waiting;
+  an entry in setup retry keeps the house waiting, and once it loads its mail service is the saved pick;
   the check's timer runs while the house waits, and stops when the entry unloads.
 
 The two readings a check apart are driven by the test (alert_recipients._now and CHECK_EVERY_S), never waited for.
@@ -25,7 +27,7 @@ import asyncio
 
 import pytest
 from homeassistant import loader
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import ServiceCall
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry, mock_storage
@@ -156,4 +158,48 @@ async def test_a_house_with_no_notify_target_settles_to_nobody(hass, hass_storag
     calls = _notify_service(hass, "mail_new")                 # added later: never picked for it
     await _look_twice(hass, monkeypatch)
     assert await AR.async_send_alert(hass, _alert(hass), "t", "m") == [] and calls == []
+    await _unload(hass, entry)
+
+
+def _set_state(hass, entry: MockConfigEntry, state: ConfigEntryState) -> None:
+    """A config entry's state as Home Assistant sets it when the entry loads."""
+    if hasattr(entry, "mock_state"):
+        entry.mock_state(hass, state)
+    else:
+        entry._async_set_state(hass, state, None)
+
+
+async def test_an_entry_of_a_removed_integration_or_one_disabled_or_ignored_keeps_nobody_waiting(hass, hass_storage, monkeypatch):
+    """No code to give a notify target (the integration is gone), or the owner turned it off: the house settles."""
+    from custom_components.padspan_ha import alert_recipients as AR  # noqa: PLC0415
+    _notify_service(hass, "mail_home")
+    MockConfigEntry(domain="padspan_test_removed_integration", title="Old Thing", data={},
+                    state=ConfigEntryState.SETUP_ERROR).add_to_hass(hass)
+    MockConfigEntry(domain="google_mail", title="Disabled mail", data={},
+                    disabled_by=ConfigEntryDisabler.USER).add_to_hass(hass)
+    MockConfigEntry(domain="google_mail", title="Ignored mail", data={}, source=SOURCE_IGNORE).add_to_hass(hass)
+    entry = await _start(hass)
+    await _look_twice(hass, monkeypatch)
+    assert not AR.pending(hass), AR.waiting_for(hass)
+    assert AR.recipients(_alert(hass)) == [("notify.mail_home", "")]
+    await _unload(hass, entry)
+
+
+async def test_an_entry_in_setup_retry_keeps_the_house_waiting_and_its_mail_service_is_saved_once_it_loads(hass, hass_storage, monkeypatch):
+    """The first review's A-1, end to end: Google Mail retrying its setup when Home Assistant has started. Meanwhile
+    the old rule picks Pushover; once it has loaded, its service is the pick v0.38.374 goes to (mail first), and saved."""
+    from custom_components.padspan_ha import alert_recipients as AR  # noqa: PLC0415
+    _notify_service(hass, "pushover_home")
+    gmail = MockConfigEntry(domain="google_mail", title="Google Mail", data={}, state=ConfigEntryState.SETUP_RETRY)
+    gmail.add_to_hass(hass)
+    entry = await _start(hass)
+    await _look_twice(hass, monkeypatch)
+    assert AR.pending(hass) and ("integration", "Google Mail") in AR.waiting_for(hass)
+    calls = _notify_service(hass, "jordan_gmail_com")       # the integration loads, its service comes with it
+    _set_state(hass, gmail, ConfigEntryState.LOADED)
+    await _look_twice(hass, monkeypatch)
+    assert not AR.pending(hass) and AR.recipients(_alert(hass)) == [("notify.jordan_gmail_com", "")]
+    await AR.async_send_alert(hass, _alert(hass), "PadSpan: Keys arrived", "Keys arrived")
+    assert len(calls) == 1
+    _set_state(hass, gmail, ConfigEntryState.NOT_LOADED)     # it was never really set up: nothing to unload at the end
     await _unload(hass, entry)
