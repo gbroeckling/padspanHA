@@ -427,6 +427,30 @@ await tryCase("notes", async () => {
   check("notes", !byAttr(byAttr(k2.c, "data-homes-panel", "layers")[0], "data-setup", "windows").length, "nothing said: no note");
 });
 
+await tryCase("visitors", async () => {
+  // One key for the Visitors line (review Choice 8): unticked in the regrouped arrangement, the rail layout on this
+  // screen leaves the card out too; a screen that never set it has the card in both.
+  const vcard = document.createElement("div");
+  vcard.setAttribute("data-visitors-test", "");
+  const visitorsCard = { node: () => vcard };
+  const placed = (k) => k.c._all().includes(vcard);
+  // The page's screen and 3D slots are one ("atlas" on the sidebar): the same here.
+  const house3d = { slot: "vis", settings: { atlas_3d_enabled: true }, telemetry() {}, admin: true };
+  localStorage.removeItem("padspan_la3d_show_vis");
+  const r0 = card(newView(), { layoutHomes: false, visitorsCard, house3d, screen: { slot: "vis", shownAt: 1 } });
+  await settle();
+  check("visitors", placed(r0), "the rail layout: the card, as ever");
+  const k = card(newView(), { visitorsCard, house3d, screen: { slot: "vis", shownAt: 1 } });
+  await settle();
+  click(byAttr(k.c, "data-home", "screen")[0]);
+  const vrow = byAttr(byAttr(k.c, "data-homes-panel", "screen")[0], "data-line", "visitors")[0];
+  click(vrow.children[0]);
+  check("visitors", JSON.parse(localStorage.getItem("padspan_la3d_show_vis") || "{}").visitors === false && !placed(k), "unticked in the regrouped arrangement");
+  const r1 = card(newView(), { layoutHomes: false, visitorsCard, house3d, screen: { slot: "vis", shownAt: 1 } });
+  await settle();
+  check("visitors", !placed(r1), "the rail layout reads the same key");
+});
+
 await tryCase("perm", async () => {
   // People off for the house (review D-6): an administrator off a wall taps the greyed line and gets what its note's
   // button gives, Settings → Atlas (never Live Aboard's hidden Views ▾ and its whole-house switch); on a wall, and for

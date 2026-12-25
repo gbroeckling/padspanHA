@@ -5115,8 +5115,10 @@ export function buildLightsMapCard(hostIn){
   const visitorsMount = () => {
     const vc = host.visitorsCard ? host.visitorsCard.node({ on: DISPLAY, wall: !!host.wall, foot: () => cornerFoot(false), pin: robotPin,
       left: railClear }) : null;
-    // The regrouped arrangement's Visitors line unticked on this screen: not placed (the card itself is as ever).
-    const shown = HOMES && flatShow("visitors") === false ? null : vc;
+    // The Visitors line (the regrouped arrangement's This screen) unticked on this screen: not placed (the card itself is as
+    // ever). One key for the display layouts: the rail layout reads it too (review Choice 8), so a choice made there shows
+    // here; a screen that never set it shows the card, as ever.
+    const shown = DISPLAY && flatShow("visitors") === false ? null : vc;
     if (visitorsEl && visitorsEl !== shown && visitorsEl.parentNode) visitorsEl.parentNode.removeChild(visitorsEl);
     if (shown) { const home = robotHome(); if (shown.parentNode !== home) home.appendChild(shown); }
     visitorsEl = shown;
