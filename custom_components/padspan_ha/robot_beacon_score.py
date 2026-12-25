@@ -16,8 +16,11 @@ only: nothing here, or anywhere in the program, writes calibration.
 - **The raw answer** (`raw_answer`) is a leave-cell-out nearest-neighbour fit
   over the program's own non-survey readings, per receiver, from 5 s. It does
   not depend on PadSpan's smoothing.
-- **The scoreboard** (`scoreboard`, `results`) reads survey cells only, the
-  held-out set nothing ever tunes. A cell's result is its most recent scorable
+- **The scoreboard** (`scoreboard`, `results`) reads survey cells only. Their
+  readings never become calibration points (`held_out`). They do teach the
+  signal map and the room corrections where those are on, from the cleans
+  before: there it grades spots seen before, never the clean being graded
+  (the re-review of 2026-12-25; an unseen-spot test is not built yet). A cell's result is its most recent scorable
   visit. Rates carry Wilson 95 % intervals; error quantiles are linear between
   order statistics; EvAAL adds 15 m for each wrong floor.
 - **Truncation**: every 90 s recording is scored again as if it had lasted
@@ -31,6 +34,7 @@ from __future__ import annotations
 
 import math
 import statistics
+from collections.abc import Callable
 from typing import Any
 
 from .subzones import depth_m, room_at
@@ -226,6 +230,126 @@ def why_not(rec: dict, outings: dict, answers: dict) -> str | None:
     if bad is not None:
         return bad
     return None if tag_ok(rec, outings, answers) else "tag"
+
+
+# ── What of a clean may be used: THE rule, for every reader of a clean ────────
+# The signal map (signal_evidence: a clean's whole drive, its stands, its dock readings), the calibration points made
+# from cleans (robot_beacon._point_why), the robot's spots the Cleanup card, the receiver check and the fabric's test
+# read (vacuum_findings.beacon_points), and every reader of dock readings (dock_kept: the map, the location checks, the
+# card's dock count) all ask here, so a reader added later gets the rule by asking, not by copying it (the week's review,
+# 2026-12-22: the signal map's whole cleans missed "came off"; 2026-12-24: the location checks kept their own copy for
+# dock readings, which missed the owner's No). tests/test_clean_evidence_rule.py walks the code from the records' and
+# the cleans' files' own fields, so a function that reads them either asks here or says why it need not.
+#
+# Held out, one meaning for every model and score: what a score grades is in no model that gave the graded answer, and
+# nothing is kept from a live model to make a score possible (the review of 2026-12-24: a distance round the survey
+# cells took about half the robovac's drive out of the signal map, all of it in a room under 4 m², and still was no
+# unseen test, the map letting evidence 4 m away speak for a spot). The scoreboard grades PadSpan's own answer, recorded
+# poll by poll while the survey pause was read (published): the models live at that moment. So what it needs is that no
+# live model holds the clean being graded while it goes, and each does:
+# - the signal map is never made while a robovac cleans and leaves an open clean out (signal_locator), so a clean is
+#   graded by a map of the cleans before it: a leave-this-clean-out map at no cost, built by the one builder;
+# - the room corrections take only scorable readings, so none of a clean not written yet, are made at a clean's end and
+#   are judged on readings made after each batch (robot_tighten);
+# - the radio model the fabric's test picks is picked by spots each left out of the fit it is scored on (fabric_judge),
+#   never by the readings of a clean not written yet (beacon_points asks refused);
+# - the calibration points from cleans are the one learner that takes a clean's readings while it goes (_save_so_far).
+#   A reading made for the survey, and a still within PROBE_CLEAR_M of a survey cell, never becomes a point (held_out),
+#   so the clean's later pause at that cell is never answered by a point of its own clean there; a pause becomes one
+#   (planned PROBE_CLEAR_M clear of every cell). Nor after the clean: the program's split since it began
+#   (robot_beacon_plan.SURVEY_EVERY_POINTS, one pause in four is the survey's and its readings are never points), which
+#   the owner's "Point wins" (2026-12-22) for small rooms stands on.
+# Survey readings and the drive near them teach the signal map and the corrections as all else of a clean does.
+# So with those on, the scoreboard grades spots those models have seen at earlier cleans: honest about the clean
+# graded, not a test of spots never seen (the re-review of 2026-12-25, N4: still open).
+
+def held_out(rec: dict, survey: list[dict] | None) -> bool:
+    """A reading the calibration points from cleans never take (see the block above: the one learner that learns from a
+    clean while it goes): a reading made for the survey (its cell set aside or not), or, but for a pause (planned
+    PROBE_CLEAR_M clear of every survey cell, robot_beacon_plan), one within PROBE_CLEAR_M of a survey cell. survey:
+    the floor's cells as the program uses them (robot_beacon.survey_kept)."""
+    from .robot_beacon_plan import PROBE_CLEAR_M  # noqa: PLC0415
+    if rec.get("stream") == "survey":
+        return True
+    tr = rec.get("truth") or {}
+    x, y = _num(tr.get("x_m")), _num(tr.get("y_m"))
+    return rec.get("kind") != "pause" and x is not None and y is not None and any(
+        math.hypot(x - float(c["x_m"]), y - float(c["y_m"])) < PROBE_CLEAR_M for c in survey or ()
+        if _num(c.get("x_m")) is not None and _num(c.get("y_m")) is not None)
+
+
+def refused(rec: dict, outings: dict, answers: dict, survey: list[dict] | None = None) -> tuple[str, ...]:
+    """Why this reading of a robovac's clean may not be used as evidence of what is heard where it stood, every reason
+    in this order, or () where it may: "tag" (tag_ok: there is evidence its tag was off, or its clean is not written),
+    "survey" (held_out: asked only with the survey, as the calibration points from cleans ask; every other reader asks
+    with None), "frame" (its clean's map check failed: its place may be wrong). The one rule; see the block above."""
+    o = (outings or {}).get(rec.get("outing") or "")
+    no = []
+    if not tag_ok(rec, outings, answers):
+        no.append("tag")
+    if survey is not None and held_out(rec, survey):
+        no.append("survey")
+    if not isinstance(o, dict) or o.get("frame") != "ok":
+        no.append("frame")
+    return tuple(no)
+
+
+def _span(rec: dict) -> tuple[float, float] | None:
+    """When a reading was read (epoch s): from its first sample (readings.t0) to its record (ts)."""
+    b = _num(rec.get("ts"))
+    if b is None:
+        return None
+    a = _num((rec.get("readings") or {}).get("t0"))
+    return (min(a, b) if a is not None else b), b
+
+
+def drive_rule(o: dict | None, records: list[dict], answers: dict) -> Callable[[float, float], bool] | None:
+    """A clean's drive (robot_signal's file: every moment of it, its stands inside it too) by refused's rule. None where
+    nothing of it may be used (its map check failed, or its clean is not written). Else ok(a, b): may the stretch from
+    a to b (epoch s) be used. Never where it overlaps a reading of the clean that is refused (the stretch holds what
+    that reading heard), and:
+    - a clean that showed its tag come off (or the owner's No): only up to the end of its last reading still believed
+      (tag_ok: known taken with the tag on). A tag never climbs back on by itself (vacuum_use.TagWatch.on_until), so the
+      drive before that reading had it on too; after it nothing is known, so nothing counts.
+    - a clean begun under the last clean's standing alarm (robot_beacon: "on_at" in its record): only from the moment it
+      was shown or said back on, none of it where it never was. A record from before "on_at" (kept with readings left
+      out for that alarm, and not shown off) says it by its readings' words: from the end of its first reading known
+      taken with the tag on ("proven": recorded once it was back on) after the last one left out; none where there is
+      no such reading.
+    records: the readings (any clean's: this one's are picked by outing id)."""
+    if not isinstance(o, dict) or o.get("frame") != "ok":
+        return None
+    oid = o.get("id")
+    outs = {oid: o}
+    shown = bool(o.get("came_off")) or ((answers or {}).get(oid) or {}).get("on") is False
+    words = o.get("tag") if isinstance(o.get("tag"), dict) else {}
+    bad, on_to, out_to, proven = [], -math.inf, -math.inf, []
+    for r in records or ():
+        if r.get("outing") != oid or r.get("kind") not in ("pause", "still", "dock"):
+            continue
+        sp = _span(r)
+        if sp is None:
+            continue
+        if tag_ok(r, outs, answers):
+            on_to = max(on_to, sp[1])
+        else:
+            out_to = max(out_to, sp[1])
+        if r.get("kind") != "dock" and words.get(r.get("id")) == "proven":
+            proven.append(sp[1])
+        if refused(r, outs, answers):
+            bad.append(sp)
+    upto = on_to if shown else math.inf
+    if "on_at" in o:
+        since = _num(o.get("on_at"))
+        since = math.inf if since is None else since
+    elif out_to > -math.inf and not shown:
+        since = min((t for t in proven if t > out_to), default=math.inf)
+    else:
+        since = -math.inf
+
+    def ok(a: float, b: float) -> bool:
+        return since <= a and b <= upto and not any(a < e and s < b for s, e in bad)
+    return ok
 
 
 def split(records: list[dict]) -> tuple[list[dict], dict[str, dict], dict[str, dict]]:
@@ -539,9 +663,18 @@ def dock_ok(rec: dict) -> bool:
             and (rec.get("robot") or {}).get("status1", "docked") == "docked")
 
 
-def _dock(records: list[dict], floor_id: str) -> dict:
+def dock_kept(rec: dict, outings: dict, answers: dict) -> bool:
+    """A dock reading as one of the tag on the robovac at its dock, THE rule for every reader of dock readings (the signal
+    map, the location checks, the card's dock count): its own gates (dock_ok), not taken while the fell-off alarm stood
+    ("tag_off"), and, one taken after a clean, only where that clean's readings may be used (refused: not after a clean
+    whose tag came off or the owner said No for, whose map check failed, or that is not written). A dock reading needs no
+    proof of its own that the tag is on (nothing moved to prove it by). A night dock reading is no clean's."""
+    return dock_ok(rec) and not rec.get("tag_off") and not (rec.get("outing") and refused(rec, outings, answers))
+
+
+def _dock(records: list[dict], outings: dict, answers: dict, floor_id: str) -> dict:
     docks = sorted((r for r in records or () if r.get("kind") == "dock"
-                    and (r.get("truth") or {}).get("floor_id") == floor_id and dock_ok(r)),
+                    and (r.get("truth") or {}).get("floor_id") == floor_id and dock_kept(r, outings, answers)),
                    key=lambda r: float(r.get("ts") or 0))
     right = 0
     for r in docks:
@@ -601,7 +734,7 @@ def results(records: list[dict], outings: dict, answers: dict, survey: list[dict
     out.update({
         "truncation": trunc,
         "settle_s": {"p50": _r(quantile(settles, 0.5), 1), "n": len(settles)},
-        "dock": _dock(records, floor_id),
+        "dock": _dock(records, outings, answers, floor_id),
         "cells": rows,
         "outlines": outlines,
         "dock_xy": [float(dock_xy[0]), float(dock_xy[1])] if dock_xy else None,

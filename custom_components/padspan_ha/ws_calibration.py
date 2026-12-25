@@ -30,7 +30,7 @@ from .const import (
 )
 from . import fabric_refresh
 from .ble_enrichment import with_model_maker as _with_model_maker
-from .calibration_store import CalibrationStore, PointsChangeRefused, plan_quality
+from .calibration_store import CalibrationStore, PointsChangeRefused, distance_points, plan_quality
 from .snapshot_builder import _live_snapshot
 from .quiet_errors import note as _quiet_error
 from .shared_beacons import async_shared_beacons
@@ -368,7 +368,9 @@ async def ws_calibration_room_walk_preview(hass: HomeAssistant, connection, msg)
     cal = await _get_cal_store(hass)
     excluded = cal.excluded_sources()
     polls = _rw.clean_polls(msg["polls"], excluded)
-    connection.send_result(msg["id"], _rw.summarize(polls, str(msg["room"])[:120], cal.list_points(), excluded))
+    # The rooms' signatures by distance: a reading taken right at a receiver is contact (distance_points).
+    connection.send_result(msg["id"], _rw.summarize(polls, str(msg["room"])[:120],
+                                                    distance_points(cal.list_points(), cal.receivers_at()), excluded))
 
 
 @websocket_api.websocket_command(

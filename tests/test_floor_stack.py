@@ -45,6 +45,18 @@ def _edges(rooms):
     return [[P[i - 1], P[i]] for P in rooms for i in range(len(P))]
 
 
+def _move(h, conn, floor_id, **kw):
+    """Move pressed as the card presses it: with the token the check gave the pair it showed (its `shown`)."""
+    pair = next((p for p in _call(FS.ws_floor_stack_check, h, conn).get("pairs") or [] if p["upper"] == floor_id), {})
+    return _call(FS.ws_floor_stack_move, h, conn, floor_id=floor_id, shown=pair.get("shown", ""), **kw)
+
+
+def _undo(h, conn, floor_id):
+    """Undo pressed as the card presses it: with the token of the newest move the check listed."""
+    moves = (_call(FS.ws_floor_stack_check, h, conn).get("moved") or {}).get(floor_id) or []
+    return _call(FS.ws_floor_stack_undo, h, conn, floor_id=floor_id, shown=moves[-1]["shown"] if moves else "")
+
+
 # ═══ the check (pure) ═════════════════════════════════════════════════════════
 
 def test_an_upper_floor_drawn_off_the_one_below_is_found_by_its_outside_walls():
@@ -154,7 +166,7 @@ def test_the_check_finds_the_upper_floor_off_and_writes_nothing(monkeypatch, tmp
 def test_move_carries_the_floor_whole_after_a_backup_and_undo_puts_it_back(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     was, main, n = _upper(mdl, cal, h), _main(mdl), len(_backups(tmp_path))
-    out = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    out = _move(h, conn, floor_id="upper")
     assert out["ok"] is True and out["lower"] == "Main" and len(_backups(tmp_path)) == n + 1
     now = _upper(mdl, cal, h)
     for k in ("office", "rx", "light", "wall"):
@@ -163,7 +175,7 @@ def test_move_carries_the_floor_whole_after_a_backup_and_undo_puts_it_back(monke
     assert now["piece"][0] == pytest.approx(8.0, abs=0.03) and now["piece"][2] == pytest.approx(90.0, abs=0.5) and now["plan"] == pytest.approx(0.0, abs=0.03)
     assert _main(mdl) == main, "the floor below never moves"
     assert _call(FS.ws_floor_stack_check, h, conn)["pairs"][0]["verdict"] == "lined_up"
-    u = _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")
+    u = _undo(h, conn, floor_id="upper")
     assert u["ok"] is True and u["left_as_is"] == 0
     back = _upper(mdl, cal, h)
     assert all(back[k] == pytest.approx(was[k], abs=1e-3) for k in ("rx", "light", "wall", "office", "piece")) and back["plan"] == pytest.approx(0.4)
@@ -174,17 +186,17 @@ def test_move_carries_the_floor_whole_after_a_backup_and_undo_puts_it_back(monke
 
 def test_undo_is_refused_once_a_plan_of_the_floor_moved_again(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
-    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")["ok"] is True
+    assert _move(h, conn, floor_id="upper")["ok"] is True
     mdl.data["map_transforms"]["u1"]["origin_x_m"] += 1.0
-    assert _call(FS.ws_floor_stack_undo, h, conn, floor_id="upper")["code"] == "moved_since"
-    assert _call(FS.ws_floor_stack_undo, h, conn, floor_id="main")["code"] == "nothing"
+    assert _undo(h, conn, floor_id="upper")["code"] == "moved_since"
+    assert _undo(h, conn, floor_id="main")["code"] == "nothing"
 
 
 def test_a_doubtful_suggestion_asks_a_second_press_and_nothing_to_move_is_said(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     monkeypatch.setattr(FS, "_warning", lambda p: {"code": "weak", "message": "Only the outside walls say so, and few of them line up. Check it before you move it."})
-    first = _call(FS.ws_floor_stack_move, h, conn, floor_id="upper")
+    first = _move(h, conn, floor_id="upper")
     assert first["ok"] is False and first["code"] == "weak" and first["needs"] == "accept_warning" and mdl.map_transform("u1")["origin_x_m"] == 0.4
-    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper", accept_warning=True)["ok"] is True
-    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="upper", accept_warning=True)["code"] == "nothing"
-    assert _call(FS.ws_floor_stack_move, h, conn, floor_id="main")["code"] == "no_pair"
+    assert _move(h, conn, floor_id="upper", accept_warning=True)["ok"] is True
+    assert _move(h, conn, floor_id="upper", accept_warning=True)["code"] == "nothing"
+    assert _move(h, conn, floor_id="main")["code"] == "no_pair"

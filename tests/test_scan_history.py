@@ -196,6 +196,12 @@ def _upload(h, conn, b64, **kw):
     return out
 
 
+def _take(h, conn, sid, room, **kw):
+    """Take pressed as the card presses it: with the token the card's preview gave the room (its `shown`)."""
+    row = next((r for r in _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid).get("rooms") or [] if r["room"] == room), {})
+    return _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room=room, shown=row.get("shown", ""), **kw)
+
+
 def _recs(h) -> dict:
     """The records kept (their own store, padspan_ha.scan_history)."""
     return h.data[DOMAIN][DATA_SCAN_HISTORY].data[SH.KEY]
@@ -267,14 +273,14 @@ def test_take_gives_the_room_the_new_outline_after_a_backup_and_nothing_attached
     sid = _upload(h, conn, _scan(4.3, back_door=True))["map"]["id"]
     was = copy.deepcopy(mdl.room_geometry_m()["Kitchen"]["points_m"])
     attached, n = _attached(mdl, cal), len(_backups(tmp_path))
-    out = _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room="Kitchen")
+    out = _take(h, conn, sid, room="Kitchen")
     assert out["ok"] is True and out["room"] == "Kitchen" and len(_backups(tmp_path)) == n + 1
     now = mdl.room_geometry_m()["Kitchen"]["points_m"]
     xs, ys = [p[0] for p in now], [p[1] for p in now]
     assert (max(xs) - min(xs), max(ys) - min(ys)) == pytest.approx((4.3, 3.0), abs=0.03)
     assert _attached(mdl, cal) == attached, "receivers, lights, signal walls, beacons and calibration points stay"
     assert "Kitchen" in ms.get_map("n1")["room_bounds"]
-    assert _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room="Kitchen")["code"] == "decided"
+    assert _take(h, conn, sid, room="Kitchen")["code"] == "decided"
     assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)["rooms"][0]["state"] == "taken"
     u = _call(SH.ws_scan_rescan_undo, h, conn, map_id=sid, room="Kitchen")
     assert u["ok"] is True and u["left_as_is"] == 0
@@ -287,7 +293,7 @@ def test_undo_leaves_what_was_changed_since(monkeypatch, tmp_path, disk):  # noq
     from tests.test_house3d_store import _run
     _upload(h, conn, _scan())
     sid = _upload(h, conn, _scan(4.3))["map"]["id"]
-    assert _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room="Kitchen")["ok"] is True
+    assert _take(h, conn, sid, room="Kitchen")["ok"] is True
     _run(mdl.fabric.async_correct_room("main", "Kitchen", {"type": "poly", "points_m": [[1, 1], [6, 1], [6, 4], [1, 4]]}))
     u = _call(SH.ws_scan_rescan_undo, h, conn, map_id=sid, room="Kitchen")
     assert u["ok"] is True and u["left_as_is"] >= 1 and mdl.room_geometry_m()["Kitchen"]["points_m"][1] == [6, 1]
@@ -305,16 +311,28 @@ def test_keep_as_drawn_writes_nothing_to_the_house_and_undo_asks_again(monkeypat
     assert _call(SH.ws_scan_rescan_undo, h, conn, map_id=sid, room="Kitchen")["code"] == "nothing"
 
 
-def test_a_first_scan_is_no_rescan_and_its_record_outlives_its_plan(monkeypatch, tmp_path, disk):  # noqa: F811
+def test_a_first_scan_is_no_rescan_and_its_record_outlives_its_plan_as_history_only(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-22 (1.1 to 1.3): a scan's plan deleted (often because the scan was wrong), its record is kept, and
+    is history only: a later scan of the room is no new scan of it and lines up on nothing of it; a backup restored
+    with the plan finds the record speaking again (nothing was written when the plan went)."""
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     first = _upload(h, conn, _scan())
     assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=first["map"]["id"])["rescan"] is False
     from tests.test_house3d_store import _run
+    plan, placed = copy.deepcopy(ms.get_map(first["map"]["id"])), copy.deepcopy(mdl.map_transform(first["map"]["id"]))
+    kept = copy.deepcopy(_recs(h))
     _run(ms.async_delete_map(first["map"]["id"]))
+    assert _recs(h) == kept, "deleting a plan writes nothing to its record"
     second = _upload(h, conn, _scan(4.3))
-    assert second["rescan_of"]["name"] == first["map"]["name"]
+    assert "rescan_of" not in second and len(_recs(h)) == 2
     pv = _call(SH.ws_scan_rescan_preview, h, conn, map_id=second["map"]["id"])
-    assert pv["rescan"] is True and len(pv["scans"]) == 2 and any(c["kind"] == "wall_moved" for c in pv["changes"])
+    assert pv["rescan"] is False and pv["changes"] == []
+    assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=first["map"]["id"])["code"] == "no_record", "a deleted plan's record answers for nothing"
+    assert first["map"]["id"] not in _call(SH.ws_scan_history, h, conn)["scans"]
+    ms.data["maps"].append(plan)                                 # as a backup restored with the plan has it
+    mdl.data["map_transforms"][plan["id"]] = placed
+    pv = _call(SH.ws_scan_rescan_preview, h, conn, map_id=first["map"]["id"])
+    assert pv["ok"] is True and [x["name"] for x in pv["scans"]][0] == first["map"]["name"]
 
 
 def test_scans_added_before_records_were_kept_are_read_from_their_plans(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -509,7 +527,7 @@ def test_a_wall_within_a_walls_thickness_is_the_same_wall():
 
 def test_a_scan_is_linked_to_every_earlier_scan_of_its_place():
     """B4: a floor's scan after a kitchen and a dining room scanned on their own is a scan of both."""
-    snap = {"stored": {}, "maps": {}, "t": {}, "places": {}, "cache": {}}
+    snap = {"stored": {}, "maps": {f"m{i}": {"id": f"m{i}", "kind": "scan"} for i in (1, 2, 3)}, "t": {}, "places": {}, "cache": {}}
     recs = [{"id": f"imp_{i}", "map_id": f"m{i}", "at": f"2026-12-2{i}", "floor_id": "main", "rooms": rooms}
             for i, rooms in ((1, ["Kitchen"]), (2, ["Dining"]), (3, ["Kitchen", "Dining"]))]
     assert [r["id"] for r in SH._linked(recs, recs[2], snap)] == ["imp_1", "imp_2"]
@@ -520,7 +538,7 @@ def test_a_plan_from_another_app_is_no_scans_older_twin_spatial_context_included
     drawing, never linked into a place's scans, Spatial Context's layouts too; and the scans' list names each kind."""
     from pathlib import Path
     assert set(WM.SCAN_NAMES) - {"dxf"} <= set(SH.PLAN_FILES) and "spatial_context" in SH.PLAN_FILES
-    snap = {"stored": {}, "maps": {}, "t": {}, "places": {}, "cache": {}}
+    snap = {"stored": {}, "maps": {f"m{i}": {"id": f"m{i}", "kind": "scan"} for i in (1, 2, 3)}, "t": {}, "places": {}, "cache": {}}
     recs = [{"id": f"imp_{i}", "map_id": f"m{i}", "at": f"2026-12-2{i}", "floor_id": "main", "rooms": ["Kitchen"], "file": f}
             for i, f in ((1, "json"), (2, "spatial_context"), (3, "usdz"))]
     assert SH._linked(recs, recs[1], snap) == [], "a Spatial Context plan is linked to the scans before it"
@@ -536,7 +554,7 @@ def test_a_places_model_is_built_once_for_the_same_scans_and_answers():
     s3 = {"walls": [{"w": [q[0][0] / 4, q[0][1] / 3, q[1][0] / 4, q[1][1] / 3]} for q in _square()]}
     stored = {f"imp_{i}": {"id": f"imp_{i}", "map_id": f"m{i}", "at": str(i), "floor_id": "main", "rooms": ["Kitchen"], "placement": t,
                            "s3": s3, "place": "imp_1"} for i in (1, 2)}
-    snap = {"stored": stored, "maps": {}, "t": {}, "places": {}, "cache": {}}
+    snap = {"stored": stored, "maps": {f"m{i}": {"id": f"m{i}", "kind": "scan"} for i in (1, 2)}, "t": {"m1": t, "m2": t}, "places": {}, "cache": {}}
     every = SH._records_of(snap)
     one = SH.place_model(snap, every[1], every)
     assert SH.place_model(snap, every[1], every) is one and len(snap["cache"]) == 1
@@ -586,16 +604,16 @@ def test_take_asks_before_turning_a_plan_round(monkeypatch, tmp_path, disk):  # 
     pv = _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)
     lu = pv["lined_up"]
     assert lu["ok"] is True and abs(abs(lu["turn_deg"]) - 180) < 5 and lu["ask"] is True and lu["flip"] is True and lu["door"] is True
-    r = _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room="Kitchen")
+    r = _take(h, conn, sid, room="Kitchen")
     assert r["ok"] is False and r["code"] == "turn" and r["needs"] == "accept_turn"
     assert mdl.map_transform(sid) == turned, "nothing changed"
     assert r["turn_deg"] == lu["turn_deg"], "the turn asked about is the one the card shows"
     # "Take it, turned" goes ahead only on the turn the owner was shown: another turn (the line-up changed since), or
     # none said, is asked again, nothing changed.
     for said in ({}, {"turn_deg": r["turn_deg"] + 5.0}):
-        again = _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room="Kitchen", accept_turn=True, **said)
+        again = _take(h, conn, sid, room="Kitchen", accept_turn=True, **said)
         assert again["ok"] is False and again["code"] == "turn" and again["turn_deg"] == r["turn_deg"] and mdl.map_transform(sid) == turned
-    ok = _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room="Kitchen", accept_turn=True, turn_deg=r["turn_deg"])
+    ok = _take(h, conn, sid, room="Kitchen", accept_turn=True, turn_deg=r["turn_deg"])
     assert ok["ok"] is True and ok["laid"] is True and _counts(h)["turn_asked"] == 3
 
 
@@ -613,7 +631,7 @@ def test_take_keeps_what_an_earlier_scan_saw_and_writes_every_plan_the_room_is_o
     pv = _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)
     assert pv["changes"] == [] and pv["rooms"][0]["area_new"] == pytest.approx(12.9, abs=0.1)
     before = {p: copy.deepcopy(ms.get_map(p)["room_bounds"]["Kitchen"]) for p in ("n1", "n2")}
-    assert _call(SH.ws_scan_rescan_take, h, conn, map_id=sid, room="Kitchen")["ok"] is True
+    assert _take(h, conn, sid, room="Kitchen")["ok"] is True
     now = mdl.room_geometry_m()["Kitchen"]["points_m"]
     assert max(p[0] for p in now) - min(p[0] for p in now) == pytest.approx(4.3, abs=0.05)
     assert all(ms.get_map(p)["room_bounds"]["Kitchen"] != before[p] for p in ("n1", "n2"))
