@@ -33,6 +33,8 @@ from unittest.mock import MagicMock
 
 from custom_components.padspan_ha import sensor_reports as SR
 from custom_components.padspan_ha import telemetry as T
+from custom_components.padspan_ha.const import DATA_SETTINGS
+from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
@@ -56,14 +58,20 @@ def _hass(states):
 
 
 def _registry(monkeypatch, entries):
-    """The entity registry: [(entity_id, device_id, config_entry_id, platform, entity_category)]."""
+    """The entity registry: [(entity_id, device_id, config_entry_id, platform, entity_category[, {more fields}])]."""
     from homeassistant.helpers import entity_registry as er
-    ents = {e: SimpleNamespace(entity_id=e, device_id=d, config_entry_id=c, platform=p, entity_category=cat, disabled_by=None)
-            for e, d, c, p, cat in entries}
+    ents = {r[0]: SimpleNamespace(**{"entity_id": r[0], "device_id": r[1], "config_entry_id": r[2], "platform": r[3],
+                                     "entity_category": r[4], "disabled_by": None, **(r[5] if len(r) > 5 else {})})
+            for r in entries}
     monkeypatch.setattr(er, "async_get", lambda _h: SimpleNamespace(entities=ents), raising=False)
 
 
 _at = lambda m: (_NOW - timedelta(minutes=m)).isoformat()  # noqa: E731
+
+
+def _settings(h, hours):
+    """The house's window (Settings → Atlas), as the settings store holds it."""
+    h.data = {SR.DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={"atlas_reading_fresh_h": hours})}}
 
 
 def test_an_outlet_s_steady_temperature_holds_while_its_humidity_reports(monkeypatch) -> None:
@@ -73,7 +81,7 @@ def test_an_outlet_s_steady_temperature_holds_while_its_humidity_reports(monkeyp
                             ("binary_sensor.bath_occupancy", "bath", "m1", "matter", None)])
     h = _hass([_st("sensor.bath_temp", "temperature", 75, 75), _st("sensor.bath_rh", "humidity", 6, 6),
                _st("binary_sensor.bath_occupancy", None, 20)])
-    assert SR.reports(h, now=_NOW) == {"sensor.bath_temp": _at(6)}
+    assert SR.reports(h, now=_NOW) == {"window_s": 3600, "sensor.bath_temp": _at(6)}
 
 
 def test_a_relay_node_s_uptime_never_keeps_a_dead_thermometer_alive(monkeypatch) -> None:
@@ -84,7 +92,7 @@ def test_a_relay_node_s_uptime_never_keeps_a_dead_thermometer_alive(monkeypatch)
                             ("sensor.node_wifi_signal", "node", "e1", "esphome", "diagnostic")])
     h = _hass([_st("sensor.node_ble_temp", "temperature", 70, 70), _st("sensor.node_ble_rh", "humidity", 70, 70),
                _st("sensor.node_uptime", "duration", 1, 1), _st("sensor.node_wifi_signal", "signal_strength", 1, 1)])
-    assert SR.reports(h, now=_NOW) == {}
+    assert SR.reports(h, now=_NOW) == {"window_s": 3600}
 
 
 def test_a_reading_carried_by_its_device_stops_six_hours_after_its_own_report(monkeypatch) -> None:
@@ -95,8 +103,11 @@ def test_a_reading_carried_by_its_device_stops_six_hours_after_its_own_report(mo
     h = _hass([_st("sensor.a_temp", "temperature", 330), _st("sensor.a_rh", "humidity", 2),
                _st("sensor.b_temp", "temperature", 420), _st("sensor.b_rh", "humidity", 2)])
     got = SR.reports(h, now=_NOW)
-    assert got == {"sensor.a_temp": _at(330 - (SR.CARRY_S - SR.FRESH_S) // 60)}, got   # 30 minutes ago: shown 30 more
-    assert SR.CARRY_S == 6 * 3600 and SR.FRESH_S == 3600
+    assert got == {"window_s": 3600, "sensor.a_temp": _at(330 - (SR.CARRY_S - 3600) // 60)}, got   # 30 minutes ago: shown 30 more
+    assert SR.CARRY_S == 6 * 3600 and SR.window_s(h) == 3600
+    # With a 2-hour window the carry stops 4 hours past its own report, so the window still ends 6 hours after it.
+    _settings(h, 2)
+    assert SR.reports(h, now=_NOW) == {"window_s": 7200, "sensor.a_temp": _at(330 - (SR.CARRY_S - 7200) // 60)}
 
 
 def test_only_the_device_s_own_measurements_carry(monkeypatch) -> None:
@@ -109,7 +120,7 @@ def test_only_the_device_s_own_measurements_carry(monkeypatch) -> None:
     h = _hass([_st("sensor.shed_temp", "temperature", 90), _st("sensor.shed_last_seen", "timestamp", 2),
                _st("sensor.shed_integral", "energy", 1), _st("sensor.shed_rh", "humidity", 1, state="unavailable"),
                _st("sensor.own", "temperature", 75, 1), _st("sensor.same", "temperature", 5, 5), _st("sensor.power", "power", 75, 1)])
-    assert SR.reports(h, now=_NOW) == {"sensor.own": _at(1)}
+    assert SR.reports(h, now=_NOW) == {"window_s": 3600, "sensor.own": _at(1)}
     assert SR.REPORTED_CLASSES == ("temperature", "humidity")
 
 
@@ -122,7 +133,126 @@ def test_without_a_registry_each_reading_goes_by_its_own_report(monkeypatch) -> 
     h = _hass([_st("sensor.bath_temp", "temperature", 75, 1), _st("sensor.bath_rh", "humidity", 80, 3),
                _st("sensor.same", "temperature", 5, 5), _st("sensor.old_ha", "temperature", 75),
                _st("binary_sensor.door", "temperature", 75, 1)])
-    assert SR.reports(h, now=_NOW) == {"sensor.bath_temp": _at(1), "sensor.bath_rh": _at(3)}
+    assert SR.reports(h, now=_NOW) == {"window_s": 3600, "sensor.bath_temp": _at(1), "sensor.bath_rh": _at(3)}
+
+
+# ── The owner's wall, 2026-12-25 (BC time; Home Assistant restarted at 14:15) ──
+_BC = timezone(timedelta(hours=-7))
+
+
+def _bc(h, m, day=25):
+    return datetime(2026, 12, day, h, m, tzinfo=_BC)
+
+
+def _s(eid, dc, written, state="4.6", reported=None):
+    return SimpleNamespace(entity_id=eid, state=state, attributes={"device_class": dc} if dc else {},
+                           last_updated=written, last_reported=reported or written)
+
+
+_Z2M_SEEN = {"original_device_class": "timestamp", "unique_id": "0x00124b0029aa1234_last_seen_zigbee2mqtt"}
+
+
+def test_case_a_a_steady_outdoor_temperature_follows_the_house_s_window(monkeypatch) -> None:
+    """16:22: "Entry Outside" (Zigbee2MQTT) holds 4.6 °C, unchanged for 120 minutes; its humidity was given 89
+    minutes ago; its last_seen says 1 minute ago. The humidity carries the temperature to 89 minutes ago (6-hour carry:
+    own + 6 h - window is far later); a 1-hour window: past it, nothing sent, "–°" as the wall showed; the owner's 2
+    hours: sent, shown 31 minutes more. The last_seen a minute ago keeps nothing shown: at 2:01 since the humidity it
+    goes."""
+    _registry(monkeypatch, [("sensor.entry_temp", "entry", "z2m", "mqtt", None), ("sensor.entry_rh", "entry", "z2m", "mqtt", None),
+                            ("sensor.entry_last_seen", "entry", "z2m", "mqtt", "diagnostic", _Z2M_SEEN),
+                            ("sensor.entry_linkquality", "entry", "z2m", "mqtt", "diagnostic")])
+    now = _bc(16, 22)
+    h = _hass([_s("sensor.entry_temp", "temperature", now - timedelta(minutes=120)),
+               _s("sensor.entry_rh", "humidity", now - timedelta(minutes=89), state="81"),
+               _s("sensor.entry_last_seen", "timestamp", now - timedelta(minutes=1), state=(now - timedelta(minutes=1)).isoformat()),
+               _s("sensor.entry_linkquality", None, now - timedelta(minutes=1), state="120")])
+    assert SR.reports(h, now=now) == {"window_s": 3600}
+    _settings(h, 2)
+    assert SR.reports(h, now=now) == {"window_s": 7200, "sensor.entry_temp": (now - timedelta(minutes=89)).isoformat()}
+    later = now + timedelta(minutes=32)                                  # 121 minutes since the humidity: past 2 hours
+    assert SR.reports(h, now=later) == {"window_s": 7200}
+
+
+def test_case_b_a_state_restored_at_a_restart_is_as_old_as_its_device_s_last_seen(monkeypatch) -> None:
+    """A soil sensor dead since 2026-11-19 (its last_seen's value; battery 0): the restart at 14:15 renewed every
+    state's last_updated, so at 14:23 and 15:07 its 19° counted as given at the restart. Now its time is its
+    last_seen's: sent as [that, the state's last_updated] while the state alone would show it, whatever the window;
+    at 16:22 (past the window since the restart) the state alone says "–°" already, so nothing is sent."""
+    _registry(monkeypatch, [("sensor.biggy_temp", "biggy", "z2m", "mqtt", None),
+                            ("sensor.biggy_soil", "biggy", "z2m", "mqtt", None),
+                            ("sensor.biggy_battery", "biggy", "z2m", "mqtt", "diagnostic"),
+                            ("sensor.biggy_last_seen", "biggy", "z2m", "mqtt", "diagnostic", _Z2M_SEEN)])
+    restart, dead = _bc(14, 15), "2026-11-19T16:40:00+00:00"
+    h = _hass([_s("sensor.biggy_temp", "temperature", restart, state="19.2"),
+               _s("sensor.biggy_soil", "moisture", restart, state="31"),
+               _s("sensor.biggy_battery", "battery", restart, state="0"),
+               _s("sensor.biggy_last_seen", "timestamp", restart, state=dead)])
+    capped = {"sensor.biggy_temp": [dead, restart.isoformat()]}
+    assert SR.reports(h, now=_bc(14, 23)) == {"window_s": 3600, **capped}
+    assert SR.reports(h, now=_bc(15, 7)) == {"window_s": 3600, **capped}
+    assert SR.reports(h, now=_bc(16, 22)) == {"window_s": 3600}
+    _settings(h, 2)                                                      # 2 hours: the state alone shows it until 16:15
+    assert SR.reports(h, now=_bc(16, 0)) == {"window_s": 7200, **capped}
+    assert SR.reports(h, now=_bc(16, 22)) == {"window_s": 7200}
+
+
+def test_a_last_seen_only_ever_makes_a_reading_older(monkeypatch) -> None:
+    """The cap never carries: a reading 70 minutes old with a last_seen a minute ago is not shown; one carried by its
+    humidity is capped at the last_seen too; a last_seen within a tick of the reading is the same report (nothing
+    sent); one that is not a time, has no zone, is ahead of now, unknown, or is another integration's on the same
+    device caps nothing."""
+    seen = lambda d: ("sensor." + d + "_seen", d, "z", "mqtt", "diagnostic", _Z2M_SEEN)  # noqa: E731
+    _registry(monkeypatch, [("sensor.a_t", "a", "z", "mqtt", None), seen("a"),
+                            ("sensor.b_t", "b", "z", "mqtt", None), ("sensor.b_rh", "b", "z", "mqtt", None), seen("b"),
+                            ("sensor.c_t", "c", "z", "mqtt", None), seen("c"),
+                            *[(f"sensor.{d}_t", d, "z", "mqtt", None) for d in "defgh"], *[seen(d) for d in "defg"],
+                            ("sensor.h_seen", "h", "tpl", "template", "diagnostic", _Z2M_SEEN)])
+    now, m = _bc(16, 22), lambda n: _bc(16, 22) - timedelta(minutes=n)
+    h = _hass([_s("sensor.a_t", "temperature", m(70)), _s("sensor.a_seen", "timestamp", m(1), state=m(1).isoformat()),
+               _s("sensor.b_t", "temperature", m(200)), _s("sensor.b_rh", "humidity", m(5)),
+               _s("sensor.b_seen", "timestamp", m(40), state=m(40).isoformat()),
+               _s("sensor.c_t", "temperature", m(10)), _s("sensor.c_seen", "timestamp", m(11), state=m(11).isoformat()),
+               *[_s(f"sensor.{d}_t", "temperature", m(10)) for d in "defgh"],
+               _s("sensor.d_seen", "timestamp", m(1), state="not a time"),
+               _s("sensor.e_seen", "timestamp", m(1), state="2026-11-19T16:40:00"),
+               _s("sensor.f_seen", "timestamp", m(1), state=(now + timedelta(hours=1)).isoformat()),
+               _s("sensor.g_seen", "timestamp", m(1), state="unknown"),
+               _s("sensor.h_seen", "timestamp", m(1), state="2026-11-19T16:40:00+00:00")])
+    assert SR.reports(h, now=now) == {"window_s": 3600, "sensor.b_t": m(40).isoformat(),            # carried, capped
+                                      "sensor.b_rh": [m(40).isoformat(), m(5).isoformat()]}         # its own, capped
+
+
+def test_what_counts_as_a_device_s_last_seen() -> None:
+    """Zigbee2MQTT's and Z-Wave JS's last seen; never a last restart or boot, an uptime, a next alarm, a last seen
+    that is no diagnostic timestamp (Bermuda's area last seen is a room name), or one disabled."""
+    e = lambda eid="sensor.x", **kw: SimpleNamespace(**{"entity_id": eid, "disabled_by": None, "device_class": None,  # noqa: E731
+                                                       "original_device_class": "timestamp", "entity_category": "diagnostic",
+                                                       "translation_key": None, "unique_id": "", **kw})
+    yes = [e(unique_id="0x00124b0029aa1234_last_seen_zigbee2mqtt"), e(translation_key="last_seen", unique_id="3967.12.statistics_last_seen"),
+           e(unique_id="node-lastSeen"), e(original_device_class=None, device_class="timestamp", unique_id="a_last_seen")]
+    no = [e(translation_key="last_restart", unique_id="shellyplus-last_restart"), e(unique_id="esp_last_boot"),
+          e(unique_id="unifi_uptime"), e(entity_category=None, unique_id="phone_next_alarm"),
+          e(entity_category=None, unique_id="my_last_seen"), e(original_device_class=None, unique_id="bermuda_aa_area_last_seen"),
+          e(unique_id="0x00_last_seen_zigbee2mqtt", disabled_by="integration"), e("binary_sensor.x", unique_id="x_last_seen"),
+          e(unique_id="lastseenx"), e(unique_id="blast_seen")]
+    assert all(SR.is_last_seen(x) for x in yes) and not any(SR.is_last_seen(x) for x in no)
+
+
+def test_the_window_is_one_house_setting() -> None:
+    """Settings → Atlas: 1, 2, 4 or 6 hours, 1 unless the owner picks; anything else stored reads as the default. The
+    panel offers the same choices and its default before the integration says is the same hour."""
+    assert DEFAULT_SETTINGS["atlas_reading_fresh_h"] == 1 and SR.WINDOW_HOURS == (1, 2, 4, 6)
+    h = SimpleNamespace()
+    assert SR.window_s(h) == 3600
+    for v, want in ((2, 7200), (6, 21600), (3, 3600), (True, 3600), ("2", 3600), (None, 3600)):
+        _settings(h, v)
+        assert SR.window_s(h) == want, v
+    src = (_ROOT / "custom_components" / "padspan_ha" / "sensor_reports.py").read_text(encoding="utf-8")
+    assert "FRESH_S" not in src.replace("fresh_s", ""), "no hour of its own"
+    st = _code(_WWW / "views" / "settings.js")
+    assert "[[1, t(\"1 hour\")], [2, t(\"2 hours\")], [4, t(\"4 hours\")], [6, t(\"6 hours\")]]" in st
+    assert "atlas_reading_fresh_h: Number(freshSel.value)" in st
+    assert DEFAULT_SETTINGS["atlas_reading_fresh_h"] * 3600 * 1000 == 60 * 60 * 1000   # light_codes.js READING_FRESH_MS
 
 
 class _Bus:
@@ -154,7 +284,7 @@ async def test_one_timer_and_one_computation_for_every_subscriber(monkeypatch) -
     maps, computed, jobs, tasks = [], [], [], []
     real_map, real_compute = SR.device_map_of, SR.compute
     monkeypatch.setattr(SR, "device_map_of", lambda e: maps.append(1) or real_map(e))
-    monkeypatch.setattr(SR, "compute", lambda st, m, now=None: computed.append(1) or real_compute(st, m, now))
+    monkeypatch.setattr(SR, "compute", lambda st, m, now=None, fresh_s=None: computed.append(1) or real_compute(st, m, now, fresh_s))
     real = datetime.now(timezone.utc)                                    # the tick reads the clock itself
     states = [SimpleNamespace(entity_id="sensor.bath_temp", state="22.17", attributes={"device_class": "temperature"},
                               last_updated=real - timedelta(minutes=75), last_reported=real - timedelta(minutes=1))]
@@ -175,7 +305,7 @@ async def test_one_timer_and_one_computation_for_every_subscriber(monkeypatch) -
     await SR.ws_sensor_reports(h, a, {"id": 7, "type": "padspan_ha/sensor_reports"})
     await SR.ws_sensor_reports(h, b, {"id": 3, "type": "padspan_ha/sensor_reports"})
     assert len(timers) == 1 and len(h.bus.listening) == 1 and len(computed) == 1 and len(maps) == 1
-    assert [c.args[0]["event"] for c in a.send_message.call_args_list] == [{"sensor.bath_temp": states[0].last_reported.isoformat()}]
+    assert [c.args[0]["event"] for c in a.send_message.call_args_list] == [{"window_s": 3600, "sensor.bath_temp": states[0].last_reported.isoformat()}]
     assert b.send_message.call_args.args[0]["event"] == a.send_message.call_args.args[0]["event"], "the second is told at once, nothing computed"
     await tick()
     assert len(jobs) == 3, "the map and each computation in the executor"
@@ -184,6 +314,10 @@ async def test_one_timer_and_one_computation_for_every_subscriber(monkeypatch) -
     states[0].last_reported = datetime.now(timezone.utc)
     await tick()
     assert len(maps) == 2 and a.send_message.call_count == 2 and b.send_message.call_count == 2
+    # The owner picks 2 hours in Settings: the next tick tells every open page, no reload of Home Assistant.
+    h.data[SR.DOMAIN][DATA_SETTINGS] = SimpleNamespace(data={"atlas_reading_fresh_h": 2})
+    await tick()
+    assert a.send_message.call_args.args[0]["event"]["window_s"] == 7200 and b.send_message.call_count == 3
     a.subscriptions[7]()
     assert len(timers) == 1, "one subscriber left: still running"
     b.subscriptions[3]()

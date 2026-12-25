@@ -29,7 +29,7 @@ const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const { isOutdoorFloorId, offsetPolygonInward, barrierNoReading, fabricFrame, floorIdAtLevel, floorNameAtLevel } =
   await import(`./iso_lights.js${_shared}`);
 const { deviceClassOf, airQualityBadness, HUMIDITY_BORDER, AIR_BORDER, MOTION_PULSE: MOTION_BLUE, isWledLight, isPartitionLight, openingOpen,
-        readingFresh, READING_FRESH_MS } =
+        readingFresh } =
   await import(`./light_codes.js${_shared}`);
 // The shared Atlas card's readings: the state words, which floors share a
 // plate, and which sensors read backwards.
@@ -2430,8 +2430,8 @@ export function deviceZ(kind, ceil, stored){
 }
 // The temperature's tint (iso_lights.js TEMP_TINT, the digits' ink): over 34
 // bright orange, from 20 a slight red, under 20 a slight blue. A reading
-// counts while it is fresh — given in the last hour (light_codes.js readingFresh, the flat map's own rule).
-export const TEMP_WARM_AT = 20, TEMP_HOT_OVER = 34, TEMP_FRESH_MS = READING_FRESH_MS;
+// counts while it is fresh — given within the house's window (light_codes.js readingFresh, the flat map's own rule).
+export const TEMP_WARM_AT = 20, TEMP_HOT_OVER = 34;
 export const TEMP_TINT = { hot: { wash: "#f97316", ink: "#fb923c" }, warm: { wash: "#ef4444", ink: "#fca5a5" },
                            cool: { wash: "#3b82f6", ink: "#93c5fd" } };
 export const tempBand = (t) => (t > TEMP_HOT_OVER ? "hot" : t >= TEMP_WARM_AT ? "warm" : "cool");

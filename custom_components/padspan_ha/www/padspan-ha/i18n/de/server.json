@@ -206,6 +206,7 @@
 "The ESPresense Companion URL must start with http:// or https://": "Die URL von ESPresense Companion muss mit http:// oder https:// beginnen",
 "Each receiver's signal adjustment must be a number of dB.": "Die Signalanpassung jedes Empfängers muss eine Zahl in dB sein.",
 "Keep finished stays for 0, 7, 30 or 90 days": "Beendete Aufenthalte 0, 7, 30 oder 90 Tage behalten",
+"Show a reading for 1, 2, 4 or 6 hours": "Einen Wert 1, 2, 4 oder 6 Stunden zeigen",
 "The end date must be in the next year": "Das Enddatum muss innerhalb des nächsten Jahres liegen",
 "Bedtime must be HH:MM between 17:00 and 03:00": "Die Schlafenszeit muss HH:MM zwischen 17:00 und 03:00 sein",
 "The usage report stays on while you use a free licence (until {date}). It can be turned off once it ends, or with a bought key.": "Der Nutzungsbericht bleibt an, solange du eine kostenlose Lizenz nutzt (bis {date}). Danach oder mit einem gekauften Schlüssel lässt er sich ausschalten.",

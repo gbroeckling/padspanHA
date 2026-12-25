@@ -31,16 +31,39 @@ counts as given
 A relay that keeps sending its uptime does not keep a dead thermometer's last
 number alive; an outlet's steady temperature holds while its humidity
 reports, for at most CARRY_S past its own last report. Each reading's time is
-capped so the panel's hour ends by then too.
+capped so the panel's window ends by then too.
+
+And a reading is never given later than its own device was last heard
+(2026-12-25: Home Assistant's restart renewed last_updated on a soil sensor
+dead for five weeks, and its old number showed as given at the restart).
+Where the device has a last-seen sensor of its own (is_last_seen: the same
+integration entry and platform as the reading, a diagnostic timestamp sensor
+whose key is "last seen", as Zigbee2MQTT's last_seen and Z-Wave JS's Last
+seen are), the reading's time, its own and any carried, is capped at that
+sensor's time. The cap only makes a reading older: a last-seen time never
+keeps a reading shown or carries it. A last-seen value that is not a time, or
+is ahead of now, caps nothing; one within a tick (REPORT_EVERY_S) of the
+reading is the same report.
+
+The window, "given in the last hour" unless the owner picks longer: Settings
+→ Atlas, atlas_reading_fresh_h (WINDOW_HOURS), read every tick (window_s),
+and sent to the panel with the times, so the server and every view go by the
+one window (light_codes.js readingFresh); a change reaches an open page at
+the next tick.
 
 One computation a tick for every subscriber (REPORT_EVERY_S, one timer from
 the first subscriber to the last), its walks off the event loop, the device
-map kept and made again only when the entity registry changes. Only readings whose time is newer than
-their own last_updated and still inside the hour are sent. Read only: what
-Home Assistant already holds, nothing stored.
+map kept and made again only when the entity registry changes. What is sent
+(compute): {"window_s": the window in seconds, entity_id: ISO time} for a
+reading given later than its own last_updated and still inside the window,
+or entity_id: [ISO time, its last_updated] for a reading older than its
+last_updated says (capped) while that last_updated is inside the window: the
+panel takes the older time while the state has not been written since. Read
+only: what Home Assistant already holds, nothing stored.
 """
 
 import functools
+import re
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -48,23 +71,28 @@ from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 
-from .const import DOMAIN
+from .const import DATA_SETTINGS, DOMAIN
 from .quiet_errors import note as _quiet_error
+from .settings_store import DEFAULT_SETTINGS
 
-# The readings the hour rule gates (light_codes.js readingFresh: temperature and humidity readouts).
+# The readings the window gates (light_codes.js readingFresh: temperature and humidity readouts).
 REPORTED_CLASSES: tuple[str, ...] = ("temperature", "humidity")
 # A device's own measurements: its sensors and binary sensors (its buttons, selects and numbers are Home Assistant's
 # and come back with a restart, not from the device).
 _DEVICE_DOMAINS: tuple[str, ...] = ("sensor", "binary_sensor")
 _GONE = ("unavailable", "unknown")
-# The panel's hour (light_codes.js READING_FRESH_MS).
-FRESH_S = 3600
+# The window's choices in hours (Settings → Atlas); its default is DEFAULT_SETTINGS', 1: "in the last hour", the owner.
+WINDOW_KEY = "atlas_reading_fresh_h"
+WINDOW_HOURS: tuple[int, ...] = (1, 2, 4, 6)
 # How long past its own last report a reading may be carried by its device's other measurements: six hours. The
 # owner's to change (a longer time keeps a steady room's number through a longer quiet; a dead sensor's number shows
 # that much longer too).
 CARRY_S = 6 * 3600
-# How often subscribers are told again: the hour rule is off by at most this much.
+# How often subscribers are told again: the window is off by at most this much.
 REPORT_EVERY_S = 120
+# A last-seen sensor's key (its translation key or unique id, lower case): "last seen" as a word of its own, so
+# "last_seen", "statistics_last_seen", "0x00…_last_seen_zigbee2mqtt" or "lastSeen", never "last_restart" or "uptime".
+_LAST_SEEN_KEY = re.compile(r"(?:^|[^a-z0-9])last_?seen(?:$|[^a-z0-9])")
 
 _DATA = "_sensor_reports"
 
@@ -79,12 +107,38 @@ def _gave(st: Any) -> Any:
     return max(ts) if ts else None
 
 
-def device_map_of(entries: list) -> tuple[dict[str, tuple], dict[tuple, list[str]]]:
-    """entity_id -> its device's own group (device, integration entry, platform), and each group's measuring sensors
-    and binary sensors (no entity_category, not disabled), from the entity registry's entries. Pure: run off the
-    event loop."""
+def window_s(hass: Any) -> int:
+    """The house's window in seconds: Settings → Atlas's atlas_reading_fresh_h when it is one of WINDOW_HOURS, else
+    the default's."""
+    st = ((getattr(hass, "data", None) or {}).get(DOMAIN) or {}).get(DATA_SETTINGS)
+    h = (getattr(st, "data", None) or {}).get(WINDOW_KEY)
+    if isinstance(h, bool) or h not in WINDOW_HOURS:
+        h = DEFAULT_SETTINGS[WINDOW_KEY]
+    return int(h) * 3600
+
+
+def is_last_seen(e: Any) -> bool:
+    """Is this registry entry a device's own "last seen" time: a sensor, timestamp class, in the diagnostic category,
+    whose translation key or unique id says last seen (Zigbee2MQTT's last_seen, Z-Wave JS's Last seen)? Home
+    Assistant has no class of its own for it; the class and category alone would also take a "last restart" or a
+    "last boot", and the key alone a name. Not one disabled (it has no state)."""
+    if e.entity_id.split(".", 1)[0] != "sensor" or getattr(e, "disabled_by", None) is not None:
+        return False
+    if (getattr(e, "device_class", None) or getattr(e, "original_device_class", None)) != "timestamp":
+        return False
+    if getattr(e, "entity_category", None) != "diagnostic":
+        return False
+    keys = (getattr(e, "translation_key", None), getattr(e, "unique_id", None))
+    return any(k and _LAST_SEEN_KEY.search(str(k).lower()) for k in keys)
+
+
+def device_map_of(entries: list) -> tuple[dict[str, tuple], dict[tuple, list[str]], dict[tuple, list[str]]]:
+    """entity_id -> its device's own group (device, integration entry, platform), each group's measuring sensors and
+    binary sensors (no entity_category, not disabled), and each group's last-seen sensors (is_last_seen), from the
+    entity registry's entries. Pure: run off the event loop."""
     of: dict[str, tuple] = {}
     on: dict[tuple, list[str]] = defaultdict(list)
+    seen: dict[tuple, list[str]] = defaultdict(list)
     for e in entries:
         if not e.device_id or e.entity_id.split(".", 1)[0] not in _DEVICE_DOMAINS:
             continue
@@ -92,7 +146,25 @@ def device_map_of(entries: list) -> tuple[dict[str, tuple], dict[tuple, list[str
         of[e.entity_id] = key
         if getattr(e, "entity_category", None) is None and getattr(e, "disabled_by", None) is None:
             on[key].append(e.entity_id)
-    return of, dict(on)
+        elif is_last_seen(e):
+            seen[key].append(e.entity_id)
+    return of, dict(on), dict(seen)
+
+
+def _heard(s: Any, now: datetime) -> datetime | None:
+    """A last-seen sensor's time: its state read as a time with its zone, not ahead of now; else None (no cap)."""
+    if s is None or s.state in _GONE:
+        return None
+    try:
+        t = datetime.fromisoformat(str(s.state).strip().replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return t if t.tzinfo is not None and t <= now else None
+
+
+def _capped(t: datetime, heard: datetime | None, same: timedelta) -> datetime:
+    """t, or the device's last-seen time where that is older by more than `same` (one tick: the same report)."""
+    return heard if heard is not None and t - heard > same else t
 
 
 def _entries(hass: HomeAssistant) -> list:
@@ -109,15 +181,16 @@ def device_map(hass: HomeAssistant) -> tuple[dict[str, tuple], dict[tuple, list[
     return device_map_of(_entries(hass))
 
 
-def compute(states: list, dmap: tuple, now: datetime | None = None) -> dict[str, str]:
+def compute(states: list, dmap: tuple, now: datetime | None = None, fresh_s: int | None = None) -> dict[str, Any]:
     """The rule above over `states` (Home Assistant's sensor and binary sensor states, a copy: State objects do not
-    change) with the device map: {entity_id: ISO time} for each temperature or humidity reading that counts as given
-    later than its own last_updated, while that time is inside the panel's hour. Pure: run off the event loop."""
+    change) with the device map and the window (fresh_s, window_s's; the default's without one): the message the
+    docstring above says. Pure: run off the event loop."""
     now = now or datetime.now(timezone.utc)
+    fresh_s = int(fresh_s or DEFAULT_SETTINGS[WINDOW_KEY] * 3600)
     by = {s.entity_id: s for s in states}
-    of, on = dmap
-    fresh, carry = timedelta(seconds=FRESH_S), timedelta(seconds=CARRY_S)
-    out: dict[str, str] = {}
+    of, on, sees = dmap
+    fresh, carry, same = timedelta(seconds=fresh_s), timedelta(seconds=CARRY_S), timedelta(seconds=REPORT_EVERY_S)
+    out: dict[str, Any] = {"window_s": fresh_s}
     for st in states:
         try:
             if not st.entity_id.startswith("sensor.") or st.attributes.get("device_class") not in REPORTED_CLASSES:
@@ -125,6 +198,10 @@ def compute(states: list, dmap: tuple, now: datetime | None = None) -> dict[str,
             own = _gave(st)
             if own is None:
                 continue
+            # Never later than its device was last heard (the newest of its last-seen sensors): only ever older.
+            heard = max((h for h in (_heard(by.get(x), now) for x in sees.get(of.get(st.entity_id), ())) if h is not None),
+                        default=None)
+            own = _capped(own, heard, same)
             t = own
             if now - own <= carry:
                 sib = None
@@ -138,20 +215,24 @@ def compute(states: list, dmap: tuple, now: datetime | None = None) -> dict[str,
                     if g is not None and (sib is None or g > sib):
                         sib = g
                 if sib is not None and sib > own:
-                    # Carried at most CARRY_S past its own report: the panel's hour ends by then.
-                    t = max(own, min(sib, own + carry - fresh))
+                    # Carried at most CARRY_S past its own report: the panel's window ends by then.
+                    t = _capped(max(own, min(sib, own + carry - fresh)), heard, same)
             upd = getattr(st, "last_updated", None)
             if (upd is None or t > upd) and now - t < fresh:
                 out[st.entity_id] = t.isoformat()
+            elif upd is not None and t < upd and now - upd < fresh:
+                # Older than its state says, while the state alone would still show it: the time and the state's own.
+                out[st.entity_id] = [t.isoformat(), upd.isoformat()]
         except Exception:  # noqa: BLE001 — one odd state never stops the others
             _quiet_error("sensor_reports:reading")
             continue
     return out
 
 
-def reports(hass: HomeAssistant, now: datetime | None = None, dmap: tuple | None = None) -> dict[str, str]:
+def reports(hass: HomeAssistant, now: datetime | None = None, dmap: tuple | None = None) -> dict[str, Any]:
     """compute() over Home Assistant's states now, on the event loop (the tests' and a one-off's)."""
-    return compute(hass.states.async_all(_DEVICE_DOMAINS), dmap if dmap is not None else device_map(hass), now)
+    return compute(hass.states.async_all(_DEVICE_DOMAINS), dmap if dmap is not None else device_map(hass), now,
+                   window_s(hass))
 
 
 async def _refresh(hass: HomeAssistant) -> None:
@@ -169,7 +250,7 @@ async def _refresh(hass: HomeAssistant) -> None:
                 d["map"] = m
         else:
             m = d["map"]
-        now = await hass.async_add_executor_job(compute, hass.states.async_all(_DEVICE_DOMAINS), m)
+        now = await hass.async_add_executor_job(compute, hass.states.async_all(_DEVICE_DOMAINS), m, None, window_s(hass))
     finally:
         d["busy"] = False
     if not d["subs"] or now == d["last"]:
@@ -212,8 +293,8 @@ def _stop(hass: HomeAssistant) -> None:
 @websocket_api.websocket_command({"type": "padspan_ha/sensor_reports"})
 @websocket_api.async_response
 async def ws_sensor_reports(hass: HomeAssistant, connection: Any, msg: dict) -> None:
-    """Subscription: {entity_id: ISO time} now, then every REPORT_EVERY_S when it changed. One timer and one
-    computation for all subscribers; the last to go stops them."""
+    """Subscription: the window and when each reading counts as given, now, then every REPORT_EVERY_S when it changed.
+    One timer and one computation for all subscribers; the last to go stops them."""
     d = _data(hass)
     key = (id(connection), msg["id"])
 

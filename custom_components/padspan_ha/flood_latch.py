@@ -36,7 +36,7 @@ saves through. Exposed to the frontend for free: every settings_get
 response is dict(st.data), so this needs no new GET command.
 
 "Active" (still alarming) is time math computed at read time against the
-stored expires_at — the same shape as TEMP_FRESH_MS's "no reading in over
+stored expires_at — the same shape as readingFresh's "no reading in over
 an hour" freshness gate elsewhere in this codebase, not a separate boolean
 this code would have to remember to flip. is_active() below is the one
 place that check lives server-side; views/light_codes.js's

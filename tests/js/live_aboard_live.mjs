@@ -325,11 +325,51 @@ tryCase("readouts: a steady reading its sensor keeps reporting stays shown, flat
   check("readouts: a steady reading its sensor keeps reporting stays shown, flat and in 3D, by one rule",
     reported.r.live && reported.r.text === "21°" && reported.f && reported.f.text === "21" && reported.heat === 21 && reported.health
     && !silent.r.live && silent.f && silent.f.text === null && Number.isNaN(silent.heat) && !silent.health
-    && !old.r.live && !old.health && LC.READING_FRESH_MS === 3600000 && H.TEMP_FRESH_MS === LC.READING_FRESH_MS
+    && !old.r.live && !old.health && LC.READING_FRESH_MS === 3600000
     // A time a little ahead of the browser's clock is a report just made; hours ahead (a clock that lags) never counts.
     && LC.readingFresh({ last_changed: new Date(NOW + 5 * 60e3).toISOString() }, NOW)
     && !LC.readingFresh({ last_changed: new Date(NOW + 2 * 3600e3).toISOString() }, NOW),
     { reported, silent, old });
+});
+// The owner's wall, 2026-12-25 (Home Assistant restarted 14:15 BC). (a) 16:22: "Entry Outside" 4.6 °C unchanged for
+// 120 minutes, its device's humidity given 89 minutes ago, so the integration says 89 minutes ago (sensor_reports.py):
+// the house's window decides, 1 hour "–°", 2 hours shown. (b) 14:23, 8 minutes after the restart: a soil sensor dead
+// since 2026-11-19 whose state the restart renewed; the integration says [its device's last seen, the state's time]:
+// "–°" whatever the window, until the state is written again. Flat, in 3D, the heat map and health alike.
+tryCase("readouts: the house's window and a reading older than its state, flat and in 3D, by one rule", () => {
+  const entry = { state: "4.6", attributes: { friendly_name: "Entry Outside", device_class: "temperature" }, last_changed: ago(120), last_updated: ago(120) };
+  const restored = { state: "19.2", attributes: { friendly_name: "Biggy NE", device_class: "temperature" }, last_changed: ago(8), last_updated: ago(8) };
+  const HM = globalThis.__HM;
+  const look = (st, rep) => {
+    const lbe = Object.fromEntries(LM.gatherLights(states({ "sensor.hall_temp": st }), {}, {}, "pro", {}, {}, {}, {}, NOW, false, null, null, rep)
+      .map(l => [l.entity_id, l]));
+    const l = lbe["sensor.hall_temp"];
+    return { r: H.readoutOf(l, NOW).live, f: (flatDigits(draw(lbe), "sensor.hall_temp") || {}).text ?? null,
+             heat: HM ? Number.isFinite(HM.heatReadingOf(l, "temp", NOW)) : null, health: LC.healthOf(l, NOW).healthy, ms: l.fresh_ms };
+  };
+  const shown = (o) => o.r && o.f === "5" && o.heat !== false && o.health;
+  const hidden = (o) => !o.r && o.f === null && !o.heat && !o.health;
+  // (a) At 1 hour the integration sends nothing for it (89 minutes is past the window); at 2 hours it sends the time.
+  const a1 = look(entry, { window_s: 3600 }), a2 = look(entry, { window_s: 7200, "sensor.hall_temp": ago(89) });
+  const a2late = look(entry, { window_s: 7200, "sensor.hall_temp": ago(121) });
+  // (b) Capped at its device's last seen; the state written since (a real reading): the cap no longer holds.
+  const deadSince = "2026-09-19T16:40:00+00:00";
+  const b1 = look(restored, { window_s: 3600, "sensor.hall_temp": [deadSince, ago(8)] });
+  const b2 = look(restored, { window_s: 7200, "sensor.hall_temp": [deadSince, ago(8)] });
+  const bNew = look({ ...restored, last_updated: ago(1) }, { window_s: 3600, "sensor.hall_temp": [deadSince, ago(8)] });
+  const freshCap = look(restored, { window_s: 3600, "sensor.hall_temp": [ago(30), ago(8)] });
+  // Before the integration has said (sample data, the first moment): the default's hour.
+  const none = look(entry, null);
+  check("readouts: the house's window and a reading older than its state, flat and in 3D, by one rule",
+    hidden(a1) && a1.ms === 3600000 && shown(a2) && a2.ms === 7200000 && hidden(a2late)
+    && hidden(b1) && hidden(b2) && bNew.r && freshCap.r && hidden(none) && none.ms === LC.READING_FRESH_MS
+    && LC.readingWindowMs({ window_s: 14400 }) === 14400000 && LC.readingWindowMs({}) === 3600000
+    && LC.reportedAt(restored, [deadSince, ago(8)]) === deadSince
+    && LC.reportedAt({ ...restored, last_updated: ago(1) }, [deadSince, ago(8)]) === ago(1)
+    // The usage report's count goes by the same window: shown at 2 hours by the report only.
+    && LC.freshByReportOnly({ last_changed: ago(89), fresh_ms: 7200000 }, { last_updated: ago(130) }, NOW)
+    && !LC.freshByReportOnly({ last_changed: ago(89), fresh_ms: 7200000 }, { last_updated: ago(110) }, NOW),
+    { a1, a2, a2late, b1, b2, bNew, freshCap, none });
 });
 tryCase("readouts: a height by type, under the ceiling; part C's stored z_m replaces it", () => {
   const ceil = 2.8 - H.SLAB_T;
@@ -375,7 +415,7 @@ tryCase("sensors: placed only, hidden never; rebuilt for a move, not a state", (
 // by tests/test_live_aboard_live.py, which reads iso_lights.js itself).
 console.log(JSON.stringify({ cases, failures, copies: {
   MOTION_COLOR_STOPS: H.MOTION_COLOR_STOPS, MOTION_HOLD_MS: H.MOTION_HOLD_MS, MOTION_RECENT_MS: H.MOTION_RECENT_MS,
-  MOTION_BOOT_GRACE_MS: H.MOTION_BOOT_GRACE_MS, TEMP_FRESH_MS: H.TEMP_FRESH_MS, TEMP_TINT: H.TEMP_TINT, LAYER_PAL: H.LAYER_PAL,
+  MOTION_BOOT_GRACE_MS: H.MOTION_BOOT_GRACE_MS, TEMP_TINT: H.TEMP_TINT, LAYER_PAL: H.LAYER_PAL,
   TEMP_WARM_AT: H.TEMP_WARM_AT, TEMP_HOT_OVER: H.TEMP_HOT_OVER, MOTION_PULSE: H.MOTION_PULSE, MOTION_RECENT: H.MOTION_RECENT,
   LOCK_FLASH: H.LOCK_FLASH } }));
 process.exit(failures.length ? 1 : 0);

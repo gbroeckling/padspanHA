@@ -722,7 +722,7 @@ _NUMBER_KEYS = (
     "hold_last_room_s", "closed_doors_delay_s", "assumed_device_height_m", "fabric_origin_lat", "fabric_origin_lon",
     "health_reminder_last_ts", "maps_iso_floor_gap", "maps_iso_horiz_gap", "maps_iso_focus",
     "overview_iso_floor_gap", "overview_iso_horiz_gap", "overview_iso_focus", "overview_iso_zoom",
-    "atlas_weather_strength", "wall_screen_in", "wall_distance_m", "wall_text_arcmin", "wall_night_dim",
+    "atlas_weather_strength", "atlas_reading_fresh_h", "wall_screen_in", "wall_distance_m", "wall_text_arcmin", "wall_night_dim",
     "wall_floor_cycle_s", "ai_credit_month_usd", "ai_credit_warn_pct", "atlas_3d_home_idle_s",
     "lights_automorph_room_pct", "lights_automorph_hardness", "lights_automorph_subtlety",
     "traceback_house_focus", "vacation_mode_intensity", "vacation_mode_dark_offset_min",
@@ -937,6 +937,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("atlas_alert_pulse"): bool,
         vol.Optional("emergency_notify"): bool,                # flood_latch.py — a notification when an alarm latches
         vol.Optional("leak_sensor_choice"): _MAP,              # admin only; flood_latch.py — {entity_id, choice}: one sensor's leak choice
+        vol.Optional("atlas_reading_fresh_h"): vol.Coerce(int),  # sensor_reports.WINDOW_HOURS
         vol.Optional("atlas_heatmap_enabled"): bool,
         vol.Optional("atlas_audio_enabled"): bool,
         vol.Optional("atlas_shades_enabled"): bool,
@@ -1540,6 +1541,14 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 _old_rain = None
         if "atlas_weather_strength" in msg:
             payload["atlas_weather_strength"] = _weather_strength(msg["atlas_weather_strength"])
+        # How long a temperature or humidity shows after it was last given (sensor_reports.py, the one window).
+        if "atlas_reading_fresh_h" in msg:
+            from .sensor_reports import WINDOW_HOURS as _WH  # noqa: PLC0415
+            _rh = int(msg["atlas_reading_fresh_h"])
+            if _rh not in _WH:
+                connection.send_error(msg["id"], "invalid_format", "Show a reading for 1, 2, 4 or 6 hours")
+                return
+            payload["atlas_reading_fresh_h"] = _rh
         # Wall screens (settings_store: wall_*): kept to what a real wall can be.
         if "wall_screen_in" in msg:
             payload["wall_screen_in"] = _clamped(msg["wall_screen_in"], 10, 120, 0.0, zero_ok=True)

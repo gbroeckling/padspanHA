@@ -132,9 +132,8 @@ def _css(v: float) -> str:
 def test_the_readout_and_badge_numbers_are_the_atlas_own(live) -> None:
     iso = _iso()
     c = live["copies"]
-    # The hour a reading counts: the one rule both views read (light_codes.js readingFresh).
-    lc = (_WWW / "views" / "light_codes.js").read_text(encoding="utf-8")
-    assert c["TEMP_FRESH_MS"] == _js_num(re.search(r"export const READING_FRESH_MS = ([^;]+);", lc).group(1))
+    # The window a reading counts: the one rule both views read (light_codes.js readingFresh), no copy of its own.
+    assert "TEMP_FRESH_MS" not in c and "READING_FRESH_MS" not in (_WWW / "views" / "live_aboard_house.js").read_text(encoding="utf-8")
     assert re.search(rf"const TEMP_WARM_AT={c['TEMP_WARM_AT']}, TEMP_HOT_OVER={c['TEMP_HOT_OVER']};", iso)
     for band, t in c["TEMP_TINT"].items():
         assert re.search(rf'{band}:\s*\{{ wash:"{t["wash"]}", ink:"{t["ink"]}" \}}', iso), band
