@@ -1762,27 +1762,27 @@ class BeaconEngine:
         vi.count_event(self.hass, "robot_dwell:points_undone")
         return {"ok": True, "removed": removed}
 
-    async def _take_back_backup(self) -> None:
-        """_take_back's backup, in the clean's own slot (as _points_in's before its first point); none: counted, logged,
-        and the take-back goes on (_take_back says why)."""
+    async def _take_back_backup(self) -> str | None:
+        """_take_back's backup: its id, or None when none could be made, and the take-back goes on (_take_back says
+        why, and counts it once points have gone). A slot of its own, keeping three as every robovac slot does: one
+        kind of backup per slot, as a run's held spots (robot_run_held) beside its start (robot_run). In the clean's
+        slot (robot_beacon) it pushed out the backups from before the cleans' first points, the way back to calibration
+        before each of the last three cleans, after one and a half (the review of 2026-12-24)."""
         from .const import CALIBRATION_STORE_KEY  # noqa: PLC0415
         from .ws_backup import _auto_backup  # noqa: PLC0415
-        if not await _auto_backup(self.hass, "Before a robovac clean's points that turned out not good were taken out",
-                                  [CALIBRATION_STORE_KEY], slot="robot_beacon", slot_keep=3):
-            vi.count_event(self.hass, "robot_dwell:take_back_not_backed_up")
-            _LOGGER.warning("A robovac clean's points that turned out not good were taken out of calibration without a "
-                            "backup: none could be made")
+        return await _auto_backup(self.hass, "Before a robovac clean's points that turned out not good were taken out",
+                                  [CALIBRATION_STORE_KEY], slot="robot_beacon_take_back", slot_keep=3)
 
     async def _take_back(self, outing_id: str, words: dict[str, str]) -> None:
         """The points of a clean that went in as it cleaned and whose readings are not good after all (words: their
         _tag_words now) out of calibration again: those alone, the good ones never touched. Never raises.
         PadSpan's own act, not a press, with a backup of its own first (the review of 2026-12-24): the one from before
         the clean's first point (_points_in) holds none of the points going out now, so it cannot bring them back, and
-        it may be gone by then (the clean's slot keeps three, for every robovac's cleans). So a backup here, in that
-        same slot, before any point comes out. None could be made (a full disk): they come out all the same, counted
-        (take_back_not_backed_up) and logged. They are the clean's own points, added without a press while it cleaned
-        and found not good, and calibration is left as it was before they went in; kept, they would steer every
-        position silently with readings known wrong, and nothing would try again."""
+        it may be gone by then (the clean's slot keeps three, for every robovac's cleans). So a backup here, in a
+        slot of its own (_take_back_backup), before any point comes out. None could be made (a full disk): they come
+        out all the same, counted (take_back_not_backed_up) and logged. They are the clean's own points, added without
+        a press while it cleaned and found not good, and calibration is left as it was before they went in; kept, they
+        would steer every position silently with readings known wrong, and nothing would try again."""
         try:
             cal = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
             store = await BS.store_for(self.hass)
@@ -1801,8 +1801,19 @@ class BeaconEngine:
                        if rid in bad}
                 me = {"id": outing_id, "undone": False, "beacon": True}
                 owners = [o_ for o_ in clean_owners(self.hass) if o_["id"] != outing_id] + [me]
-                await vu.async_take_out(cal, list(self.vs.data.get("runs") or []) + owners, me, only=ids,
-                                        backup=self._take_back_backup)
+                backed: list[str | None] = []
+
+                async def backup() -> None:
+                    backed.append(await self._take_back_backup())
+                removed = await vu.async_take_out(cal, list(self.vs.data.get("runs") or []) + owners, me, only=ids,
+                                                  backup=backup)
+                # Counted by what happened, not what was tried (the review of 2026-12-24): points that really left
+                # with no backup. A backup asked for and refused, whose points were then found gone (taken out
+                # meanwhile), took nothing out without one.
+                if removed and backed == [None]:
+                    vi.count_event(self.hass, "robot_dwell:take_back_not_backed_up")
+                    _LOGGER.warning("A robovac clean's points that turned out not good were taken out of calibration "
+                                    "without a backup: none could be made")
                 store.data["added"][outing_id] = {**entry, "pts": sorted(set(entry["pts"]) - bad),
                                                   "recs": sorted(set(entry.get("recs") or []) - bad),
                                                   "n": max(0, int(entry.get("n") or 0) - len(bad))}

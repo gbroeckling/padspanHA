@@ -47,9 +47,20 @@ Alle Backups von PadSpan stehen in einer Datei, `.storage/padspan_ha.backups`, m
 Grundrisse darin. PadSpan behält die **3 neuesten Backups, die du angelegt hast** (ein viertes
 entfernt das älteste). Vor manchen Änderungen legt es selbst eines an („Before merging rooms…“,
 „Before putting receivers in their rooms…“, „Before removing all furniture in Live Aboard“, ein
-Import aus PadSpan Bright und andere); von diesen behält es getrennt die 3 neuesten, sodass sie nie
-eines von deinen verdrängen. Es gibt keinen Knopf, um ein Backup herunterzuladen: Um eines außerhalb
-des Rechners aufzubewahren, nimm das Backup von Home Assistant, das diese Datei mitnimmt.
+Import aus PadSpan Bright und andere). Diese werden getrennt von deinen aufbewahrt, sodass sie nie
+eines von deinen verdrängen. Jede Art behält ihre eigenen neuesten (bei den meisten Arten 3), sodass
+keine Art eine andere verdrängt. Es gibt keinen Knopf, um ein Backup herunterzuladen: Um eines
+außerhalb des Rechners aufzubewahren, nimm das Backup von Home Assistant, das diese Datei mitnimmt.
+
+**Die eigenen Backups der Kalibrierung.** Jeder Druck, der Kalibrierungspunkte ändert, legt zuerst
+eines an, alle in einer Liste: Clear bei einem Grundriss, Clear all, ein Empfänger getauscht, neu
+eingelernt oder zurückgesetzt, ein Raumgang oder ein LiDAR-Gang, die automatischen Punkte von Beacons
+entfernen, eine Änderung des Radio verifier, das Löschen eines Grundrisses mit Kalibrierungspunkten
+darauf und das Undo einer Reinigung oder eines Laufs des Saugroboters. PadSpan behält die 3 neuesten
+davon und dazu jedes, das ein noch angebotenes Undo braucht. Drei solche Drücke später ist ein älteres
+also weg. Um es länger zu behalten, wähle vorher **Create Backup**. Das Backup vor dem Löschen eines
+Grundrisses hält die Kalibrierung mit den Punkten dieses Grundrisses, nicht den Grundriss selbst:
+Wiederhergestellt kommen diese Punkte ohne einen Plan zurück, auf dem sie zu sehen sind.
 
 ### Wiederherstellen
 

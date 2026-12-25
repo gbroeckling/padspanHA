@@ -346,11 +346,12 @@ async def test_a_restart_never_forgets_that_the_tag_came_off(house, monkeypatch,
     assert out["came_off"] is True and lying(cal) == []
 
 
-@pytest.mark.parametrize("backed", [True, False])
-async def test_good_points_are_never_touched_when_the_others_come_out(house, monkeypatch, backed):  # noqa: F811
+@pytest.mark.parametrize("case", ["backed", "no_backup", "gone_meanwhile"])
+async def test_good_points_are_never_touched_when_the_others_come_out(house, monkeypatch, case):  # noqa: F811
     """The bad ones come out after a backup of their own, in the clean's slot: the one from before its first point
     holds none of them (the review of 2026-12-24). None could be made: they come out all the same, counted, and
-    nothing is added in their place."""
+    nothing is added in their place. The count says what happened: points that left with no backup. A backup refused
+    while its points were taken out meanwhile (found gone when read again) took nothing out without one: not counted."""
     rig, cal, slots, _told = house
     monkeypatch.setattr(vu, "LIVE_WINDOW_S", 40.0)
     await start(rig)
@@ -369,9 +370,15 @@ async def test_good_points_are_never_touched_when_the_others_come_out(house, mon
 
     async def take_out(c, runs, run, only=None, *, backup):
         at_out.append(list(slots))
+        if case == "gone_meanwhile":
+            asked = backup
+
+            async def backup():
+                await asked()
+                c.points = [p for p in c.points if str(p["id"]) not in (only or set())]
         return await real_out(c, runs, run, only, backup=backup)
     monkeypatch.setattr(vu, "async_take_out", take_out)
-    if not backed:
+    if case != "backed":
         async def fail(*a, **k):
             return None
         monkeypatch.setattr(ws_backup, "_auto_backup", fail)
@@ -381,10 +388,11 @@ async def test_good_points_are_never_touched_when_the_others_come_out(house, mon
     assert known and set(entry["pts"]) <= good and len(cal.points) == entry["n"] == len(entry["pts"]) > 0
     assert {str(p["id"]) for p in cal.points} <= known and len(known) > len(cal.points)
     assert at_out and all(len(s) == before for s in at_out)                 # no backup before the take-out was asked
-    if backed:
-        assert slots[before:] == ["robot_beacon"] and "robot_dwell:take_back_not_backed_up" not in rig.counted
-    else:
-        assert "robot_dwell:take_back_not_backed_up" in rig.counted
+    if case == "backed":
+        # A slot of its own: in the clean's (robot_beacon) it pushed out the backups from before the cleans' first
+        # points after one and a half cleans, not three.
+        assert slots[before:] == ["robot_beacon_take_back"]
+    assert ("robot_dwell:take_back_not_backed_up" in rig.counted) == (case == "no_backup")
 
 
 async def test_an_earlier_clean_whose_live_alarm_said_off_is_not_offered_unless_the_owner_said_on(house, monkeypatch):  # noqa: F811

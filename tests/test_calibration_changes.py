@@ -13,6 +13,7 @@ and must say in CalibrationStore.CHANGERS how it is kept safe. Calibration's own
 
 from __future__ import annotations
 
+import asyncio
 import copy
 from pathlib import Path
 from types import SimpleNamespace
@@ -355,7 +356,7 @@ def test_every_place_that_changes_points_is_in_the_table_and_says_how_it_is_kept
     assert {k for k, (kind, _) in CS.CHANGERS.items() if kind == CS.WHOLE} == {
         "ws_backup.py:ws_store_backup_restore:direct", "ws_factory_reset.py:ws_factory_reset:direct"}
     # The owner decided (2026-12-24): deleting a map, either way, and a robovac's Undo take calibration's backup by the
-    # store's one route; a clean's points found bad, PadSpan's own take-back, one in the clean's own slot. None is left
+    # store's one route; a clean's points found bad, PadSpan's own take-back, one in a slot of its own. None is left
     # waiting on a decision.
     assert not hasattr(CS, "PENDING")
     for key in ("ws_maps.py:ws_maps_delete:async_clear_map", "ws_maps.py:ws_maps_delete_migrate:direct",
@@ -363,7 +364,7 @@ def test_every_place_that_changes_points_is_in_the_table_and_says_how_it_is_kept
                 "vacuum_run.py:RunEngine.async_undo:vacuum_use.async_take_out"):
         assert CS.CHANGERS[key][0] == CS.BACKUP and "async_backup_first" in CS.CHANGERS[key][1], key
     take_back = CS.CHANGERS["robot_beacon.py:BeaconEngine._take_back:vacuum_use.async_take_out"]
-    assert take_back[0] == CS.BACKUP and "slot robot_beacon" in take_back[1]
+    assert take_back[0] == CS.BACKUP and "slot robot_beacon_take_back" in take_back[1]
 
 
 # ── The writers that changed points by a press with no backup at all (found while listing every writer) ────────────
@@ -537,8 +538,10 @@ async def test_a_map_deleted_either_way_takes_calibrations_backup_first_only_whe
             continue
         assert conn.send_result.called and "m" not in ms.maps, (way, ok, conn.mock_calls)
         if on_map:
-            ((_note, keys, kw),) = backups.calls
+            ((note, keys, kw),) = backups.calls
             assert keys == [CALIBRATION_STORE_KEY] and kw["slot"] == CS.BACKUP_SLOT, way
+            # Said where a restore is chosen: it holds calibration, not the map (its picture is deleted with it).
+            assert "The map itself is not in this backup" in note and len(note) <= 200, note
             assert all(p.get("map_id") != "m" for p in s.data["points"]), way
         else:
             assert not backups.calls and s.data["points"] == pts, way
@@ -555,6 +558,64 @@ async def test_a_map_is_never_deleted_with_its_points_left_behind(backups):
     with pytest.raises(OSError):
         await _bare(WM.ws_maps_delete)(hass, MagicMock(), {"id": 1, "map_id": "m"})
     assert "m" in ms.maps and backups.calls
+
+
+@pytest.mark.parametrize("way", ["delete", "migrate"])
+async def test_a_map_is_not_deleted_while_calibration_is_not_loaded(backups, way):
+    """Calibration not loaded yet (starting up) or not readable: whether points are on the map can't be told, and a map
+    deleted then left its points on a map that is gone (the review of 2026-12-24). Refused, as a robovac's Undo is: the
+    map as it was, no backup tried, the words PadSpan says while it loads."""
+    from custom_components.padspan_ha import ws_maps as WM
+    from custom_components.padspan_ha.const import DATA_MAPS, NOT_LOADED_MESSAGE
+    handler, m = ((WM.ws_maps_delete, {"map_id": "m"}) if way == "delete"
+                  else (WM.ws_maps_delete_migrate, {"map_id": "m", "target_map_id": "t", "extend_canvas": False}))
+    ms = _Maps()
+    hass = MagicMock()
+    hass.data = {DOMAIN: {DATA_MAPS: ms}}
+    conn = MagicMock()
+    await _bare(handler)(hass, conn, {"id": 1, **m})
+    assert conn.send_error.call_args.args[1:] == ("not_ready", NOT_LOADED_MESSAGE) and not conn.send_result.called
+    assert set(ms.maps) == {"m", "t"} and not ms.maps["t"]["receivers"] and not backups.calls
+
+
+@pytest.mark.parametrize("ways", [("delete", "delete"), ("migrate", "migrate"), ("delete", "migrate")])
+async def test_two_deletes_of_one_map_at_once_take_one_backup(monkeypatch, ways):
+    """A double-clicked Delete, or a second tab (the review of 2026-12-24): two deletes of one map landing together,
+    either way, make one calibration backup, not two (each pushes an older one out of calibration's slot). The second
+    finds the map as the first left it."""
+    from custom_components.padspan_ha import ws_maps as WM
+    from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_MAPS
+    calls: list = []
+
+    async def slow_backup(hass, note, keys, **kw):
+        calls.append(kw.get("slot"))
+        await asyncio.sleep(0.01)                       # the backup file's write and read-back: the other call runs
+        return f"bk_{len(calls)}"
+    monkeypatch.setattr(WB, "_auto_backup", slow_backup)
+    s, ms = _store([_pt("cp_metres", 1.0), _pt("cp_frac", 2.0, x_m=None, y_m=None)]), _Maps()
+    hass = MagicMock()
+    hass.data = {DOMAIN: {DATA_CALIBRATION: s, DATA_MAPS: ms}}
+    s.hass = hass
+    msgs = {"delete": (WM.ws_maps_delete, {"map_id": "m"}),
+            "migrate": (WM.ws_maps_delete_migrate, {"map_id": "m", "target_map_id": "t", "extend_canvas": False})}
+    await asyncio.gather(*(_bare(msgs[w][0])(hass, MagicMock(), {"id": i, **msgs[w][1]}) for i, w in enumerate(ways)))
+    assert calls == [CS.BACKUP_SLOT] and "m" not in ms.maps and all(p.get("map_id") != "m" for p in s.data["points"])
+
+
+def test_the_map_dialogs_delete_buttons_are_all_off_while_one_runs():
+    """The panel's side of the same: in the delete dialog, every button that deletes (Delete, Delete anyway, Delete
+    without migrating, Migrate & Delete) is made by its one press(), which turns every one of them off while a call
+    runs and on again when the server refused."""
+    import re
+    src = (_CC / "www" / "padspan-ha" / "views" / "maps.js").read_text(encoding="utf-8")
+    at = src.index("function _deleteMapModal(")
+    body = src[at:src.index("\n}\n", at)]
+    writes = [m.start() for m in re.finditer(r"await deleted\(\)|ctx\.actions\.mapsDeleteMigrate\(", body)]
+    presses = [m.start() for m in re.finditer(r"\bpress\(\{", body)]
+    assert len(writes) == len(presses) == 4 and body.count("ctx.actions.mapsDelete(") == 1
+    assert all(p < w < (presses + [len(body)])[i + 1] for i, (p, w) in enumerate(zip(presses, writes)))
+    assert "if(presses.some(x => x.disabled)) return;" in body
+    assert "presses.forEach(x => { x.disabled = true; });" in body and "finally { presses.forEach(x => { x.disabled = false; }); }" in body
 
 
 def _robot_pt(pid: str, owner: str, spot: str | None = None) -> dict:

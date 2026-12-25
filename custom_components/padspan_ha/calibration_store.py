@@ -312,9 +312,9 @@ CHANGERS: dict[str, tuple[str, str]] = {
     "lidar_walk.py:ws_walk_stop:async_add_lidar_walk": (BACKUP, "async_backup_first, in the store's async_add_lidar_walk, "
                                                         "before a LiDAR walk's points are added"),
     # Deleting a map with calibration points on it, and a robovac's Undo (the owner's decision, 2026-12-24).
-    "ws_maps.py:ws_maps_delete:async_clear_map": (BACKUP, "async_backup_first (_backed_up_for) when the map has "
+    "ws_maps.py:ws_maps_delete:async_clear_map": (BACKUP, "async_backup_first (_refused_for) when the map has "
                                                   "calibration points, refused without one: the map stays"),
-    "ws_maps.py:ws_maps_delete_migrate:direct": (BACKUP, "async_backup_first (_backed_up_for) before the map's points "
+    "ws_maps.py:ws_maps_delete_migrate:direct": (BACKUP, "async_backup_first (_refused_for) before the map's points "
                                                  "are taken to the plan that stays, refused without one"),
     "robot_beacon.py:BeaconEngine._undo_points:vacuum_use.async_take_out": (BACKUP, "async_backup_first, given to "
                                                                             "async_take_out: a robovac clean's Undo, "
@@ -373,8 +373,9 @@ CHANGERS: dict[str, tuple[str, str]] = {
     "ws_vacuum.py:ws_vacuum_robot_use_apply:vacuum_use.async_apply": (BACKUP, "_auto_backup slot robot_run, refused "
                                                                       "without one"),
     # PadSpan's own act, not a press: the backup from before the clean's first point holds none of the points going out.
-    "robot_beacon.py:BeaconEngine._take_back:vacuum_use.async_take_out": (BACKUP, "_auto_backup slot robot_beacon, given "
-                                                                          "to async_take_out, before a clean's points "
+    "robot_beacon.py:BeaconEngine._take_back:vacuum_use.async_take_out": (BACKUP, "_auto_backup slot robot_beacon_take_"
+                                                                          "back (_take_back_backup), given to "
+                                                                          "async_take_out, before a clean's points "
                                                                           "found not good come out; none could be made: "
                                                                           "they come out all the same, counted "
                                                                           "(take_back_not_backed_up), so known-wrong "
