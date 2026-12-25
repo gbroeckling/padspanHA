@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import math
 import statistics
+from collections.abc import Callable
 from typing import Any
 
 from .subzones import depth_m, room_at
@@ -226,6 +227,102 @@ def why_not(rec: dict, outings: dict, answers: dict) -> str | None:
     if bad is not None:
         return bad
     return None if tag_ok(rec, outings, answers) else "tag"
+
+
+# ── What of a clean may be used: THE rule, for every reader of a clean ────────
+# The signal map (signal_evidence: a clean's whole drive, its stands, its dock readings), the calibration points made
+# from cleans (robot_beacon._point_why), the robot room corrections (robot_beacon_tighten.build) and the robot's spots the
+# Cleanup card, the receiver check and the fabric's test read (vacuum_findings.beacon_points) all ask here, so a reader
+# added later gets the rule by asking, not by copying it (the week's review, 2026-12-22: the signal map's whole cleans
+# missed "came off", and the robovac's held-out cells, which the points path had).
+
+def held_out(rec: dict, survey: list[dict] | None) -> bool:
+    """A reading of the scoreboard's held-out set, which nothing may learn from (the scoreboard grades PadSpan's answer
+    there as unseen): a reading made for the survey (its cell set aside or not), or, but for a pause (planned
+    PROBE_CLEAR_M clear of every survey cell, robot_beacon_plan), one within PROBE_CLEAR_M of a survey cell
+    (near_survey). The points from cleans' own rule since they were first made, now everyone's. survey: the floor's
+    cells as the program uses them (robot_beacon.survey_kept)."""
+    if rec.get("stream") == "survey":
+        return True
+    tr = rec.get("truth") or {}
+    x, y = _num(tr.get("x_m")), _num(tr.get("y_m"))
+    return rec.get("kind") != "pause" and x is not None and y is not None and near_survey(x, y, survey)
+
+
+def near_survey(x: float, y: float, survey: list[dict] | None) -> bool:
+    """Within PROBE_CLEAR_M of a survey cell: the cell's own ground, kept clear of every other reading."""
+    from .robot_beacon_plan import PROBE_CLEAR_M  # noqa: PLC0415
+    return any(math.hypot(x - float(c["x_m"]), y - float(c["y_m"])) < PROBE_CLEAR_M for c in survey or ()
+               if _num(c.get("x_m")) is not None and _num(c.get("y_m")) is not None)
+
+
+def refused(rec: dict, outings: dict, answers: dict, survey: list[dict] | None = None) -> tuple[str, ...]:
+    """Why this reading of a robovac's clean may not be used as evidence of what is heard where it stood, every reason
+    in this order, or () where it may: "tag" (tag_ok: there is evidence its tag was off, or its clean is not written),
+    "survey" (held_out: asked only with the survey, [] for none, as a learner asks; a test or a score asks with None),
+    "frame" (its clean's map check failed: its place may be wrong). The one rule; see the block above."""
+    o = (outings or {}).get(rec.get("outing") or "")
+    no = []
+    if not tag_ok(rec, outings, answers):
+        no.append("tag")
+    if survey is not None and held_out(rec, survey):
+        no.append("survey")
+    if not isinstance(o, dict) or o.get("frame") != "ok":
+        no.append("frame")
+    return tuple(no)
+
+
+def _span(rec: dict) -> tuple[float, float] | None:
+    """When a reading was read (epoch s): from its first sample (readings.t0) to its record (ts)."""
+    b = _num(rec.get("ts"))
+    if b is None:
+        return None
+    a = _num((rec.get("readings") or {}).get("t0"))
+    return (min(a, b) if a is not None else b), b
+
+
+def drive_rule(o: dict | None, records: list[dict], answers: dict,
+               survey: list[dict]) -> Callable[[float, float, float, float], bool] | None:
+    """A clean's drive (robot_signal's file: every moment of it, its stands inside it too) by refused's rule. None where
+    nothing of it may be used (its map check failed, or its clean is not written). Else ok(a, b, x, y): may the stretch
+    from a to b (epoch s), the robot at (x, y) in it, be used. Never where it overlaps a reading of the clean that is
+    refused (the stretch holds what that reading heard), nor within PROBE_CLEAR_M of a survey cell (held_out), and:
+    - a clean that showed its tag come off (or the owner's No): only up to the end of its last reading still believed
+      (tag_ok: known taken with the tag on). A tag never climbs back on by itself (vacuum_use.TagWatch.on_until), so the
+      drive before that reading had it on too; after it nothing is known, so nothing counts.
+    - a clean begun under the last clean's standing alarm (robot_beacon: "on_at" in its record): only from the moment it
+      was shown or said back on, none of it where it never was. A record from before "on_at" was kept with readings left
+      out for that alarm: none of its drive, as when is not known.
+    records: the readings (any clean's: this one's are picked by outing id)."""
+    if not isinstance(o, dict) or o.get("frame") != "ok":
+        return None
+    oid = o.get("id")
+    outs = {oid: o}
+    shown = bool(o.get("came_off")) or ((answers or {}).get(oid) or {}).get("on") is False
+    bad, on_to, tag_out = [], -math.inf, False
+    for r in records or ():
+        if r.get("outing") != oid or r.get("kind") not in ("pause", "still", "dock"):
+            continue
+        sp = _span(r)
+        if sp is None:
+            continue
+        if tag_ok(r, outs, answers):
+            on_to = max(on_to, sp[1])
+        else:
+            tag_out = True
+        if refused(r, outs, answers, survey):
+            bad.append(sp)
+    upto = on_to if shown else math.inf
+    if "on_at" in o:
+        since = _num(o.get("on_at"))
+        since = math.inf if since is None else since
+    else:
+        since = math.inf if tag_out and not shown else -math.inf
+
+    def ok(a: float, b: float, x: float, y: float) -> bool:
+        return (since <= a and b <= upto and not near_survey(x, y, survey)
+                and not any(a < e and s < b for s, e in bad))
+    return ok
 
 
 def split(records: list[dict]) -> tuple[list[dict], dict[str, dict], dict[str, dict]]:

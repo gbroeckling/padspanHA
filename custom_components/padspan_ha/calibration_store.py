@@ -39,7 +39,7 @@ from .const import CALIBRATION_STORE_KEY, DATA_SETTINGS, DOMAIN
 from .safe_store import async_load_readable, wrap_store
 from .random_forest import MISSING_RSSI, RandomForestLocator
 from .quiet_errors import note as _quiet_error
-from .receiver_contact import CONTACT_M, contact, receiver_at
+from .receiver_contact import CONTACT_M, contact, distance_point, distance_points, receiver_at  # noqa: F401
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -97,13 +97,15 @@ def is_lidar_walk_point(p: Any) -> bool:
 
 # A reading taken right at its own receiver (2026-12-21, the Radio verifier) is near-field contact, not distance: the
 # one rule is receiver_contact.contact (a check's own receiver, or both heights known and within CONTACT_M in 3D; a point
-# with no height of its own never is). These skip such a reading: the signal map (signal_evidence.from_points, and
-# signal_map for the robovac's squares), the receivers' distance fits (fit_path_loss, heldout.SpatialSite.fit_terms),
-# the radio model (radio_model.visits and row), the fingerprint match on both sides (knn_locate, and Calibration
-# Results' leave-one-out and held-out scores the same way), the receiver placement check (radio_check) and the floor
-# choice (floor_choice). Everything else reads it as before (the random forest among them). The verifier keeps the
-# contact result for its own verdict, on the point's receiver_check. CONTACT_M, contact and receiver_at are imported
-# above, from there.
+# with no height of its own never is). Every model and score reads points through it: distance_point(s) (the point
+# without them) for the random forest and its out-of-bag score, the held-out test spots' own readings (heldout), the
+# coverage floor and the room walk's summary; contact() reading by reading in the signal map (signal_evidence.from_points,
+# and signal_map for the robovac's squares), the receivers' distance fits (fit_path_loss, heldout.SpatialSite.fit_terms),
+# the radio model (radio_model.visits and row) and the receiver placement check (radio_check); and the fingerprint match
+# on both sides (_contact_mask: knn_locate, Calibration Results' leave-one-out and held-out scores, the floor choice).
+# tests/test_contact_every_reader.py walks the code for every reader of a point's readings, so a new one either asks
+# the rule or says why it reads them raw (storage, the screens, the verifier's own verdict). CONTACT_M, contact,
+# receiver_at and distance_point(s) are imported above, from there.
 
 
 def _contact_mask(points: list[dict[str, Any]], ats: dict[str, tuple]) -> dict[int, frozenset[str]]:
@@ -1864,7 +1866,7 @@ class CalibrationStore:
         metre_pts = [p for p in pts if p.get("x_m") is not None] if len(pts) >= 4 else []
         if len(metre_pts) >= 4:
             await self.hass.async_add_executor_job(
-                rf.train, metre_pts, self.excluded_sources()
+                rf.train, distance_points(metre_pts, self.receivers_at()), self.excluded_sources()
             )
         # Two trainings can overlap (the retrain button during a background
         # one): an older one finishing last does not replace a newer one.
@@ -2385,15 +2387,21 @@ def _loo_knn(rows: list[tuple], fps: list[dict[str, float]], keysets: list[set[s
     """The k-NN leave-one-out over what CalibrationStore._loo_inputs copied:
     rows[i] = (x_m, y_m, room, weight) as stored, fps[i] its fingerprint,
     keysets[i] its scanners, held[i] its contact readings (left out of a
-    comparison with it on both sides, as knn_locate does). Reads nothing else,
+    comparison with it on both sides, as knn_locate does, and of its own query
+    when it is the point left out). Reads nothing else,
     so it can run in the executor."""
     errors_m: list[float] = []
     room_pairs: list[tuple[str, str]] = []
     for i, pt in enumerate(rows):
         query: dict[str, float] = fps[i]
+        qkeys = keysets[i]
+        if held and held[i]:
+            # The point left out is placed by distance, as a phone is: its own contact readings leave its query too
+            # (heldout's test spots the same; the week's review, 2026-12-22).
+            query = {s: v for s, v in query.items() if s not in held[i]}
+            qkeys = qkeys - held[i]
         if not query:
             continue
-        qkeys = keysets[i]
 
         scored: list[tuple[float, int]] = []
         for j in range(len(rows)):
