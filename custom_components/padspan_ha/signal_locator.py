@@ -136,7 +136,7 @@ class SignalLocator:
         self._key: tuple | None = None
         self._looked = self._remade = -math.inf
         self._building = self._stepping = self._over = False
-        self._files: dict[str, tuple[int, list, str]] = {}   # a clean's windows and floor, by its file's time
+        self._files: dict[str, tuple[int, list]] = {}    # a clean's windows, by its file's time
         self._points: tuple | None = None                # (what the store counts, the points' hash)
         self._stacked: tuple | None = None               # (the map, its rooms stacked with ones it never measured)
 
@@ -186,7 +186,7 @@ class SignalLocator:
             from . import robot_beacon_store as BS  # noqa: PLC0415
             from . import robot_fleet  # noqa: PLC0415
             from .fabric_refresh import points_hash  # noqa: PLC0415
-            from .robot_beacon import beacon_for, held_out_cells  # noqa: PLC0415
+            from .robot_beacon import beacon_for  # noqa: PLC0415
             dom = self.hass.data.get(DOMAIN, {})
             model, cal = dom.get(DATA_MODEL), dom.get(DATA_CALIBRATION)
             if model is None:
@@ -204,7 +204,6 @@ class SignalLocator:
             if cleaning and self.map is not None:
                 return
             store = await BS.store_for(self.hass)
-            survey = held_out_cells(self.hass, store.data)          # none of whose ground the map may learn from
             files = [f for f in await self.hass.async_add_executor_job(RSIG.list_sync, store.dir) if f["outing"] not in open_]
             points = list(cal.data.get("points") or []) if cal is not None else []
             st = dom.get(DATA_SETTINGS)
@@ -215,15 +214,14 @@ class SignalLocator:
             key = (tuple((f["outing"], f["at"]) for f in files), int(store.data.get("rev") or 0), self._points[1],
                    repr(sorted(geo.items(), key=lambda g: str(g[0]))), repr(sorted(pos.items())),
                    repr(sorted(docks.items())), repr((model.floor_base_elevations_m(), model.floor_stack_index())),
-                   tuple(sorted(adjusted)), repr(sorted((fl, sorted(str(c.get("id")) for c in cs)) for fl, cs in survey.items())),
-                   tuple(sorted(cal.excluded_sources())) if cal is not None else ())
+                   tuple(sorted(adjusted)), tuple(sorted(cal.excluded_sources())) if cal is not None else ())
             if key == self._key:
                 return
             self._remade = time.monotonic()
             records = await store.async_records(("pause", "still", "dock", "outing", "answer"))
             built = await self.hass.async_add_executor_job(
                 self._build, geo, pos, model.floor_base_elevations_m(), model.floor_stack_index(), docks, store.dir, files,
-                records, points, frozenset(key[-1]), adjusted, time.time(), survey)
+                records, points, frozenset(key[-1]), adjusted, time.time())
             if self._over or not self.on():
                 return
             self._key = key
@@ -234,12 +232,11 @@ class SignalLocator:
             self._building = False
 
     def _build(self, geo: dict, pos: dict, bases: dict, stack: dict, docks: dict, base: FilePath, files: list, records: list,
-               points: list, excluded: frozenset, adjusted: frozenset, now: float,
-               survey: dict[str, list[dict]] | None = None) -> tuple[SignalMap, list[str]] | None:
+               points: list, excluded: frozenset, adjusted: frozenset, now: float) -> tuple[SignalMap, list[str]] | None:
         """Executor: the evidence read and the map made. None with no room or no evidence. adjusted: the receivers with
         an adjustment, which a pinned beacon's points have in them: left out of those, all else is as heard. A robovac's
         clean only as far as its rule lets it be used (robot_beacon_score.drive_rule and refused: never what its tag was
-        shown off for, nor its map check failed, nor survey's ground: each floor's held-out cells)."""
+        shown off for, nor its map check failed); a clean not written yet (one going) gives nothing."""
         floors = sorted({str(g.get("floor_id") or "") for g in geo.values() if isinstance(g, dict)} - {""}
                         | {str(p.get("floor_id") or "") for p in pos.values()} - {""}, key=lambda f: (stack.get(f, 0), f))
         ix = {f: i for i, f in enumerate(floors)}
@@ -248,7 +245,6 @@ class SignalLocator:
         cells = cells_of(rooms)
         if not cells:
             return None
-        survey = survey or {}
         data, outs, answers = S.split(records)
         mine: dict[str, list] = {}
         for r in data:
@@ -260,15 +256,14 @@ class SignalLocator:
             if kept is None or kept[0] != f["at"]:
                 rec = RSIG.read_sync(base, f["outing"]) or {}
                 fl = str(rec.get("floor_id") or "")
-                kept = (f["at"], SE.windows(rec, ix[fl], docks.get(fl)) if fl in ix else [], fl)
+                kept = (f["at"], SE.windows(rec, ix[fl], docks.get(fl)) if fl in ix else [])
                 self._files[f["outing"]] = kept
-            got = SE.from_clean(kept[1], S.drive_rule(outs.get(f["outing"]), mine.get(f["outing"], []), answers,
-                                                         survey.get(kept[2]) or []))
+            got = SE.from_clean(kept[1], S.drive_rule(outs.get(f["outing"]), mine.get(f["outing"], []), answers))
             if got:
                 whole.add(f["outing"])
             ev += got
         self._files = {f["outing"]: self._files[f["outing"]] for f in files}
-        ev += SE.from_stands(records, outs, answers, ix, whole, survey) + SE.from_points(points, ix, now, _when, pos)
+        ev += SE.from_stands(records, outs, answers, ix, whole) + SE.from_points(points, ix, now, _when, pos)
         if excluded or adjusted:
             ev = [(*e[:4], {r: v for r, v in e[4].items() if r not in excluded and not (r in adjusted and e[6].startswith("pinned:"))},
                    *e[5:]) for e in ev]

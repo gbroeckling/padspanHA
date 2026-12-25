@@ -35,7 +35,7 @@ def clean(**kw):
 def drive(rec, dock=None, **outing):
     """A clean's file as evidence, by its record's rule (S.drive_rule); outing: its record's facts."""
     o = {"id": "bo_1", "frame": "ok", "came_off": False, "tag": {}, "judged": 3, **outing}
-    return se.from_clean(se.windows(rec, 0, dock), S.drive_rule(o, [], {}, []))
+    return se.from_clean(se.windows(rec, 0, dock), S.drive_rule(o, [], {}))
 
 
 def test_a_drive_is_a_reading_every_few_seconds_where_the_robot_was_then():
@@ -72,12 +72,12 @@ def still(**kw):
 
 def test_the_programs_stands_from_before_cleans_were_kept_whole():
     outs = {"bo_0": {"frame": "ok"}, "bo_x": {"frame": "moved"}, "bo_f": {"frame": "ok", "came_off": True}}
-    [e] = se.from_stands([still()], outs, {}, FL, set(), {})
+    [e] = se.from_stands([still()], outs, {}, FL, set())
     assert e[:4] == (2.0, 3.0, 0, se.TAG_HEIGHT_M) and e[4] == {"a": -60.0, "b": -72.0, "c": -80.0} and e[6] == "bo_0"
     for r in (still(outing="bo_x"), still(outing="bo_f"), still(outing="gone"), still(kind="dock"), still(truth={"dock_m": 0.1}),
               still(truth={"x_m": None}), still(truth={"floor_id": "attic"})):
-        assert se.from_stands([r], outs, {}, FL, set(), {}) == [], r
-    assert se.from_stands([still()], outs, {}, FL, {"bo_0"}, {}) == [], "its whole clean says it already"
+        assert se.from_stands([r], outs, {}, FL, set()) == [], r
+    assert se.from_stands([still()], outs, {}, FL, {"bo_0"}) == [], "its whole clean says it already"
 
 
 def point(**kw):

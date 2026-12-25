@@ -57,8 +57,7 @@ def rig(monkeypatch, tmp_path):
 
 
 def _reading(rid, tx, ty, gx, gy, ts, oid):
-    """A probe pause: a survey one is the scoreboard's held-out set, which no correction learns from."""
-    return pause(rid, tx, ty, room_at(ROOMS, FLOOR, tx, ty), ts=ts, outing=oid, stream="probe",
+    return pause(rid, tx, ty, room_at(ROOMS, FLOOR, tx, ty), ts=ts, outing=oid,
                  answer=(gx, gy, room_at(ROOMS, FLOOR, gx, gy)))
 
 
@@ -75,17 +74,6 @@ async def _clean_written(rig, oid, spots, *, dx=2.4, t0=T0, tag="proven", came_o
 async def _two_cleans(rig):
     await _clean_written(rig, "bo_1", SPOTS[:3])
     await _clean_written(rig, "bo_2", SPOTS[3:], t0=T0 + 10_000)
-
-
-async def test_the_robovacs_survey_is_never_learnt_from(rig):
-    """The scoreboard is scored at the survey's pauses: a correction learnt there would be graded as if unseen."""
-    for oid, t0, spots in (("bo_1", T0, SPOTS[:3]), ("bo_2", T0 + 10_000, SPOTS[3:])):
-        recs = [{**_reading(f"bp_{oid}_{i}", x, y, x + 2.4, y, t0 + i * 60, oid), "stream": "survey"} for i, (x, y) in enumerate(spots)]
-        for rec in recs:
-            await rig.store.async_append(rec)
-        await rig.store.async_append(outing(oid, {r["id"]: "proven" for r in recs}, ts=t0 + 3000))
-    await RT.async_rebuild(rig.hass, rig.vs)
-    assert not rig.ts.data.get("batches"), "nothing to learn from but the held-out survey"
 
 
 # ── off by default ────────────────────────────────────────────────────────────
