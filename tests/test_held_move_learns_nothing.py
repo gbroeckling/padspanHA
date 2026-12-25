@@ -158,6 +158,38 @@ def test_a_choice_names_the_hold_over_the_vote_s_own_gate():
     assert c._move_held["k"] == "door" and not c._learns_here("k") and c._learns_here("other")
 
 
+def test_a_floor_change_a_shut_door_then_holds_teaches_nothing():
+    """A move to another floor the vote lets through, on a poll whose own heard room is behind a shut door from the new
+    room: the shut door holds that poll after the vote (closed_doors_are_walls), so its floor change is not learned.
+    The walk: settled in the Loft, three polls heard in the Kitchen wait for the whole window (a floor change under two
+    minutes after the last), and the poll that lets the move through is heard in the Pantry, through the shut door."""
+    c = D._coord(reads=D.SHUT_LONG)
+    c._room_centroids.pop("Loft")                        # no centre: the floor change is not "far" by the maps alone
+    got: list[tuple] = []
+    c.hass.data[DOMAIN][DATA_ADAPTIVE] = SimpleNamespace(record_floor_transition=lambda *a: got.append(a))
+    w = V._Walk(c)
+    for _ in range(40):
+        w.poll(AT_LOFT)
+    assert c._confirmed_room["dev"] == "Loft"
+    c._room_dwell_start["dev"] = w.t + 5.0 - 105.0      # the window's last Kitchen vote comes just under two minutes
+    for _ in range(3):
+        assert w.poll(V.AT_KITCHEN) == "Loft"
+    assert w.poll(V.AT_PANTRY) == "Kitchen" and c._move_held.get("dev") == "door"
+    assert got == [], got
+    # The same floor change on a poll nothing holds is learned, as it always was.
+    c = D._coord(reads=D.OPEN)
+    c._room_centroids.pop("Loft")
+    c.hass.data[DOMAIN][DATA_ADAPTIVE] = SimpleNamespace(record_floor_transition=lambda *a: got.append(a))
+    w = V._Walk(c)
+    for _ in range(40):
+        w.poll(AT_LOFT)
+    c._room_dwell_start["dev"] = w.t + 5.0 - 105.0
+    for _ in range(3):
+        w.poll(V.AT_KITCHEN)
+    assert w.poll(V.AT_PANTRY) == "Kitchen" and "dev" not in c._move_held
+    assert [g[:2] for g in got] == [("u", "g")], got
+
+
 @pytest.mark.parametrize("seed", range(6))
 def test_whenever_a_won_vote_leaves_the_room_shown_a_hold_says_so(seed, monkeypatch):
     """The rule from outside: after any poll, a room with the votes it needs that is not the room shown was held back

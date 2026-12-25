@@ -4676,6 +4676,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         confirmed = self._confirmed_room.get(key)
         confidence = 0.0
         self._move_held.pop(key, None)      # each hold below says so again, through _hold_move
+        _floor_moved: tuple[str, str, float] | None = None     # a floor change the vote let through, to learn
         # The stairs as the way between floors (positioning_stairs, where this house's test chose it), for now only
         # for a device kept on the floor (a robovac's tag): the class the test, the robovac's cleans, measures.
         _sg_on = (self._shape is not None and self._shape.stairs is not None
@@ -4872,14 +4873,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             _fl_dwell = _change_mono - self._floor_dwell_start.get(key, _change_mono)
                             self._floor_dwell_start[key] = _change_mono
                             self._device_floor[key] = _new_fl
-                            # Record to adaptive store for learning
-                            try:
-                                _ad = self.hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
-                                if _ad:
-                                    _ad.record_floor_transition(_old_fl, _new_fl, _fl_dwell)
-                            except Exception:
-                                _QUIET_COUNTS["presence:smooth_floor_transition"] += 1
-                                pass
+                            # Recorded to the adaptive store below, once this poll's hold is known (_learns_here).
+                            _floor_moved = (_old_fl, _new_fl, _fl_dwell)
                         elif _new_fl:
                             self._device_floor[key] = _new_fl
                         confirmed = top_room
@@ -4898,6 +4893,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # ...and nothing is learned of a room while what is heard says another: whatever held the move (_learns_here).
         if (_still is not None and _said and _said != confirmed) or not self._learns_here(key):
             _adaptive_on = False
+        # The floor change the vote let through is learned only now: a shut door may still hold this poll (above).
+        if _floor_moved is not None and self._learns_here(key):
+            try:
+                _ad = self.hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
+                if _ad:
+                    _ad.record_floor_transition(*_floor_moved)
+            except Exception:
+                _QUIET_COUNTS["presence:smooth_floor_transition"] += 1
         self._confirmed_room[key] = confirmed
         self._room_confidence[key] = confidence
         self._rssi_margin_confidence[key] = rssi_margin_confidence
