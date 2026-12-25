@@ -19,9 +19,11 @@
 //             nothing, and draws nothing of its own
 //   none      with nothing on a line and the words apart, a stop is looked at
 //             once and nothing moves; with nothing at all, not even the timer
-//   spread    names and chips on each other: the first stays, the next moves
-//             up or down to the nearest clear spot; it stays where it clears,
-//             and goes home once nothing is in its way
+//   spread    names and chips on each other (placeWords, the panel's one
+//             placer, marker_groups.js placeNames): the first stays, the next
+//             moves up or down to the nearest clear spot; it stays where it
+//             clears, and goes home once nothing is in its way; never onto a
+//             control
 //   words     a room's name with an outdoor chip on it ("Pantry" on "Entry
 //             outside"): once the camera stops they stand apart, both shown,
 //             neither moving while the camera moves
@@ -262,17 +264,20 @@ await tryCase("none: with one word and nothing on a line, not even the timer", a
 await tryCase("spread: the first stays, the next moves to the nearest clear spot; it stays where it clears, and goes home", async () => {
   const name = box(100, 100, 160, 116), on = box(120, 104, 220, 120), away = box(300, 100, 360, 116);
   const U = (b, dy = 0, h = 20) => ({ parts: [b], dy, h });
-  const a = RA.spreadWords([U(name), U(on), U(away)]);
+  const a = RA.placeWords([U(name), U(on), U(away)]);
   const step = 20 * RA.SPREAD.step;
   // moved down 12 px, it clears by 3 + 6 more: it stays there, though 1 step nearer would clear by a hair
-  const held = RA.spreadWords([U(name), U(box(120, 124, 220, 140), 20)]);
-  const home = RA.spreadWords([U(box(400, 100, 460, 116)), U(box(120, 124, 220, 140), 20)]);   // nothing in its way now
+  const held = RA.placeWords([U(name), U(box(120, 124, 220, 140), 20)]);
+  const home = RA.placeWords([U(box(400, 100, 460, 116)), U(box(120, 124, 220, 140), 20)]);   // nothing in its way now
+  // A control over its spot and the steps up: it goes down, clear of it.
+  const ctl = RA.placeWords([U(box(120, 104, 220, 120))], [box(100, 40, 240, 121)]);
   const shifted = (b, dy) => box(b.x0, b.y0 + dy, b.x1, b.y1 + dy);
   const clear = (dys) => RA.costOf([shifted(on, dys[1])], [shifted(name, dys[0])], RA.LIFT.pad) === 0;
   check("spread: the first stays, the next moves to the nearest clear spot; it stays where it clears, and goes home",
     a[0] === 0 && a[2] === 0 && a[1] !== 0 && clear(a) && Math.abs(a[1]) <= RA.SPREAD.steps * step
-    && !RA.spreadWords([U(name), U(on)]).some((d, i) => i && Math.abs(d) < Math.abs(a[1]))
-    && held[0] === 0 && held[1] === 20 && home[1] === 0, { a, held, home, step });
+    && !RA.placeWords([U(name), U(on)]).some((d, i) => i && Math.abs(d) < Math.abs(a[1]))
+    && held[0] === 0 && held[1] === 20 && home[1] === 0
+    && ctl[0] > 0 && RA.costOf([shifted(box(120, 104, 220, 120), ctl[0])], [box(100, 40, 240, 121)]) === 0, { a, held, home, ctl, step });
 });
 await tryCase("words: a room's name and an outdoor chip on it stand apart once the camera stops, both shown, still while it moves", async () => {
   const s = await newSlot("raised-words", CROWD);

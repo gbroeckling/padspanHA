@@ -122,6 +122,10 @@ export const ROBOT_EVENTS = [...["shown", "plain", "dismissed", "sized", "saved"
 // it; Home Assistant's latitude and longitude copied; its way to Home Assistant's General settings and to Settings'
 // GPS Bridge followed. Each time; never a bearing, a place or a time.
 export const COMPASS_WORDS = ["opened", "north_saved", "copied", "go_ha", "go_bridge"];
+// The names of what is tracked (2026-12-24, live_aboard_raised.js layoutNames), once per page load each: names laid out
+// (two or more), one shown as a chip of dots on each other, one a tap opened, and a layout that could not keep every
+// name apart. Whether real houses ever see names they cannot read; never a name, a room or how many.
+export const NAME_WORDS = ["laid", "grouped", "opened", "crowded"];
 // Going home by itself (2026-12-24, live_aboard_panel.js; telemetry.py HOUSE3D_REST_WORDS): a wall's bars, hidden by a
 // pinch, shown again as it flew back home. Once per page load; never where.
 export const REST_WORDS = ["bars_back"];
@@ -130,6 +134,7 @@ export const HOUSE3D_EVENTS = ["house3d_opened", ...HOUSE3D_FALLBACK_KINDS.map(k
   ...STAIR_USE_EVENTS, ...SHOW_EVENTS, ...LOOK_KINDS.map(k => `house3d_look:${k}`), ...ROOM_WAYS.map(w => `house3d_rooms:${w}`), "house3d_room_set",
   ...FIN.FINISH_EVENTS,
   ...WALK_WAYS.map(w => `house3d_walk:${w}`), ...ROBOT_EVENTS, ...COMPASS_WORDS.map(w => `house3d_compass:${w}`),
+  ...NAME_WORDS.map(w => `house3d_names:${w}`),
   ...REST_WORDS.map(w => `house3d_rest:${w}`)];
 // The graphics review's 3D counters (2026-12-22, decision D4; telemetry.py GFX_FIX_EVENTS's house3d_ words, held
 // equal by tests/test_gfx_report_words.py). Counts and buckets only.

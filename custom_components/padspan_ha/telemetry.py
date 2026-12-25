@@ -1242,6 +1242,12 @@ HOUSE3D_ROBOT_EVENTS: frozenset[str] = frozenset(
 # find the card and set north there. Never a bearing, a place or a time.
 HOUSE3D_COMPASS_WORDS: tuple[str, ...] = ("opened", "north_saved", "copied", "go_ha", "go_bridge")
 HOUSE3D_COMPASS_EVENTS: frozenset[str] = frozenset(f"house3d_compass:{w}" for w in HOUSE3D_COMPASS_WORDS)
+# The names of what is tracked in the 3D house (2026-12-24, views/live_aboard_raised.js layoutNames; views/
+# live_aboard_house.js NAME_WORDS, the same words), once per page load each: names laid out (two or more), a chip shown
+# for dots on each other, a chip opened by a tap, and a layout that could not keep every name apart (on another, on a
+# word or a control, or cut off). How often real houses get names they cannot read; never a name, a room or how many.
+HOUSE3D_NAME_WORDS: tuple[str, ...] = ("laid", "grouped", "opened", "crowded")
+HOUSE3D_NAME_EVENTS: frozenset[str] = frozenset(f"house3d_names:{w}" for w in HOUSE3D_NAME_WORDS)
 # Going home by itself (2026-12-24, views/live_aboard_house.js REST_WORDS, the same words), once per page load: a wall's
 # bars, hidden by a pinch, shown again as the view flew back to its home view (bars_back). Never where.
 HOUSE3D_REST_WORDS: tuple[str, ...] = ("bars_back",)
@@ -1262,6 +1268,7 @@ HOUSE3D_EVENTS: frozenset[str] = frozenset(
     | {f"house3d_walk:{w}" for w in HOUSE3D_WALK_WAYS}
     | HOUSE3D_ROBOT_EVENTS
     | HOUSE3D_COMPASS_EVENTS
+    | HOUSE3D_NAME_EVENTS
     | {f"house3d_rest:{w}" for w in HOUSE3D_REST_WORDS}
 )
 # A placed temperature or humidity reading shown only because its sensor reported though its number held

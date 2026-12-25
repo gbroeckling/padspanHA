@@ -2026,6 +2026,7 @@ function createSlot(slotKey){
     devices = DEVICES ? DEVICES.createDeviceLayer({ THREE, layer, FURN: () => FURN, halo: shared.haloMats.m,
       quality: () => (profileOf().pbr ? "high" : "low") }) : null;
     tracked = TRACKED ? TRACKED.createTrackedLayer({ THREE, FURN: () => FURN, floors: () => floorsUi, uiScale: () => wallUiOf(root), blobTex: shared.blobTex,
+      walked: () => { if (raisedL) raisedL.touch(); },        // someone named moved: the names are looked at again (once a rest, at most)
       inPoly: HOUSE.inPoly,
       seats: (F) => (PIECES && PIECES.seatSpots ? PIECES.seatSpots(piecesNow(viewData().pieces), F.fl.id, (f) => (house && house.canon ? house.canon(f) : String(f))) : []),
       canon: (fid) => (house && house.canon ? house.canon(fid) : String(fid)),
@@ -2046,7 +2047,8 @@ function createSlot(slotKey){
     raisedL = RAISED ? RAISED.createRaisedLayer({ THREE, camera: () => camera, size: () => [canvas.clientWidth || 0, canvas.clientHeight || 0],
       any: () => !!((motionL && motionL.anyRaised()) || (tracked && tracked.tagCount))
         || floorsUi.reduce((n, F) => n + (F.group.visible ? F.labels.length : 0), chips.length) > 1,
-      raised: raisedNow, texts: wordsNow, words: wordUnits, ready: shouldDraw,
+      raised: raisedNow, texts: wordsNow, words: wordUnits, ready: shouldDraw, covers: coverBoxes,
+      names: () => (tracked ? tracked.names() : null), count: (word) => HOUSE.countHouse3dOnce(`house3d_names:${word}`, send),
       busy: () => !!cam.fly || !!quality.measuring || dirty, movedAt: () => camMovedAt, off: () => raisedOff,
       quality: () => (profileOf().pbr ? "high" : "low"), settled: recheckCovers,
       draw: () => { liveMs = liveRate(performance.now()); requestRender(); } }) : null;
@@ -4255,7 +4257,7 @@ function createSlot(slotKey){
   /** Does a floor show above this one? */
   function floorAbove(F){ return floorsUi.some(G => G !== F && G.group.visible && !G.fl.outdoor && G.fl.elev > F.fl.elev + 0.5); }
   /** What stands on a line (live_aboard_raised.js): a motion marker with its
-   *  code under it, a tag with its name. */
+   *  code under it. (A tag's name and a person's go by the names' layout: tracked.names().) */
   function raisedNow(){
     const out = [];
     for (const R of motionL ? motionL.raised() : []) {
@@ -4264,7 +4266,6 @@ function createSlot(slotKey){
       R.set = (x, y, z) => { set(x, y, z); if (codes) codes.follow(R.id); };
       out.push(R);
     }
-    if (tracked) out.push(...tracked.raised());
     return out;
   }
   /** Every word showing in the house: the rooms' names and readouts, the
@@ -4301,6 +4302,34 @@ function createSlot(slotKey){
       out.push({ id: `chip ${i} ${C.room ? C.room.name : C.name}`, h: C.px, dy: C.dy || 0, parts: [chipWord(C)],
                  set: (dy) => { C.dy = dy; centreChip(C); } });
     });
+    return out;
+  }
+  /** The controls over the house, for the names to keep clear of (live_aboard_raised.js): [{x0, y0, x1, y1, id}] px in
+   *  the view. What the host floats over the view's corners, as every menu and card keeps clear of it (cornerBoxes: the
+   *  alarm's dial, ☰ over the map alone), and whatever else stands over the canvas in the view's own box and the card
+   *  round it (the bars, the compass, ⋯, Rooms ▾, the People and Motion line, the floors' tags, the vacuum's button),
+   *  read off the page as it is; one that fills most of the view (a see-through layer over it) is not a control. */
+  function coverBoxes(){
+    if (!canvas || !root) return [];
+    const c = canvas.getBoundingClientRect(), out = [];
+    if (!c.width || !c.height) return out;
+    const corners = cornerEls();
+    const control = (w, h) => w * h > 0 && w * h <= 0.4 * c.width * c.height;   // filling most of the view: no control
+    for (const b of cornerBoxes()) if (control(b.width, b.height)) out.push({ x0: b.left - c.left, y0: b.top - c.top, x1: b.right - c.left, y1: b.bottom - c.top, id: "corner" });
+    const add = (el, depth) => {
+      if (!el || el === canvas || el === root || !el.getBoundingClientRect) return;
+      if (corners.some(n => n === el || (typeof el.contains === "function" && el.contains(n)))) return;   // cornerBoxes' own, above
+      const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
+      if (cs && (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0")) return;
+      const r = el.getBoundingClientRect();
+      if (r.width * r.height < 4 || (cs && cs.display === "contents")) { if (depth < 2) for (const k of el.children || []) add(k, depth + 1); return; }
+      if (!control(r.width, r.height) || (cs && !/absolute|fixed|sticky/.test(cs.position))) return;
+      if (r.right <= c.left || r.left >= c.right || r.bottom <= c.top || r.top >= c.bottom) return;
+      out.push({ x0: r.left - c.left, y0: r.top - c.top, x1: r.right - c.left, y1: r.bottom - c.top, id: String(el.className || el.tagName).split(" ")[0] });
+    };
+    for (const el of root.children || []) add(el, 0);
+    const card = root.parentElement;
+    if (card) for (const el of card.children || []) add(el, 0);
     return out;
   }
   /** Under the roof while it shows: a name, a chip (live_aboard_storey.js). */
@@ -5541,14 +5570,18 @@ function createSlot(slotKey){
    *  "✕ Stop walking", the only way out of Walk on touch). Their boxes as drawn (screen px), read each time: none of it
    *  is laid out as the view is built. */
   function cornerBoxes(){
-    if (!root) return [];
-    const rn = root.getRootNode ? root.getRootNode() : null, scope = rn && rn.querySelector ? rn : document;
     const out = [];
-    for (const n of [scope.querySelector(".lv-emerg"), bare ? root.querySelector(".la3d-solo") : null]) {
-      const b = n && typeof n.getBoundingClientRect === "function" ? n.getBoundingClientRect() : null;
+    for (const n of cornerEls()) {
+      const b = typeof n.getBoundingClientRect === "function" ? n.getBoundingClientRect() : null;
       if (b && b.width > 0 && b.height > 0) out.push(b);
     }
     return out;
+  }
+  /** The elements cornerBoxes measures (the names' keep-out boxes take them from here too: coverBoxes). */
+  function cornerEls(){
+    if (!root) return [];
+    const rn = root.getRootNode ? root.getRootNode() : null, scope = rn && rn.querySelector ? rn : document;
+    return [scope.querySelector(".lv-emerg"), bare ? root.querySelector(".la3d-solo") : null].filter(Boolean);
   }
   /** How far below the view's top `rr` (screen px) something spanning left..right (screen px) must start to be clear of
    *  what floats over the view's upper corners (cornerBoxes); 0 when nothing is in its way. Every menu, card and
@@ -5823,12 +5856,13 @@ function createSlot(slotKey){
     // show over everything, so a press there is the tag's).
     let tagHit = null;
     for (const T of tracked ? tracked.pickable() : []) {
-      let d = dist(T.at);
+      let d = T.at ? dist(T.at) : Infinity;                   // a group's chip: on it or its words only
       if (T.pts) d = Math.min(d, ...T.pts.map(dist));        // a person: anywhere from their feet to their head
-      const s = T.name && T.namePx ? screenPt(T.name, rect) : null;
-      if (s && Math.abs(clientX - s[0]) <= T.namePx[0] / 2 && clientY <= s[1] + 2 && clientY >= s[1] - T.namePx[1] - 2) d = 0;
+      // On its name, wherever the names' layout set it (T.boxes: px from where it hangs).
+      const s = T.name && T.boxes ? screenPt(T.name, rect) : null;
+      if (s && T.boxes.some(b => clientX >= s[0] + b[0] - 2 && clientX <= s[0] + b[2] + 2 && clientY >= s[1] + b[1] - 2 && clientY <= s[1] + b[3] + 2)) d = 0;
       else if (d > PICK_R || blocked(T.at, null, true)) continue;
-      if (!tagHit || d < tagHit.d) tagHit = { d, hit: { kind: T.kind, key: T.key, anchor: T.at, live: T.live, label: T.label,
+      if (!tagHit || d < tagHit.d) tagHit = { d, hit: { kind: T.kind, key: T.key, anchor: T.at, live: T.live, label: T.label, toggle: T.toggle,
                                                         card: T.kind === "person" && panel ? panel.cardOf(T.key, T.card) : T.card } };
     }
     // Audio: a room's speaker, drawn over everything, is pressed on its badge (2 px round it, no more: a door, a marker
@@ -7742,7 +7776,7 @@ function createSlot(slotKey){
                devices: devices ? devices.state() : [], swapped: lights.filter(L => L.swap).map(L => L.eid),
                outlined: emOutlines.length, lamps: lampPool.filter(l => l.intensity > 0).map(l => l.position.toArray().map(v => Math.round(v * 100) / 100)),
                // P6: scanners, beacons and people as drawn, and how often the snapshot was read.
-               tracked: tracked ? tracked.state() : [], peopleReads, trails: tracked && tracked.trails ? tracked.trails() : [], trailReads, panel: panel ? panel.state() : null,
+               tracked: tracked ? tracked.state() : [], groups: tracked && tracked.groups ? tracked.groups() : [], peopleReads, trails: tracked && tracked.trails ? tracked.trails() : [], trailReads, panel: panel ? panel.state() : null,
                director: director ? director.state() : null,
                // The ⋯ list: each line on this screen, the house's own, the list as drawn,
                // and each door's, window's and rail's parts: drawn or not.
@@ -7834,7 +7868,8 @@ function createSlot(slotKey){
       return { tile: !!(F.tiles && r.intersectObject(F.tiles, false).length), slab: slabs.some(o => r.intersectObject(o, false).length > 0) };
     },
     /** The harness counts what covers what, and asks for every real height. */
-    _raised: { overlaps: () => (raisedL ? raisedL.overlaps() : null), disable: (on) => { if (raisedL) raisedL.disable(on); } },
+    _raised: { overlaps: () => (raisedL ? raisedL.overlaps() : null), disable: (on) => { if (raisedL) raisedL.disable(on); },
+               toggle: (key) => { if (raisedL) raisedL.toggle(key); } },   // a tap on a group's chip (live_aboard_use.js)
     /** The forest as drawn, and the draws of the last frame (the harness reads them). */
     _forest(){ return { forest: forest ? forest.state() : null, calls: renderer ? renderer.info.render.calls : 0, triangles: renderer ? renderer.info.render.triangles : 0, frames, profile: quality.profile, measuring: quality.measuring, measured: { ...quality.measured } }; },
     /** Put the camera somewhere (the harness frames a shot). */
@@ -7873,7 +7908,12 @@ function createSlot(slotKey){
         return at(pts.reduce((b, v) => (v.distanceTo(c) < b.distanceTo(c) ? v : b)));
       }
       if (q.tracked) { const T = (tracked ? tracked.pickable() : []).find(x => x.key === q.tracked); return T ? at(T.at) : null; }
-      if (q.trackedName) { const T = (tracked ? tracked.pickable() : []).find(x => x.key === q.trackedName); return T && T.name ? at(T.name) : null; }   // the bottom middle of its name
+      if (q.trackedName) {                                    // the bottom middle of its name, wherever it stands
+        const T = (tracked ? tracked.pickable() : []).find(x => x.key === q.trackedName), p = T && T.name ? at(T.name) : null;
+        return p && T.nameAt ? [p[0] + T.nameAt[0], p[1] + T.nameAt[1]] : p;
+      }
+      if (q.group) { const T = (tracked ? tracked.pickable() : []).find(x => x.kind === "group" && x.key === q.group), p = T && T.name ? at(T.name) : null;   // a group's chip
+        return p ? [p[0] + (T.boxes[0][0] + T.boxes[0][2]) / 2, p[1] + (T.boxes[0][1] + T.boxes[0][3]) / 2] : null; }
       const S = sensorsUi.find(x => x.eid === q.eid);
       if (S && S.chip) { const p = labelQuad(S.chip.sprite).map(at); return p.every(Boolean) ? [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[2][1]) / 2] : null; }
       if (S) return at(S.pos);

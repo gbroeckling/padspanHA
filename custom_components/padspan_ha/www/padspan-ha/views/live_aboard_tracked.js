@@ -11,6 +11,10 @@
 //             height z_m: presence uses those, so 3D only reads them); with
 //             Show tags & scanners on, every placed scanner does, as a small
 //             plain box when it has no look
+//   names     a tag's, a soft marker's, a robovac's: beside its dot, set off
+//             it on the screen where the 3D placer puts it (every map's rule:
+//             stepped aside with a thin line back, dots on each other one chip
+//             a tap opens); this layer draws them where it is told (names())
 //   tags      with Show tags & scanners on, every tag the flat Atlas shows
 //             (named or identified, with a place now) is drawn where PadSpan
 //             tracks it, with its name over it and a faint ring on the floor
@@ -21,10 +25,8 @@
 //             (figures["person.x"]) if they have one, a soft marker if not
 //             (what is someone's is drawn as them, not as a tag too). The
 //             soft marker keeps the name of what places them, as the tag
-//             would show it ("Sam · Keys", "Sam's phone"): the name and the
-//             marker's ball move along their line together, as a tag and
-//             its name do, a line down to their spot while moved; no names
-//             at whole-house zoom, where tags' are left out too. What
+//             would show it ("Sam · Keys", "Sam's phone"); no names at
+//             whole-house zoom, where tags' are left out too. What
 //             each carries can be picked (settings.atlas_3d_carries, People
 //             & devices): picked, it is theirs, whatever the names say. One
 //             known only by its room, while they are home, stands in the
@@ -520,11 +522,13 @@ export function doorRoute(rooms, links, from, to, inPoly){
  *        {fl, group, rooms, pieces}), canon(fid), quality() ("low" | "high"),
  *        inPoly(x, y, P) (the house module's: without it, walks are straight),
  *        seats(F) (the seats on that floor, the pieces module's seatSpots: without it, nobody sits),
- *        and for trails fadeOf(ageS) and colourOf(i) (people_trails.js's)}
+ *        uiScale() (a wall's scale), walked() (someone named moved a step: the names' layout looks again, at its own
+ *        pace, and once more when they stop), and for trails fadeOf(ageS) and colourOf(i) (people_trails.js's)}
  */
 export function createTrackedLayer(ctx){
   const { THREE } = ctx;
   const items = new Map();                  // key -> what is drawn for it
+  const chips = new Map();                  // a group's chip (names()), by its key: dots on each other, one chip
   const since = new Map();                  // person -> {room, t (null: the room they were in when first seen)}
   let quality = "low", last = null, markerRes = null, tagRes = null, blobRes = null;
   let lastSnap = null, readNew = false;     // the live map's read last synced, and whether this sync brought a new one
@@ -559,20 +563,18 @@ export function createTrackedLayer(ctx){
         dot: new THREE.SphereGeometry(0.1, 16, 12),
         discMat: new THREE.MeshBasicMaterial({ color: MARKER, transparent: true, opacity: 0.32, depthWrite: false }),
         dotMat: new THREE.MeshBasicMaterial({ color: MARKER }),
-        stemMat: new THREE.LineBasicMaterial({ color: MARKER, transparent: true, opacity: 0.55, depthWrite: false }),
       };
     }
     const g = new THREE.Group(), d = new THREE.Mesh(markerRes.disc, markerRes.discMat), b = new THREE.Mesh(markerRes.dot, markerRes.dotMat);
     d.position.y = 0.015; d.renderOrder = 2;
     b.position.y = 1.15;
     g.add(d, b);
-    // Its disc and its ball; its name over the ball. The disc is its foot (it stays on their spot, as a tag's ring),
-    // the ball what rides its line (from its bottom, m over the root), as a tag does.
+    // Its disc on their spot and its ball, its name over the ball (where names go: the 3D placer's layoutNames).
     g.userData.size = { w: 0.64, d: 0.64, h: 1.25 };
-    g.userData.foot = d; g.userData.rides = 1.05;
+    g.userData.foot = d; g.userData.ball = { y: 1.15, r: 0.1 };
     return g;
   }
-  /** A line from what stands on the floor (its ring, its disc) up to what rides it, made once (foot draws it). */
+  /** A line from a tag's ring on the floor up to the tag, made once (foot draws it). */
   function stemOf(I, mat){
     if (I.stem) return;
     const geo = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0], 3));
@@ -652,17 +654,84 @@ export function createTrackedLayer(ctx){
     sp.renderOrder = 32; sp.frustumCulled = false;           // over room names (31) and chips (30): a press on it is the tag's
     sp.center.set(0.5, 0);
     sp.userData.aspect = c.width / c.height;
-    sp.onBeforeRender = (renderer, scene, camera) => {
+    sp.userData.px = () => { const h = LABEL_PX * (ctx.uiScale ? ctx.uiScale() : 1); return [h * sp.userData.aspect, h]; };
+    sp.onBeforeRender = pxScale(sp);
+    return { sp, tex, mat, text };
+  }
+  /** A sprite drawn sp.userData.px() (or .px: [w, h]) screen px big whichever camera draws it: a wall's scale from the
+   *  3D view (ctx.uiScale), 1 elsewhere, in the names' own sizes. */
+  function pxScale(sp){
+    return (renderer, scene, camera) => {
       renderer.getCurrentViewport(_vp);
       const H = _vp.w / (renderer.getPixelRatio() || 1) || 600;
       let mpp;
       if (camera.isOrthographicCamera) mpp = (camera.top - camera.bottom) / (camera.zoom || 1) / H;
       else { sp.getWorldPosition(_wp); mpp = 2 * Math.tan((camera.fov || 40) * Math.PI / 360) * _wp.distanceTo(camera.position) / H; }
-      const h = LABEL_PX * (ctx.uiScale ? ctx.uiScale() : 1) * mpp;   // a wall's scale from the 3D view (ctx.uiScale), 1 elsewhere
-      sp.scale.set(h * sp.userData.aspect, h, 1);
+      const px = typeof sp.userData.px === "function" ? sp.userData.px() : sp.userData.px;
+      sp.scale.set(px[0] * mpp, px[1] * mpp, 1);
       sp.updateMatrixWorld();
     };
-    return { sp, tex, mat, text };
+  }
+  /** A thin line on the screen (a name's back to its dot, an opened group's leg), drawn under the names. */
+  function lineSprite(colour, opacity){
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ color: colour, transparent: true, opacity, depthTest: false, depthWrite: false }));
+    sp.renderOrder = 31.9; sp.frustumCulled = false; sp.raycast = () => {};
+    sp.userData.px = [1, 1];
+    sp.onBeforeRender = pxScale(sp);
+    sp.visible = false;
+    return sp;
+  }
+  /** Line sp from (sx, sy) to (ex, ey), px from its anchor's spot on the screen (y down): a quad as long as the line
+   *  and `thick` px wide, turned to it about the anchor (SpriteMaterial.rotation) and set off it by its centre. */
+  function lineTo(sp, seg, thick){
+    const sx = seg[0], sy = -seg[1], ex = seg[2], ey = -seg[3], L = Math.hypot(ex - sx, ey - sy);
+    if (!(L > 0.5)) { sp.visible = false; return; }
+    const dx = (ex - sx) / L, dy = (ey - sy) / L;
+    sp.material.rotation = Math.atan2(dy, dx);
+    sp.center.set(-(sx * dx + sy * dy) / L, 0.5 - (sy * dx - sx * dy) / thick);
+    sp.userData.px = [L, thick];
+    sp.visible = true;
+  }
+  /** A round mark on the screen, r px: an opened group's member where it stands round its chip (a dot in its colour),
+   *  or a group's chip (n: how many; open: a dark ring with them round it), as the flat maps draw them
+   *  (marker_groups.js chipSVG). Its texture at twice the size it shows, for a sharp edge. */
+  function roundSprite(r, colour, n = 0, open = false){
+    const k = 2, halo = n ? r * 6 / 11 * 0.9 : 0, R = r + halo, c = document.createElement("canvas");
+    c.width = c.height = Math.max(4, Math.ceil(2 * R * k) + 2);
+    const g = c.getContext("2d"), m = c.width / 2;
+    const disc = (rad, fill, stroke, a) => {
+      g.globalAlpha = a; g.beginPath(); g.arc(m, m, rad * k, 0, Math.PI * 2);
+      if (fill) { g.fillStyle = fill; g.fill(); }
+      if (stroke) { g.lineWidth = 1.5 * k; g.strokeStyle = stroke; g.stroke(); }
+    };
+    if (!n) disc(r - 0.75, colour, "#071008", 0.95);
+    else if (open) disc(r - 0.75, "#071008", colour, 0.95);
+    else { disc(R, colour, null, 0.16); disc(r - 0.75, colour, "#071008", 0.97); }
+    if (n) {
+      g.globalAlpha = 1; g.fillStyle = open ? colour : "#071008"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.font = `800 ${Math.round(r * 1.2 * k)}px system-ui, sans-serif`;
+      g.fillText(String(n), m, m + k);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false }));
+    sp.renderOrder = 32; sp.frustumCulled = false; sp.raycast = () => {};
+    sp.userData.px = [c.width / k, c.width / k];
+    sp.onBeforeRender = pxScale(sp);
+    return { sp, tex, r, R: c.width / k / 2 };
+  }
+  const dropSprite = (sp) => { if (!sp) return; if (sp.parent) sp.parent.remove(sp); if (sp.material.map) sp.material.map.dispose(); sp.material.dispose(); };
+  /** sp at (x, y) px from its anchor's spot on the screen (y down): its middle there. */
+  function offsetTo(sp, x, y){
+    const px = typeof sp.userData.px === "function" ? sp.userData.px() : sp.userData.px;
+    sp.center.set(0.5 - x / px[0], 0.5 + y / px[1]);
+  }
+  /** The width a name's pill would be for these words (px), as nameSprite makes it, at a wall's scale. */
+  function pillWidth(text){
+    const c = document.createElement("canvas"), g = c.getContext("2d");
+    g.font = "700 30px system-ui, \"Segoe UI\", Roboto, sans-serif";
+    const tw = Math.ceil(Number(g.measureText(text).width) || text.length * 15);
+    return LABEL_PX * (ctx.uiScale ? ctx.uiScale() : 1) * Math.min(640, tw + 36) / 48;
   }
   /** Someone known only by their room: their figure (or marker) see-through,
    *  on materials of its own (the shared ones stay as they are). */
@@ -686,6 +755,107 @@ export function createTrackedLayer(ctx){
     I.root.remove(I.name.sp);
     I.name.tex.dispose(); I.name.mat.dispose();
     I.name = null;
+    dropSprite(I.line); dropSprite(I.leg); if (I.ring) dropSprite(I.ring.sp);
+    I.line = null; I.leg = null; I.ring = null; I.nameAt = null; I.grouped = false;
+    for (const C of [...chips.values()]) if (C.host === I) dropChip(C);
+  }
+  function dropChip(C){
+    dropSprite(C.round.sp); dropSprite(C.line); if (C.label) { dropSprite(C.label.sp); C.label.tex.dispose(); }
+    chips.delete(C.key);
+  }
+  /** Its name (and its line back to it, its spot round an opened group's chip) as laid out last (I.nameAt: its pill's
+   *  middle, px from where it hangs; unset, over it), shown unless its group's chip is closed or names are left out. */
+  function showName(I){
+    if (!I.name) return;
+    const on = !quietKinds.has("beacon") && !I.grouped, px = I.name.sp.userData.px();
+    offsetTo(I.name.sp, ...(I.nameAt || [0, -px[1] / 2]));
+    I.name.sp.visible = on;
+    if (I.line) I.line.visible = on && !!I.lineSeg;
+    if (I.leg) I.leg.visible = on && !!I.ringAt;
+    if (I.ring) I.ring.sp.visible = on && !!I.ringAt;
+  }
+  function showChip(C){
+    const on = !quietKinds.has("beacon");
+    C.round.sp.visible = on;
+    C.line.visible = on && !!C.lineSeg;
+    if (C.label) C.label.sp.visible = on;
+  }
+  /** Where its name hangs from (m over its root), with what is set off from there: its line, its spot round an opened
+   *  chip, the chip it holds. */
+  function hangAt(I, y){
+    for (const sp of [I.name && I.name.sp, I.line, I.leg, I.ring && I.ring.sp]) if (sp) sp.position.set(0, y, 0);
+    for (const C of chips.values()) if (C.host === I) for (const sp of [C.round.sp, C.line, C.label && C.label.sp]) if (sp) sp.position.set(0, y, 0);
+  }
+  const rel = (s, a) => [s[0] - a[0], s[1] - a[1], s[2] - a[0], s[3] - a[1]];
+  /** Where each name goes, from the placer (the 3D placer's layoutNames: marker_groups.js layoutMarks' {dots,
+   *  chips, labels} in the view's px; null: each over its own dot, no chips), at: each one's top on the screen then
+   *  (Map key -> [x, y]), toggle(key): a tap on a chip. Each name is set off from where it hangs by as many px, its
+   *  line back to its dot with it; the members of a closed chip show only the chip and its words, an opened one's each
+   *  its dot round it with a line to its own spot. True when anything moved. */
+  function lay(L, at, toggle){
+    const labelOf = new Map(), chipWords = new Map(), ringOf = new Map(), chipOf = new Map();
+    if (L) {
+      for (const l of L.labels) (l.kind === "chip" ? chipWords : labelOf).set(l.key, l);
+      for (const d of L.dots) if (d.leg) ringOf.set(d.key, d);
+      for (const c of L.chips) for (const m of c.ms) chipOf.set(m.key, c);
+    }
+    const k = ctx.uiScale ? ctx.uiScale() : 1, thick = 1.5 * k;
+    let moved = false;
+    for (const I of items.values()) {
+      if (!I.name) continue;
+      const a = L && at ? at.get(I.key) : null, l = a && labelOf.get(I.key), d = a && ringOf.get(I.key), c = a && chipOf.get(I.key);
+      const was = JSON.stringify([I.nameAt, I.lineSeg, I.grouped, I.ringAt]), seen0 = I.name.sp.visible;
+      I.nameAt = l ? [l.x - a[0], l.y - a[1]] : null;
+      I.lineSeg = l && l.leader ? rel(l.leader, a) : null;
+      I.grouped = !!(c && !c.open && !l);
+      I.ringAt = d ? { x: d.x - a[0], y: d.y - a[1], r: d.r, leg: rel(d.leg, a) } : null;
+      if (I.lineSeg && !I.line) { I.line = lineSprite(I.colour || TAG, 0.7); I.root.add(I.line); }
+      if (I.line && I.lineSeg) lineTo(I.line, I.lineSeg, thick);
+      if (I.ringAt) {
+        if (I.ring && Math.abs(I.ring.r - d.r) > 0.5) { dropSprite(I.ring.sp); I.ring = null; }
+        if (!I.ring) { I.ring = roundSprite(d.r, I.colour || TAG); I.root.add(I.ring.sp); }
+        if (!I.leg) { I.leg = lineSprite(I.colour || TAG, 0.55); I.root.add(I.leg); }
+        offsetTo(I.ring.sp, I.ringAt.x, I.ringAt.y);
+        lineTo(I.leg, I.ringAt.leg, thick);
+      }
+      hangAt(I, I.name.sp.position.y);
+      showName(I);
+      // Moved where it shows (or showed): a name left out, or on a floor hidden, draws nothing.
+      if ((seen0 || I.name.sp.visible) && shown(I) && JSON.stringify([I.nameAt, I.lineSeg, I.grouped, I.ringAt]) !== was) moved = true;
+    }
+    const seen = new Set();
+    for (const c of L ? L.chips : []) {
+      const host = items.get(c.ms[0].key), a = at && at.get(c.ms[0].key);
+      if (!host || !host.name || !a) continue;
+      let C = chips.get(c.key);
+      if (C && (C.host !== host || C.n !== c.n || C.open !== c.open || Math.abs(C.round.r - c.r) > 0.5)) { dropChip(C); C = null; }
+      if (!C) {
+        C = { key: c.key, host, n: c.n, open: c.open, round: roundSprite(c.r, host.colour || TAG, c.n, c.open), line: lineSprite(host.colour || TAG, 0.7), label: null };
+        host.root.add(C.round.sp, C.line);
+        chips.set(c.key, C);
+        moved = true;
+      }
+      C.toggle = toggle; C.names = c.ms.map(m => m.label).filter(Boolean);
+      const xy = [c.x - a[0], c.y - a[1]], w = chipWords.get(c.key);
+      if (JSON.stringify([C.xy, C.labelAt, w ? w.text : null]) !== JSON.stringify([xy, w ? [w.x - a[0], w.y - a[1]] : null, C.label ? C.label.text : null])) moved = true;
+      C.xy = xy;
+      offsetTo(C.round.sp, ...xy);
+      if (w) {
+        if (!C.label || C.label.text !== w.text) { if (C.label) { dropSprite(C.label.sp); C.label.tex.dispose(); } C.label = nameSprite(w.text); host.root.add(C.label.sp); }
+        C.labelAt = [w.x - a[0], w.y - a[1]];
+        offsetTo(C.label.sp, ...C.labelAt);
+        C.lineSeg = w.leader ? rel(w.leader, a) : null;
+        if (C.lineSeg) lineTo(C.line, C.lineSeg, thick);
+      } else {
+        if (C.label) { dropSprite(C.label.sp); C.label.tex.dispose(); C.label = null; }
+        C.labelAt = null; C.lineSeg = null;
+      }
+      hangAt(host, host.name.sp.position.y);
+      showChip(C);
+      seen.add(c.key);
+    }
+    for (const C of [...chips.values()]) if (!seen.has(C.key)) { if (C.round.sp.visible && shown(C.host)) moved = true; dropChip(C); }
+    return moved;
   }
   function drop(key){
     const I = items.get(key);
@@ -741,30 +911,22 @@ export function createTrackedLayer(ctx){
     // over it (the root is at the tag, its floor below it).
     I.down = F.fl.elev - y;
     foot(I);
-    if (I.name) I.name.sp.position.y = h + 0.06;
+    if (I.name) hangAt(I, h + 0.06);
     pose(I, 0);
   }
-  /** Where it stands and how it moves (t: ms). */
-  /** A tag's ring (a soft marker's disc) on its floor and its stem up to
-   *  what rides it, wherever that stands on the line (I.lift: drawing only),
-   *  in the root's own turn. A soft marker's stem shows only while it is
-   *  moved: at its spot it is drawn as it always was. */
+  /** A tag's ring on its floor and its stem up to the tag. */
   function foot(I){
-    const ring = I.halo || (I.stem && I.body && I.body.g.userData.foot);
-    if (!ring) return;
-    const c = Math.cos(I.yaw), s = Math.sin(I.yaw), x = -I.lift.x * c + I.lift.z * s, z = -I.lift.x * s - I.lift.z * c;
-    const y = I.down - I.lift.y + (I.halo ? 0.02 : 0.015);
-    ring.position.set(x, y, z);
+    if (!I.halo) return;
+    const y = I.down + 0.02;
+    I.halo.position.set(0, y, 0);
     if (!I.stem) return;
     const a = I.stem.geometry.attributes.position;
-    a.setXYZ(0, x, y, z); a.setXYZ(1, 0, (!I.halo && I.body && I.body.g.userData.rides) || 0, 0); a.needsUpdate = true;
+    a.setXYZ(0, 0, y, 0); a.setXYZ(1, 0, 0, 0); a.needsUpdate = true;
     I.stem.geometry.computeBoundingSphere();
-    if (!I.halo) I.stem.visible = !!(I.lift.x || I.lift.y || I.lift.z);
   }
   function pose(I, t){
-    I.root.position.copy(I.at).add(I.lift);
+    I.root.position.copy(I.at);
     I.root.rotation.y = I.yaw;
-    if (I.lift.x || I.lift.z) foot(I);
     if (I.kind === "person" && I.body) {
       // A lifelike figure walks on its legs (the builders' poseFigure): a step as long as its stride, so its feet do
       // not slide, easing out of standing over its first steps and back into it over its last.
@@ -784,17 +946,20 @@ export function createTrackedLayer(ctx){
     }
   }
   /** Its name's pill (w.name), made again only when the words change; someone known only by their room, dimmed as
-   *  they are. It rides its line with it (I.lift). */
+   *  they are. Where it stands beside its dot is the placer's (the 3D placer's layoutNames: names()). */
   function dressName(I, w){
     // The robot vacuum's clean so far rides in its name's pill ("Robot vacuum · 42 %"), sized for a wall as names are.
     const label = w.badge ? `${w.name} · ${w.badge}` : w.name;
     if (!I.name || I.name.text !== label) {
+      const at = I.name ? I.nameAt : null;
       dropName(I);
       I.name = nameSprite(label);
       I.root.add(I.name.sp);
+      I.nameAt = at;                                          // where it stood, until the placer looks again
     }
     I.name.mat.opacity = w.dim ? ROOM_ONLY_OPACITY : 1;
-    I.name.sp.visible = !quietKinds.has("beacon");
+    I.colour = I.kind === "person" ? MARKER : TAG;
+    showName(I);
   }
   /** A tag's ring and stem, made once; its ring as wide as its spot is unsure. Its name over it. */
   function dressTag(I, w){
@@ -955,7 +1120,8 @@ export function createTrackedLayer(ctx){
         let I = items.get(w.key);
         if (!I) {
           I = { key: w.key, kind: w.kind, root: new THREE.Group(), body: null, look: null, F: null, at: new THREE.Vector3(), to: new THREE.Vector3(),
-                yaw: 0, walking: false, walked: 0, placed: false, halo: null, stem: null, name: null, card: null, lift: new THREE.Vector3(), down: 0,
+                yaw: 0, walking: false, walked: 0, placed: false, halo: null, stem: null, name: null, card: null, down: 0,
+                line: null, leg: null, ring: null, nameAt: null, lineSeg: null, ringAt: null, grouped: false, colour: null,
                 way: [], wayTo: null, mode: "stand", seat: null, sitK: 0, modeAt: null, stillReads: 0, idle: null, noSeat: false, seatDue: false, idleDue: false };
           I.root.name = "tracked:" + w.key; I.root.visible = !quietKinds.has(w.kind); items.set(w.key, I); changed = true;
         }
@@ -977,8 +1143,8 @@ export function createTrackedLayer(ctx){
         }
         const before = drawnKey(I);
         if (w.kind === "beacon") dressTag(I, w);
-        else if (w.name && I.marker) { stemOf(I, markerRes.stemMat); dressName(I, w); }
-        else if (I.name || I.stem) { dropName(I); dropStem(I); I.lift.set(0, 0, 0); }
+        else if (w.name && I.marker) dressName(I, w);
+        else if (I.name || I.stem) { dropName(I); dropStem(I); }
         I.pinned = !!w.pinned;
         I.room = w.kind === "person" ? (w.person && w.person.at ? w.person.at.room || "" : "") : w.room || "";
         if (w.kind === "person" && w.person) {
@@ -1004,12 +1170,10 @@ export function createTrackedLayer(ctx){
       quietKinds = next;
       for (const I of items.values()) {
         I.root.visible = !quietKinds.has(I.kind);
-        if (!I.name) continue;
-        // A name is a tag's (or what places someone, as a tag would show it): left out where tags are; a soft marker
-        // its name had moved back on its spot.
-        I.name.sp.visible = !quietKinds.has("beacon");
-        if (I.kind === "person" && !I.name.sp.visible && (I.lift.x || I.lift.y || I.lift.z)) { I.lift.set(0, 0, 0); pose(I, 0); foot(I); }
+        // A name is a tag's (or what places someone, as a tag would show it): left out where tags are, with its chip.
+        showName(I);
       }
+      for (const C of chips.values()) showChip(C);
       return true;
     },
     /** The live clock (t: performance.now()): whoever walks, a step on. */
@@ -1019,6 +1183,7 @@ export function createTrackedLayer(ctx){
       if (!now.length) { last = null; return; }
       const dt = last === null ? 0 : Math.min(0.25, Math.max(0, (t - last) / 1000));
       last = t;
+      let stepped = false;                                    // one named moved: the names are looked at again (the placer's own pace)
       for (const I of now) {
         // To a seat (still), or through each door on the way first (place: I.way), then to where they are going.
         while (I.way && I.way.length && I.at.distanceTo(I.way[0]) < 0.02) I.way.shift();
@@ -1037,8 +1202,10 @@ export function createTrackedLayer(ctx){
         else if (goal !== I.to && d <= stepM) { I.at.copy(goal); I.walked += d; I.way.shift(); }
         else if (d <= stepM || d < 0.02) { I.at.copy(I.to); I.walking = false; I.way = []; I.wayTo = null; }
         else { I.at.set(I.at.x + dx / d * stepM, I.at.y + dy / d * stepM, I.at.z + dz / d * stepM); I.walked += stepM; }
+        if (I.name) stepped = true;
         pose(I, t);
       }
+      if (stepped && ctx.walked) ctx.walked();
     },
     /** How often to draw while someone walks on a floor that shows (ms), or 0. */
     rate(){
@@ -1050,38 +1217,51 @@ export function createTrackedLayer(ctx){
     },
     /** Is a name drawn at all (a tag's, a soft marker's)? */
     get tagCount(){ let n = 0; for (const I of items.values()) if (I.name && I.F) n++; return n; },
-    /** What stands on a line with its name, to keep clear of the words: a
-     *  tag and its name, a soft marker's ball and its name, move up and down
-     *  the line together (what rides it no lower than 0.45 m over the floor),
-     *  its ring or disc staying on its spot. On the move, they stay as they are. */
-    raised(){
+    /** The names drawn, for the placer (the 3D placer's layoutNames, by every map's rule): {k (a wall's
+     *  scale), items: [{key, at (world: its dot's middle: a tag, a soft marker's ball), top (world: where its name
+     *  hangs from, over it), rad (m: its dot's radius), w, h (px: its pill), text}], widthOf(text) (a pill's width),
+     *  lay(layout, at, toggle) (where each goes: lay)}. None while names are left out (the whole house). */
+    names(){
       const out = [];
       for (const I of items.values()) {
-        if (!I.name || !I.F) continue;
-        const px = LABEL_PX * (ctx.uiScale ? ctx.uiScale() : 1), F = I.F, U = I.body && I.body.g.userData;
-        const S = U && U.size, h = (S ? S.h * I.body.g.scale.y : 0) + 0.06, rides = (!I.halo && U && U.rides) || 0;
-        out.push({ id: I.key, shown: named(I), hold: I.walking, home: new THREE.Vector3(I.at.x, I.at.y + h, I.at.z), lift: I.lift,
-                   parts: [{ ox: 0, oy: -px / 2, w: px * I.name.sp.userData.aspect, h: px * 46 / 48, text: true }],
-                   minY: F.fl.elev + 0.45 + h - rides, maxY: ctx.floorAbove && ctx.floorAbove(F) ? F.fl.elev + F.fl.h - 0.3 + h - rides : Infinity,
-                   hides: () => false,
-                   // Someone whose name no longer shows (a figure now, the whole house) stays on their spot, whatever
-                   // move was still owed.
-                   set: (x, y, z) => { if (I.kind === "person" && !(I.name && I.name.sp.visible)) x = y = z = 0;
-                                       I.lift.set(x, y, z); pose(I, 0); foot(I); } });
+        if (!named(I)) continue;
+        I.root.updateMatrixWorld();
+        const U = I.body && I.body.g.userData, S = U && U.size, sc = I.body ? I.body.g.scale.y : 1, ball = U && U.ball;
+        const cy = ball ? ball.y * sc : (S ? S.h * sc : 0) / 2;
+        const rad = ball ? ball.r * sc : Math.max(0.05, (S ? Math.max(S.w, S.d, S.h) : 0.15) * sc / 2);
+        const px = I.name.sp.userData.px();
+        out.push({ key: I.key, at: new THREE.Vector3(0, cy, 0).applyMatrix4(I.root.matrixWorld),
+                   top: new THREE.Vector3(0, I.name.sp.position.y, 0).applyMatrix4(I.root.matrixWorld),
+                   rad, w: px[0], h: px[1] * 46 / 48, text: I.name.text });
+      }
+      return { k: ctx.uiScale ? ctx.uiScale() : 1, items: out, widthOf: pillWidth, lay };
+    },
+    /** The words showing: the names of tags and soft markers, a group's chip and its words, an opened group's
+     *  members round it (name: true, all of them: the placer's own; dot: true, a chip or a member's dot, a marker
+     *  standing where they are, not a name). */
+    texts(){
+      const out = [];
+      for (const I of items.values()) {
+        if (!named(I) || !I.name.sp.visible) continue;
+        out.push({ sprite: I.name.sp, tw: 1, th: 46 / 48, owner: I.key, id: `tag ${I.name.text}`, name: true });
+        if (I.ring && I.ring.sp.visible) out.push({ sprite: I.ring.sp, tw: 1, th: 1, owner: I.key, id: `dot ${I.name.text}`, name: true, dot: true });
+      }
+      for (const C of chips.values()) {
+        if (!C.round.sp.visible) continue;
+        out.push({ sprite: C.round.sp, tw: C.round.r / C.round.R, th: C.round.r / C.round.R, owner: C.host.key, id: `group ${C.key}`, name: true, dot: true });
+        if (C.label && C.label.sp.visible) out.push({ sprite: C.label.sp, tw: 1, th: 46 / 48, owner: C.host.key, id: `group ${C.label.text}`, name: true });
       }
       return out;
     },
-    /** The words showing: the names of tags and soft markers. */
-    texts(){
-      const out = [];
-      for (const I of items.values()) if (named(I)) out.push({ sprite: I.name.sp, tw: 1, th: 46 / 48, owner: I.key, id: `tag ${I.name.text}` });
-      return out;
-    },
     /** The tags, scanners and people on floors that show, for a tap: {key,
-     *  kind ("tag" | "scanner" | "person"), at (world: the middle of what is
-     *  drawn), pts (a person: more of them, feet to head), live() (a person:
-     *  where they are now, as they walk), name (world: the bottom middle of
-     *  its name, or null), namePx ([w, h] on screen), label, card: {title, lines}}. */
+     *  kind ("tag" | "scanner" | "person" | "group"), at (world: the middle of
+     *  what is drawn; a group's chip, null), pts (a person: more of them, feet
+     *  to head), live() (a person: where they are now, as they walk), name
+     *  (world: where its name hangs from, or null), boxes ([[x0, y0, x1, y1]]
+     *  px from there on the screen: its pill, its dot round an opened chip; a
+     *  group's chip and its words), nameAt ([x, y] px from there: its pill's
+     *  bottom middle), label, card: {title, lines}, toggle() (a group: open or
+     *  close it)}. */
     pickable(){
       const out = [];
       for (const I of items.values()) {
@@ -1089,19 +1269,32 @@ export function createTrackedLayer(ctx){
         const S = I.body && I.body.g.userData && I.body.g.userData.size, h = S ? S.h * I.body.g.scale.y : 0;
         I.root.updateMatrixWorld();
         const at = new THREE.Vector3(0, h / 2, 0).applyMatrix4(I.root.matrixWorld);
+        // A press anywhere on its name is its own (names show over everything), and on its dot round an opened chip.
+        const on = named(I) && I.name.sp.visible, px = on ? I.name.sp.userData.px() : null, c = on ? I.nameAt || [0, -px[1] / 2] : null;
+        const name = on ? new THREE.Vector3(0, I.name.sp.position.y, 0).applyMatrix4(I.root.matrixWorld) : null;
+        const boxes = on ? [[c[0] - px[0] / 2, c[1] - px[1] * 23 / 48, c[0] + px[0] / 2, c[1] + px[1] * 23 / 48]] : null;
+        if (on && I.ringAt && I.ring) boxes.push([I.ringAt.x - I.ring.R, I.ringAt.y - I.ring.R, I.ringAt.x + I.ring.R, I.ringAt.y + I.ring.R]);
+        const nameAt = on ? [c[0], c[1] + px[1] * 23 / 48] : null;
         if (I.kind === "person") {
           const tall = Math.max(h, 1.2), pts = [0.15, 0.5, 0.85].map(k => new THREE.Vector3(0, tall * k, 0).applyMatrix4(I.root.matrixWorld));
           // Their card hangs from their feet, so it never covers them. A press on their name is theirs, as a tag's.
-          const name = named(I) ? new THREE.Vector3().setFromMatrixPosition(I.name.sp.matrixWorld) : null;
-          out.push({ key: I.key, kind: "person", at, pts, live: () => I.at.clone(), name,
-                     namePx: name ? [LABEL_PX * I.name.sp.userData.aspect, LABEL_PX] : null,
+          out.push({ key: I.key, kind: "person", at, pts, live: () => I.at.clone(), name, boxes, nameAt,
                      label: `${I.card.title} · ${I.dim ? "room only" : "person"}`, card: I.card });
           continue;
         }
-        const name = I.name ? new THREE.Vector3().setFromMatrixPosition(I.name.sp.matrixWorld) : null;
-        out.push({ key: I.key, kind: I.kind === "beacon" ? "tag" : "scanner", at, name,
-                   namePx: I.name ? [LABEL_PX * I.name.sp.userData.aspect, LABEL_PX] : null,
+        out.push({ key: I.key, kind: I.kind === "beacon" ? "tag" : "scanner", at, name, boxes, nameAt,
                    label: I.kind === "beacon" ? `${I.card.title} · ${t("tag")}` : I.card.title, card: I.card });
+      }
+      // A group's chip and its words: a tap opens it round itself, or closes it (the flat maps' own).
+      for (const C of chips.values()) {
+        if (!C.round.sp.visible || !shown(C.host)) continue;
+        C.host.root.updateMatrixWorld();
+        const R = C.round.R, boxes = [[C.xy[0] - R, C.xy[1] - R, C.xy[0] + R, C.xy[1] + R]];
+        if (C.label && C.labelAt) { const px = C.label.sp.userData.px(); boxes.push([C.labelAt[0] - px[0] / 2, C.labelAt[1] - px[1] * 23 / 48, C.labelAt[0] + px[0] / 2, C.labelAt[1] + px[1] * 23 / 48]); }
+        out.push({ key: C.key, kind: "group", at: null, name: new THREE.Vector3(0, C.host.name.sp.position.y, 0).applyMatrix4(C.host.root.matrixWorld), boxes,
+                   label: C.open ? t("Tap to put them back together")
+                     : t("{n} too close to show apart: {names}. Tap to show each one, or zoom in.", { n: C.n, names: C.names.join(", ") }),
+                   card: null, toggle: () => { if (C.toggle) C.toggle(C.key); } });
       }
       return out;
     },
@@ -1129,15 +1322,22 @@ export function createTrackedLayer(ctx){
       const legs = (I) => { const J = I.body && I.body.g.userData && I.body.g.userData.parts && I.body.g.userData.parts.joints;
         return J ? { hips: J.legs.map(L => r(L.hip.rotation.x)), knees: J.legs.map(L => r(L.knee.rotation.x)), y: r(J.body.position.y) } : null; };
       // What stands on the floor under it: a tag's ring, a soft marker's disc (with a stem).
-      const ring = (I) => I.halo || (I.stem && I.body && I.body.g.userData.foot) || null;
+      const ring = (I) => I.halo || (I.body && I.body.g.userData.foot) || null;
       return [...items.values()].map(I => ({ key: I.key, kind: I.kind, legs: legs(I), floor: I.F ? I.F.fl.id : null, at: [r(I.at.x), r(I.at.y), r(I.at.z)],
         to: [r(I.to.x), r(I.to.y), r(I.to.z)], way: (I.way || []).map(p => [r(p.x), r(p.z)]), mode: I.mode, seat: I.seat ? I.seat.key : null, sitK: r(I.sitK || 0), idle: I.idle ? I.idle.kind : null,
         stillReads: I.stillReads || 0, noSeat: !!I.noSeat,
         yaw: r(I.yaw), walking: I.walking, walked: r(I.walked), marker: !!I.marker, plain: !!I.plain, shown: shown(I),
-        name: I.name ? I.name.text : null, halo: I.halo ? r(I.halo.scale.x) : null, ground: ring(I) ? r(I.at.y + I.lift.y + ring(I).position.y) : null,
+        name: I.name ? I.name.text : null, halo: I.halo ? r(I.halo.scale.x) : null, ground: ring(I) ? r(I.at.y + ring(I).position.y) : null,
         stem: I.stem ? I.stem.visible : null,
+        // Where its name stands (the 3D placer's layoutNames): px from where it hangs, its line back, in a closed chip.
+        nameAt: I.nameAt ? I.nameAt.map(v => Math.round(v * 10) / 10) : null, line: !!(I.line && I.line.visible), grouped: !!I.grouped,
+        nameShown: !!(I.name && I.name.sp.visible),
         dim: !!I.dim, opacity: I.body ? Math.max(...(I.body.dimMats && I.body.dimMats.length ? I.body.dimMats.map(m => m.opacity) : [1])) : null,
         pinned: !!I.pinned, card: I.card ? { title: I.card.title, lines: I.card.lines.slice() } : null }));
+    },
+    /** The groups' chips drawn (names()): [{key, n, open, shown, words, members}]. */
+    groups(){
+      return [...chips.values()].map(C => ({ key: C.key, n: C.n, open: C.open, shown: C.round.sp.visible, words: C.label ? C.label.text : null, members: C.names.slice() }));
     },
     /** The trails drawn: [{owner, floor, shown, segments, alpha: [newest, oldest]}]. */
     trails(){
