@@ -523,7 +523,7 @@
 "Calibration could not be backed up, so nothing was added.": "Die Kalibrierung konnte nicht gesichert werden, darum wurde nichts hinzugefügt.",
 "Ripple's radio links": "Ripples Funkverbindungen",
 "A line on the map between the two switches of each Ripple link, bright while it senses motion; dashed where a switch isn't placed and stands at a point inside its room": "Eine Linie auf der Karte zwischen den beiden Schaltern jeder Ripple-Verbindung, hell, solange sie Bewegung erkennt; gestrichelt, wo ein Schalter nicht platziert ist und an einer Stelle in seinem Raum steht",
-"{n} beacons too close to show apart: {names}. Tap to show each one, or zoom in.": "{n} Beacons zu nah beieinander, um sie getrennt zu zeigen: {names}. Tippen, um jedes zu zeigen, oder hineinzoomen.",
+"{n} too close to show apart: {names}. Tap to show each one, or zoom in.": "{n} zu nah beieinander, um sie getrennt zu zeigen: {names}. Tippen, um jedes zu zeigen, oder hineinzoomen.",
 "Tap to put them back together": "Tippen, um sie wieder zusammenzufassen",
 "Discard": "Verwerfen",
 "Save them, then go on": "Speichern und dann weiter",

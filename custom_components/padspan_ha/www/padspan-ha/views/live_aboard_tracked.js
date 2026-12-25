@@ -1293,7 +1293,7 @@ export function createTrackedLayer(ctx){
         if (C.label && C.labelAt) { const px = C.label.sp.userData.px(); boxes.push([C.labelAt[0] - px[0] / 2, C.labelAt[1] - px[1] * 23 / 48, C.labelAt[0] + px[0] / 2, C.labelAt[1] + px[1] * 23 / 48]); }
         out.push({ key: C.key, kind: "group", at: null, name: new THREE.Vector3(0, C.host.name.sp.position.y, 0).applyMatrix4(C.host.root.matrixWorld), boxes,
                    label: C.open ? t("Tap to put them back together")
-                     : t("{n} beacons too close to show apart: {names}. Tap to show each one, or zoom in.", { n: C.n, names: C.names.join(", ") }),
+                     : t("{n} too close to show apart: {names}. Tap to show each one, or zoom in.", { n: C.n, names: C.names.join(", ") }),
                    card: null, toggle: () => { if (C.toggle) C.toggle(C.key); } });
       }
       return out;

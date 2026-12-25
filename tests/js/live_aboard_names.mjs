@@ -7,25 +7,35 @@
 //
 //   scenes    2 to 12 named things packed into one room, seen from four sides, from low, the wall's own tilt, steep
 //             and straight down, near to far, on a wall-size and a phone-size view, with the rooms' names and chips
-//             round them and the view's controls over it: no name on another, on a group's chip, on a room's name or
-//             chip or on a control; each one touching its dot's drawing, or joined to it by a line no longer than
-//             LEADER_HH of its half height; none past the view's edge
+//             round them and the view's controls over it: a name lies on something (another name, a chip, a room's
+//             word, a control, the edge) only where none of its spots is clear, as on the flat maps (counted); a chip
+//             only for dots on one spot (the flat maps' test); each name touching its dot's drawing, or joined to it by
+//             a line no longer than LEADER_HH of its half height; at most 15 % of lines under another name (22.6 % before
+//             a line under a name counted against a spot)
 //   steady    the same scenes laid out again and again with each position read a few centimetres off (READ_CM): the
 //             flips (a name on another side, a chip formed or gone) counted over 2,000 still layouts: at most
-//             FLIPS_MAX, never one back again (nothing hops to and fro), none after the first reading
+//             FLIPS_MAX, never one back again (nothing hops to and fro), none after the first reading (the house's own noise: wobble,
+//             replay)
 //   carried   one phone carried across a room past standing ones: it moves its own name; one it passes moves only
 //             where the carried phone's own dot came under it, and back against its dot once that has gone (a reading in
 //             the owner's house moved a phone 2.5 m and its neighbours' names hopped)
 //   crowd     dots on each other (far off, a phone): one chip naming the first and how many more ("first +N", the
 //             flat maps' own words), its words clear like a name's; opened by a tap, each its own dot round it with
 //             a line to its spot and its name clear
+//   apart     two phones 2 m apart with readings packed round one are never one chip (the owner, 2026-12-22: a list
+//             only for things truly on one spot)
+//   wobble    phones read 30 to 80 cm off at every poll (the owner's house: 0.3 to 1.5 m) beside tags that stand still:
+//             no still name changes side
+//   replay    the owner's own wall, its names' layout inputs recorded poll by poll (anonymous), laid out again: no name
+//             whose dot stood still changes side; every change is a dot that moved
 //   cost      the time a layout of the owner's size of scene takes
 //
 // usage: live_aboard_names.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...], stats: {...} }
 
-import { pathToFileURL } from "node:url";
-import { join } from "node:path";
+import { pathToFileURL, fileURLToPath } from "node:url";
+import { join, dirname } from "node:path";
+import { readFileSync } from "node:fs";
 
 const WWW = process.argv[2];
 if (!WWW) { console.error("usage: live_aboard_names.mjs <www/padspan-ha dir>"); process.exit(2); }
@@ -100,33 +110,70 @@ const pad = RA.NAMES.pad;
 /** What one layout shows, judged: the pills (each name and chip's words, as drawn: the layout's box less its pad). */
 function judge(L, list, view, over, words){
   const drawn = L.labels.map(l => ({ x0: l.x - l.hw + pad, y0: l.y - l.hh + pad, x1: l.x + l.hw - pad, y1: l.y + l.hh - pad, l }));
+  const boxes = L.labels.map(l => ({ x0: l.x - l.hw, y0: l.y - l.hh, x1: l.x + l.hw, y1: l.y + l.hh, key: l.key }));
   const chipBoxes = L.chips.map(c => ({ x0: c.x - c.r, y0: c.y - c.r, x1: c.x + c.r, y1: c.y + c.r, key: c.key }));
-  const bad = [];
+  const inkOf = (key) => { const m = list.find(x => x.key === key); return m ? Math.max(m.ink || 0, RA.NAMES.r * view.k, m.r || 0) : RA.NAMES.r * view.k; };
+  const dotBoxes = L.dots.map(d => { const r = inkOf(d.key) + 1; return { x0: d.x - r, y0: d.y - r, x1: d.x + r, y1: d.y + r, key: d.key }; });
+  const onSomething = [];
   drawn.forEach((A, i) => {
-    drawn.forEach((B, j) => { if (j > i && area(A, B) > 0) bad.push({ a: A.l.key, b: B.l.key, area: area(A, B) }); });
-    for (const C of chipBoxes) if (C.key !== A.l.key && area(A, C) > 0) bad.push({ a: A.l.key, b: C.key, area: area(A, C) });
-    for (const O of over) if (area(A, O) > 0) bad.push({ a: A.l.key, b: O.id || "control", area: area(A, O) });
-    if (A.x0 < 0 || A.y0 < 0 || A.x1 > view.W || A.y1 > view.H) bad.push({ a: A.l.key, b: "edge", area: -1 });
+    const hits = [];
+    drawn.forEach((B, j) => { if (j !== i && area(A, B) > 0) hits.push({ b: B.l.key, area: area(A, B) }); });
+    for (const C of chipBoxes) if (C.key !== A.l.key && area(A, C) > 0) hits.push({ b: C.key, area: area(A, C) });
+    for (const O of over) if (area(A, O) > 0) hits.push({ b: O.id || "control", area: area(A, O) });
+    if (A.x0 < 0 || A.y0 < 0 || A.x1 > view.W || A.y1 > view.H) hits.push({ b: "edge", area: -1 });
+    if (hits.length) onSomething.push({ i, A, hits });
   });
+  // A name on something only where none of its spots is clear (the flat maps' rule: then the one covered least).
+  // Each of its spots held against everything else as it stands now.
+  const missed = [], crowded = [];
+  for (const { i, A, hits } of onSomething) {
+    const l = A.l, d = l.kind === "chip" ? l.chip : L.dots.find(x => x.key === l.key);
+    if (!d) continue;
+    const r = l.kind === "chip" ? d.r : inkOf(l.key);
+    const free = MG.nameSpots(d.x, d.y, r, l.hw, l.hh, 1).some(([x, y]) => {
+      const b = { x0: x - l.hw, y0: y - l.hh, x1: x + l.hw, y1: y + l.hh };
+      if (b.x0 < 0 || b.y0 < 0 || b.x1 > view.W || b.y1 > view.H) return false;
+      if (boxes.some((o, j) => j !== i && area(b, o) > 1e-6)) return false;
+      if (over.some(o => area(b, o) > 1e-6)) return false;
+      if (dotBoxes.some(o => o.key !== l.key && area(b, o) > 1e-6)) return false;
+      return !chipBoxes.some(o => o.key !== l.key && area(b, o) > 1e-6);
+    });
+    (free ? missed : crowded).push({ key: l.key, hits: hits.slice(0, 3) });
+  }
+  // A chip only for dots truly on one spot (the flat maps' rule): its members linked one to the next no further apart
+  // than STICK times the chip's radius.
+  const spread = [];
+  for (const c of L.chips) {
+    const ms = c.ms, seen = new Set([0]), todo = [0];
+    while (todo.length) { const a = todo.pop(); ms.forEach((m, b) => { if (!seen.has(b) && Math.hypot(m.x - ms[a].x, m.y - ms[a].y) <= MG.STICK * c.r + 1e-6) { seen.add(b); todo.push(b); } }); }
+    let wide = 0;
+    for (const a of ms) for (const b of ms) wide = Math.max(wide, Math.hypot(a.x - b.x, a.y - b.y));
+    spread.push({ key: c.key, n: ms.length, wide, linked: seen.size === ms.length, limit: MG.STICK * c.r });
+  }
   // Each name: touching its dot (no line) or joined by a line no longer than LEADER_HH half heights.
   const far = [];
   for (const l of L.labels) {
     if (l.kind !== "name") continue;
-    const d = L.dots.find(x => x.key === l.key), m = list.find(x => x.key === l.key);
-    if (!d || !m) continue;
-    const r = Math.max(m.ink || 0, Math.max(RA.NAMES.r * view.k, m.r || 0));
+    const d = L.dots.find(x => x.key === l.key);
+    if (!d) continue;
+    const r = inkOf(l.key);
     const gx = Math.max(0, Math.abs(d.x - l.x) - l.hw), gy = Math.max(0, Math.abs(d.y - l.y) - l.hh), gapPx = Math.hypot(gx, gy) - r;
     if (l.leader) { const len = Math.hypot(l.leader[2] - l.leader[0], l.leader[3] - l.leader[1]); if (len > LEADER_HH * l.hh) far.push({ key: l.key, len }); }
     else if (gapPx > 3) far.push({ key: l.key, gap: gapPx });
   }
   void words;
-  // Lines that run over another pill, a room's words or a control (a line under another's name reads as that name's).
+  // Lines under another pill (it reads as that name's), and over a room's words or a control.
   const seg = (a, x0, y0, x1, y1) => { let t0 = 0, t1 = 1; const dx = a[2] - a[0], dy = a[3] - a[1];
     for (const [p, q] of [[-dx, a[0] - x0], [dx, x1 - a[0]], [-dy, a[1] - y0], [dy, y1 - a[1]]]) { if (p === 0) { if (q < 0) return false; continue; } const r = q / p; if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; } }
     return t1 - t0 > 1e-6; };
-  let crossing = 0;
-  for (const A of drawn) if (A.l.leader && (drawn.some(B => B !== A && seg(A.l.leader, B.x0, B.y0, B.x1, B.y1)) || over.some(O => seg(A.l.leader, O.x0, O.y0, O.x1, O.y1)))) crossing++;
-  return { bad, far, crossing, chips: L.chips.length, leaders: L.labels.filter(l => l.leader).length, labels: L.labels.length };
+  let underPill = 0, overWord = 0;
+  for (const A of drawn) {
+    if (!A.l.leader) continue;
+    if (drawn.some(B => B !== A && seg(A.l.leader, B.x0, B.y0, B.x1, B.y1))) underPill++;
+    else if (over.some(O => seg(A.l.leader, O.x0, O.y0, O.x1, O.y1))) overWord++;
+  }
+  return { missed, crowded, spread, far, underPill, overWord, chips: L.chips.length, leaders: L.labels.filter(l => l.leader).length,
+           labels: L.labels.length, hidden: L.chips.reduce((a, c) => a + (c.open ? 0 : c.n), 0) };
 }
 const _v = new THREE.Vector3();
 function layOne(view, c, items, memo, open){
@@ -138,24 +185,32 @@ function layOne(view, c, items, memo, open){
 }
 
 // ── every scene ─────────────────────────────────────────────────────────────
-await tryCase("scenes: 2 to 12 names in one room, four sides, low to straight down, near to far, wall and phone: none on another, a chip, a room's words or a control; each by its dot or on a line; none off the view", async () => {
-  let scenes = 0, laid = 0, withChips = 0, withLines = 0, crossing = 0, worst = null;
-  const bad = [], far = [];
+await tryCase("scenes: 2 to 12 names in one room, four sides, low to straight down, near to far, wall and phone: a name on something only where none of its spots is clear; a chip only for dots on one spot; each by its dot or on a line", async () => {
+  let scenes = 0, laid = 0, withChips = 0, withLines = 0, leaders = 0, underPill = 0, overWord = 0, hidden = 0, crowdedNames = 0, crowdedScenes = 0;
+  let widest = 0;
+  const missed = [], far = [], spread = [], crowdedAt = {};
   for (const [vk, view] of Object.entries(VIEWS)) {
     for (const theta of THETAS) for (const phi of PHIS) for (const radius of RADII) for (let n = 2; n <= 12; n += 2) for (let rep = 0; rep < 2; rep++) {
       seed = 1000 * n + 97 * rep + Math.round(theta * 10) + Math.round(phi * 100) * 7 + radius;
       const c = cameraOf(view, theta, phi, radius), T = things(n, view.k);
       const { L, list, over, words } = layOne(view, c, itemsOf(T), {}, null);
       const J = judge(L, list, view, over, words);
-      scenes++; laid += J.labels; crossing += J.crossing; if (J.chips) withChips++; if (J.leaders) withLines++;
-      if (J.bad.length) { bad.push({ vk, theta, phi, radius, n, rep, bad: J.bad.slice(0, 4) }); if (!worst) worst = { vk, theta, phi, radius, n, rep, labels: L.labels.map(l => [l.key, l.kind, l.text || "", Math.round(l.x), Math.round(l.y)]) }; }
+      scenes++; laid += J.labels; leaders += J.leaders; underPill += J.underPill; overWord += J.overWord; hidden += J.hidden;
+      if (J.chips) withChips++; if (J.leaders) withLines++;
+      if (J.crowded.length) { crowdedScenes++; crowdedNames += J.crowded.length; const k = `${vk} r${radius} n${n}`; crowdedAt[k] = (crowdedAt[k] || 0) + 1; }
+      if (J.missed.length) missed.push({ vk, theta, phi, radius, n, rep, missed: J.missed.slice(0, 3) });
       if (J.far.length) far.push({ vk, theta, phi, radius, n, rep, far: J.far.slice(0, 3) });
+      for (const S of J.spread) { widest = Math.max(widest, S.wide); if (!S.linked) spread.push({ vk, theta, phi, radius, n, rep, ...S }); }
     }
   }
-  stats.scenes = { scenes, labels: laid, withChips, withLines, crossingLines: crossing, bad: bad.length, far: far.length };
-  check("scenes: 2 to 12 names in one room, four sides, low to straight down, near to far, wall and phone: none on another, a chip, a room's words or a control; each by its dot or on a line; none off the view",
-    scenes === 2 * 4 * 4 * 4 * 6 * 2 && !bad.length && !far.length && withChips > 0 && withLines > 0,
-    { scenes, bad: bad.slice(0, 6), badN: bad.length, far: far.slice(0, 6), farN: far.length, worst });
+  stats.scenes = { scenes, labels: laid, withChips, hiddenInChips: hidden, chipWidestPx: Math.round(widest * 10) / 10, withLines, leaders,
+                   linesUnderAPill: underPill, linesOverAWord: overWord, linesUnderAPillShare: Math.round(1000 * underPill / Math.max(1, leaders)) / 10,
+                   crowdedScenes, crowdedNames, missed: missed.length, far: far.length, notOneSpot: spread.length,
+                   crowdedWhere: Object.entries(crowdedAt).sort((a, b) => b[1] - a[1]).slice(0, 6) };
+  check("scenes: 2 to 12 names in one room, four sides, low to straight down, near to far, wall and phone: a name on something only where none of its spots is clear; a chip only for dots on one spot; each by its dot or on a line",
+    scenes === 2 * 4 * 4 * 4 * 6 * 2 && !missed.length && !far.length && !spread.length && withChips > 0 && withLines > 0 && underPill <= 0.15 * leaders,
+    { scenes, missed: missed.slice(0, 4), missedN: missed.length, far: far.slice(0, 4), farN: far.length, spread: spread.slice(0, 4), spreadN: spread.length,
+      underPill, leaders });
 });
 
 // ── steady ──────────────────────────────────────────────────────────────────
@@ -241,9 +296,96 @@ await tryCase("crowd: dots on each other are one chip naming the first and how m
   const ring = opened.L.dots.filter(d => d.leg), names = opened.L.labels.filter(l => l.kind === "name");
   check("crowd: dots on each other are one chip naming the first and how many more, its words clear; opened, each its dot round it, a line to its spot, its name clear",
     closed.L.chips.length === 1 && ch.n === 5 && !closed.L.labels.some(l => l.kind === "name") && words && /^.+ \+4$/.test(words.text)
-    && words.text === MG.chipLabel(ch.ms.map(m => m.label), 5) && !J0.bad.length
-    && opened.L.chips[0].open && ring.length === 5 && names.length === 5 && !J1.bad.length && !J1.far.length,
-    { chips: closed.L.chips.map(x => ({ n: x.n, key: x.key })), words: words && words.text, J0: J0.bad, ring: ring.length, names: names.length, J1: J1.bad, far: J1.far });
+    && words.text === MG.chipLabel(ch.ms.map(m => m.label), 5) && !J0.missed.length && !J0.crowded.length && J0.spread.every(x => x.linked)
+    && opened.L.chips[0].open && ring.length === 5 && names.length === 5 && !J1.missed.length && !J1.crowded.length && !J1.far.length,
+    { chips: closed.L.chips.map(x => ({ n: x.n, key: x.key })), words: words && words.text, J0, ring: ring.length, names: names.length, J1 });
+});
+
+// ── apart ───────────────────────────────────────────────────────────────────
+await tryCase("apart: two phones 2 m apart, room words crowding round one, are never one chip: each named on its own", async () => {
+  const out = [];
+  for (const [vk, radius] of [["wall", 32], ["wall", 56], ["phone", 32]]) {
+    const view = VIEWS[vk], c = cameraOf(view, 0.785, 0.98, radius);
+    const T = [["Sam's iPhone", -1, 0], ["Alex's iPhone", 1, 0]].map(([text, x, z], i) => ({ key: `p${i}`, x, z, y: 1.15, rad: 0.1, top: 1.31, text, w: pillW(text, view.k), h: LABEL_PX * view.k * 46 / 48 }));
+    const list = RA.namesOnScreen(_v, itemsOf(T), c, view.W, view.H), d0 = list[0];
+    // Readings packed round the first phone: words on every side of it.
+    const words = [];
+    for (const [dx, dy] of [[0, -40], [0, 40], [-90, 0], [90, 0], [-80, -40], [80, -40], [-80, 40], [80, 40]]) words.push({ x0: d0.x + dx - 40, y0: d0.y + dy - 11, x1: d0.x + dx + 40, y1: d0.y + dy + 11, id: "reading" });
+    const memo = {};
+    let L = null;
+    for (let i = 0; i < 5; i++) L = RA.layoutNames(list, { over: words, bounds: [0, 0, view.W, view.H], memo, size: view.W, open: new Set(), k: view.k, widthOf: (t) => pillW(t, view.k) });
+    out.push({ vk, radius, apartPx: Math.round(Math.hypot(list[1].x - list[0].x, list[1].y - list[0].y)), chips: L.chips.length, names: L.labels.filter(l => l.kind === "name").length });
+  }
+  check("apart: two phones 2 m apart, room words crowding round one, are never one chip: each named on its own",
+    out.every(o => o.chips === 0 && o.names === 2), out);
+});
+
+// ── wobble ──────────────────────────────────────────────────────────────────
+// The owner's house: a phone read 0.3 to 1.5 m off from one poll to the next while the tags and the robovac stood
+// still; the names round it hopped (45 side changes in two minutes, the robovac's four times).
+await tryCase("wobble: phones read 30 to 80 cm off at every poll, the tags beside them still: no still name ever changes side (a chip only where a phone's dot comes truly onto one)", async () => {
+  let layouts = 0, stillMoves = 0, stillChips = 0, phoneMoves = 0, overlaps = 0;
+  const where = [];
+  for (const [vk, theta, phi, radius] of [["wall", 0.785, 0.98, 32], ["wall", 0.785, 0.98, 18], ["phone", 0.785, 0.98, 18], ["wall", 2.4, 0.6, 18], ["phone", 4.0, 0.0015, 32]]) for (const n of [4, 6, 8]) {
+    const view = VIEWS[vk], c = cameraOf(view, theta, phi, radius);
+    seed = 13 * n + radius + Math.round(theta * 10);
+    const T = things(n, view.k), memo = {}, phones = T.map(t => t.y > 1);
+    let last = null;
+    for (let i = 0; i < 60; i++) {
+      const j = T.map((t, q) => { if (!phones[q]) return [0, 0]; const m = 0.3 + rnd() * 0.5, a = rnd() * 2 * Math.PI; return [m * Math.cos(a), m * Math.sin(a)]; });
+      const { L, list, over, words } = layOne(view, c, itemsOf(T, j), memo, null);
+      const J = judge(L, list, view, over, words);
+      overlaps += J.missed.length;
+      const now = new Map([...memo.spots].filter(([k]) => k.startsWith("name|")));
+      const inChip = new Set(L.chips.filter(x => !x.open).flatMap(x => x.ms.map(m => m.key)));
+      if (last) for (const t of T) {
+        const k = "name|" + t.key, chip = last.inChip.has(t.key) !== inChip.has(t.key), side = !chip && last.spots.get(k) !== now.get(k);
+        if (!chip && !side) continue;
+        if (phones[T.indexOf(t)]) phoneMoves++;
+        else if (chip) stillChips++;                        // a phone's dot came truly onto its own (the flat maps' test): one chip
+        else { stillMoves++; if (where.length < 6) where.push({ vk, radius, n, i, key: t.key }); }
+      }
+      last = { spots: now, inChip };
+      layouts++;
+    }
+  }
+  stats.wobble = { layouts, stillNameSideChanges: stillMoves, stillNameIntoOrOutOfAChip: stillChips, phoneNameChanges: phoneMoves, namesOnSomethingWithAClearSpot: overlaps };
+  check("wobble: phones read 30 to 80 cm off at every poll, the tags beside them still: no still name ever changes side (a chip only where a phone's dot comes truly onto one)",
+    layouts === 900 && stillMoves === 0 && overlaps === 0, { layouts, stillMoves, phoneMoves, overlaps, where });
+});
+
+// ── replay ──────────────────────────────────────────────────────────────────
+await tryCase("replay: the owner's own wall, five minutes of readings laid out again: no name whose dot stood still changes side; every change is a dot that moved", async () => {
+  const REC = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "live_aboard_names_wall.json"), "utf8"));
+  const view = { ...REC.view, covers: [] }, memo = {}, keepPx = RA.NAMES.keep * view.k;
+  let over = [], lastAt = null, last = null, stillSide = 0, stillChip = 0, movedSide = 0, moves = 0, missed = 0, crowded = 0, chips = 0, widest = 0;
+  const where = [];
+  for (const [f, F] of REC.frames.entries()) {
+    if (F.over) over = F.over.map((b, i) => ({ x0: b[0], y0: b[1], x1: b[2], y1: b[3], id: `word ${i}` }));
+    const list = F.items.map(it => ({ ...it }));
+    const L = RA.layoutNames(list, { over, bounds: [0, 0, view.W, view.H], memo, size: view.W, open: new Set(), k: view.k, widthOf: (t) => pillW(t, view.k) });
+    const J = judge(L, list, view, over, []);
+    missed += J.missed.length; crowded += J.crowded.length; chips += L.chips.length;
+    for (const S of J.spread) widest = Math.max(widest, S.wide);
+    const at = new Map(list.map(it => [it.key, [it.x, it.y]])), spots = new Map([...memo.spots].filter(([k]) => k.startsWith("name|")));
+    const inChip = new Set(L.chips.filter(c => !c.open).flatMap(c => c.ms.map(m => m.key)));
+    if (last) for (const it of list) {
+      const a = lastAt.get(it.key);
+      if (!a) continue;
+      const moved = Math.hypot(it.x - a[0], it.y - a[1]);
+      if (moved > keepPx) moves++;
+      const k = "name|" + it.key, chip = last.inChip.has(it.key) !== inChip.has(it.key), side = !chip && last.spots.get(k) !== spots.get(k);
+      if (!chip && !side) continue;
+      if (moved > 0.5) movedSide++;
+      else { if (chip) stillChip++; else stillSide++; if (where.length < 6) where.push({ f, key: it.key, chip, from: last.spots.get(k), to: spots.get(k) }); }
+    }
+    last = { spots, inChip }; lastAt = at;
+  }
+  stats.replay = { frames: REC.frames.length, seconds: REC.seconds, things: new Set(REC.frames.flatMap(F => F.items.map(i => i.key))).size,
+                   realMoves: moves, sideChangesOfMovedDots: movedSide, sideChangesOfStillDots: stillSide, stillDotsIntoOrOutOfAChip: stillChip,
+                   chipsSeen: chips, chipWidestPx: Math.round(widest * 10) / 10, namesOnSomethingWithAClearSpot: missed, namesWithNoClearSpot: crowded };
+  check("replay: the owner's own wall, five minutes of readings laid out again: no name whose dot stood still changes side; every change is a dot that moved",
+    REC.frames.length > 30 && stillSide === 0 && stillChip === 0 && missed === 0 && movedSide <= moves, { ...stats.replay, where });
 });
 
 // ── cost ────────────────────────────────────────────────────────────────────

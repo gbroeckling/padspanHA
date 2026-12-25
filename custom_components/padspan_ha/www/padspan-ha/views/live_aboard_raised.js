@@ -37,11 +37,14 @@
 //            (marker_groups.js layoutMarks, in screen px: layoutNames): each
 //            beside its dot, stepped to another side or further out with a
 //            thin line back to it where names would meet, never on a room's
-//            name, a reading's chip, a marker or the view's controls; dots on
-//            each other one chip ("Sam's phone +2") that a tap opens. Where it
-//            stood last time it stays while clear (the map's memo), and it
-//            moves only to a spot clear by a margin, so a reading a few
-//            centimetres off moves no name. "3d home still not showing peoples
+//            name, a reading's chip, a marker or the view's controls, its line
+//            kept from running under another name; with no spot left, the one
+//            it covers least (the flat maps' too). Dots truly on one spot one
+//            chip ("Sam's phone +2") that a tap opens, nothing else grouped
+//            (the owner, 2026-12-22). A name whose dot stood still HOLDS where
+//            it stands while that is clear, whatever the dots round it do (a
+//            phone read a metre off moves its own name, not its neighbours');
+//            one that must move goes as little as it can. "3d home still not showing peoples
 //            iphones, this needs to be tidied up so they all show when in the
 //            house" (the owner, 2026-12-24): stacked up their lines, five
 //            phones in one room lay on each other
@@ -73,7 +76,7 @@ export const SPREAD = { step: 0.25, steps: 12 };
  *  as for "on each other" (the flat Atlas's beacon dot); chip, a group's chip; pad, clear of anything by this much each
  *  way; keep, a name moves only to a spot clear by this much more; max, a name in a chip's words cut to this many
  *  letters. */
-export const NAMES = { r: 6, chip: 9, pad: 1.5, keep: 4, max: 24 };
+export const NAMES = { r: 6, chip: 9, pad: 3, keep: 4, max: 24 };
 
 /** Two boxes' shared area (px²), with one grown by pad all round: 0 when they
  *  stand at least pad apart. */
@@ -155,7 +158,7 @@ export function layoutNames(items, opts = {}){
   };
   const memo = opts.memo && typeof opts.memo === "object" ? opts.memo : {}, fresh = !(memo.spots instanceof Map && memo.spots.size);
   const go = () => MG.layoutMarks(marks, { open: opts.open, over: opts.over, bounds: opts.bounds, px: 1, chipName, memo, size: opts.size,
-                                           keep: NAMES.keep * k, slack: pad, lines: true, crowd: true, still: true });
+                                           keep: NAMES.keep * k, slack: pad, lines: true, still: true });
   // The first layout of a view twice: placed in turn, each first name was held against where the later ones would
   // first stand, not where they went; laid out again from there, nothing hops at the next reading.
   if (fresh) go();
@@ -367,13 +370,18 @@ export function createRaisedLayer(ctx){
     const t0 = performance.now(), list = namesOnScreen(_v, N.items, c, W, H), at = new Map(list.map(it => [it.key, [it.ax, it.ay]]));
     const over = [...covers, ...ctx.texts().filter(t => !t.name).map(t => spriteBox(_v, t.sprite, c, W, H, t.tw, t.th)), ...lineBoxes(items, c, W, H)];
     const L = layoutNames(list, { over, bounds: [0, 0, W, H], memo, size: W, open, k: N.k, widthOf: N.widthOf });
-    // Names it could not keep apart: one on another, on a word or a control, or cut off by the view's edge.
-    const boxes = L.labels.map(l => ({ x0: l.x - l.hw, y0: l.y - l.hh, x1: l.x + l.hw, y1: l.y + l.hh }));
+    // Names it could not keep apart, as drawn (each pill NAMES.pad inside its box): one on another, on a word or a
+    // control, or cut off by the view's edge. Where no spot is clear, a name takes the one covered least, as the flat
+    // maps do; this says how often.
+    const pad = NAMES.pad;
+    const boxes = L.labels.map(l => ({ x0: l.x - l.hw + pad, y0: l.y - l.hh + pad, x1: l.x + l.hw - pad, y1: l.y + l.hh - pad }));
     let crowded = 0;
     boxes.forEach((b, i) => {
       if (b.x0 < 0 || b.y0 < 0 || b.x1 > W || b.y1 > H || boxes.some((o, j) => j !== i && overlapArea(b, o) > 0) || over.some(o => overlapArea(b, o) > 0)) crowded++;
     });
-    named = { n: list.length, chips: L.chips.length, crowded, ms: Math.round((performance.now() - t0) * 100) / 100, runs: named.runs + 1 };
+    named = { n: list.length, chips: L.chips.length, crowded, ms: Math.round((performance.now() - t0) * 100) / 100, runs: named.runs + 1,
+              // What it was given, as it was given (the harness records a house's own readings to lay them out again).
+              input: { W, H, k: N.k, items: list, over } };
     if (list.length > 1) count("laid");
     if (L.chips.length) count("grouped");
     if (crowded) count("crowded");
