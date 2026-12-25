@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections import Counter
 import subprocess
 from pathlib import Path
 
@@ -23,13 +24,17 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Boxes that asked the server at every drawing before this test was written, each named by the call it sends: left
-# as they were (a stats line, the AI usage, the plan helper, the IRK table, the HA Tags line and the parked things
-# read fresh each time Settings is drawn). This list may only get shorter: a box added or changed asks once.
+# Boxes that asked the server at every drawing before this test was written, each named by the call it sends, as many
+# times as it sends it, per drawing (role:tab): left as they were (a stats line, the AI usage, the plan helper, the IRK
+# table, the HA Tags line and the parked things read fresh each time Settings is drawn; the AI ones are an
+# administrator's). This list may only get shorter: a box added or changed asks once, and a known box that asks twice,
+# or a new box sending one of these calls, fails like any other.
+_TRACKING = {"padspan_ha/private_ble_status": 1, "padspan_ha/tags_status": 1, "padspan_ha/parked_things": 1}
+_FEATURES = {"padspan_ha/forensics_stats": 1}
 ASKED_BEFORE = {
-    "presence": {"padspan_ha/private_ble_status", "padspan_ha/tags_status", "padspan_ha/parked_things"},
-    "features": {"padspan_ha/forensics_stats"},
-    "ai": {"padspan_ha/ai_usage_get", "padspan_ha/plan_build_info"},
+    "admin:presence": _TRACKING, "member:presence": _TRACKING,
+    "admin:features": _FEATURES, "member:features": _FEATURES,
+    "admin:ai": {"padspan_ha/ai_usage_get": 1, "padspan_ha/plan_build_info": 1},
 }
 
 
@@ -49,7 +54,8 @@ def test_every_tab_draws(drawn):
 
 
 def test_a_tab_drawn_again_asks_nothing_new(drawn):
-    asked = {k: sorted(set(v["again"]) - ASKED_BEFORE.get(k.split(":", 1)[1], set())) for k, v in drawn.items()}
+    """Counted per call: a new box, or a known one asking more than it did, fails."""
+    asked = {k: dict(Counter(v["again"]) - Counter(ASKED_BEFORE.get(k, {}))) for k, v in drawn.items()}
     assert {k: v for k, v in asked.items() if v} == {}
 
 
@@ -62,7 +68,7 @@ def test_where_alarms_go_is_drawn_and_asks_nothing(drawn):
 
 
 def test_the_list_of_boxes_that_asked_before_only_shrinks(drawn):
-    """A box on the list that no longer asks at a second drawing comes off it."""
-    for tab, calls in ASKED_BEFORE.items():
-        again = set(drawn[f"admin:{tab}"]["again"])
-        assert calls <= again, (tab, sorted(calls - again))
+    """A box on the list that no longer asks at a second drawing, for either role, comes off it."""
+    for key, calls in ASKED_BEFORE.items():
+        stopped = Counter(calls) - Counter(drawn[key]["again"])
+        assert not stopped, (key, dict(stopped))

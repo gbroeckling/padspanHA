@@ -934,8 +934,13 @@ def _writes_a_field(node: ast.AST) -> bool:
 
 
 def test_b3_only_the_owners_save_writes_an_alerts_old_fields():
-    """Every writer of notify_service or email in the code: with_recipients alone (the owner's save, held above), and
-    every way an alert is saved goes through it (follow_alert_save refuses a page that sends no places)."""
+    """Every writer of notify_service or email by name in the code: with_recipients alone (the owner's save, held
+    above). And every writer of an alert record whole, each with why it writes no field of its own choosing: the
+    owner's save (through with_recipients, or refused), a beacon's alert moved to its new address (the same alert,
+    copied), and the restore of a backup, which writes the alerts the backup had (one from before the update then
+    goes by 0.38.374's rule until it is saved: B-1); its generic store loop is held by its source, below. The store's
+    own saves of the data it holds (the update's save, the padspan_id backfill, a room renamed, a factory reset) write
+    no alert whole: they save the records in place, whose field writes the walk above sees."""
     found = set()
     for path in _PKG.glob("*.py"):
         for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -947,6 +952,16 @@ def test_b3_only_the_owners_save_writes_an_alerts_old_fields():
               and any(isinstance(n, ast.Call) and getattr(n.func, "attr", None) == "async_save_config" for n in ast.walk(fn))}
     # The owner's save, and a beacon's alert moved whole to its new address (shared_beacons: the same alert, unchanged).
     assert savers == {("ws_follow", "ws_follow_alert_save"), ("shared_beacons", "_move_alert")}, sorted(savers)
+    # The restore: a store's data replaced whole by what the backup had (its generic loop over _DATA_KEY_MAP, the alerts
+    # among them); its other whole writes are of named stores that are not the alerts.
+    from custom_components.padspan_ha.const import ALERTS_STORE_KEY  # noqa: PLC0415
+    from custom_components.padspan_ha.ws_common import _DATA_KEY_MAP  # noqa: PLC0415
+    fn = next(n for n in ast.walk(ast.parse((_PKG / "ws_backup.py").read_text(encoding="utf-8")))
+              if isinstance(n, ast.AsyncFunctionDef) and n.name == "ws_store_backup_restore")
+    whole = {ast.unparse(t) for n in ast.walk(fn) if isinstance(n, ast.Assign)
+             for t in n.targets if isinstance(t, ast.Attribute) and t.attr == "data"}
+    assert _DATA_KEY_MAP[ALERTS_STORE_KEY] == DATA_ALERTS and "store_obj.data" in whole, whole
+    assert {w for w in whole if "alert" in w.lower()} == set(), whole
 
 
 async def test_b5_the_waits_name_the_integration_never_an_entrys_title(monkeypatch):
