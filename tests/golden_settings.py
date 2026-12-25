@@ -105,6 +105,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "positioning_stay_put": BOOL,
     "positioning_floor_choice": BOOL,
     "positioning_signal_map": BOOL,
+    "positioning_quiet_receivers": BOOL,
     "positioning_floor_loss": BOOL,
     "positioning_heights": BOOL,
     "positioning_stairs": BOOL,

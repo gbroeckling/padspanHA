@@ -129,6 +129,9 @@ STATE_LEFT_OUT = {
     # positioning_parked_outside, which no scenario turns on: tests/test_parked_outside.py.
     "_parked_room": "parked things outside, off", "_parked_things": "parked things outside, off",
     "_parked_now": "parked things outside, off", "_parked_out": "parked things outside, off",
+    # positioning_quiet_receivers, which no scenario turns on: tests/test_quiet_receivers.py.
+    "_quiet_on": "quiet receivers, off; read each poll", "_rx_quiet": "quiet receivers, off",
+    "_rx_quiet_long": "quiet receivers, off", "_held_for_map": "quiet receivers, off",
     # The object as last listed: the same dict the poll returned (recorded as
     # the object's result); only its "_stale" mark is state, recorded as stale.
     "_known_objs": "recorded as result and stale",

@@ -895,6 +895,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("positioning_stay_put"): bool,           # no move while the signal has not changed
         vol.Optional("positioning_floor_choice"): bool,       # the floor by more than the loudest receivers, if proven here
         vol.Optional("positioning_signal_map"): bool,         # devices followed on the house's signal map
+        vol.Optional("positioning_quiet_receivers"): bool,    # a receiver that goes quiet keeps its reading
         vol.Optional("positioning_floor_loss"): bool,         # a floor charged only where the path crosses one, if proven here
         vol.Optional("positioning_heights"): bool,            # rooms' raises and devices' heights, if proven here
         vol.Optional("positioning_stairs"): bool,             # the stairs as the way between floors, if proven here
@@ -1346,7 +1347,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 payload[_hk] = bool(msg.get(_hk))
         if "positioning_room_floor" in msg:
             payload["positioning_room_floor"] = bool(msg.get("positioning_room_floor"))
-        for _pk in ("positioning_stay_put", "positioning_floor_choice", "positioning_signal_map",
+        for _pk in ("positioning_stay_put", "positioning_floor_choice", "positioning_signal_map", "positioning_quiet_receivers",
                     "positioning_floor_loss", "positioning_heights", "positioning_stairs", "positioning_room_connections",
                     "closed_doors_are_walls", "positioning_parked_outside"):
             if _pk in msg:

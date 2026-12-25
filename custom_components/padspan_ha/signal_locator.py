@@ -133,6 +133,7 @@ class SignalLocator:
         self._turn = 0                                   # counts fresh starts: a step begun before one is not kept
         self._ears: dict[str, tuple[Ears, float]] = {}
         self._gives: set[str] = set()                    # the receivers that give every packet
+        self._held_taken = 0                             # readings that took a held one this poll (_reading)
         self._key: tuple | None = None
         self._looked = self._remade = -math.inf
         self._building = self._stepping = self._over = False
@@ -302,8 +303,9 @@ class SignalLocator:
             self._paths = {k: v for k, v in self._paths.items() if v[0].onto(self.map)}
 
     async def async_poll(self, devices: dict[str, tuple[set[str], dict[str, float]]]) -> None:
-        """Before the poll's own loop: each own device's step. devices: {key: (its addresses now, this poll's reading)}.
-        Leaves the answers that stand in `now`. Never raises."""
+        """Before the poll's own loop: each own device's step. devices: {key: (its addresses now, this poll's reading)},
+        or (..., the readings the smoothing still holds) with positioning_quiet_receivers on. Leaves the answers that stand
+        in `now`. Never raises."""
         self.now = {}
         if self._over or self._stepping:                 # a poll that overtook one still at it: that one's answers go
             return
@@ -316,16 +318,20 @@ class SignalLocator:
             self._take()
             self.look()
             t = time.monotonic()
-            self._listen({a for adrs, _q in devices.values() for a in adrs}, t)
+            self._listen({a for adrs, *_q in devices.values() for a in adrs}, t)
             m, floors, turn = self.map, self.floors, self._turn
             if m is None or not devices:
                 return
             jobs = []
-            for key, (adrs, one) in list(devices.items())[:DEVICES_MAX]:
-                q = self._reading(adrs, t, one)
+            self._held_taken = 0
+            for key, (adrs, one, *held) in list(devices.items())[:DEVICES_MAX]:
+                q = self._reading(adrs, t, one, held[0] if held else None)
                 if len(q) >= 2:
                     path = self._paths.get(key)
                     jobs.append((key, path[0] if path else Path(m), q))
+            if self._held_taken:
+                from .telemetry import bump  # noqa: PLC0415
+                bump(self.hass, "quiet_receivers:map_held", self._held_taken)
             got = await self.hass.async_add_executor_job(self._run, jobs, t)
             if self._over or self._turn != turn:
                 return
@@ -382,9 +388,12 @@ class SignalLocator:
             ears.start()
             self._ears[a] = (ears, t)
 
-    def _reading(self, addresses: set[str], t: float, one: dict[str, float]) -> dict[str, float]:
+    def _reading(self, addresses: set[str], t: float, one: dict[str, float],
+                 held: dict[str, float] | None = None) -> dict[str, float]:
         """Each receiver's mean over the last WINDOW_S, all the device's addresses together, with `one`, the poll's own
-        reading, for the receivers that give no packets; `one` alone where too few were heard."""
+        reading, for the receivers that give no packets; `one` alone where too few were heard. held (positioning_quiet_
+        receivers): the readings the smoothing still holds, for a receiver with neither a packet nor a reading of its own:
+        one that reports in bursts was missing from most polls, and the far receivers alone placed the device."""
         acc: dict[str, list[float]] = {}
         for a in addresses:
             for src, dq in (self._ears[a][0].heard if a in self._ears else {}).items():
@@ -396,6 +405,9 @@ class SignalLocator:
                     s[0] += 1
                     s[1] += v
         got = {**{s: v for s, v in one.items() if s not in self._gives}, **{s: tot / n for s, (n, tot) in acc.items()}}
+        if held and (kept := {s: v for s, v in held.items() if s not in got and s not in one}):
+            got = {**kept, **got}
+            self._held_taken += 1
         return got if len(got) >= 2 else one
 
 

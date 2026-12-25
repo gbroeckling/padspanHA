@@ -239,6 +239,9 @@ _FADE_SIGMAS: float = 2.0
 _SILENCE_GAPS: float = 2.5
 _SILENCE_CAP_S: float = 120.0
 _SILENCE_GAP_FADE: float = 0.9
+# positioning_quiet_receivers (_what_ends_a_hold): how long in a row a receiver that hears no device at all keeps its
+# readings as they were. The five minutes after which the silence loop already lets a silent receiver's reading go.
+_QUIET_HOLD_S: float = 300.0
 
 # Number of consecutive missed polls before a device starts accumulating age_s.
 # Away grace is expressed in SECONDS and converted to polls at runtime —
@@ -1622,6 +1625,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._heard_now: set[str] | None = None
         # ...and what it did since the last poll's count, a word each (telemetry.STAY_PUT_WORDS).
         self._stay_did: list[str] = []
+        # positioning_quiet_receivers (_what_ends_a_hold): on this poll; per receiver the polls in a row it heard no
+        # device at all; per smoothing address the readings its last poll held, for the signal map's reading.
+        self._quiet_on = False
+        self._rx_quiet: dict[str, int] = {}
+        self._rx_quiet_long: dict[str, float] = {}       # ...and the longest such silence lately, fading (polls)
+        self._held_for_map: dict[str, dict[str, float]] = {}
         # positioning_room_connections (room_graph.py): the graph the vote reads, with what it was made of; and per
         # device the room a move to was last held back for (counted once until the device moves).
         self._room_graph: tuple[Any, Any] | None = None
@@ -2077,6 +2086,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             bump(self.hass, "parked_outside:area", did.count("parked_area"))
         if "parked_no_room" in did:
             bump(self.hass, "parked_outside:no_room", did.count("parked_no_room"))
+        if "quiet_kept" in did:
+            bump(self.hass, "quiet_receivers:kept", did.count("quiet_kept"))
+        if "quiet_not_moved" in did:
+            bump(self.hass, "quiet_receivers:not_moved", did.count("quiet_not_moved"))
 
     async def _async_poll(self) -> dict[str, Any]:
         """Main poll loop — called every _SCAN_INTERVAL (10s) by HA's coordinator.
@@ -2240,6 +2253,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # positioning_stay_put: a receiver's silence about a device says something only while it hears others.
         self._heard_now = ({_s for _m in addr_src_rssi.values() for _s in _m}
                            if self._choice_on("positioning_stay_put") else None)
+        # positioning_quiet_receivers: how long each receiver has heard nothing new from any device (_what_ends_a_hold).
+        self._note_quiet_receivers({_s for _m in addr_src_rssi.values() for _s in _m})
         if _floors:
             # Readings the receivers' floors kept out this poll (opt-in report).
             record_duration(self.hass, "floor_drop", float(_floor_drops))
@@ -3523,8 +3538,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # takes 10 dB off a reading, nothing adds 10 dB — so a reading that far
         # ABOVE the estimate is movement and is followed at once, and so is a
         # drop that size elsewhere in the same poll (the scanner it walked away
-        # from). A drop alone may be a fade and keeps the ordinary gain.
-        _moved = any(src in ema and _jump(src, rssi) > _RISE_SIGMAS for src, rssi in live_srcs.items())
+        # from). A drop alone may be a fade and keeps the ordinary gain. Which
+        # rise is a move, and whose silence counts: _what_ends_a_hold.
+        _rises = {s: z for s, r in live_srcs.items() if s in ema and (z := _jump(s, r)) > _RISE_SIGMAS}
+        _moved, _quiet = self._what_ends_a_hold(key, ema, live_srcs, _rises, _poll_s)
         _first_heard = {src for src in live_srcs if src not in ema}
 
         # Kalman update for sources that reported this poll.
@@ -3594,6 +3611,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         for src in list(ema):
             if src not in live_srcs:
+                if src in _quiet:       # it heard no device at all: its silence says nothing of this one
+                    if _miss.get(src, 0) + 1 >= _grace(src) and self.is_identified_object(key):
+                        self._stay_did.append("quiet_kept")     # today's grace would have let it go by now
+                    kp[src] = kp.get(src, _R) + _Q              # ...but the reading grows older (_p_now)
+                    continue
                 _miss[src] = _miss.get(src, 0) + 1
                 # The grace holds a scanner's last reading on the assumption
                 # that the device is where it was. It has just moved (above):
@@ -3610,7 +3632,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     del ema[src]
                     kp.pop(src, None)
                     _miss.pop(src, None)
-                    _gaps.pop(src, None)
+                    if not self._quiet_on:      # positioning_quiet_receivers keeps its gaps (_what_ends_a_hold)
+                        _gaps.pop(src, None)
                     continue
                 p = kp.get(src, _R)
                 K = p / (p + _R)
@@ -3620,7 +3643,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     del ema[src]
                     kp.pop(src, None)
                     _miss.pop(src, None)
-                    _gaps.pop(src, None)
+                    if not self._quiet_on:      # positioning_quiet_receivers keeps its gaps (_what_ends_a_hold)
+                        _gaps.pop(src, None)
+        if self._quiet_on and self.is_identified_object(key):      # what the map's next reading may take
+            self._held_for_map[addr] = {s: v for s, v in ema.items()        # (_signal_devices)
+                                        if s not in live_srcs and _miss.get(s, 0) < _grace(s)}
 
         # Live subset: only sources that reported THIS poll.  Synthetic
         # hold/decay values stay in `ema` for room-score hysteresis and
@@ -5312,6 +5339,53 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         picks = _parked_things.clean(((st.data if st else None) or {}).get("parked_things"))
         return room, {k for k in _parked_things.chosen(objects, picks) if k not in pinned}
 
+    def _what_ends_a_hold(self, key: str, ema: dict[str, float], live: dict[str, float], rises: dict[str, float],
+                          poll_s: float) -> tuple[bool, frozenset[str]]:
+        """What may end a receiver's held reading of a device this poll: (it moved, the receivers whose silence about it
+        says nothing). ema: what each receiver is believed to hear of it; live: this poll's new readings; rises: the
+        receivers whose new reading is past _RISE_SIGMAS above their estimate, with by how many standard deviations.
+
+        positioning_quiet_receivers off: today's rule, a rise at any receiver is a move, which ends every hold
+        (_smooth_room), and every silence counts. On, one rule: a reading stands until there is evidence about the
+        device.
+          - A move is a rise that brings a receiver within the same _RISE_SIGMAS of its noise of the loudest reading
+            believed: the device came close to it. A faint receiver far off swings by itself, and its swing ended the
+            reading of the receiver beside the device.
+          - A receiver that heard nothing from any device this poll (it reports in bursts, or is down) says nothing
+            about this one: its reading stands while that silence is no longer than 2.5 times the longest it has had
+            lately (_note_quiet_receivers), at most _QUIET_HOLD_S, and not once the device moved. A reading let go
+            keeps its receiver's record of gaps, so its next one is held as long as that receiver's are.
+          - The signal map's reading takes the same held readings (_signal_devices).
+        Measured on one house's recorded night (2026-12-25, 3 hours, a 10 s poll): a phone lying beside a receiver that
+        heard no device for 30 s to 6 minutes at a time was shown on its floor at 51 % of polls with 16 floor changes an
+        hour, 88 % and 4.7 with this; the other ten devices recorded as before. A device carried from beside such a
+        receiver to where no receiver hears it closer waits for that receiver's own readings: minutes, not seconds."""
+        if not self._quiet_on:
+            return bool(rises), frozenset()
+        loudest = max([*ema.values(), *live.values()])
+        moved = any(live[s] >= loudest - _RISE_SIGMAS * (live[s] - ema[s]) / z for s, z in rises.items())
+        if rises and not moved and len(live) < len(ema) and self.is_identified_object(key):
+            self._stay_did.append("quiet_not_moved")        # today's rule would have ended the holds here
+        if moved:
+            return True, frozenset()
+        most = max(1, round(_QUIET_HOLD_S / max(1.0, poll_s)))
+        return False, frozenset(s for s in ema if s not in live and 0 < self._rx_quiet.get(s, 0)
+                                <= min(most, math.ceil(_SILENCE_GAPS * self._rx_quiet_long.get(s, 0.0))))
+
+    def _note_quiet_receivers(self, heard: set[str]) -> None:
+        """positioning_quiet_receivers, once a poll: per receiver how many polls in a row it has heard nothing new from
+        any device, and the longest such silence lately (a fading record, as _smooth_room keeps a receiver's gaps
+        between one device's adverts). A receiver's silence is only its own for 2.5 times that (_what_ends_a_hold):
+        one that never went quiet before is judged as today the first time it does."""
+        self._quiet_on = self._choice_on("positioning_quiet_receivers")
+        if not self._quiet_on:
+            self._rx_quiet, self._rx_quiet_long, self._held_for_map = {}, {}, {}
+            return
+        for s, n in self._rx_quiet.items():
+            if n and s in heard:
+                self._rx_quiet_long[s] = max(float(n), self._rx_quiet_long.get(s, 0.0) * _SILENCE_GAP_FADE)
+        self._rx_quiet = {**{s: n + 1 for s, n in self._rx_quiet.items()}, **dict.fromkeys(heard, 0)}
+
     def _still_step(self, key: str, readings: dict[str, float], noise: float) -> dict[str, Any]:
         """This device's state (still_watch.py) with this poll's new adverts in it."""
         st = self._still.get(key)
@@ -5691,6 +5765,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     one[src] = max(rssi - float(adjust.get(src) or 0.0), one.get(src, -200.0))
             if adrs and (one or key in self.signal.now):
                 out[key] = (adrs, one)
+                if self._quiet_on:      # positioning_quiet_receivers: and what the smoothing holds (_what_ends_a_hold)
+                    _sa = key if obj.get("kind") == "ibeacon" else rpa_map.get(next(iter(adrs)), next(iter(adrs)))
+                    _held = self._held_for_map.get(_sa, {})
+                    out[key] = (adrs, one, {s: v - float(adjust.get(s) or 0.0) for s, v in _held.items()})
         return out
 
     def _prefer_knn_now(self) -> bool:

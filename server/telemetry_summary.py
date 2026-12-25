@@ -932,6 +932,30 @@ def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list
                   or ["  none reported"])
 
 
+
+# A receiver that goes quiet keeps its reading (telemetry.QUIET_RECEIVERS_EVENTS, 2026-12-25, only while
+# positioning_quiet_receivers is on): a reading kept because its receiver heard no device, past the grace that would
+# have dropped it; a faint receiver's rise no longer taken as a move; the signal map's reading taking a held reading.
+# Beside them the installs with the switch on (features.quiet_receivers).
+_QUIET_RECEIVERS = (("quiet_receivers:kept", "readings kept, receiver heard nothing"),
+                    ("quiet_receivers:not_moved", "faint rises not taken as a move"),
+                    ("quiet_receivers:map_held", "map readings with a held one"))
+
+
+def quiet_receivers_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    """A receiver that goes quiet keeps its reading: the installs with it on (latest report per install), its counts."""
+    on = sum(1 for r in latest.values() if (r.get("features") or {}).get("quiet_receivers") is True)
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    words = dict(_QUIET_RECEIVERS)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in words and _num(v):
+                use[k] += int(_num(v))
+                who[k].add(r.get("install_id"))
+    rows = [f"  {name:<40} {use[k]:>9}  {len(who[k]):>4} installs" for k, name in _QUIET_RECEIVERS if use[k]]
+    return [f"A receiver that goes quiet keeps its reading: on in {on} installs (events; installs)"] + (rows or ["  none reported"])
+
 # Floor unsure where the signal map never measured (telemetry.LOCATION_EVENTS floor_unsure:*, 2026-12-22), each poll
 # while the map has a map: the house's own devices with a spot, those of them shown "Floor unsure" so, and each time that
 # came or went for one of them (how steady it is).
@@ -2142,6 +2166,9 @@ def main() -> int:
         print(line)
     print()
     for line in parked_outside_section(latest, reports):
+        print(line)
+    print()
+    for line in quiet_receivers_section(latest, reports):
         print(line)
     print()
     for line in floor_unsure_section(reports):

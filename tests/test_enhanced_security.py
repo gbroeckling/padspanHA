@@ -399,7 +399,7 @@ _POSITIONING_CHOICES = ("positioning_pick_better", "positioning_unsure", "positi
                         "positioning_room_floor", "positioning_stay_put", "positioning_floor_choice",
                         "positioning_signal_map", "positioning_floor_loss", "positioning_heights", "positioning_stairs",
                         "positioning_room_connections", "closed_doors_are_walls",
-                        "positioning_parked_outside")
+                        "positioning_parked_outside", "positioning_quiet_receivers")
 
 
 @pytest.mark.parametrize("key", _POSITIONING_CHOICES)
