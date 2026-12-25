@@ -550,6 +550,12 @@ def _tag_words(ids: list[str], known: list[str] | None, out: list[str] | tuple =
     return {rid: "left_out" if rid in out or (known is not None and rid not in known) else "proven" for rid in ids}
 
 
+def _on_at(o: dict) -> dict:
+    """{"on_at": ...} for a clean begun under the last clean's standing alarm (None: never shown or said back on during
+    it; else when it was, _back_on), {} for any other: its records say from when its drive may be used (S.drive_rule)."""
+    return {"on_at": o.get("on_at")} if "on_at" in o else {}
+
+
 def judged_by(outing: dict) -> int:
     """The rules a recorded clean's tag was judged by (JUDGE_V); 0: rules from before they had a number."""
     if isinstance(outing.get("judged"), int):
@@ -1187,7 +1193,7 @@ class BeaconEngine:
             "read_rooms": set(), "writing": [], "ref_aside": None}
         if isinstance(cfg.get("tag_off"), dict):
             # The last clean lost its tag and nobody has said or shown it is back on: off until then.
-            self.o.update(came_off=True, came_off_how="standing", known=[])
+            self.o.update(came_off=True, came_off_how="standing", known=[], on_at=None)
         if how == MAPPING:
             vi.count_event(self.hass, "robot_dwell:mapping_outing")
         cfg["outing_open"] = {"id": oid, "started": self.o["started"], "by": by, "how": how, "preset": preset,
@@ -1307,7 +1313,7 @@ class BeaconEngine:
                "forecast_s": o["forecast_s"], "planned": o["planned"], "pauses": list(o["pauses"]),
                "stills": list(o["stills"]), "docks": list(o["docks"]), "skips": list(o["skips"]), "tag": dict(o["tag"]),
                "came_off": o["came_off"], "track": o["track"], "published": o["published"],
-               "versions": {"padspan": (o.get("versions") or {}).get("padspan")}, "judged": JUDGE_V}
+               "versions": {"padspan": (o.get("versions") or {}).get("padspan")}, "judged": JUDGE_V, **_on_at(o)}
         await store.async_append(self._robot_rec(rec))
         self._grow(store.data, o, lk, ended, pct)
         await store.async_save_manifest()
@@ -1390,7 +1396,7 @@ class BeaconEngine:
     def _open_facts(o: dict) -> dict:
         """What a restart must still know of a clean going (_recover)."""
         return {"frame": o["frame"], "came_off": o["came_off"], "known": o["known"], "out": list(o["out"]),
-                "padspan": (o.get("versions") or {}).get("padspan")}
+                "padspan": (o.get("versions") or {}).get("padspan"), **_on_at(o)}
 
     def _keep_open(self, o: dict) -> None:
         """Those facts into the clean's saved entry, where one changed."""
@@ -1416,7 +1422,7 @@ class BeaconEngine:
                     return                                    # over meanwhile: its end decides, knowing more
                 await self._add_points(o["id"], self._robot_rec({
                     "id": o["id"], "kind": "outing", "ts": _now(), "ended": None, "frame": o["frame"], "floor_id": o["floor_id"],
-                    "came_off": o["came_off"], "tag": self._words(o), "judged": JUDGE_V}))
+                    "came_off": o["came_off"], "tag": self._words(o), "judged": JUDGE_V, **_on_at(o)}))
             entry = (store.data.get("added") or {}).get(o["id"]) or {}
             if at_error and entry.get("n") and self._skip_once(o, "error_saved"):
                 vi.count_event(self.hass, "robot_dwell:error_saved")
@@ -1679,13 +1685,12 @@ class BeaconEngine:
 
     @staticmethod
     def _point_why(r: dict, level: str, o: dict, outings: dict, answers: dict, survey: list) -> str | None:
-        """Why this reading cannot become a point now (POINT_WHY), or None: it can, by the slider."""
-        if (o.get("came_off") or o.get("tag")) and not S.tag_ok(r, {str(r.get("outing")): o}, {}):
+        """Why this reading cannot become a point now (POINT_WHY), or None: it can, by the slider. Its tag and the survey
+        by the one rule for a clean's readings (S.refused); its frame and its gates by why_not, as a score has them."""
+        no = S.refused(r, {str(r.get("outing")): o}, {}, survey)
+        if "tag" in no and (o.get("came_off") or o.get("tag")):
             return "fell_off"
-        tr = r.get("truth") or {}
-        if r.get("stream") == "survey" or (r.get("kind") == "still" and isinstance(tr.get("x_m"), (int, float)) and any(
-                math.hypot(float(tr["x_m"]) - float(c["x_m"]), float(tr["y_m"]) - float(c["y_m"])) < P.PROBE_CLEAR_M
-                for c in survey)):
+        if "survey" in no:
             return "survey"                              # the survey's held-out spots stay untouched
         if r.get("kind") == "still" and level != "heavy":
             return "level"
@@ -2758,6 +2763,7 @@ class BeaconEngine:
         o["watch"] = vu.TagWatch()
         o["came_off"], o["came_off_how"], o["known"] = False, None, None
         o["out"] = [*o["pauses"], *o["stills"]]
+        o["on_at"] = _now()                              # its drive counts from here (S.drive_rule)
         if o.get("quiet") == "tag_off":
             o["quiet"] = None
         self._keep_open(o)
@@ -2912,7 +2918,8 @@ class BeaconEngine:
                 "frame": oo.get("frame"), "bypassed": False, "quiet": None, "cleaning_s": cl, "pauses_s": ps, "pct": pct,
                 "forecast_s": None, "planned": None, "pauses": pauses, "stills": [], "docks": [], "skips": [],
                 "tag": {**{str(i): "proven" for i in oo.get("known") or []}, **{str(i): "left_out" for i in oo.get("out") or []}},
-                "came_off": came, "track": [], "published": [], "versions": {"padspan": oo.get("padspan")}, "judged": JUDGE_V}))
+                "came_off": came, "track": [], "published": [], "versions": {"padspan": oo.get("padspan")}, "judged": JUDGE_V,
+                **_on_at(oo)}))
             man = store.data
             man.setdefault("outings", []).append({"id": oo["id"], "ended": _iso(now), "key": "", "by": oo.get("by"),
                                                   "cleaning_s": cl, "pauses_s": ps, "pct": round(pct), "quiet": None,
