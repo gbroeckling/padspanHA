@@ -971,7 +971,8 @@ def trim_if_enhanced_security(func):
 #       (standard or URL-safe, padded or not); anywhere in a string or a dict's key;
 #   (b) anything written as a key: 32 hex digits (plain or with separators) or the base64 of 16 bytes right after
 #       "irk:", "irk_" or "irk=" in any case (an object key, ESPresense's ble:IRK:, a tag id's padspan_irk_), held
-#       here or not.
+#       here or not; and part of one there, 8 hex digits or more (a log line shortens a key to its first 30
+#       characters, 26 of its 32 digits).
 # A bare 32-hex string that is not one of this house's keys stays as it is: Home Assistant's device and entity ids
 # look the same. Each key becomes the stand-in Enhanced security gives it (_hide, with this install's own secret):
 # the same in every answer and after a restart, so a screen's lists still match up (the panel compares keys without
@@ -1053,7 +1054,17 @@ def _key_spans(h: dict, b: bytes) -> list[tuple[int, int, str, str]]:
             for w in range(start, end - 46, 3):
                 take(w, w + 47, bytes.fromhex(b[w:w + 47].decode("ascii").replace(text, "")), "hex")
         at = end
-    if h.get("keys") or (lambda low: any(w in low for w in _KEY_WRITTEN_AS))(b.lower()):
+    low = b.lower()
+    for w in _KEY_WRITTEN_AS:                          # part of a key written as one ("irk:" and 8 to 31 hex digits)
+        at = 0
+        while (p := low.find(w, at)) >= 0:
+            i = p + 4
+            m = _NOT_HEX.search(t, i)
+            j = m.start() if m else n
+            if 8 <= j - i < 32:
+                out.append((i, j, b[i:j].decode("ascii").lower(), "hex"))
+            at = i
+    if h.get("keys") or any(w in low for w in _KEY_WRITTEN_AS):
         k = b.translate(_B64_KINDS)
         at = 0
         while (i := k.find(_B64_RUN, at)) >= 0:            # 22 base64 characters, then its padding or nothing
@@ -1328,7 +1339,7 @@ async def _guarded_later(hass: HomeAssistant, handler, connection, msg: dict) ->
             msg = back
     except Exception:  # noqa: BLE001 — never an answer that was not hidden; never no answer
         _quiet_error("ws_common:keys_guard")
-        connection.send_error(msg["id"], "unknown_error", "Unknown error")
+        connection.async_handle_exception(msg, RuntimeError())      # Home Assistant's own "Unknown error"
         return
     _guarded_run(hass, handler, connection, msg, h)
 

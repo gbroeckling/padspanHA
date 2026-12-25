@@ -202,6 +202,10 @@ device named like a piece of code can't run in it.</li>
 person who pressed it.</li>
 <li>Phone keys (IRKs) stay in your Home Assistant and never leave it. The licence key never goes to the
 browser with the settings.</li>
+<li>A phone key is shown to administrators only, whether Enhanced security is on or off. Someone who isn't an
+administrator sees <code>irk:hidden-</code> and 12 characters in its place, the same each time, and PadSpan turns it
+back into the key when their screen sends it back (Follow, a saved list), so nothing they save loses one. No
+PadSpan entity's attributes, and no tag id PadSpan sends, hold a phone key.</li>
 </ul>
 <p><b>Found a security problem?</b> Don't open a public issue: report it privately as
 <a href="https://github.com/gbroeckling/padspanHA/blob/main/SECURITY.md">SECURITY.md</a> says, through GitHub's Security Advisories or by email.</p>

@@ -153,6 +153,10 @@ Hide the emergency lighting test button too, if it shouldn't be pressed by just 
   person who pressed it.
 - Phone keys (IRKs) stay in your Home Assistant and never leave it. The licence key never goes to the
   browser with the settings.
+- A phone key is shown to administrators only, whether Enhanced security is on or off. Someone who isn't an
+  administrator sees `irk:hidden-` and 12 characters in its place, the same each time, and PadSpan turns it
+  back into the key when their screen sends it back (Follow, a saved list), so nothing they save loses one. No
+  PadSpan entity's attributes, and no tag id PadSpan sends, hold a phone key.
 
 **Found a security problem?** Don't open a public issue: report it privately as
 [SECURITY.md](../../SECURITY.md) says, through GitHub's Security Advisories or by email.

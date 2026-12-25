@@ -108,13 +108,14 @@ export function followedObj(o, followedHas){
   return [o && o.address, o && o.entity_id, o && o.key, o && o.canonical_id].some(k => k && followedHas(k));
 }
 
-/** Whether an object is followed, as each screen shows it: by the followed list the settings carry (the panel's own
- *  copy, changed at once by Follow: `byList()`, each screen's own test of it), or, for a screen whose settings carry
- *  no list, by the snapshot's own word (o.followed: snapshot_builder.mark_followed_and_carried). That one needs no
- *  key, so it is what a screen without the phones' keys goes by (a phone's key is an administrator's alone). */
+/** Whether an object is followed, as each screen shows it: by the panel's own followed list (`byList()`, each
+ *  screen's own test of it: Follow changes that list at once), and, while the settings carry no list, by the
+ *  snapshot's own word too (o.followed: snapshot_builder.mark_followed_and_carried). That one needs no key, so a
+ *  screen without the phones' keys still knows (a phone's key is an administrator's alone). With a list in the
+ *  settings the flag is not asked: it is a poll behind an Unfollow. */
 export function followedOf(o, settings, byList){
-  if (settings && Array.isArray(settings.followed_addrs)) return !!byList();
-  return !!(o && o.followed === true);
+  if (byList()) return true;
+  return !(settings && Array.isArray(settings.followed_addrs)) && !!(o && o.followed === true);
 }
 
 const othersText = (n) => tn(n, "{n} other Bluetooth device", "{n} other Bluetooth devices");

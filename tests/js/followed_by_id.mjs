@@ -7,7 +7,7 @@
 // followed / carried_by (snapshot_builder.mark_followed_and_carried). A screen whose settings carry them goes by
 // its own copy, as before (it changes at once when Follow or People & devices does).
 //
-//   followed   whos_where.followedOf: the list when the settings carry one (the flag ignored), else the flag
+//   followed   whos_where.followedOf: the panel's own list; with none in the settings, the flag as well
 //   whos       Who's where counts a followed thing as known by the flag on a screen given no list
 //   carried    live_aboard_tracked: trackedOf keeps carried_by, carriedOf reads it, peopleOf places each person by
 //              what the snapshot says they carry when the settings carry no carries, and by the settings' when they do
@@ -36,23 +36,24 @@ const phone = { key: "irk:hidden-0123456789ab", canonical_id: "irk:hidden-012345
                 age_s: 1, followed: true, carried_by: ["person.alex"] };
 const tag = { key: "ble:AA:BB:CC:DD:EE:FF", address: "AA:BB:CC:DD:EE:FF", padspan_id: "ps_bbbbbbbbbbbb", kind: "ble",
               user_label: "Keys", room: "Hall", x_m: 2, y_m: 1, floor_id: "main", age_s: 1 };
-const never = () => { throw new Error("the list was asked"); };
 
 // ── followed ────────────────────────────────────────────────────────────────
-check("followed: no list in the settings, the snapshot's flag says so", WW.followedOf(phone, {}, never) === true
-  && WW.followedOf(tag, {}, never) === false && WW.followedOf(phone, null, never) === true);
-check("followed: a list in the settings is the screen's own, changed at once by Follow (the flag is not asked)",
-  WW.followedOf(phone, { followed_addrs: [] }, () => false) === false
-  && WW.followedOf(tag, { followed_addrs: ["AA:BB:CC:DD:EE:FF"] }, () => true) === true);
-check("followed: an object with no flag and no list is not followed", WW.followedOf({ key: "x" }, {}, never) === false
-  && WW.followedOf(null, {}, never) === false);
+const no = () => false, yes = () => true;
+check("followed: no list in the settings, the snapshot's flag says so", WW.followedOf(phone, {}, no) === true
+  && WW.followedOf(tag, {}, no) === false && WW.followedOf(phone, null, no) === true);
+check("followed: no list in the settings, the panel's own test still counts", WW.followedOf(tag, {}, yes) === true);
+check("followed: a list in the settings is the screen's own, changed at once by Follow (the flag is a poll behind)",
+  WW.followedOf(phone, { followed_addrs: [] }, no) === false
+  && WW.followedOf(tag, { followed_addrs: ["AA:BB:CC:DD:EE:FF"] }, yes) === true);
+check("followed: an object with no flag and no list is not followed", WW.followedOf({ key: "x" }, {}, no) === false
+  && WW.followedOf(null, {}, no) === false);
 
 // ── who's where ─────────────────────────────────────────────────────────────
 const stranger = { key: "ble:11:22:33:44:55:66", address: "11:22:33:44:55:66", kind: "ble", room: "Kitchen", age_s: 1 };
 const followedOnly = { ...stranger, key: "ble:12:22:33:44:55:66", address: "12:22:33:44:55:66", followed: true };
 const snap = { ble: { radios: [{ source: "R1", name: "Kitchen proxy", area_name: "Kitchen" }] }, objects: { list: [stranger, followedOnly] } };
 const settings = {};
-const rows = WW.whoIsWhere(snap, WW.scannersOf(snap), { followed: (o) => WW.followedOf(o, settings, never) });
+const rows = WW.whoIsWhere(snap, WW.scannersOf(snap), { followed: (o) => WW.followedOf(o, settings, no) });
 const kitchen = rows.find(r => r.room === "Kitchen");
 check("whos: a thing followed by the flag counts as known on a screen given no list, a stranger stays one of the others",
   kitchen && kitchen.people.length === 1 && kitchen.others === 1, rows);

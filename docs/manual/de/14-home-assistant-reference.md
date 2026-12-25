@@ -80,7 +80,8 @@ Ist **Tag-Ereignisse bei Raumwechsel** an, kommt jedes `padspan_room_change` auc
 Auslöser **Tag** von Home Assistant: PadSpan meldet einen Tag-Scan mit der Tag-ID `padspan_…` für
 dieses Gerät. Die IDs stehen auf der Karte dazu unter Einstellungen → Ortung → Home Assistant und
 Integrationen, bei HA-Tags-Integration. Home Assistant nimmt jeden solchen Tag in seine Liste der
-Tags auf.
+Tags auf. Diese Liste sehen alle Angemeldeten, deshalb geht ein Handy, das PadSpan an seinem Schlüssel kennt,
+als `padspan_irk_hidden_` und 12 Zeichen, nie mit seinem Schlüssel.
 
 ## Assist: „In welchem Raum ist Alex?“
 

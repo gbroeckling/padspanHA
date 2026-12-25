@@ -177,6 +177,8 @@ def _house(on: bool):
     # A log line naming one key as a key, held nowhere, and a key the house holds, bare.
     C._ensure_log_handler().records.append({"ts": time.time(), "level": "WARNING", "logger": "private_ble_resolver",
                                             "message": f"No match for irk:{K[7]}; Sam's phone is {K[1]}"})
+    C._ensure_log_handler().records.append({"ts": time.time(), "level": "WARNING", "logger": "presence_coordinator",
+                                            "message": f"k-NN error for {f'irk:{K[2]}'[:30]}: boom"})
     return h
 
 
@@ -193,6 +195,7 @@ def _spellings(raw: bytes) -> dict[str, tuple[str, bool]]:
         out[f"{order}base64"] = (b64.rstrip("="), False)
         out[f"{order}base64 url-safe"] = (url.rstrip("="), False)
         out[f"{order}base32"] = (base64.b32encode(b).decode().rstrip("="), True)
+    out["its first 26 hex digits"] = (raw.hex()[:26], True)      # a log line's "irk:" and 26 of the 32
     return out
 
 
@@ -736,7 +739,7 @@ def _fresh(*known: bytes) -> dict:
 def test_every_spelling_of_a_house_key_is_hidden_wherever_it_stands():
     h = _fresh(KEYS[0])
     for name, (sp, nocase) in _spellings(KEYS[0]).items():
-        if "base32" in name:                       # no spelling the code uses: the walker's tripwire only
+        if "base32" in name or "first 26" in name:  # no whole key the code spells so: the walker's tripwires only
             continue
         for written in {sp, sp.upper() if nocase else sp, sp + "==" if "base64" in name and len(sp) == 22 else sp}:
             for text in (written, f'{{"k": "{written}"}}', f"Saved {written}.", f"[{written}]"):
@@ -755,6 +758,11 @@ def test_a_key_written_as_one_is_hidden_though_the_house_never_held_it():
             out = C._hide_keys(h, f"{prefix}{spelt}")
             assert out.startswith(prefix) and "hidden-" in out and spelt not in out, prefix
         assert C._hide_keys(h, f"seen {spelt} here") == f"seen {spelt} here"     # bare and unknown: an id, not a key
+    # Part of one written as one: a log line shortens a key to its first 30 characters ("irk:" and 26 digits).
+    part = f"irk:{raw.hex()}"[:30]
+    out = C._hide_keys(h, f"k-NN error for {part}: boom")
+    assert "hidden-" in out and raw.hex()[:8] not in out
+    assert C._hide_keys(h, "irk:abc and irk_hex and irk:ff") == "irk:abc and irk_hex and irk:ff"
 
 
 def test_the_search_costs_about_what_making_the_json_costs():
