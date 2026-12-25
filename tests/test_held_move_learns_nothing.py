@@ -14,8 +14,12 @@ The walk is test_room_connections_vote's: Kitchen and Pantry 5 m apart, a vote w
 
 from __future__ import annotations
 
+import ast
+import functools
 import inspect
 import random
+import textwrap
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -188,12 +192,178 @@ def test_whenever_a_won_vote_leaves_the_room_shown_a_hold_says_so(seed, monkeypa
             assert c._move_held.get("dev") in PC.MOVE_HOLDS, (won, shown)
 
 
+# ── what learns, found by walking the code ─────────────────────────────────────────────────────────────────────────
+
+_PKG = Path(PC.__file__).parent
+# Python's own containers' methods that change them in place: what makes a call a write.
+_CHANGES = frozenset(n for t in (dict, list, set) for n in dir(t)
+                     if not n.startswith("_") and n not in {"copy", "count", "index", "get", "items", "keys", "values",
+                                                            "fromkeys", "union", "intersection", "difference",
+                                                            "symmetric_difference", "issubset", "issuperset",
+                                                            "isdisjoint"})
+
+
+def _rooted(node, names) -> bool:
+    """Whether an expression reaches into one of `names` (self, or a local taken from it)."""
+    while isinstance(node, (ast.Attribute, ast.Subscript, ast.Call)):
+        node = node.func if isinstance(node, ast.Call) else node.value
+    return isinstance(node, ast.Name) and node.id in names
+
+
+def _store_writers() -> set[str]:
+    """The adaptive store's methods that change what it has learned (its data): every method, directly or through
+    another of its own, that assigns into it or changes a container of it in place. Its coroutines only load, save
+    and reset it."""
+    from custom_components.padspan_ha import adaptive_store as AS
+    cls = next(n for n in ast.parse(Path(AS.__file__).read_text(encoding="utf-8")).body
+               if isinstance(n, ast.ClassDef) and n.name == "AdaptiveStore")
+    methods = {f.name: f for f in cls.body if isinstance(f, ast.FunctionDef)}
+    direct, calls = set(), {}
+    for name, fn in methods.items():
+        mine = {"self"}
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Assign) and _rooted(n.value, mine):
+                mine |= {t.id for t in n.targets if isinstance(t, ast.Name)}
+        for n in ast.walk(fn):
+            targets = n.targets if isinstance(n, ast.Assign) else [n.target] if isinstance(n, ast.AugAssign) else []
+            if any(isinstance(t, (ast.Subscript, ast.Attribute)) and _rooted(t, mine) for t in targets):
+                direct.add(name)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in _CHANGES \
+                    and _rooted(n.func.value, mine):
+                direct.add(name)
+        calls[name] = {n.func.attr for n in ast.walk(fn) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                       and isinstance(n.func.value, ast.Name) and n.func.value.id == "self"}
+    writers = set(direct) - {"__init__"}
+    while True:
+        more = {m for m, cs in calls.items() if cs & writers and m != "__init__"} - writers
+        if not more:
+            return writers
+        writers |= more
+
+
+def _guarded(stack) -> bool:
+    """A learner's call is asked inside a test that says nothing is held: _learns_here itself, adaptive learning's
+    switch (which _learns_here turns off for the poll), or the vote's own "not held back" (a move that went through)."""
+    for node in stack:
+        if isinstance(node, ast.If):
+            test = ast.unparse(node.test)
+            if "_learns_here(" in test or "_adaptive_on" in test or test == "not _vg_block":
+                return True
+    return False
+
+
+def _store_names(fn) -> set[str]:
+    """The names in a function that hold the adaptive store: taken from hass.data's DATA_ADAPTIVE, or from one such."""
+    names: set[str] = set()
+    while True:
+        more = {t.id for n in ast.walk(fn) if isinstance(n, ast.Assign)
+                and ("DATA_ADAPTIVE" in ast.unparse(n.value) or _rooted(n.value, names))
+                for t in n.targets if isinstance(t, ast.Name)} - names
+        if not more:
+            return names
+        names |= more
+
+
+@functools.lru_cache(maxsize=1)
+def _learner_calls():
+    """Every call in the integration of something that learns from the room shown: the adaptive store's writers (on the
+    store, however it is named where it is used), and every function of the coordinator that calls one, found again
+    until none is new. From outside the store itself. (file, function, what, line, guarded)."""
+    from custom_components.padspan_ha import adaptive_store as AS
+    writers = _store_writers()
+    mine = Path(PC.__file__).name
+
+    def learning(call, stores, learners) -> bool:
+        if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute)):
+            return False
+        on = call.func.value
+        if call.func.attr in writers and ("DATA_ADAPTIVE" in ast.unparse(on) or _rooted(on, stores)):
+            return True
+        return call.func.attr in learners and isinstance(on, ast.Name) and on.id == "self"
+
+    tree = ast.parse(Path(PC.__file__).read_text(encoding="utf-8"))
+    funcs = {f.name: f for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    stores = {name: _store_names(f) for name, f in funcs.items()}
+    learners: set[str] = set()
+    while True:
+        more = {name for name, f in funcs.items() if name != "_smooth_room" and name not in learners
+                and any(learning(n, stores[name], learners) for n in ast.walk(f))}
+        if not more:
+            break
+        learners |= more
+    out = []
+    for path in sorted(_PKG.glob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        # The store is reached only through hass.data's DATA_ADAPTIVE (_store_names): a file that never names it
+        # cannot call it.
+        if path.name == Path(AS.__file__).name or "DATA_ADAPTIVE" not in text:
+            continue
+        t = tree if path.name == mine else ast.parse(text)
+
+        def visit(node, stack, fn, stores):
+            for child in ast.iter_child_nodes(node):
+                f, st = fn, stores
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    f, st = child.name, _store_names(child)
+                if learning(child, st, learners if path.name == mine else set()):
+                    out.append((path.name, fn, child.func.attr, child.lineno, _guarded(stack + [node])))
+                visit(child, stack + [node], f, st)
+        visit(t, [], "", set())
+    return writers, learners, out
+
+
 def test_everything_that_learns_from_the_room_shown_asks_the_one_place():
-    """Adaptive learning's fingerprints and its moves (and so the count of rooms mixed up) are switched off for the
-    poll through _learns_here, and the receivers' reliability asks it too."""
-    src = inspect.getsource(PC.PresenceCoordinator._smooth_room)
-    assert "or not self._learns_here(key):\n            _adaptive_on = False" in src.replace("\r\n", "\n")
-    assert "not self.suspended and self._learns_here(key)" in src
-    # Every hold writes through one function: the dict is written nowhere else.
-    whole = inspect.getsource(PC)
-    assert whole.count("self._move_held[key] =") == 1
+    """Found by walking the code, not by name: whatever writes what is later read as a room's readings or a device's
+    usual moves (the adaptive store's writers, and the coordinator's functions that call them) is called only from the
+    vote, and there only under a test that says no move is held back (_learns_here, or adaptive learning's switch,
+    which _learns_here turns off). A learner added anywhere else, or unguarded, fails here."""
+    writers, learners, calls = _learner_calls()
+    assert {"observe", "record_transition", "record_bounce", "record_floor_transition"} <= writers, writers
+    assert "_adaptive_move" in learners
+    assert calls
+    for file, fn, what, line, guarded in calls:
+        inside = fn == "_smooth_room" or (file == Path(PC.__file__).name and fn in learners)
+        assert inside, f"{file}:{line} {fn} calls {what}: a learner outside the vote; does it learn from the room shown?"
+        if fn == "_smooth_room":
+            assert guarded, f"{file}:{line} {what} is not asked whether a move is held back"
+    src = inspect.getsource(PC.PresenceCoordinator._smooth_room).replace("\r\n", "\n")
+    assert "or not self._learns_here(key):\n            _adaptive_on = False" in src
+    # The receivers' reliability is graded under the same question.
+    tree = ast.parse(textwrap.dedent(inspect.getsource(PC.PresenceCoordinator._smooth_room)))
+    graded = [n for n in ast.walk(tree) if isinstance(n, ast.If) and "_scanner_agree" in ast.unparse(n)
+              and "_learns_here(" in ast.unparse(n.test)]
+    assert graded
+
+
+@pytest.mark.parametrize("name", PC.MOVE_HOLDS)
+def test_no_learner_found_in_the_code_runs_while_a_move_is_held(name, monkeypatch):
+    """The same learners, from the other side: a store whose every writer found above records its call, and nothing
+    recorded on a poll that held the move back, whatever held it."""
+    c, to = _scenario(name, monkeypatch)
+    writers, _learners, _calls = _learner_calls()
+    got: list[str] = []
+    c.hass.data[DOMAIN][DATA_SETTINGS].data["adaptive_learning_enabled"] = True
+    store = SimpleNamespace(maturity=lambda: 0.0, transition_prior=lambda a, b: {}, score_rooms=lambda *a: {},
+                            learned_floor_attenuation=lambda *a: None, async_save_periodic=lambda: None,
+                            floor_transition_prior=lambda *a: {}, lately=lambda *a: {"bounces": {}, "moves": {}})
+    for w in writers:
+        setattr(store, w, lambda *a, _w=w, **k: got.append(_w))
+    c.hass.data[DOMAIN][DATA_ADAPTIVE] = store
+    monkeypatch.setattr(c, "is_identified_object", lambda key: True)
+    monkeypatch.setattr(c, "_adaptive_obs_quality_ok", lambda *a: True)
+    monkeypatch.setattr(c, "_adaptive_saved", lambda ad: None)
+    monkeypatch.setattr(c, "_learned_ok", lambda room: True)
+    monkeypatch.setattr(c, "_room_corroborated", lambda room: None)
+    w = V._Walk(c)
+    for _ in range(40):
+        w.poll(V.AT_KITCHEN)
+    assert got, "the learners are reached while nothing is held"
+    held = 0
+    for _ in range(12):
+        mark = len(got)
+        c._adaptive_last_obs.clear()
+        w.poll(WHERE[to])
+        if c._move_held.get("dev"):
+            held += 1
+            assert got[mark:] == [], (c._move_held["dev"], got[mark:])
+    assert held
