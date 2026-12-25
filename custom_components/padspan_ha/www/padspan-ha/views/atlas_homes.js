@@ -106,6 +106,10 @@ const CSS = `
 .lv-homes-rail .lv-railicon svg{display:block;width:22px;height:22px}
 .lv-homes-rail .lv-railword{font-size:12px;line-height:1.15}
 .lv-homes-rail:not(.hidden) > .lv-homes-show{display:none}
+/* Hidden, the one way back (› Controls) is finger-sized (the rail layout's is 32 px), under Live Aboard's compass. */
+.lv-mapcard.lv-homes > .lv-homes-rail.hidden{padding-top:72px}
+:host .lv-mapcard.lv-display.lv-homes > .lv-homes-rail.hidden > .lv-railbtn.lv-homes-show{width:48px;height:48px;min-width:48px;min-height:48px}
+:host([data-touch]) .lv-mapcard.lv-display.lv-homes > .lv-homes-rail.hidden > .lv-railbtn.lv-homes-show,:host([data-wall]) .lv-mapcard.lv-display.lv-homes > .lv-homes-rail.hidden > .lv-railbtn.lv-homes-show{width:56px;height:56px;min-width:56px;min-height:56px}
 .lv-homes-edge,.lv-homes-foot,.lv-homes-panel,.lv-homes-menu{font:13px/1.3 system-ui,"Segoe UI",Roboto,sans-serif;color:#e2e8f0;box-sizing:border-box}
 .lv-homes-edge{position:absolute;right:12px;top:100px;z-index:6;width:156px;display:flex;flex-direction:column;gap:8px}
 /* The reset weighs nothing (:where), so each control's own class (its size, its look) wins over it. */
