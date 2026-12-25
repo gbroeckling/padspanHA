@@ -127,7 +127,7 @@ from .presence_rules import below_floor as _below_floor
 from .ripple import KEPT_OUT as _RIPPLE_KEPT_OUT, kinds as _ripple_kinds
 from .telemetry import enabled as _telemetry_on
 from .presence_rules import (
-    indoor_coverage_floor, is_outdoor_floor, modelled_coverage_floor, room_change_delay_s,
+    indoor_coverage_floor, is_outdoor_floor, modelled_coverage_floor, room_change_delay_s, vote_size, room_confidence,
     coverage_evidence, coverage_window_polls, loud_indoors, loudest_two, outdoor_attribution,
     outside_by_coverage, away_timeout_s, is_away, outside_area, room_or_outside, PARKED_ROOM,
 )
@@ -162,8 +162,45 @@ ADAPTIVE_DWELL_S: float = 120.0
 ADAPTIVE_MOVE_GAP_S: float = 600.0
 # A room whose motion sensor says nobody is there just now is asked again this often, for as long as the device stays.
 ADAPTIVE_MOVE_ASK_S: float = 30.0
-# Shown in another room for less than this and straight back: flicker. Longer, and somebody may really have gone there.
-ADAPTIVE_BOUNCE_S: float = 45.0
+
+
+# Where somebody's errand begins: a showing in another room from this long up, and shorter than a stay
+# (ADAPTIVE_DWELL_S), counts as neither rooms mixed up nor a move (_adaptive_move). The principle: a flicker and a real
+# visit must never be counted as each other, so between "shown too briefly to be a stay" and "a stay" there is a band
+# that counts as nothing, and the flicker limit never reaches into it. Half a stay splits the time under a stay evenly
+# between that band and flicker; the half is a choice, not measured in any house (no house's data says where an errand
+# begins). The cost, at a Room Change Delay from about 55 s up at a 5 s poll: a swing the vote takes its whole window to
+# undo shows a minute or more, looks like an errand, and is not counted.
+ADAPTIVE_ERRAND_S: float = ADAPTIVE_DWELL_S / 2
+# The flicker limit is never under this: what it was, fixed, for every house before it followed the Room Change Delay.
+# A shorter delay turns a swing back sooner, but a swing shown 30 s and straight back is still rooms mixed up, not an
+# errand, so a house with a short delay keeps every flicker it had counted (the review of the rework, 2026-12-25: at a
+# 20 s delay the limit had dropped to 25 s and two flickers in three went uncounted).
+ADAPTIVE_FLICKER_MIN_S: float = 45.0
+
+
+def adaptive_flicker_s(vote_window: int, poll_s: float) -> float:
+    """Shown in another room for less than this and straight back: flicker. Longer, and somebody may really have gone
+    there. A flicker is a swing the vote turns back itself, so it is shown no longer than the vote takes to do that:
+    one window of polls (vote_size: the house's Room Change Delay over the poll), since a move back from a room just
+    reached asks every vote in the window (_smooth_room's gate: a dwell under 30 s), and one poll for where in a poll
+    the swing began and ended. 45 s at the default 40 s delay and 5 s poll, the fixed number it was before, and never
+    under that at a shorter delay (ADAPTIVE_FLICKER_MIN_S); a house that lengthened its delay a little to calm a
+    flicker still has its flicker counted. And it is shorter than anybody's
+    errand (ADAPTIVE_ERRAND_S): with a long delay the vote's window outlasts a short errand, and a stay shown that long
+    is as likely somebody fetching something, so it is not counted as rooms mixed up, at any delay."""
+    return min(max((vote_window + 1) * poll_s, ADAPTIVE_FLICKER_MIN_S), ADAPTIVE_ERRAND_S)
+
+
+# What can hold a device's move back once its vote is won, a word each (_hold_move): the vote's own gate (a move just
+# after another, to a far room, outdoors or to another floor needs more votes: _smooth_room's _gate), still things
+# stay where they are (positioning_stay_put), the room-connection graph (positioning_room_connections), a shut door
+# (closed_doors_are_walls) and the stairs (positioning_stairs). While any of them holds, nothing learns from the room
+# shown (_learns_here). What the confidence reads meanwhile is presence_rules.room_confidence's, as it was.
+MOVE_HOLDS = ("velocity", "stay_put", "room_link", "door", "stairs")
+_VOTE_GATE = "velocity"
+
+
 # The calibration points' match says something about a floor from here (it may overrule a room from here too).
 _KNN_SAYS: float = 0.30
 # "Floor unsure" where the signal map never measured (_placed), held (_floor_unsure_hold): shown once the other floor's
@@ -1611,6 +1648,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._floor_dwell_start: dict[str, float] = {}
         # {key: floor_id} — each device's current confirmed floor
         self._device_floor: dict[str, str] = {}
+        # Per device, the rule that held its move back at its last vote (a word of MOVE_HOLDS), written only through
+        # _hold_move and read by everything that takes the room shown as where the device is (_learns_here).
+        self._move_held: dict[str, str] = {}
         # positioning_room_floor (robot_beacon_tighten.room_floor_step): the room's floor decided on its own, per
         # device, and the solve's own last floor (which then holds the solve, not the room's floor).
         self._room_floor_state: dict[str, dict] = {}
@@ -1860,6 +1900,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._room_dwell_start.clear()
         self._floor_dwell_start.clear()
         self._device_floor.clear()
+        self._move_held.clear()
         self._room_floor_state.clear()
         self._solve_floor.clear()
         self._still.clear()
@@ -2380,8 +2421,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _st2 = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
             _delay_s = room_change_delay_s(_st2.data if _st2 else {})
             _delay_s = max(0.0, min(300.0, _delay_s))
-            _dyn_vote_window = max(1, round(_delay_s / self.update_interval.total_seconds()))
-            _dyn_vote_threshold = _dyn_vote_window // 2 + 1
+            _dyn_vote_window, _dyn_vote_threshold = vote_size(_delay_s, self.update_interval.total_seconds())
         except Exception:
             _QUIET_COUNTS["presence:poll_vote_settings"] += 1
             _dyn_vote_window = _VOTE_WINDOW
@@ -2584,6 +2624,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self._floor_unsure.pop(key, None)
                         self._stairs_state.pop(key, None)
                         self._link_held.pop(key, None)
+                        self._move_held.pop(key, None)
                         # A stale room must not anchor first-poll attribution —
                         # clear the confirmed room and the adaptive novelty vector too.
                         # Back from a short gap (quiet, never away): the room
@@ -4634,7 +4675,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         confirmed = self._confirmed_room.get(key)
         confidence = 0.0
-        _door_held = False      # closed_doors_are_walls held a move back this poll
+        self._move_held.pop(key, None)      # each hold below says so again, through _hold_move
+        _floor_moved: tuple[str, str, float] | None = None     # a floor change the vote let through, to learn
         # The stairs as the way between floors (positioning_stairs, where this house's test chose it), for now only
         # for a device kept on the floor (a robovac's tag): the class the test, the robovac's cleans, measures.
         _sg_on = (self._shape is not None and self._shape.stairs is not None
@@ -4648,7 +4690,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # room (0.0–1.0).  Divide by window size, not current fill — a
             # single poll after a state reset must not report 1.0 and satisfy
             # the adaptive-learning / scanner-reliability confidence gates.
-            confidence = round(top_count / vote_window, 2)
+            confidence = room_confidence(counts, vote_window)
             # A clear move is judged on its own room, even while the shown
             # room still holds as many votes.
             _clear_move = _clear_n >= _fast_n
@@ -4669,6 +4711,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if top_room != confirmed and confirmed and _still is not None \
                         and (confirmed in self._room_centroids or confirmed in source_to_area.values()) \
                         and not _still_watch.allows(_still, confirmed, top_room):
+                    self._hold_move(key, "stay_put")
                     if _still["held"] != top_room:      # its signal has not changed: one swing is not a move
                         _still["held"] = top_room
                         self._stayed(key, "held")
@@ -4772,13 +4815,16 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         if _vg_block:
                             # Counted for the report only where the graph held it back: the rule without it
                             # would have let the move through. A shut door's hold is its own (closed_doors_are_walls):
-                            # through it the move would have gone, so nothing is learned this poll either.
+                            # through it the move would have gone. Otherwise the vote's own rule held it.
+                            _by = "velocity"
                             if _door is not None:
                                 if not _gate(False, _door[0])[0]:
-                                    _door_held = True
+                                    _by = "door"
                                     self._door_hold(key, _door[1], _door[2])
                             elif _link is not None and not _gate(_distant_before, None)[0]:
+                                _by = "room_link"
                                 self._link_hold(key, top_room, _link)
+                            self._hold_move(key, _by)
                             _LOGGER.debug(
                                 "Velocity gate blocked %s: %s → %s (dwell=%.0fs, rapid=%s, distant=%s, cross_floor=%s, votes=%d/%d need %d)",
                                 key[:30], confirmed, top_room, _dwell,
@@ -4792,6 +4838,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                                 _sg_st, _now_mono, _conf_fl, _top_fl, self._shape.stairs, "floor", self._shape.window_s)
                             if not _sg_ok:
                                 _vg_block = True
+                                self._hold_move(key, "stairs")
                                 if _sg_st.get("held_to") != _top_fl:
                                     _sg_st["held_to"] = _top_fl
                                     if self.is_identified_object(key):
@@ -4826,29 +4873,34 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             _fl_dwell = _change_mono - self._floor_dwell_start.get(key, _change_mono)
                             self._floor_dwell_start[key] = _change_mono
                             self._device_floor[key] = _new_fl
-                            # Record to adaptive store for learning
-                            try:
-                                _ad = self.hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
-                                if _ad:
-                                    _ad.record_floor_transition(_old_fl, _new_fl, _fl_dwell)
-                            except Exception:
-                                _QUIET_COUNTS["presence:smooth_floor_transition"] += 1
-                                pass
+                            # Recorded to the adaptive store below, once this poll's hold is known (_learns_here).
+                            _floor_moved = (_old_fl, _new_fl, _fl_dwell)
                         elif _new_fl:
                             self._device_floor[key] = _new_fl
                         confirmed = top_room
 
         # closed_doors_are_walls: a shut door holds a move back for as long as what is heard says the room beyond it,
         # also on the polls the vote does not reach the gate.
+        _door_held = self._move_held.get(key) == "door"
         if not _door_held and _said and confirmed and _said != confirmed and self._door_holds(confirmed, _said):
             _door_held = True
-        # positioning_stay_put, and a move a shut door held back: while the votes say another room than the one shown,
-        # the confidence is the shown one's...
-        if (_still is not None or _door_held) and counts and confirmed and top_room != confirmed:
-            confidence = round(counts.get(confirmed, 0) / vote_window, 2)
-        # ...and nothing is learned of a room while what is heard says another.
-        if (_still is not None and _said and _said != confirmed) or _door_held:
+            self._hold_move(key, "door")
+        # The confidence, one rule for every path (presence_rules.room_confidence): with positioning_stay_put, or a
+        # move a shut door held back, while the votes say another room than the one shown, it is the shown one's...
+        if counts:
+            confidence = room_confidence(counts, vote_window, confirmed, top_room, still_on=_still is not None,
+                                         door_held=_door_held)
+        # ...and nothing is learned of a room while what is heard says another: whatever held the move (_learns_here).
+        if (_still is not None and _said and _said != confirmed) or not self._learns_here(key):
             _adaptive_on = False
+        # The floor change the vote let through is learned only now: a shut door may still hold this poll (above).
+        if _floor_moved is not None and self._learns_here(key):
+            try:
+                _ad = self.hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
+                if _ad:
+                    _ad.record_floor_transition(*_floor_moved)
+            except Exception:
+                _QUIET_COUNTS["presence:smooth_floor_transition"] += 1
         self._confirmed_room[key] = confirmed
         self._room_confidence[key] = confidence
         self._rssi_margin_confidence[key] = rssi_margin_confidence
@@ -4859,8 +4911,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # This prevents the negative feedback loop where a wrong room assignment
         # poisons scanner reliability scores, making it impossible to recover.
         # Skip when suspended — don't pollute reliability with potentially wrong data.
+        # Nor while a move is held back: the votes are then for another room than the one shown (_learns_here).
         _spatial_agrees = (_spatial_candidate == confirmed) if _spatial_candidate else False
-        if confirmed and confidence >= 0.9 and _spatial_agrees and ema and not self.suspended:
+        if confirmed and confidence >= 0.9 and _spatial_agrees and ema and not self.suspended and self._learns_here(key):
             # Only the scanner that hears the object best is judged: it is the
             # one whose reading says "in my room". Every scanner that heard
             # the object at all used to be marked, and marked wrong unless the
@@ -4905,7 +4958,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # daily location checks find PadSpan often wrong about (_learned_ok).
         _is_identified_device = self.is_identified_object(key)
         if _adaptive_on and confirmed and confidence >= 0.7 and _live_ema and _is_identified_device:
-            self._adaptive_move(key, confirmed, _t_now)
+            self._adaptive_move(key, confirmed, _t_now,
+                                adaptive_flicker_s(vote_window, self.update_interval.total_seconds()))
         if (_adaptive_on and confirmed and confidence >= 0.7 and _live_ema and _is_identified_device
                 and self._learned_ok(confirmed)):
             try:
@@ -5010,7 +5064,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._adaptive_save_counter = 0
             self.hass.loop.call_soon_threadsafe(self.hass.async_create_task, ad.async_save_periodic())
 
-    def _adaptive_move(self, key: str, room: str, now_mono: float) -> None:
+    def _adaptive_move(self, key: str, room: str, now_mono: float, flicker_s: float) -> None:
         """A move between rooms, learned once it has held: the device has been in `room` as long as an observation
         wants (ADAPTIVE_DWELL_S), and came from the last room it stayed in that long, with no more than
         ADAPTIVE_MOVE_GAP_S between leaving one and reaching the other (longer: it was away, not on its way).
@@ -5019,19 +5073,20 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         two minutes an observation wants are never up, so none was added from the day those two minutes came in. A
         device flickering between two rooms never settles, so it never makes the flicker a usual move
         (transition_prior lets one through the velocity gate more easily): shown in another room for less than
-        ADAPTIVE_BOUNCE_S and straight back is counted as that, a bounce, which System Critics reads as two rooms mixed
-        up (ws_diagnostics); a minute or two there is somebody's errand, and counts as neither. Only
-        polls that heard the device (the caller's _live_ema): one that is away stays listed in its last room, and its
-        coming back elsewhere is no move. Rooms PadSpan is often wrong about count none (_learned_ok); one whose own
-        sensors say nobody is there is asked again while the device stays (_room_corroborated: a motion sensor clears
-        once somebody sits down)."""
+        flicker_s (adaptive_flicker_s: from the house's own Room Change Delay) and straight back is counted as that, a
+        bounce, which System Critics reads as two rooms mixed up (ws_diagnostics); a minute or two there is somebody's
+        errand, and counts as neither. Only polls that heard the device (the caller's _live_ema): one that is away
+        stays listed in its last room, and its coming back elsewhere is no move. Nor a poll while a move is held back
+        (the caller's _learns_here). Rooms PadSpan is often wrong about count none (_learned_ok); one whose own sensors
+        say nobody is there is asked again while the device stays (_room_corroborated: a motion sensor clears once
+        somebody sits down)."""
         ad = self.hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
         start = self._room_dwell_start.get(key)
         was = self._adaptive_settled.get(key)
         if was and was[0] == room:
             self._adaptive_settled[key] = (room, now_mono)
             seen = self._adaptive_look.pop(key, None)
-            if ad and isinstance(seen, tuple) and now_mono - seen[1] < ADAPTIVE_BOUNCE_S:
+            if ad and isinstance(seen, tuple) and now_mono - seen[1] < flicker_s:
                 ad.record_bounce(room, seen[0])
                 self._stay_did.append("flicker")
                 self._adaptive_saved(ad)
@@ -5270,6 +5325,19 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if self._link_held.get(key) != room:
             self._link_did.append(level)
         self._link_held[key] = room
+
+    def _hold_move(self, key: str, by: str) -> None:
+        """A rule held this device's move back at this vote (by: a word of MOVE_HOLDS). Every hold says so here, and
+        only here, so that whatever learns from the room shown asks one place (_learns_here), and a hold added later
+        gets that rule by being a hold. A choice's hold names the hold over the vote's own gate; else the first."""
+        if self._move_held.get(key) in (None, _VOTE_GATE):
+            self._move_held[key] = by
+
+    def _learns_here(self, key: str) -> bool:
+        """Whether this device's room shown may be taken as where it is, to learn from: not while a move of its is held
+        back, since then what is heard says another room (adaptive learning's fingerprints, its moves and the count of
+        rooms mixed up, the receivers' reliability)."""
+        return key not in self._move_held
 
     def _count_room_links(self) -> None:
         """positioning_room_connections' held-back moves handed to the opt-in report, from the event loop."""
@@ -6079,6 +6147,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._floor_heard.pop(key, None)
         self._floor_unsure.pop(key, None)
         self._stairs_state.pop(key, None)
+        self._move_held.pop(key, None)
         # Cooldowns are kept per alert type ("<key>:room/arrive/depart").
         self._alert_last_sent.pop(key, None)
         for _sfx in ("room", "arrive", "depart"):

@@ -80,6 +80,7 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_floor_unsure",                    # ...and that Floor unsure, held (presence_coordinator._floor_unsure_hold)
     "_stairs_state",                    # positioning_stairs: when it was last at the stairs, a floor change waited on
     "_link_held",                       # positioning_room_connections: the room a move was last held back from
+    "_move_held",                       # which rule held its move back at its last vote (presence_coordinator._hold_move)
     "_door_turned",                     # closed_doors_are_walls: the closing a door last turned its move far for
     "_parked_out",                      # positioning_parked_outside: "Outside", the room a parked thing left for
 })
@@ -95,6 +96,7 @@ LOCATION_STATE: frozenset[str] = frozenset({
     "_adaptive_last_vec", "_room_unsure", "_unsure_run", "_clear_run",
     "_room_floor_state", "_solve_floor", "_still", "_floor_lead", "_stairs_state",
     "_link_held",                       # positioning_room_connections: the room a move was last held back from
+    "_move_held",                       # which rule held its move back at its last vote
     "_floor_unsure",                    # Floor unsure where the map never measured: which floor's receivers heard it
 })
 
