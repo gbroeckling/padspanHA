@@ -169,6 +169,9 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         placing the one person in its room, and one passed over for two or
         more people in its room (RADAR_DISTANCE_EVENTS); never a radar, a
         room, a distance or a person
+    alerts on Auto-detect not saved with their places yet, only while so:
+        why, one word of alert_recipients.WAIT_WORDS (env.alerts_waiting);
+        never an integration, an entity or an address
     parked things outside, only while it is on: how many things the owner
         chose as parked things (env.parked_things), and how often one was
         moved to the house's Outside area, or to no room in a house with none
@@ -4238,6 +4241,15 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
             env["radars_linked"] = _radars
     except Exception:
         _quiet_error("telemetry:payload_radars")
+    # Alerts on Auto-detect not saved with their places yet (alert_recipients.report_word): why the house waits, one
+    # word of alert_recipients.WAIT_WORDS, only while it does; never what it waits for by name.
+    try:
+        from .alert_recipients import report_word as _alerts_waiting  # noqa: PLC0415
+        _aw = _alerts_waiting(hass)
+        if _aw:
+            env["alerts_waiting"] = _aw
+    except Exception:
+        _quiet_error("telemetry:payload_alerts_waiting")
     # Parked things outside, only while it is on and something is chosen: how many things the owner chose
     # (parked_things.clean), a count, never which.
     if settings.get("positioning_parked_outside") is True:

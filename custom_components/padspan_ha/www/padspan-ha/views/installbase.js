@@ -1184,6 +1184,7 @@ const W_FIELD = {
   scanner_names: "Where receivers' names come from", scanner_state: "Receivers lost, off or left out",
   radars_linked: "Radars linked to a distance (Mapping, Sub-zones)",
   parked_things: "Things chosen as parked things (Parked things outside on)",
+  alerts_waiting: "Alerts on Auto-detect not saved yet: why (still sent by the old rule)",
   split_levels: "Split levels (rooms raised or sunk)", room_surfaces: "Outdoor spaces paved with grey 2 ft tiles",
   temp_fresh: "Temperature sensors reporting on time",
   hw: "The machine Home Assistant runs on", maps_www: "Plans moved out of the public folder",

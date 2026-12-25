@@ -914,6 +914,21 @@ def scan_history_section(reports: list[dict]) -> list[str]:
 _PARKED_OUTSIDE = ("parked_outside:area", "parked_outside:no_room")
 
 
+# Alerts on Auto-detect waiting to be saved with their places (alert_recipients.WAIT_WORDS, env.alerts_waiting, from
+# 0.38.375): each install's latest report, the houses still waiting and why. Words only, never a name.
+_ALERTS_WAITING_WORDS = ("starting", "loading", "integration", "mailbox", "changing")
+_ALERTS_WAITING_LABELS = {"starting": "Home Assistant still starting", "loading": "PadSpan's files still loading",
+                          "integration": "an integration with notify targets not loaded",
+                          "mailbox": "an SMTP notify entity unavailable", "changing": "the old pick keeps changing"}
+
+
+def alerts_waiting_section(latest: dict[str, dict]) -> list[str]:
+    """The houses whose alerts on Auto-detect are not saved yet (they still go by v0.38.374's rule), and why."""
+    why = Counter(w for w in ((r.get("env") or {}).get("alerts_waiting") for r in latest.values()) if w in _ALERTS_WAITING_WORDS)
+    out = [f"Alerts on Auto-detect not saved yet: {sum(why.values())} installs (still sent by the old rule)"]
+    return out + ([f"  {_ALERTS_WAITING_LABELS[w]:<44} {why[w]:>5}" for w in _ALERTS_WAITING_WORDS if why[w]] or ["  none"])
+
+
 def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
     """Parked things outside: the installs with it on (latest report per install), and its moves over the window."""
     on = sum(1 for r in latest.values() if (r.get("features") or {}).get("parked_outside") is True)
@@ -2142,6 +2157,9 @@ def main() -> int:
         print(line)
     print()
     for line in parked_outside_section(latest, reports):
+        print(line)
+    print()
+    for line in alerts_waiting_section(latest):
         print(line)
     print()
     for line in floor_unsure_section(reports):
