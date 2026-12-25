@@ -1414,6 +1414,7 @@ def test_the_form_shows_the_places_by_name_and_says_padspan_picked_them(run, for
                                        "Who it would pick keeps changing between two readings: notify.pixel. Or pick this alert's "
                                        "places: they are used at once, and the automatic pick no longer gets it."]
     assert got["nobody"]["lines"][0] == "Nobody gets these alerts until you pick where to send them.", "R-6: never the old rule"
+    assert got["phone"]["places"] == "Goes to: notify.mobile_app_pixel (the address beside it is not used).", "what is really used"
     assert ("Its room changes were never sent: nobody to tell for them. Save to send them to these places too."
             in got["roomNever"]["lines"]), "left ticked, and said"
 

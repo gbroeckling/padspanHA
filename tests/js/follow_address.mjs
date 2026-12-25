@@ -32,7 +32,7 @@ const orAny = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : any()) });
 const ME = "jordan@example.com", TYPO = "jordan@exmaple.con";
 const FROZEN = [["", ME], ["notify.pushover", ""]];
 const SERVICES = { services: ["notify.mobile_app_pixel", "notify.pushover", "notify.smtp_home"], suggested: "notify.pushover",
-  waiting: [["integration", "Google Mail"], ["changing", "notify.pixel"]] };
+  waiting: [["integration", "Google Mail"], ["changing", "notify.pixel"]], mail_targets: ["notify.smtp_home"] };
 const TESTED = { ok: true, results: [{ target: "", address: ME, sent: true, code: "" },
                                      { target: "notify.pushover", address: "", sent: false, code: "unavailable" }] };
 
@@ -93,6 +93,8 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     roomNever: await form(which, { on_arrive: true, on_room_change: true, recipients: [["notify.pushover", ""]], recipients_of: ["", ""],
                                    picked_at_update: [["notify.pushover", ""]] }),
     new: await form(which, { on_arrive: true }, { use: true }),
+    // A phone chosen with an address typed beside it before the update (the owner's own alert): the phone ignores it.
+    phone: await form(which, { on_arrive: true, notify_service: "notify.mobile_app_pixel", email: ME }),
     refused: await form(which, { on_arrive: true }, { refuse: "Pick where to send this alert. Nobody gets it until you do." }),
   };
 }
