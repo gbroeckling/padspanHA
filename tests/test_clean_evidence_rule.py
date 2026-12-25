@@ -75,9 +75,16 @@ def test_a_clean_begun_under_the_last_cleans_alarm_counts_from_when_it_was_back_
     assert got and min(a for a, _b in got) >= 40, "the drive while the tag lay is no reading of where the robovac was"
     # Shown back on before any reading was made: still only from then.
     assert min(a for a, _b in _drive({**out, "tag": {}, "on_at": T0 + 13}, [])) >= 13
-    # Never shown back on: nothing; a record from before the moment was kept, with readings left out for the alarm:
-    # when it came back is not known, so nothing either.
-    assert _drive({**out, "on_at": None}, [P1, P2, P3]) == [] and _drive(out, [P1, P2, P3]) == []
+    # Never shown back on: nothing.
+    assert _drive({**out, "on_at": None}, [P1, P2, P3]) == []
+    # A record from before the moment was kept (the review of 2026-12-24: such a clean lost its whole drive): its words
+    # prove the tag on from the end of its first reading recorded once it was back on, after the last one left out.
+    assert _drive(out, [P1, P2, P3]) == [(a, a + 6) for a in range(60, 120, 6)]
+    # None proven after the last left out (the alarm stood to the end): nothing; nor a dock reading's word, which
+    # proves nothing.
+    assert _drive({**out, "tag": {"bp_1": "proven", "bp_2": "left_out", "bp_3": "left_out"}}, [P1, P2, P3]) == []
+    dock = {**_read("bd_1", 0.3, 100, 110), "kind": "dock"}
+    assert _drive({**out, "tag": {"bp_1": "left_out", "bd_1": "proven"}}, [P1, dock]) == []
 
 
 def test_no_record_of_the_clean_or_its_map_check_failed_gives_nothing():

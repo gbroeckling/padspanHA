@@ -307,15 +307,18 @@ def drive_rule(o: dict | None, records: list[dict], answers: dict) -> Callable[[
       (tag_ok: known taken with the tag on). A tag never climbs back on by itself (vacuum_use.TagWatch.on_until), so the
       drive before that reading had it on too; after it nothing is known, so nothing counts.
     - a clean begun under the last clean's standing alarm (robot_beacon: "on_at" in its record): only from the moment it
-      was shown or said back on, none of it where it never was. A record from before "on_at" was kept with readings left
-      out for that alarm: none of its drive, as when is not known.
+      was shown or said back on, none of it where it never was. A record from before "on_at" (kept with readings left
+      out for that alarm, and not shown off) says it by its readings' words: from the end of its first reading known
+      taken with the tag on ("proven": recorded once it was back on) after the last one left out; none where there is
+      no such reading.
     records: the readings (any clean's: this one's are picked by outing id)."""
     if not isinstance(o, dict) or o.get("frame") != "ok":
         return None
     oid = o.get("id")
     outs = {oid: o}
     shown = bool(o.get("came_off")) or ((answers or {}).get(oid) or {}).get("on") is False
-    bad, on_to, tag_out = [], -math.inf, False
+    words = o.get("tag") if isinstance(o.get("tag"), dict) else {}
+    bad, on_to, out_to, proven = [], -math.inf, -math.inf, []
     for r in records or ():
         if r.get("outing") != oid or r.get("kind") not in ("pause", "still", "dock"):
             continue
@@ -325,15 +328,19 @@ def drive_rule(o: dict | None, records: list[dict], answers: dict) -> Callable[[
         if tag_ok(r, outs, answers):
             on_to = max(on_to, sp[1])
         else:
-            tag_out = True
+            out_to = max(out_to, sp[1])
+        if r.get("kind") != "dock" and words.get(r.get("id")) == "proven":
+            proven.append(sp[1])
         if refused(r, outs, answers):
             bad.append(sp)
     upto = on_to if shown else math.inf
     if "on_at" in o:
         since = _num(o.get("on_at"))
         since = math.inf if since is None else since
+    elif out_to > -math.inf and not shown:
+        since = min((t for t in proven if t > out_to), default=math.inf)
     else:
-        since = math.inf if tag_out and not shown else -math.inf
+        since = -math.inf
 
     def ok(a: float, b: float) -> bool:
         return since <= a and b <= upto and not any(a < e and s < b for s, e in bad)
