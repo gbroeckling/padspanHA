@@ -120,10 +120,16 @@ async def ws_notify_services_list(hass: HomeAssistant, connection, msg) -> None:
         result, has_send_message,
     )
     out: dict[str, Any] = {"services": result, "has_send_message": has_send_message}
-    # What Auto-detect would have picked: offered beside an empty choice, never chosen for anyone (alert_recipients).
-    from .alert_recipients import suggestion  # noqa: PLC0415
+    # What Auto-detect would have picked: offered beside an empty choice, never chosen for anyone (alert_recipients);
+    # and, for an administrator, where the house's notices go (Settings' "Where alarms go"): addresses are in it.
+    from .alert_recipients import notices_view, suggestion  # noqa: PLC0415
     offered = suggestion(hass)
     out["suggested"] = offered[0] if offered else ""
+    if getattr(getattr(connection, "user", None), "is_admin", False) is True:
+        try:
+            out["notices"] = notices_view(hass)
+        except Exception:  # noqa: BLE001 — Settings says nothing then
+            _quiet_error("ws_notify:notices_view")
     connection.send_result(msg["id"], out)
 
 
@@ -147,21 +153,21 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     asked to reload.
     """
     from .alert_link import follow_page  # noqa: PLC0415
-    from .alert_recipients import OLD_PAGE, clean, problem  # noqa: PLC0415
+    from .alert_recipients import OLD_PAGE, clean, problem, send_problem  # noqa: PLC0415
     from .presence_coordinator import async_send_follow_alert  # noqa: PLC0415
     from .telemetry import bump  # noqa: PLC0415
     from .ws_common import STALE_STAND_IN_MESSAGE, hider_for, unhidden_for  # noqa: PLC0415
     email = str(msg.get("email") or "").strip()
     chosen = str(msg.get("service") or "").strip()
-    rows = "recipients" in msg
-    if rows:
-        pairs = clean(msg["recipients"])
+    rows = msg.get("recipients")
+    if rows is not None:
+        pairs = clean(rows)
         if pairs is None:
             connection.send_error(msg["id"], "invalid_format", "These alert settings could not be read.")
             return
         why = problem(hass, pairs)
         if why is not None:
-            connection.send_error(msg["id"], why[0], **why[1])
+            send_problem(connection, msg["id"], why)
             return
     elif not chosen:
         connection.send_error(msg["id"], "old_page", OLD_PAGE)
@@ -187,7 +193,7 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
         bump(hass, "follow_test_sent")
     else:
         bump(hass, "follow_test_failed")
-    if rows:
+    if rows is not None:
         connection.send_result(msg["id"], {"ok": bool(sent), "results": [
             {"target": t, "address": a, "sent": err is None, "code": "" if err is None else err.code} for t, a, _l, err in results]})
         return

@@ -158,7 +158,7 @@ async def test_the_test_button_with_nothing_chosen_picks_nothing_as_alerts_do():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("target", ["notify.mobile_app_phone", "mobile_app_phone", "notify.smtp_home",
-                                    "notify.mobile_app_old_phone", "telegram_bot.send_message", ""])
+                                    "notify.mobile_app_old_phone", "telegram_bot.send_message"])
 async def test_the_test_button_reaches_exactly_what_an_alert_reaches(target):
     def _targets(hass):
         return [(c.args[0], c.args[1], c.args[2].get("entity_id")) for c in hass.services.async_call.call_args_list]

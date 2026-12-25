@@ -199,8 +199,16 @@ alert_link:shut_out
 alert_recipients:can_take_address
 alert_recipients:freeze
 alert_recipients:freeze_save
+alert_recipients:may_give_notify
+alert_recipients:notice_places
+alert_recipients:old_rule
+alert_recipients:say_shown
+alert_recipients:settled
 alert_recipients:suggestion
+alert_recipients:timer
+presence:address_send
 presence:address_targets
+presence:registered_notify
 presence:alert_link_refused
 presence:alert_link_phone
 presence:notice_shown
@@ -625,6 +633,7 @@ setup:unload_capture
 setup:unload_device_registry
 setup:unload_emergency_test
 setup:unload_espresense
+setup:unload_alert_recipients
 setup:unload_flood_latch
 setup:unload_key_reader
 setup:unload_forensics
@@ -1042,6 +1051,7 @@ ws_maps:update_beacons_removed
 ws_maps:update_calibration
 ws_maps:import_area_names
 ws_maps:update_old_map
+ws_notify:notices_view
 ws_notify:services_list
 ws_objects:label_delete_cross
 ws_objects:label_delete_registry

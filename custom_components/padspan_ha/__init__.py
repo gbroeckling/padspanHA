@@ -1047,6 +1047,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _quiet_error("setup:unload_key_reader")
         _LOGGER.debug("Key reader teardown error: %s", err)
 
+    # Stop looking at the house for alerts still to be saved (alert_recipients.py)
+    try:
+        from .alert_recipients import async_stop_alert_recipients
+        async_stop_alert_recipients(hass)
+    except Exception as err:
+        _quiet_error("setup:unload_alert_recipients")
+        _LOGGER.debug("Alert recipients teardown error: %s", err)
+
     # Stop the flood-latch event listener
     try:
         from .flood_latch import async_stop_flood_latch

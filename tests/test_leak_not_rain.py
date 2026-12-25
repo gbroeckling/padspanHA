@@ -113,7 +113,7 @@ def notices(monkeypatch):
         out.append((title, message))
         return "notify.phone"
     monkeypatch.setattr(PC, "async_send_follow_notify", _send)
-    monkeypatch.setattr(AR, "notice_recipients", lambda hass: [("notify.phone", "")])     # where the house's notices go
+    monkeypatch.setattr(AR, "notice_places", lambda hass, kind="alarm": [("notify.phone", "")])     # where the house's notices go
     monkeypatch.setattr(WO, "_entity_area_name", lambda hass, eid: "Kitchen")
     ev = types.ModuleType("homeassistant.helpers.event")
     ev.async_call_later = MagicMock(side_effect=lambda hass, delay, cb: MagicMock())

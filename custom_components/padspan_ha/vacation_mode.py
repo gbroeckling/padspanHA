@@ -827,7 +827,7 @@ async def async_notify_turned_off(hass: HomeAssistant, who: dict, now_ts: float)
     from .presence_coordinator import async_send_follow_notice  # noqa: PLC0415
     # Its own notification is the one shown when no target takes it: the same, so it is not shown twice.
     return await async_send_follow_notice(hass, title, message, "Vacation mode: turned-off notice", link,
-                                          notification_id="padspan_ha_vacation_off") == "sent"
+                                          notification_id="padspan_ha_vacation_off", kind="vacation") == "sent"
 
 
 # A resumed trip is learned again with a new source only while the recorder

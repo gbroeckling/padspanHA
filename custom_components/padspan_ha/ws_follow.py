@@ -93,36 +93,37 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     Persists to AlertStore so configs survive HA restarts. Who it tells is its chosen recipients
     (alert_recipients): the form sends them as `recipients`, [[notify target, address]], saved with the first of them
     in notify_service and email for an older PadSpan. An alert with something ticked and nobody to tell is refused
-    in plain words, with what Auto-detect used as a suggestion; so is an address given to a target that can't mail it.
-    A page from before 0.38.375 sends notify_service and email alone: one target is saved as it always was, and none
-    (Auto-detect, which no longer picks) is asked to reload.
+    in plain words, with what Auto-detect used as a suggestion. A place it was saved with is kept as it is, whatever it
+    is; a new one is refused only when it cannot work (alert_recipients.problem). A page from before 0.38.375 sends
+    notify_service and email alone: one target is saved as it always was, and none (Auto-detect, which no longer
+    picks) is asked to reload.
     """
     addr = str(msg.get("addr") or "").strip()
     config = msg.get("config") or {}
     if len(str(config)) > 50000:
         connection.send_error(msg["id"], "config_too_large", "These alert settings are too large to save.")
         return
-    from .alert_recipients import OLD_PAGE, clean, problem, with_recipients  # noqa: PLC0415
+    from .alert_recipients import OLD_PAGE, clean, problem, recipients, send_problem, with_recipients  # noqa: PLC0415
     ticked = any(config.get(k) for k in ("on_room_change", "on_arrive", "on_depart"))
+    alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
+    kept = recipients(alert_store.get_config(addr) if alert_store else None) if addr else []
     if "recipients" in config:
         pairs = clean(config.get("recipients"))
         if pairs is None:
             connection.send_error(msg["id"], "invalid_format", "These alert settings could not be read.")
             return
-    else:
-        target = str(config.get("notify_service") or "").strip()
-        if not target and ticked:
-            connection.send_error(msg["id"], "old_page", OLD_PAGE)
+        why = problem(hass, pairs, needed=ticked, kept=kept)
+        if why is not None:
+            send_problem(connection, msg["id"], why)
             return
-        pairs = [(target, str(config.get("email") or "").strip())] if target else []
-    why = problem(hass, pairs, needed=ticked)
-    if why is not None:
-        connection.send_error(msg["id"], why[0], **why[1])
+        config = with_recipients(dict(config), pairs)
+    elif not str(config.get("notify_service") or "").strip() and ticked:
+        # A page from before 0.38.375 on Auto-detect, which no longer picks: asked to reload. One with a target is
+        # saved as it always was.
+        connection.send_error(msg["id"], "old_page", OLD_PAGE)
         return
-    config = with_recipients(dict(config), pairs)
     # Persist to AlertStore (disk-backed) — resolve padspan_id for stable identity
-    from .const import DATA_ALERTS, DATA_DEVICE_REGISTRY
-    alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
+    from .const import DATA_DEVICE_REGISTRY
     _pid = None
     try:
         _dev_reg = hass.data.get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY)

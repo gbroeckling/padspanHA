@@ -144,11 +144,13 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
     "emergency_entities": one(["light.hall", " switch.siren ", "lock.front", "light.hall"]),
     "atlas_alert_pulse": BOOL,
     "emergency_notify": BOOL,
-    # Where the house's notices go (alert_recipients.py): a new install's house has no notify target, so a target it
-    # doesn't know is kept as chosen, an address only where a mail service can take it, and nobody is allowed.
+    # Places added for the house's notices (alert_recipients.py): a new install's house has no notify target, so a
+    # target it doesn't know is kept as chosen, an address only where a mail service can take it, and none is allowed.
     "notice_targets": [("as meant", [["notify.mobile_app_pixel", ""]]), ("nobody", []),
                        ("an address for a phone", [["notify.mobile_app_pixel", "me@example.com"]]),
                        ("not a notification target", [["script.open_garage", ""]])],
+    # The stand-in saved at the update: only removed (a new install's is empty).
+    "notice_fallback": [("removed", []), ("a place it never had", [["notify.mobile_app_pixel", ""]])],
     "leak_sensor_choice": one({"entity_id": "binary_sensor.rain", "choice": "not_leak"}),
     "atlas_heatmap_enabled": BOOL,
     "atlas_audio_enabled": BOOL,

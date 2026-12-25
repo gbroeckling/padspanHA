@@ -988,7 +988,7 @@ async def test_the_turned_off_notice_goes_to_ha_and_where_the_house_notices_go_o
     import types
     from custom_components.padspan_ha import presence_coordinator as PC
     from custom_components.padspan_ha import vacation_mode as vm
-    from custom_components.padspan_ha.const import DATA_SETTINGS
+    from custom_components.padspan_ha.const import DATA_ALERTS, DATA_SETTINGS
     made, sent = [], []
     pn = types.ModuleType("homeassistant.components.persistent_notification")
     pn.async_create = lambda _h, msg, title=None, notification_id=None: made.append((title, msg))
@@ -998,10 +998,10 @@ async def test_the_turned_off_notice_goes_to_ha_and_where_the_house_notices_go_o
         sent.append((preferred, email))
         return preferred
     monkeypatch.setattr(PC, "async_send_follow_notify", _send)
-    # Settings notice_targets (alert_recipients.notice_recipients), chosen in Settings beside the alarms' switch.
+    # Settings notice_targets (alert_recipients.notice_places): places added in Settings beside the alarms' switch.
     st = SimpleNamespace(data={"notice_targets": [["notify.mobile_app_pixel", ""], ["notify.mobile_app_pixel", ""],
-                                                  ["notify.smtp_home", "me@example.com"]]})
-    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st}})
+                                                  ["notify.smtp_home", "me@example.com"]], "notice_fallback": []})
+    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: st, DATA_ALERTS: SimpleNamespace(data={}, all=lambda: {})}})
     ok = await vm.async_notify_turned_off(hass, {"by": "Jordan", "via": "the iPhone app", "how": "panel"}, 1_791_938_025.0)
     assert ok
     assert made and "by Jordan from the iPhone app" in made[0][1]

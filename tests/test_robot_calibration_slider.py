@@ -201,7 +201,7 @@ def house(monkeypatch, tmp_path):
         return "notify.phone"
     from custom_components.padspan_ha import alert_recipients, presence_coordinator
     monkeypatch.setattr(presence_coordinator, "async_send_follow_notify", _send)
-    monkeypatch.setattr(alert_recipients, "notice_recipients", lambda hass: [("notify.phone", "")])
+    monkeypatch.setattr(alert_recipients, "notice_places", lambda hass, kind="alarm": [("notify.phone", "")])
     return rig, cal, backups, told
 
 

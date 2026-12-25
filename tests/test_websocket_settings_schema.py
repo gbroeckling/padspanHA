@@ -86,7 +86,6 @@ _BACKEND_ONLY = {
     "enhanced_security_presses",       # settings_store.security_pressed — each change of the switch, recorded by
                                        # settings_set, a restore and a factory reset; never set by hand
     "key_reader_person_trackers",      # ws_key_reader — a key reader save's person, till its tracker is made
-    "notice_targets_at_update",        # alert_recipients.freeze — what the update saved for the notices, once
 }
 
 

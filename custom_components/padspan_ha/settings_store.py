@@ -162,12 +162,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # flood_latch.py). On by default (2026-11-22, owner). Settings → Atlas →
     # Atlas — Mapped Light Control.
     "emergency_notify": True,
-    # Where the house's notices go (alarms, the robovac's beacon, Vacation Mode turned off): [[notify target, address]]
-    # the owner chose, beside emergency_notify in Settings (alert_recipients.py). Nobody by default: they show in Home
-    # Assistant's own notifications. None: an install from before, still to be worked out once (whom they went to
-    # then); notice_targets_at_update is what that gave, for Settings to say so.
+    # The house's notices (alarms, the robovac's beacon, Vacation Mode turned off) go to the Follow alerts' places
+    # (alert_recipients.notice_places) and to these, [[notify target, address]], an administrator's, beside
+    # emergency_notify in Settings. notice_fallback: an alarm's stand-in in a house whose Follow alerts have no place,
+    # saved once at the update from the old pick ([] nobody, a new install's); None: a house from before, not saved yet.
     "notice_targets": [],
-    "notice_targets_at_update": [],
+    "notice_fallback": [],
     "zigbee_twins_told": [],   # backend-only: the Zigbee devices in two integrations the admin was told about, once each (zigbee_twins.py)
     "scanner_offsets": {},     # {source_name: offset_dBm} — manual per-scanner RSSI trim
     # Sources masked out of positioning (issue #59). A MASK, never a delete:

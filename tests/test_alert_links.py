@@ -152,9 +152,10 @@ class House:
         self.hass.data[DOMAIN][DATA_ALERTS] = SimpleNamespace(all=lambda: dict(configs), data=configs)
 
     def notices_to(self, *targets):
-        """The house's notices (alarms, the robovac's beacon, Vacation Mode) chosen to go to these (notify target,
-        address): settings notice_targets."""
+        """The house's notices (alarms, the robovac's beacon, Vacation Mode) also sent to these (notify target, address):
+        settings notice_targets, in a house saved since the update (notice_fallback) with no Follow alert."""
         self.settings["notice_targets"] = [list(t) for t in targets]
+        self.settings["notice_fallback"] = []
 
     async def send(self, target, email="", link=GUESTS):
         return await PC.async_send_follow_notify(self.hass, target, email, "PadSpan", "Sam arrived", link=link)
