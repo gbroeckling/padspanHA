@@ -5116,8 +5116,12 @@ function _atlas3dSection(ctx, el, settings){
   // switch is here then (the only place it can be reached).
   const _LA_SWITCHED = { atlas_3d_people: "Show people", atlas_3d_tags: "Show tags & scanners" };
   const laOn = settings.atlas_3d_enabled === true;
+  // The regrouped Atlas (views/atlas_homes.js) has no Views ▾: there these two are switched here, as ticks, whether Live
+  // Aboard is on or not; its Layers shows their state and leads here. The house's layout, or this browser's own.
+  let homesHere = settings.atlas_layout_homes === true;
+  try { homesHere = homesHere || localStorage.getItem("padspan_atlas_layout") === "homes"; } catch (_) { /* the house's */ }
   const tick = (key, label, checked, hint, into = more) => {
-    if (laOn && _LA_SWITCHED[key]) {
+    if (laOn && _LA_SWITCHED[key] && !homesHere) {
       const go = el("button",{class:"btn inline","data-goto":"live-aboard-views"},t("Open Live Aboard"));
       go.addEventListener("click", ()=>{
         try { localStorage.setItem("padspan_lv_3d_builder", "1"); } catch (_) { /* private mode */ }
@@ -5706,6 +5710,34 @@ function _settingsAtlas(ctx, el){
         : t("Saved \u2014 the button leaves the Atlas at its next refresh.");
     } catch (e) {
       emergCb.checked = !want;
+      ctx.toast(t("Could not save: {why}", { why: ctx.helpers.errorText(e) }), true);
+    }
+  });
+  // The Atlas's layout for every screen of the house (2026-12-25): Classic (the bars above the map), Rail (the icon rail,
+  // atlas_layout_v2) or Regrouped (views/atlas_homes.js: atlas_layout_homes, off for every house until chosen here or in
+  // Mapping → Atlas builder). Regrouped keeps atlas_layout_v2 on, so an older version shows the rail layout. One screen
+  // can try another with ?layout= in its address (lights_map.js layoutAsked). Saved at once, an administrator's under
+  // Enhanced security (ws_settings refuses anyone else, as for atlas_layout_v2).
+  const layNow = settings.atlas_layout_homes === true ? "homes" : settings.atlas_layout_v2 === false ? "classic" : "rail";
+  const laySel = el("select",{class:"select","data-settings":"atlas-layout",style:"width:auto;max-width:100%"});
+  for (const [v, words] of [["classic", t("Classic")], ["rail", t("Icon rail")], ["homes", t("Regrouped (try it)")]]) laySel.appendChild(el("option",{value:v}, words));
+  laySel.value = layNow;
+  const layRow = el("label",{"data-focus-part":"atlas_layout",style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:44px;margin-top:14px;padding-top:12px;border-top:1px solid #1e3a2a"},
+    [el("span",{style:"color:#e2e8f0;font-size:14px"}, t("Atlas layout")), laySel]);
+  lightsCard.appendChild(layRow);
+  const layNote = el("div",{style:"font-size:12px;color:#94a3b8;margin:2px 0 0 0;line-height:1.5"},
+    t("For every screen of the house. Icon rail: the rail of icons down the map's left side. Regrouped: Layers, Scenes, Announce and This screen down the left, the floors and zoom on the map's right edge. One screen can try a layout alone with ?layout=homes (or rail, classic) in its address. Saves as soon as you pick."));
+  lightsCard.appendChild(layNote);
+  let layLast = layNow;
+  laySel.addEventListener("change", async ()=>{
+    const want = laySel.value;
+    try {
+      const r = await ctx.actions.wsCall("padspan_ha/settings_set", { atlas_layout_v2: want !== "classic", atlas_layout_homes: want === "homes" });
+      if (r && r.settings && ctx.state) ctx.state.settings = r.settings;
+      layLast = want;
+      layNote.textContent = t("Saved \u2014 the Atlas changes at its next refresh.");
+    } catch (e) {
+      laySel.value = layLast;
       ctx.toast(t("Could not save: {why}", { why: ctx.helpers.errorText(e) }), true);
     }
   });

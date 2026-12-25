@@ -891,6 +891,29 @@ export function layoutTierFor(widthPx){
   const w = Number(widthPx) || 0;
   return w < 900 ? "narrow" : w < 1500 ? "medium" : w < 2300 ? "wide" : "ultra";
 }
+// ── Which Atlas layout a screen shows (2026-12-25) ──────────────────────
+// Three: classic (the bars above the map), rail (the display layout: atlas_layout_v2) and homes (the regrouped
+// arrangement, views/atlas_homes.js: atlas_layout_homes, off for every house). A screen can try one without the house
+// changing: its address's ?layout=classic|rail|homes, kept by this browser from then on (?layout=house forgets it).
+// Neither asked nor kept, the house's, exactly as it always was. The tier still decides what may show (lights_panel.js).
+export const LAYOUT_KEY = "padspan_atlas_layout";
+export const LAYOUTS = ["classic", "rail", "homes"];
+/** This screen's own layout: the address's ?layout= (kept in `store`, or forgotten for "house"), else the one kept,
+ *  else null (the house's). */
+export function layoutAsked(search, store){
+  let q = null;
+  try { q = new URLSearchParams(search || "").get("layout"); } catch (_) { q = null; }
+  if (q === "house") { try { if (store) store.removeItem(LAYOUT_KEY); } catch (_) { /* nothing kept */ } return null; }
+  if (LAYOUTS.includes(q)) { try { if (store) store.setItem(LAYOUT_KEY, q); } catch (_) { /* this page load only */ } return q; }
+  let kept = null;
+  try { kept = store ? store.getItem(LAYOUT_KEY) : null; } catch (_) { kept = null; }
+  return LAYOUTS.includes(kept) ? kept : null;
+}
+/** The layout wanted: this screen's own (layoutAsked), else the house's settings'. */
+export function layoutOf(asked, s){
+  if (LAYOUTS.includes(asked)) return asked;
+  return s && s.atlas_layout_homes === true ? "homes" : s && s.atlas_layout_v2 ? "rail" : "classic";
+}
 // Which folds are open is a per-browser habit, not a house setting.
 const _foldOpen = (name) => { try { return localStorage.getItem("padspan_lv_fold_" + name) === "1"; } catch (_) { return false; } };
 const _foldSave = (name, open) => { try { localStorage.setItem("padspan_lv_fold_" + name, open ? "1" : "0"); } catch (_) {} };
@@ -6185,6 +6208,15 @@ export function buildLightsMapCard(hostIn){
       onclick: () => host.onLayoutV2(!V2),
     }, V2 ? t("▦ Classic layout") : t("▦ New layout")));
   }
+  // The regrouped arrangement for the house's screens (views/atlas_homes.js; Mapping only: host.onLayoutHomes).
+  if (host.onLayoutHomes) {
+    ctrlRow.appendChild(el("button", {
+      class: "lv-act", "data-layout-homes": host.layoutHomes ? "on" : "off",
+      title: host.layoutHomes ? t("Back to the rail layout on the Atlas's screens") : t("Try the regrouped Atlas on the house's screens: Layers, Scenes, Announce and This screen, the floors and zoom on the map's edge"),
+      onclick: () => host.onLayoutHomes(!host.layoutHomes),
+    }, host.layoutHomes ? t("▦ Leave Regrouped") : t("▦ Regrouped (try it)")));
+  }
+
 
   mount(ctrlRow, "view");
 

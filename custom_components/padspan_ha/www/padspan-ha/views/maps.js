@@ -11302,6 +11302,15 @@ function _lightsTab(ctx, maps, active) {
       catch (e) { ctx.toast("Could not change the Atlas layout: " + ctx.helpers.errorText(e), true); }
       ctx.actions.renderRooms();
     } : null,
+    // The Atlas's regrouped arrangement (views/atlas_homes.js) for the house's other screens, beside the toggle above:
+    // the same choice as Settings → Atlas → Atlas layout. This builder stays the workbench it is either way. On, the
+    // rail layout's own setting stays on (an older version shows the rail layout); off, back to the rail layout.
+    layoutHomes: proTier && ctx.state.settings?.atlas_layout_homes === true,
+    onLayoutHomes: proTier ? async (on) => {
+      try { await ctx.actions.settingsSet(on ? { atlas_layout_v2: true, atlas_layout_homes: true } : { atlas_layout_homes: false }); }
+      catch (e) { ctx.toast("Could not change the Atlas layout: " + ctx.helpers.errorText(e), true); }
+      ctx.actions.renderRooms();
+    } : null,
     // settingsSet re-renders the whole maps view, which detaches the shared
     // card's "Saved ✓" label before it can be read — so confirm with a toast,
     // which outlives the re-render. A failure must not look like a success.

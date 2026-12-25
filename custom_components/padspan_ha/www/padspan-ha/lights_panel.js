@@ -56,7 +56,8 @@ const { ensureLightsRegistry, gatherLights, buildLightsMapCard, buildLightsTable
         sunAmbient, toggleEntity, atlasLookFromSettings,
         wireUseSurface, tapSwitches, openControlCard, controlApiFor, openRoomSheet, openFloorSheet, openLightsSheet, openActivityCalendar, setManyStates, doorInvertOf,
         wireHoverHud, screenHeight, applyWholeHouse, ensureExactDevices,
-        vacationOptionsOf, vacationEndsText, closeVacationOptions, layChildren, screenShowLine, carryShowLine, peopleShownOn, withoutZigbeeDuplicates, confirmAsk, placeRoomDevices } =
+        vacationOptionsOf, vacationEndsText, closeVacationOptions, layChildren, screenShowLine, carryShowLine, peopleShownOn, withoutZigbeeDuplicates, confirmAsk, placeRoomDevices,
+        layoutAsked, layoutOf } =
   await import(`./views/lights_map.js${STAMP}`);
 // Which add-ons this install has (views/editions.js addonAllowed, the backend's
 // own answer, settings.addons_licensed): this page asks _addon(name).
@@ -571,6 +572,8 @@ class PadSpanLightsApp extends HTMLElement {
       // (host.displayMode below): edge-to-edge map, a slim rail, no
       // onLayoutV2 handed to the host, so no toggle button shows here.
       this.state._atlasLayoutV2 = !!s.atlas_layout_v2;
+      // The regrouped arrangement (views/atlas_homes.js), off for every house unless Settings → Atlas says so.
+      this.state._atlasLayoutHomes = s.atlas_layout_homes === true;
       this.state._wall = { wall_screen_in: s.wall_screen_in, wall_distance_m: s.wall_distance_m, wall_text_arcmin: s.wall_text_arcmin,
                            wall_night_dim: s.wall_night_dim, wall_pixel_shift: s.wall_pixel_shift,
                            wall_floor_cycle_s: s.wall_floor_cycle_s, wall_fully: s.wall_fully, wall_night_low_fps: s.wall_night_low_fps };
@@ -1093,7 +1096,48 @@ class PadSpanLightsApp extends HTMLElement {
   _audioAllowed(){ return this._addon("audio"); }
   // Whether this screen keeps its own ⋯ list (Show on this screen): Pro's display layout, or a wall (the layout a wall
   // below Pro is drawn with too: the host's layoutV2). The classic layout has no ⋯ list: Settings → Atlas switches.
-  _screenLines(){ return (String(this.state._tier||"").toLowerCase()==="pro" && !!this.state._atlasLayoutV2) || this.hasAttribute("data-wall"); }
+  _screenLines(){ return (String(this.state._tier||"").toLowerCase()==="pro" && this._layoutWant()!=="classic") || this.hasAttribute("data-wall"); }
+  // The layout this screen wants (lights_map.js layoutOf): its own ?layout= (kept by this browser), else the house's.
+  // Neither asked nor kept: rail or classic by atlas_layout_v2, as ever. The tier still decides (layoutV2 below).
+  _layoutWant(){
+    if(this._askedLayout === undefined){
+      let store = null;
+      try { store = window.localStorage; } catch (_) { store = null; }
+      this._askedLayout = layoutAsked(typeof location !== "undefined" ? location.search : "", store);
+    }
+    const st = this.state || {};
+    return layoutOf(this._askedLayout, { atlas_layout_v2: !!st._atlasLayoutV2, atlas_layout_homes: st._atlasLayoutHomes === true });
+  }
+  // The layout this screen draws: the one it wants where the tier has it (the rail layout and the regrouped arrangement:
+  // Pro, or any wall), else classic. A wall is never classic (its map is the rail layout's).
+  _layoutInUse(){
+    const pro = String((this.state || {})._tier || "").toLowerCase() === "pro", wall = this.hasAttribute("data-wall"), want = this._layoutWant();
+    if(!((pro && want !== "classic") || wall)) return "classic";
+    return want === "homes" ? "homes" : "rail";
+  }
+  // The opt-in report's word for it (telemetry.py ATLAS_LAYOUT_EVENTS), once a page load, only while the report is on.
+  _layoutSay(layout){
+    if(this._layoutSaid || !this.state._telemetryOn || !this._hass) return;
+    this._layoutSaid = true;
+    Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:`atlas_layout:${layout}` })).catch(()=>{});
+  }
+  // This screen's doors out in the regrouped arrangement (views/atlas_homes.js, This screen's foot): the header's own
+  // buttons and the ⋯ list's Settings → Atlas ›, each with the gate it has there. A wall leaves the page by none
+  // (kiosk): only Refresh, which leaves nothing.
+  _homesDoors(kiosk){
+    const admin = this._isAdmin(), basic = this._basicMode();
+    const go = (path)=>{ try { window.location.assign(path); } catch (_) { /* stays here */ } };
+    return {
+      settings: admin && !basic && !kiosk ? ()=>go("/padspan-ha?view=settings&tab=atlas") : null,
+      builder: admin && !basic && !kiosk ? ()=>this._gotoBuilder(null) : null,
+      panel: kiosk ? null : ()=>go("/padspan-ha"),
+      refresh: ()=>{ this._regStore.reg=null; this._boot().then(()=>this._render()); },
+      ha: HA_SIDEBAR && !kiosk ? { label: ()=>HA_SIDEBAR.haLabel(this._hass), toggle: ()=>{
+        const word = HA_SIDEBAR.toggleHaSidebar(this, this._hass);
+        if(this.state._telemetryOn && this._hass) Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:word })).catch(()=>{});
+      } } : null,
+    };
+  }
   // Audio on this screen: the ⋯ list's "Audio" (key room_controls), ticked per screen, where the screen has the list
   // (_screenLines: a wall's too, as its map's speakers follow, lights_map.js roomControlsOn); else Settings → Atlas →
   // Audio (atlas_audio_enabled) for the whole house.
@@ -1483,7 +1527,7 @@ class PadSpanLightsApp extends HTMLElement {
   }
 
   _tipText(){
-    const off = String(this.state._tier||"").toLowerCase()==="pro" && !!this.state._atlasLayoutV2 && screenShowLine("atlas","light_taps")===false;
+    const off = String(this.state._tier||"").toLowerCase()==="pro" && this._layoutWant()!=="classic" && screenShowLine("atlas","light_taps")===false;
     // What each press does now (UI review 2026-12-24): a tap on a light or its code switches it, a hold opens its
     // controls; a tap on a sensor says what it reads and a hold on a motion tile opens its week. The sensors' part
     // while one is on the map (_tilesShown, _buildUI).
@@ -1594,6 +1638,9 @@ class PadSpanLightsApp extends HTMLElement {
     // links, the scene row's + New scene and ✎); what is set up elsewhere
     // says where, from another screen.
     const kiosk=this._kiosk();
+    // The layout drawn (_layoutInUse), counted once a page load while the usage report is on.
+    const layoutNow=this._layoutInUse();
+    this._layoutSay(layoutNow);
 
     const host={
       el,
@@ -1618,7 +1665,10 @@ class PadSpanLightsApp extends HTMLElement {
       // Gated to Pro specifically (2026-09-23) — same split as the
       // builder's own proTier, not the bright-or-pro `paid` above.
       // A wall below Pro (the plain wall mode, wallTier) is drawn by this layout too.
-      layoutV2: (String(this.state._tier||"").toLowerCase()==="pro" && !!this.state._atlasLayoutV2) || this.hasAttribute("data-wall"),
+      layoutV2: (String(this.state._tier||"").toLowerCase()==="pro" && this._layoutWant()!=="classic") || this.hasAttribute("data-wall"),
+      // The regrouped arrangement (views/atlas_homes.js) where this screen or the house asks for it and the tier has
+      // the rail layout; never set otherwise, so the rail and classic layouts are drawn exactly as before.
+      ...(layoutNow === "homes" ? { layoutHomes: true, homesReady: ()=>this._render(), homesDoors: this._homesDoors(kiosk) } : {}),
       displayMode: true,
       // Audio (views/room_controls.js), where this install has it: offered in the ⋯ list (with its Set up ›), drawn
       // only while ticked there; on the classic layout, drawn while Settings → Atlas → Audio is on (audioOn).
@@ -2299,7 +2349,7 @@ class PadSpanLightsApp extends HTMLElement {
     // The plain wall mode's rung (editions.js wallTier): Pro on the new layout, as it was; where it has
     // moved down the ladder, a lower tier's wall draws the new layout's map whatever the layout setting.
     const pro = String(this.state?._tier || "").toLowerCase() === "pro";
-    const v2 = pro ? !!this.state?._atlasLayoutV2 : tierAtLeast(this.state?._tier, wallTier(!!this.state?._freeBasics));
+    const v2 = pro ? this._layoutWant() !== "classic" : tierAtLeast(this.state?._tier, wallTier(!!this.state?._freeBasics));
     if(!kiosk || this._embedded || !v2 || !WALLS){
       // Also when a wall stops being one without a reload (the layout or
       // the tier changed elsewhere): nothing of the wall is left behind.

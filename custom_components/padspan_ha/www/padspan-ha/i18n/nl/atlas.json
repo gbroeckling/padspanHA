@@ -173,5 +173,10 @@
 "And {n} more.": "En nog {n}.",
 "Ripple's links couldn't be read just now.": "Ripples verbindingen konden nu niet gelezen worden.",
 "Ripple's radio links": "Ripples radioverbindingen",
-"On the map, a line between the two switches of each Ripple link, bright while it senses motion. Only a drawing: nothing about who is where changes.": "Op de kaart een lijn tussen de twee schakelaars van elke Ripple-verbinding, fel zolang ze beweging ziet. Alleen een tekening: er verandert niets aan wie waar is."
+"On the map, a line between the two switches of each Ripple link, bright while it senses motion. Only a drawing: nothing about who is where changes.": "Op de kaart een lijn tussen de twee schakelaars van elke Ripple-verbinding, fel zolang ze beweging ziet. Alleen een tekening: er verandert niets aan wie waar is.",
+"Classic": "Klassiek",
+"Icon rail": "Pictogrambalk",
+"Regrouped (try it)": "Opnieuw ingedeeld (probeer het)",
+"Atlas layout": "Indeling van de Atlas",
+"For every screen of the house. Icon rail: the rail of icons down the map's left side. Regrouped: Layers, Scenes, Announce and This screen down the left, the floors and zoom on the map's right edge. One screen can try a layout alone with ?layout=homes (or rail, classic) in its address. Saves as soon as you pick.": "Voor elk scherm van het huis. Pictogrambalk: de balk met pictogrammen links langs de kaart. Opnieuw ingedeeld: Lagen, Scènes, Omroepen en Dit scherm links, de verdiepingen en de zoom aan de rechterrand van de kaart. Eén scherm kan een indeling alleen proberen met ?layout=homes (of rail, classic) in zijn adres. Slaat op zodra je kiest."
 }

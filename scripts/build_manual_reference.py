@@ -1598,6 +1598,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "beacon_tune_disabled": ("Manage → Beacon Characteristics", "Beacon Signal Profiles", "", "Beacons left out of calibration tuning."),
     "beacon_group_overrides": ("Manage → Beacon Characteristics", "Beacon Signal Profiles", "", "Beacons moved to another model group."),
     "atlas_layout_v2": ("Mapping → Atlas builder", "Classic layout", "", "On: the Atlas's new layout (wall screens need it). Off: the classic layout."),
+    "atlas_layout_homes": ("Settings → Atlas", "Atlas layout", "", "On: the Atlas's regrouped arrangement (Layers, Scenes, Announce, This screen, and the map's edge). Off: the layout above."),
     "lights_showcase": ("Mapping → Atlas builder", "Showcase", "", "Bright Pro, Pro or the Looks pack add-on: the Atlas's presentation look."),
     "lights_showcase_theme": ("Mapping → Atlas builder", "Showcase", "Theme", "Showcase's theme."),
     "lights_fit_rooms": ("Mapping → Atlas builder", "Showcase", "Fit room", "Never draws a light bigger than its room. Bright Pro, Pro or the Advanced smart lighting add-on."),
