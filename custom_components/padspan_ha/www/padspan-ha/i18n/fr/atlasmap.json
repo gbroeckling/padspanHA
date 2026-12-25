@@ -37,5 +37,7 @@
 "Every line on, with the heat map": "Chaque ligne affichée, avec la carte de chaleur",
 "My own": "Mon choix",
 "Your own lines on this screen, kept when you pick a set": "Vos propres lignes sur cet écran, gardées quand vous choisissez un ensemble",
-"Each set writes this screen's lines.": "Chaque ensemble règle les lignes de cet écran."
+"Each set writes this screen's lines.": "Chaque ensemble règle les lignes de cet écran.",
+"{set} (changed)": "{set} (modifié)",
+"Your changes to this set. Pick it again for the set as it is.": "Vos modifications de cet ensemble. Choisissez-le à nouveau pour l'ensemble tel qu'il est."
 }

@@ -37,5 +37,7 @@
 "Every line on, with the heat map": "Elke regel aan, met de warmtekaart",
 "My own": "Mijn eigen",
 "Your own lines on this screen, kept when you pick a set": "Je eigen regels op dit scherm, bewaard als je een set kiest",
-"Each set writes this screen's lines.": "Elke set zet de regels van dit scherm."
+"Each set writes this screen's lines.": "Elke set zet de regels van dit scherm.",
+"{set} (changed)": "{set} (gewijzigd)",
+"Your changes to this set. Pick it again for the set as it is.": "Je wijzigingen aan deze set. Kies hem nog eens voor de set zoals hij is."
 }

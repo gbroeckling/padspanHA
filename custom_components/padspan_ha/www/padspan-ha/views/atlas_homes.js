@@ -260,15 +260,16 @@ function iconOf(doc, d){
   return span;
 }
 
-/** The current set: its name when every line it names reads as it says (Everyday: no line changed), else null. */
+/** Does every line set `name` names read as it says (Everyday: no line changed), the heat map too? */
+export function setReads(name, over, resolved, heat, firstHeat){
+  const s = SETS[name];
+  if (!s || (heat || null) !== (s.heat === "first" ? firstHeat || null : null)) return false;
+  if (s.lines === null) return !SET_KEYS.some(k => over && typeof over[k] === "boolean");
+  return SET_KEYS.every(k => !!resolved[k] === s.lines[k]);
+}
+/** The current set: the first whose lines read as it says, else null. */
 export function setNow(over, resolved, heat, firstHeat){
-  for (const name of SET_NAMES) {
-    const s = SETS[name];
-    if ((heat || null) !== (s.heat === "first" ? firstHeat || null : null)) continue;
-    if (s.lines === null) { if (!SET_KEYS.some(k => over && typeof over[k] === "boolean")) return name; continue; }
-    if (SET_KEYS.every(k => !!resolved[k] === s.lines[k])) return name;
-  }
-  return null;
+  return SET_NAMES.find(name => setReads(name, over, resolved, heat, firstHeat)) || null;
 }
 
 /**
@@ -502,12 +503,15 @@ export function mountHomes(card, h0){
     const L = h.layers();
     tipInto(body);
     // Ready-made sets, and this screen's own lines beside them where it has any (L.own: "My own"); under them, in one
-    // line, what the one marked is (each chip's title says it too).
+    // line, what the one marked is (each chip's title says it too). The set marked with a line changed since it was
+    // picked (L.changed) says so: its name with "(changed)"; pressed, it is the set as defined again.
     const sets = d("div", "lv-homes-chips");
     sets.setAttribute("data-homes-sets", "");
     const marked = [];
     for (const name of [...SET_NAMES, ...(L.own ? [OWN] : [])]) {
-      const W = name === OWN ? OWN_WORDS : SETS[name], on = name === OWN ? !!L.own.now : L.setNow === name;
+      const on = name === OWN ? !!L.own.now : L.setNow === name, S = name === OWN ? OWN_WORDS : SETS[name];
+      const W = on && L.changed && name !== OWN
+        ? { words: () => t("{set} (changed)", { set: S.words() }), about: () => t("Your changes to this set. Pick it again for the set as it is.") } : S;
       const b = btn("lv-homes-chip", W.words(), () => { L.applySet(name); h.count(`atlas_set:${name}`); drawPanel(); }, W.about());
       b.removeAttribute("aria-label");
       b.setAttribute("data-set", name);

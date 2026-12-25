@@ -7223,16 +7223,30 @@ export function buildLightsMapCard(hostIn){
       try { furn = localStorage.getItem(abFurnKey); } catch (_) { furn = null; }
       return { over: sub, furn: furn === "1" || furn === "0" ? furn : null, heat: heatKinds.includes(host.heatmap) ? host.heatmap : null };
     };
-    const linesKey = (o) => JSON.stringify([HM.SET_KEYS.map(k => (typeof o.over[k] === "boolean" ? o.over[k] : null)), o.furn, o.heat]);
-    const OWN_KEY = `own_lines_${flatSlot}`;            // this browser's, per screen (as its ticks are)
-    const ownKept = () => {
+    // What Layers has picked on this screen, in ONE place, this browser's, per screen (as its ticks are):
+    // padspan_la3d_own_lines_<slot> = {pick: "own" or a set's name, own: My own's lines while a set is picked}. The
+    // picture itself is only ever the saved lines both layouts read and write (padspan_la3d_show_<slot>, the flat map's
+    // padspan_lv_furniture_<slot>, the heat map's padspan_ha_lights_heatmap). "My own" changes only by an edit made while
+    // it is picked: then it IS the lines now; picking a set keeps them here first, and nothing else writes them. A line
+    // changed while a set is picked leaves the set picked, changed (its lines no longer read as it says).
+    const OWN_KEY = `own_lines_${flatSlot}`;
+    const okLines = (o) => (o && typeof o === "object" && o.over && typeof o.over === "object"
+      ? { over: o.over, furn: o.furn === "1" || o.furn === "0" ? o.furn : null, heat: heatKinds.includes(o.heat) ? o.heat : null } : null);
+    const plainLines = (o) => !Object.keys(o.over).length && o.furn === null && o.heat === null;
+    const readsAs = (name) => {
+      const over = showOver();
+      return !!_showList && HM.setReads(name, over, { ..._showList.resolveShown(over, houseVals()), furniture: furnOn() },
+        heatKinds.includes(host.heatmap) ? host.heatmap : null, firstHeat());
+    };
+    /** {pick, own, changed}: the one picked (a screen that never picked here: the set its lines read as, else My own),
+     *  My own's lines (the lines now while it is picked), and whether the picked set's lines were changed since. */
+    const choice = () => {
       let o = null;
       try { o = JSON.parse(_laPrefs.get(OWN_KEY) || "null"); } catch (_) { o = null; }
-      return o && typeof o === "object" && o.over && typeof o.over === "object" ? { over: o.over, furn: o.furn === "1" || o.furn === "0" ? o.furn : null, heat: heatKinds.includes(o.heat) ? o.heat : null } : null;
+      const kept = o && typeof o === "object" ? o : {};
+      const pick = kept.pick === HM.OWN || HM.SETS[kept.pick] ? kept.pick : (HM.SET_NAMES.find(readsAs) || HM.OWN);
+      return { pick, own: pick === HM.OWN ? linesNow() : okLines(kept.own), changed: pick !== HM.OWN && !readsAs(pick) };
     };
-    const plainLines = (o) => !Object.keys(o.over).length && o.furn === null && o.heat === null;
-    const setOf = (over) => (_showList ? HM.setNow(over, { ..._showList.resolveShown(over, houseVals()), furniture: furnOn() },
-      heatKinds.includes(host.heatmap) ? host.heatmap : null, firstHeat()) : null);
     // Written at once (a set, My own): those three, every other line of this screen as it was; the map drawn again.
     const writeLines = (o) => {
       saveOver({ ...Object.fromEntries(Object.entries(showOver()).filter(([k]) => !HM.SET_KEYS.includes(k))), ...o.over });
@@ -7246,13 +7260,17 @@ export function buildLightsMapCard(hostIn){
     const applySet = (name) => {
       const M = _showList;
       if (!M) return;
-      const now = linesNow();
-      // My own: this screen's own lines back (nothing to do while they show).
-      if (name === HM.OWN) { const kept = ownKept(); if (kept && setOf(showOver())) writeLines(kept); return; }
+      const c = choice();
+      // My own: exactly the lines kept for it back (while it is picked they are the lines now: nothing to write).
+      if (name === HM.OWN) {
+        if (c.pick !== HM.OWN && c.own) writeLines(c.own);
+        _laPrefs.set(OWN_KEY, JSON.stringify({ pick: HM.OWN }));
+        return;
+      }
       const S = HM.SETS[name];
       if (!S) return;
-      // Lines that are no set's are this screen's own: kept before a set takes their place (never written over by one).
-      if (!setOf(showOver())) _laPrefs.set(OWN_KEY, JSON.stringify(now));
+      // A set: My own kept as it is (the lines now, if it was the one picked), the set as defined written.
+      _laPrefs.set(OWN_KEY, JSON.stringify({ pick: name, own: c.own }));
       if (S.lines === null) { writeLines({ over: {}, furn: null, heat: null }); return; }
       const house = houseVals(), over = {};
       for (const k of HM.SET_KEYS) Object.assign(over, M.withTick({}, k, S.lines[k], M.houseOn(house, k)));
@@ -7261,17 +7279,16 @@ export function buildLightsMapCard(hostIn){
     const stopClick = (fn) => (e) => { if (e && e.stopPropagation) e.stopPropagation(); fn(e); };
     const repaint = () => { if (homes) homes.paint(homesHost()); };
     const layers = () => {
-      const M = _showList, over = showOver(), heat = heatKinds.includes(host.heatmap) ? host.heatmap : null;
-      const hp = host.house3d || {};
+      const M = _showList, heat = heatKinds.includes(host.heatmap) ? host.heatmap : null;
+      const hp = host.house3d || {}, c = M ? choice() : null;
       return { rows: lineRows(), row: _showList ? _showList.showRow : null, toggle: (r) => { toggleLine(r); repaint(); }, setup: setupLine, go: goLine, canGo: canGoLine,
         // The ⋯ list's feature tip (views/tips.js menuTip, the host's): none on a wall (the host hands none there).
         tip: typeof hp.tip === "function" && hp.kiosk !== true && !WALL ? (keys) => hp.tip(keys) : null,
         key: [heat, heatKinds, abSet.atlas_3d_people === true, abSet.atlas_3d_tags === true, host.classFilter || "all"],
-        setNow: M ? HM.setNow(over, { ...M.resolveShown(over, houseVals()), furniture: furnOn() }, heat, firstHeat()) : null,
-        // "My own": shown while this screen's lines are no set's (then marked), or while it keeps lines of its own a set
-        // took the place of (pressed, they come back).
-        own: M ? ((setNowHere, kept, now) => (!setNowHere ? { now: true } : kept && !plainLines(kept) ? { now: linesKey(kept) === linesKey(now) } : null))(
-          HM.setNow(over, { ...M.resolveShown(over, houseVals()), furniture: furnOn() }, heat, firstHeat()), ownKept(), linesNow()) : null,
+        // The set picked (with "(changed)" once a line was changed since), or My own: marked while it is the one picked,
+        // offered while a set is and it keeps lines of its own (pressed, they come back).
+        setNow: c && c.pick !== HM.OWN ? c.pick : null, changed: !!(c && c.changed),
+        own: c ? (c.pick === HM.OWN ? { now: true } : c.own && !plainLines(c.own) ? { now: false } : null) : null,
         applySet, kinds: classChips(),
         extra: {
           lights: WALL ? null : (sec) => sec.appendChild(el("button", { class: "lv-homes-door", type: "button", "data-homes-index": "",

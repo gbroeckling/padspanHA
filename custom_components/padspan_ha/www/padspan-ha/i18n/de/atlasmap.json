@@ -308,5 +308,7 @@
 "Every line on, with the heat map": "Jede Zeile an, mit der Wärmekarte",
 "My own": "Meine eigene",
 "Your own lines on this screen, kept when you pick a set": "Deine eigenen Zeilen auf diesem Bildschirm, aufbewahrt, wenn du eine Auswahl triffst",
-"Each set writes this screen's lines.": "Jede Auswahl setzt die Zeilen dieses Bildschirms."
+"Each set writes this screen's lines.": "Jede Auswahl setzt die Zeilen dieses Bildschirms.",
+"{set} (changed)": "{set} (geändert)",
+"Your changes to this set. Pick it again for the set as it is.": "Deine Änderungen an dieser Auswahl. Wähle sie noch einmal für die Auswahl, wie sie ist."
 }

@@ -395,16 +395,145 @@ await tryCase("own", async () => {
   const back = mine();
   check("own", back.room_names === false && back.room_outlines === false && back.scan_furniture === true && pressed().join() === "own", [back, pressed()]);
   check("own", COUNTED.includes("atlas_set:own"), "counted");
-  // A tick while a set is marked: the lines are no set's, so they are this screen's own again (marked).
+  // A tick while a set is marked: that set, changed (its name says so), kept as the picture; "My own" untouched.
   click(byAttr(P(), "data-set", "everyday")[0]);
   click(byAttr(P(), "data-line", "glow")[0].children[0]);
-  check("own", pressed().join() === "own", pressed());
+  const ev = byAttr(P(), "data-set", "everyday")[0];
+  check("own", pressed().join() === "everyday" && ev.textContent === "Everyday (changed)" && mine().glow === false, [pressed(), ev.textContent, mine()]);
+  check("own", /^Everyday \(changed\): /.test(byAttr(P(), "data-homes-set-about")[0].textContent), byAttr(P(), "data-homes-set-about")[0].textContent);
+  click(byAttr(P(), "data-set", "own")[0]);
+  const back2 = mine();
+  check("own", back2.room_names === false && back2.room_outlines === false && back2.scan_furniture === true && !("glow" in back2), back2);
+  // Pressed again, a changed set is the set as defined.
+  click(byAttr(P(), "data-set", "everyday")[0]);
+  click(byAttr(P(), "data-line", "glow")[0].children[0]);
+  click(byAttr(P(), "data-set", "everyday")[0]);
+  check("own", JSON.stringify(mine()) === "{}" && byAttr(P(), "data-set", "everyday")[0].textContent === "Everyday", [mine()]);
   // A screen nobody changed: Everyday marked, no "My own" (the first open changes nothing).
   const k2 = card(newView(), { screen: { slot: "ownw2", shownAt: 1 } });
   await settle();
   click(byAttr(k2.c, "data-home", "layers")[0]);
   const p2 = byAttr(k2.c, "data-homes-panel", "layers")[0];
   check("own", byAttr(p2, "data-set", "everyday")[0].getAttribute("aria-pressed") === "true" && !byAttr(p2, "data-set", "own").length, "untouched: Everyday, no My own");
+});
+
+await tryCase("own_seq", async () => {
+  // "My own" is the person's own choice: only an edit made while it is picked changes it (the re-check of c99110535:
+  // own → a set → one tick → another set → My own gave back the tweaked set). The re-check's sequence, then three
+  // longer random ones with reloads and trips to the rail layout (its ⋯ list, ticked there too), against a model that
+  // changes "My own" only on an edit made while it is marked. Back in the rail layout, its ⋯ list shows what the
+  // regrouped Layers showed last (the same saved keys).
+  const HM = await import(pathToFileURL(join(WWW, "views", "atlas_homes.js")).href);
+  let heatNow = null;
+  const seen = { restored: 0, setTicked: 0, railTicked: 0, ownTicked: 0, reloads: 0 };
+  const run = async (slot, start, steps, seed) => {
+    localStorage.removeItem(`padspan_la3d_show_${slot}`); localStorage.removeItem(`padspan_la3d_own_lines_${slot}`);
+    localStorage.removeItem(`padspan_lv_furniture_${slot}`); heatNow = null;
+    localStorage.setItem(`padspan_la3d_show_${slot}`, JSON.stringify(start));
+    let rnd = seed;
+    const r = (n) => { rnd = (rnd * 1103515245 + 12345) % 2147483648; return rnd % n; };
+    const mount = async (homes) => {
+      const k = card(newView(), { screen: { slot, shownAt: 1 }, layoutHomes: homes, heatmap: heatNow,
+        house3d: { slot: "homes", settings: { atlas_3d_enabled: true }, telemetry() {}, admin: true, load: async () => null },
+        onHeatmap(h) { this.heatmap = h; heatNow = h; } });
+      await settle();
+      if (homes) click(byAttr(k.c, "data-home", "layers")[0]);
+      return k;
+    };
+    const lines = () => {
+      const o = JSON.parse(localStorage.getItem(`padspan_la3d_show_${slot}`) || "{}"), sub = {};
+      for (const key of HM.SET_KEYS) if (typeof o[key] === "boolean") sub[key] = o[key];
+      return JSON.stringify([sub, localStorage.getItem(`padspan_lv_furniture_${slot}`), heatNow]);
+    };
+    let k = await mount(true);
+    const P = () => byAttr(k.c, "data-homes-panel", "layers")[0];
+    const marked = () => byAttr(P(), "data-set").filter(b => b.getAttribute("aria-pressed") === "true").map(b => b.getAttribute("data-set")).join();
+    const ticks = () => Object.fromEntries(byAttr(P(), "data-line").map(row => [row.getAttribute("data-line"), row.children[0].getAttribute("aria-checked")]));
+    let own = marked() === "own" ? lines() : null;            // the model: "My own" as the person last set it
+    // Own lines that are every line at the house's default are Everyday's: no "My own" is offered for them.
+    const plain = (o) => { const [sub, furn, heat] = JSON.parse(o); return !Object.keys(sub).length && furn === null && heat === null; };
+    const defs = {};                                          // each set as it reads when picked (the same every time)
+    const log = [];
+    for (const step of steps) {
+      // A tick that leaves for Settings (People off for the house) put Layers away: open again, as the person would.
+      if (!P()) click(byAttr(k.c, "data-home", "layers")[0]);
+      const was = marked(), act = typeof step === "function" ? step(r, was) : step;
+      log.push(act);
+      if (act.startsWith("set:")) {
+        const name = act.slice(4);
+        click(byAttr(P(), "data-set", name)[0]);
+        const now = lines(), chip = byAttr(P(), "data-set", name)[0];
+        if (defs[name] === undefined) defs[name] = now;
+        check("own_seq", marked() === name && now === defs[name] && chip.textContent === HM.SETS[name].words(), { log, marked: marked(), now, def: defs[name], text: chip.textContent });
+      } else if (act === "own") {
+        const b = byAttr(P(), "data-set", "own")[0];
+        if (!b) { check("own_seq", own === null || plain(own), { log, why: "My own kept but not offered", own }); continue; }
+        if (was !== "own") seen.restored++;
+        click(b);
+        check("own_seq", marked() === "own" && lines() === own, { log, got: lines(), own });
+      } else if (act.startsWith("tick:")) {
+        const key = act.slice(5), row = byAttr(P(), "data-line", key)[0];
+        if (!row || row.children[0].getAttribute("aria-disabled") === "true") continue;
+        // A set marked as it is (never pressed here: the screen's first look) is its definition.
+        if (was !== "own" && defs[was] === undefined && byAttr(P(), "data-set", was)[0].textContent === HM.SETS[was].words()) defs[was] = lines();
+        click(row.children[0]);
+        if (!P()) click(byAttr(k.c, "data-home", "layers")[0]);
+        if (was === "own") { own = lines(); seen.ownTicked++; }  // an edit while "My own" is picked: it is the person's own
+        else {
+          seen.setTicked++;
+          const chip = byAttr(P(), "data-set", was)[0], same = lines() === defs[was];
+          check("own_seq", marked() === was && chip.textContent === (same ? HM.SETS[was].words() : `${HM.SETS[was].words()} (changed)`),
+            { log, marked: marked(), text: chip.textContent });
+        }
+      } else if (act === "reload") {
+        const m = marked(), now = lines(), tk = ticks();
+        k = await mount(true);
+        seen.reloads++;
+        check("own_seq", marked() === m && lines() === now && JSON.stringify(ticks()) === JSON.stringify(tk), { log, was: m, now: marked() });
+      } else if (act.startsWith("rail")) {
+        // The rail layout on this screen: its ⋯ list ticks as the regrouped Layers did; a tick there is an edit too.
+        const m = marked(), tk = ticks();
+        const rail = await mount(false);
+        click(rail.c._all().find(n => typeof n.className === "string" && /\bla3d-flatmore\b/.test(n.className)));
+        const rows = byAttr(rail.c, "data-show");
+        check("own_seq", rows.length > 3, { log, rows: rows.length });
+        for (const row of rows) {
+          const key = row.getAttribute("data-show"), tick = row.children[0];
+          if (tk[key] !== undefined) check("own_seq", tick.getAttribute("aria-checked") === tk[key], { log, key, rail: tick.getAttribute("aria-checked"), layers: tk[key] });
+        }
+        // Its drawing lines change there by its own furniture switch (its ⋯ list holds the flat map's lines only).
+        const furn = rail.c._all().find(n => n.attributes && "data-lv-furniture" in n.attributes);
+        if (act === "rail:tick" && furn) {
+          click(furn);
+          seen.railTicked++;
+          if (m === "own") own = lines();
+        }
+        k = await mount(true);
+        check("own_seq", marked() === m, { log, before: m, after: marked() });
+      }
+    }
+    // At the end, "My own" gives back exactly the model's.
+    const b = byAttr(P(), "data-set", "own")[0];
+    if (own !== null && b) { click(b); check("own_seq", lines() === own, { log, end: lines(), own }); }
+    check("own_seq", own === null || plain(own) || !!b, { log, why: "My own lost", own });
+    return log.length;
+  };
+  // The re-check's: own lines (room names off, glow off) → Lights → untick LED strips → Comfort → My own.
+  await run("seq0", { room_names: false, glow: false }, ["set:lights", "tick:strips", "set:comfort", "own"], 1);
+  // Three longer ones.
+  const keys = HM.SET_KEYS.filter(x => !["codes", "radios", "scan_furniture"].includes(x));
+  const pick = (r, was) => {
+    const n = r(100);
+    if (n < 40) return `tick:${keys[r(keys.length)]}`;
+    if (n < 65) return `set:${HM.SET_NAMES[r(HM.SET_NAMES.length)]}`;
+    if (n < 82) return "own";
+    if (n < 90) return "reload";
+    return n < 95 ? "rail" : "rail:tick";
+  };
+  let n = 0;
+  for (const [slot, seed, start] of [["seq1", 7, { room_names: false, doors: false }], ["seq2", 42, { glow: false, readouts: true }], ["seq3", 2026, {}]])
+    n += await run(slot, start, Array.from({ length: 60 }, () => pick), seed);
+  check("own_seq", n >= 180 && Object.values(seen).every(v => v >= 3), { n, seen });
 });
 
 await tryCase("notes", async () => {
