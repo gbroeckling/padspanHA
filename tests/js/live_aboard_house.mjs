@@ -309,6 +309,52 @@ tryCase("fillBand: the house ends up filling the band, from any angle", () => {
   const close = H.fillBand([[0, 0, 5], [1, 1, 5]], tanH, tanV, 0.9, -0.9, 0.9);
   check("fillBand: the camera stays in front of the shape", close.r >= 5.5, close);
 });
+tryCase("fillBand: boxes over the screen (the regrouped Atlas's controls): nothing under them, no strip lost", () => {
+  // The edge column down the right (not its whole height) and the foot row at the lower left (a third of the width),
+  // in -1..1 of the screen, as live_aboard.js frameFor hands them (homesBoxes). The shape passes beside them: no point
+  // falls inside one, every point stays in the band, and it is never smaller than whole strips would leave it.
+  const tanV = Math.tan(20 * Math.PI / 180), tanH = tanV * 2;
+  const top = 0.72, bottom = -0.95, side = 0.95, eps = 1e-6;
+  const column = { u0: 0.72, u1: 1, v0: -0.5, v1: 0.62 }, foot = { u0: -1, u1: -0.42, v0: -1, v1: -0.78 };
+  const notches = [column, foot];
+  const bad = [], sizes = [];
+  for (const [w, l, h] of [[16, 10, 3], [20, 8, 3], [25, 10, 6], [12, 12, 8], [40, 6, 3]]) {
+    for (const phi of [0.5, 0.85, 0.98, 1.15]) {
+      for (let az = 0; az < 360; az += 30) {
+        const th = az * Math.PI / 180;
+        const dir = [Math.sin(phi) * Math.sin(th), Math.cos(phi), Math.sin(phi) * Math.cos(th)];
+        const right = [Math.cos(th), 0, -Math.sin(th)];
+        const up = [dir[1] * right[2] - dir[2] * right[1], dir[2] * right[0] - dir[0] * right[2], dir[0] * right[1] - dir[1] * right[0]];
+        const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        // The box's outline every 0.5 m at the floor and the top (frameFor hands the walls' runs, not just the corners).
+        const pts = [];
+        const ring = [[-w / 2, -l / 2], [w / 2, -l / 2], [w / 2, l / 2], [-w / 2, l / 2]];
+        ring.forEach((a, i) => { const b = ring[(i + 1) % 4], k = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5);
+          for (let j = 0; j < k; j++) for (const y of [0, h]) { const q = [a[0] + (b[0] - a[0]) * j / k, y, a[1] + (b[1] - a[1]) * j / k]; pts.push([dot(q, right), dot(q, up), dot(q, dir)]); } });
+        const f = H.fillBand(pts, tanH, tanV, top, bottom, side, side, notches);
+        const free = H.fillBand(pts, tanH, tanV, top, bottom, side);
+        const strips = H.fillBand(pts, tanH, tanV, top, foot.v1, side, column.u0);
+        const at = pts.map(p => [(p[0] - f.x) / ((f.r - p[2]) * tanH), (p[1] - f.y) / ((f.r - p[2]) * tanV)]);
+        const out = at.filter(([u, v]) => u < -side - eps || u > side + eps || v > top + eps || v < bottom - eps);
+        const under = at.filter(([u, v]) => notches.some(n => u > n.u0 + eps && u < n.u1 - eps && v > n.v0 + eps && v < n.v1 - eps));
+        if (out.length || under.length || f.r < free.r - 1e-3 || f.r > strips.r + 1e-3) bad.push({ w, l, h, phi, az, r: f.r, free: free.r, strips: strips.r, out: out.length, under: under.length });
+        sizes.push(strips.r / f.r);
+      }
+    }
+  }
+  check("fillBand: with boxes, no point under one, all in the band, between the free fit and whole strips", !bad.length, bad.slice(0, 5));
+  // The point of it: beside the boxes the shape is larger than whole strips leave it, at some angle or other.
+  check("fillBand: the boxes cost less than whole strips", Math.max(...sizes) > 1.05, Math.max(...sizes));
+  // A box that floats (touches no side) is kept clear of all the same, as reaching the side it is nearer.
+  const mid = { u0: -0.2, u1: 0.2, v0: -1, v1: -0.6 };
+  const pts2 = [[-6, -2, 0], [6, -2, 0], [-6, 2, 0], [6, 2, 0], [0, -2.5, 0]];
+  const g = H.fillBand(pts2, tanH, tanV, top, bottom, side, side, [mid]);
+  const at2 = pts2.map(p => [(p[0] - g.x) / ((g.r - p[2]) * tanH), (p[1] - g.y) / ((g.r - p[2]) * tanV)]);
+  check("fillBand: a box in the middle of the foot: nothing under it", Number.isFinite(g.r) && !at2.some(([u, v]) => u > mid.u0 + eps && u < mid.u1 - eps && v > mid.v0 + eps && v < mid.v1 - eps), { g, at2 });
+  // No boxes: exactly the fit it always was.
+  const same = H.fillBand(pts2, tanH, tanV, top, bottom, side, side, []), was = H.fillBand(pts2, tanH, tanV, top, bottom, side);
+  check("fillBand: no boxes, the same fit", same.r === was.r && same.x === was.x && same.y === was.y, { same, was });
+});
 tryCase("quality: the profiles are the plan's table", () => {
   const { low, high } = H.QUALITY_PROFILES;
   check("quality: the profiles are the plan's table", low.lamps === 4 && high.lamps === 8 && !low.shadows && high.shadows

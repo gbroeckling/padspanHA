@@ -436,3 +436,29 @@ def test_each_home_word_has_one_translation_wherever_the_atlas_loads_it():
     de = json.loads((_WWW / "i18n" / "de" / "atlasmap.json").read_text(encoding="utf-8"))
     for word in ("Layers", "Scenes", "This screen", "Everyday", "For cleaning", "Show only one kind", "Go to ▾"):
         assert word in de, word
+
+
+def test_the_3d_house_keeps_clear_of_the_controls_boxes_not_of_strips():
+    """The re-check's B (the 3D house on his wall 11 % smaller than in the rail layout): the foot row was counted as the
+    whole foot of the view and never faded, and the column as a whole strip plus the wall's own clear. Now Live Aboard's
+    frame keeps clear of exactly the boxes the arrangement's controls cover (homesBoxes: the edge column, the foot row,
+    the rail or its "› Controls" where they lie over the view), with HOMES_CLEAR px round each, by the band fit
+    (live_aboard_house.js fillBand's boxes; tests/js/live_aboard_house.mjs holds what it does); and on a wall the foot
+    row fades with the bar by the wall's one attribute (lights_panel.js), the house framed again as it comes and goes."""
+    la = _src("views/live_aboard.js")
+    pad = _between(la, "  function uiPad(){", "  const WALL_CLEAR = ")
+    assert "lv-homes" not in pad.replace("(The regrouped Atlas's rail, edge column and foot row are not strips", "")
+    assert "homesSide" not in la and "beside(g, hs)" not in la
+    frame = _between(la, "  function frameFor(theta, phi, pts, side = null){", "  function isoAngle(){")
+    assert "const boxes = band ? homesBoxes() : []" in frame and "sideK, sideK, notches);" in frame and "pts.outline()" in frame
+    assert "onWallPage(root) || homesBoxes().length > 0" in la
+    boxes = _between(la, "  function homesBoxes(){", "  const HOMES_CLEAR = ")
+    assert '".lv-homes-edge, .lv-homes-foot, .lv-homes-rail:not(.hidden), .lv-homes-rail.hidden > .lv-homes-show"' in boxes
+    assert 'homesIdle === true && n.classList.contains("lv-homes-foot")' in boxes
+    watch = _between(la, "  function homesWatch(){", "  /** A frame's middle moved")
+    assert 'attributeFilter: ["data-wall-active"]' in watch and "flyTo(now, false);" in watch and "cam.moved = moved;" in watch
+    assert "homesOn = p.homes === true;\n        if (root) root.classList.toggle(\"la3d-homes\", homesOn);\n        homesWatch();" in la
+    lp = _src("lights_panel.js")
+    assert ".psc-atlas .psc-scroll, .lv-alone-anchor > button, .lv-homes-foot\"," in lp
+    assert ":host([data-wall]:not([data-wall-active])) .lv-homes-foot{opacity:0;pointer-events:none}" in lp
+    assert "setTimeout" not in watch, "no second timer: the wall's own idle"

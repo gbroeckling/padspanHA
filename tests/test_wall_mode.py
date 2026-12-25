@@ -341,7 +341,7 @@ def test_the_wake_tap_only_eats_a_tap_on_a_hidden_control():
     # Review, 2026-10-21: the rail, drawers and lights stay showing on a faded
     # wall, so a first tap on them must work; only one where a faded control was is eaten.
     lp = _src("lights_panel.js")
-    assert 'faded: ".la3d-bar, .la3d-compass, .la3d-more, .la3d-hud, .la3d-rchips, .la3d-mchip, .la3d-mkey, .psc-atlas .psc-scroll, .lv-alone-anchor > button",' in lp
+    assert 'faded: ".la3d-bar, .la3d-compass, .la3d-more, .la3d-hud, .la3d-rchips, .la3d-mchip, .la3d-mkey, .psc-atlas .psc-scroll, .lv-alone-anchor > button, .lv-homes-foot",' in lp
     assert "if(!onFaded(e.clientX, e.clientY)) return;" in _src("views/wall_mode.js")
     # Review B8: every control the wall fades is in its faded list (or a part of it that takes taps is), so a tap where it was only wakes the wall.
     fade = lp[lp.index(":host([data-wall]:not([data-wall-active])) .la3d-bar"):]
@@ -426,8 +426,9 @@ def test_a_wall_draws_every_pixel_and_fills_its_screen():
     assert "wallPivot.top !== topElev" in src, "worked out when it turns: a saved home never ran a fit"
     assert "band = !side && banded(pad);" in src and "    if (band) {" in src, "(a room's panel beside the house frames its room in what is left: flyToRoom)"
     # Off a wall, only a short screen with the scene row on the bar is framed in the band (the
-    # house's front ran under the row, 2026-11-07): every other screen frames the house as before.
-    assert ("const banded = (pad) => !!pad.H && (onWallPage(root)\n"
+    # house's front ran under the row, 2026-11-07), and one with the regrouped Atlas's controls over the view (it fills
+    # what their boxes leave; with that layout off there are none): every other screen frames the house as before.
+    assert ("const banded = (pad) => !!pad.H && (onWallPage(root) || homesBoxes().length > 0\n"
             '    || (!!bar && bar.classList.contains("psc-has") && 1 - 2 * Math.max(pad.top, pad.bottom) / pad.H < 0.6));') in src
     assert "Math.max(0.6, 1 - 2 * Math.max(pad.top, pad.bottom) / pad.H)" in src, "elsewhere, still never under 60% of the view"
 

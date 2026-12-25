@@ -5208,6 +5208,23 @@ function createSlot(slotKey){
       const b = houseBox;
       pts.push(new THREE.Vector3(b.x0, b.z0, b.y0), new THREE.Vector3(b.x1, b.z1, b.y1));
     }
+    // The same rooms with each wall's run every 0.5 m, asked for only where the frame keeps clear of boxes (frameFor,
+    // the regrouped Atlas's controls): a wall must not pass across one between two corners.
+    pts.outline = () => {
+      const out = [];
+      for (const r of (house && house.rooms) || []) {
+        if (r.floor.outdoor || !HOUSE.floorShown(r.floor, topElev)) continue;
+        const lo = r.floor.elev - HOUSE.SLAB_T, hi = r.floor.elev + (r.h ?? r.floor.h) - HOUSE.SLAB_T;
+        r.pts.forEach((q, i) => {
+          const e = r.pts[(i + 1) % r.pts.length], k = Math.max(1, Math.ceil(Math.hypot(e[0] - q[0], e[1] - q[1]) / 0.5));
+          for (let j = 0; j < k; j++) {
+            const x = q[0] + (e[0] - q[0]) * j / k, z = q[1] + (e[1] - q[1]) * j / k;
+            out.push(new THREE.Vector3(x, lo, z), new THREE.Vector3(x, hi, z));
+          }
+        });
+      }
+      return out.length ? out : pts;
+    };
     return pts;
   }
   /** Frame the showing floors from the camera's direction (or `dir`); with
@@ -5230,15 +5247,7 @@ function createSlot(slotKey){
     const wall = onWallPage(root), rot = wall ? root.getRootNode().host.getAttribute("data-wall-rotate") : null;
     // The map alone: the bar, the tip and the chips are stepping aside (their fade may not have ended): only the rain line stays.
     const els = [...root.querySelectorAll(wall ? ".la3d-tip, .la3d-mchip, .la3d-wet, .la3d-pchip, .psc-row" : bare ? ".la3d-wet" : ".la3d-tip, .la3d-mchip, .la3d-wet, .la3d-bar, .la3d-rchips:not(.la3d-rcompact)")];
-    // The regrouped Atlas's foot row (Walls ▾, the angles) and, where they are rows over the view (a phone in full
-    // screen), its edge and rail: they never fade, so their room is kept (a row under the view counts nothing).
-    if (homesOn) {
-      const rn = root.getRootNode ? root.getRootNode() : null;
-      for (const sel of [".lv-homes-foot", ".lv-homes-edge", ".lv-homes-rail"]) {
-        const n = rn && rn.querySelector ? rn.querySelector(sel) : null, b = n && n.getBoundingClientRect ? n.getBoundingClientRect() : null;
-        if (b && (sel === ".lv-homes-foot" || b.width > b.height)) els.push(n);
-      }
-    }
+    // (The regrouped Atlas's rail, edge column and foot row are not strips: frameFor keeps clear of their boxes, homesBoxes.)
     for (const el of els) {
       const r = el.getBoundingClientRect && el.getBoundingClientRect();
       if (!r || !(r.height > 0) || !(r.width > 0) || getComputedStyle(el).visibility === "hidden") continue;
@@ -5261,18 +5270,64 @@ function createSlot(slotKey){
    *  the bar, where the band the larger of the two leaves on both sides is
    *  under 60% of the view (held at 60%, the house's front ran under the
    *  row). Else it stays in the middle of the view, as ever. */
-  const banded = (pad) => !!pad.H && (onWallPage(root)
+  /** The regrouped Atlas's controls over the view (p.homes) are boxes the house passes beside (homesBoxes): it fills
+   *  what they leave, in the band, wherever they stand (a desk too). */
+  const banded = (pad) => !!pad.H && (onWallPage(root) || homesBoxes().length > 0
     || (!!bar && bar.classList.contains("psc-has") && 1 - 2 * Math.max(pad.top, pad.bottom) / pad.H < 0.6));
-  /** The regrouped Atlas's edge column over this view's right (p.homes; a phone's edge is a row under the view, not
-   *  over it): {right, bottom} px of the view it covers, or null. The house's frame leaves it free (frameFor, review
-   *  C-1), as a room fits beside its panel. */
-  function homesSide(){
-    if (!homesOn || !root || typeof root.getBoundingClientRect !== "function") return null;
+  /** The regrouped Atlas's controls over this view (p.homes): the edge column, the foot row (Walls ▾, the angles) and
+   *  the rail or its "› Controls" where they lie over it (at rest the rail is beside the view, and a phone's rows are
+   *  under it: none of those), as {left, top, right, bottom} px of the view. The house's frame keeps clear of exactly
+   *  these boxes, not of the strips they stand in (frameFor; the owner's rule: a screen-filling view fills edge to
+   *  edge). While a wall is idle its foot row has faded with the bar (lights_panel.js, data-wall-active): the house may
+   *  use its room then (homesWatch frames it again as the row comes and goes). */
+  function homesBoxes(){
+    if (!homesOn || !root || !canvas || typeof root.getBoundingClientRect !== "function") return [];
     const rn = root.getRootNode ? root.getRootNode() : null, scope = rn && rn.querySelector ? rn : document;
-    const e = scope.querySelector(".lv-homes-edge"), er = e && e.getBoundingClientRect ? e.getBoundingClientRect() : null;
-    if (!er || !(er.width > 0) || !(er.height > er.width)) return null;
-    const rr = root.getBoundingClientRect(), right = Math.max(0, rr.right - er.left + 8);
-    return right > 0 ? { right, bottom: 0 } : null;
+    const W = canvas.clientWidth || 0, H = canvas.clientHeight || 0;
+    if (!W || !H) return [];
+    const r0 = root.getBoundingClientRect(), rot = onWallPage(root) ? rn.host.getAttribute("data-wall-rotate") : null;
+    const out = [];
+    for (const n of scope.querySelectorAll(".lv-homes-edge, .lv-homes-foot, .lv-homes-rail:not(.hidden), .lv-homes-rail.hidden > .lv-homes-show")) {
+      if (homesIdle === true && n.classList.contains("lv-homes-foot")) continue;
+      const r = n.getBoundingClientRect ? n.getBoundingClientRect() : null;
+      if (!r || !(r.width > 0) || !(r.height > 0)) continue;
+      // A wall turned by its link: these are the turned boxes, the page's top along a side of the screen (as uiPad).
+      const b = rot === "90" ? { left: r.top - r0.top, right: r.bottom - r0.top, top: r0.right - r.right, bottom: r0.right - r.left }
+        : rot === "270" ? { left: r0.bottom - r.bottom, right: r0.bottom - r.top, top: r.left - r0.left, bottom: r.right - r0.left }
+        : { left: r.left - r0.left, right: r.right - r0.left, top: r.top - r0.top, bottom: r.bottom - r0.top };
+      if (b.right > 0 && b.left < W && b.bottom > 0 && b.top < H) out.push(b);
+    }
+    return out;
+  }
+  const HOMES_CLEAR = 8;                                     // px the house keeps clear of a regrouped control's box
+  let homesIdle = null, homesMo = null;                      // a wall's idle as the house was last framed for (homesWatch)
+  /** A wall's idle fade takes the regrouped Atlas's foot row away with the bar, and a touch brings both back (the same
+   *  attribute, data-wall-active, wall_mode.js's one timer): framed whole as it was, the house is framed again for the
+   *  room the row leaves or takes. A camera moved by hand, a room, a person are left as they are. */
+  function homesWatch(){
+    if (homesMo || !homesOn || !root || !onWallPage(root) || typeof MutationObserver === "undefined") return;
+    const h = hostEl();
+    if (!h) return;
+    homesIdle = !h.hasAttribute("data-wall-active");
+    const mo = new MutationObserver(guard(() => {
+      const idle = !h.hasAttribute("data-wall-active");
+      if (idle === homesIdle) return;
+      const ready = !!(camera && canvas && house) && !failed && !walking() && !cam.needsFit && !edgecutOn();
+      const at = cam.fly ? cam.fly.to : cam, pts = ready ? visiblePoints() : null;
+      const was = pts ? frameFor(at.theta, at.phi, pts) : null;     // as it was framed, the row as it was
+      homesIdle = idle;
+      wallPivot = null;
+      if (!was) return;
+      const now = frameFor(at.theta, at.phi, pts), tol = 1e-3 * Math.max(1, was.radius);
+      const same = (a, b) => Math.abs(a.radius - b.radius) <= tol && a.target.distanceTo(b.target) <= tol;
+      if (!same(at, was) || same(now, was)) return;
+      const moved = cam.moved;
+      flyTo(now, false);
+      cam.moved = moved;                                     // still the house's own frame, not a hand's
+    }));
+    mo.observe(h, { attributes: true, attributeFilter: ["data-wall-active"] });
+    homesMo = mo;
+    observers.push(() => { mo.disconnect(); homesMo = null; homesIdle = null; });
   }
   /** A frame's middle moved so what it frames sits in the middle of what `side` leaves clear: right of it (something
    *  at the side) or under it (a sheet at the bottom), by half of what is covered, at the frame's distance. */
@@ -5285,7 +5340,7 @@ function createSlot(slotKey){
     return g;
   }
   /** side: {right, bottom} px a room's panel covers: the room fits what is left (flyToRoom moves it there). With none,
-   *  the regrouped Atlas's edge column (homesSide): the house fits what it leaves and is moved there. */
+   *  the regrouped Atlas's controls over the view (homesBoxes): the house fills the band beside their boxes. */
   function frameFor(theta, phi, pts, side = null){
     const keep = { p: camera.position.clone(), q: camera.quaternion.clone() };
     const dir = new THREE.Vector3(Math.sin(phi) * Math.sin(theta), Math.cos(phi), Math.sin(phi) * Math.cos(theta));
@@ -5294,8 +5349,8 @@ function createSlot(slotKey){
     camera.lookAt(c);
     camera.updateMatrixWorld();
     const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-    const W = (canvas && canvas.clientWidth) || 0, hs = side ? null : homesSide(), pad = uiPad(), band = !side && banded(pad);
-    const cover = side || (hs && !band ? hs : null), kx = cover && W ? Math.max(0.35, 1 - cover.right / W) : 1;
+    const W = (canvas && canvas.clientWidth) || 0, pad = uiPad(), band = !side && banded(pad);
+    const boxes = band ? homesBoxes() : [], kx = side && W ? Math.max(0.35, 1 - side.right / W) : 1;
     const tv = Math.tan(FOV / 2 * D2R), th = tv * camera.aspect * kx;
     // Centre on the projected extent, then back off until every corner fits.
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -5313,11 +5368,14 @@ function createSlot(slotKey){
     }
     // A wall, or a short screen: the house as large as the screen lets it be, in the band what stays on show leaves.
     if (band) {
-      // Sides as above, off a wall; the right edge clear of the regrouped Atlas's edge column (hs) where it stands.
-      const sideK = onWallPage(root) ? 1 - WALL_CLEAR : 1 / 1.08;
-      const f = HOUSE.fillBand(pts.map((q) => { const o = q.clone().sub(c); return [o.dot(right), o.dot(up), o.dot(dir)]; }), th, tv,
+      // Sides as above, off a wall; clear of the regrouped Atlas's controls by their boxes (HOMES_CLEAR px round each),
+      // the walls' runs handed too (pts.outline) so no wall passes across a box between two corners.
+      const sideK = onWallPage(root) ? 1 - WALL_CLEAR : 1 / 1.08, M = HOMES_CLEAR;
+      const notches = W ? boxes.map(b => ({ u0: 2 * (b.left - M) / W - 1, u1: 2 * (b.right + M) / W - 1, v0: 1 - 2 * (b.bottom + M) / pad.H, v1: 1 - 2 * (b.top - M) / pad.H })) : [];
+      const fp = notches.length && typeof pts.outline === "function" ? pts.outline() : pts;
+      const f = HOUSE.fillBand(fp.map((q) => { const o = q.clone().sub(c); return [o.dot(right), o.dot(up), o.dot(dir)]; }), th, tv,
                                1 - 2 * pad.top / pad.H - WALL_CLEAR, -1 + 2 * pad.bottom / pad.H + WALL_CLEAR,
-                               sideK, ...(hs && W ? [Math.max(-0.5, sideK - 2 * hs.right / W)] : []));
+                               sideK, sideK, notches);
       if (Number.isFinite(f.x + f.y + f.r)) {
         c.addScaledVector(right, f.x).addScaledVector(up, f.y);
         need = Math.max(2, f.r);
@@ -5325,9 +5383,7 @@ function createSlot(slotKey){
     }
     camera.position.copy(keep.p); camera.quaternion.copy(keep.q);
     camera.updateMatrixWorld();
-    const g = { target: c, theta, phi: Math.max(MIN_PHI, Math.min(MAX_PHI, phi)), radius: Math.max(MIN_R, Math.min(MAX_R, need)) };
-    // The house in the middle of what the edge column leaves (a band's own fit has already put it there).
-    return hs && !band ? beside(g, hs) : g;
+    return { target: c, theta, phi: Math.max(MIN_PHI, Math.min(MAX_PHI, phi)), radius: Math.max(MIN_R, Math.min(MAX_R, need)) };
   }
   /** The Atlas's angle (plan x down-right, plan y down-left). A portrait
    *  screen turns it so the long side of the house runs up the screen. */
@@ -7938,6 +7994,7 @@ function createSlot(slotKey){
         mapOnly = p.mapOnly === true;
         homesOn = p.homes === true;
         if (root) root.classList.toggle("la3d-homes", homesOn);
+        homesWatch();
         // Its basics no longer experimental where the host says so (editions.js house3dTier).
         experimental = p.experimental !== false;
         if (panelCss) panelCss.textContent = mapOnly ? CSS_PANEL : "";
@@ -8281,6 +8338,11 @@ function createSlot(slotKey){
     _pick(x, y){
       const r = pickAt(x, y);
       return r && { hit: r.hit.key, under: r.under.map(u => u.key), ...(r.hit.audio ? { audio: true } : {}) };
+    },
+    /** The room under a screen point (roomAtScreen, as a double-tap finds it): {name, outdoor}, or null. */
+    _room(x, y){
+      const a = camera ? roomAtScreen(x, y) : null;
+      return a ? { name: a.r.name, outdoor: !!a.F.fl.outdoor } : null;
     },
   };
 }

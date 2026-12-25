@@ -216,7 +216,7 @@ class PadSpanLightsApp extends HTMLElement {
       walls: WALLS,
       params: ()=>this._wallParams(),
       hass: ()=>this._hass,
-      faded: ".la3d-bar, .la3d-compass, .la3d-more, .la3d-hud, .la3d-rchips, .la3d-mchip, .la3d-mkey, .psc-atlas .psc-scroll, .lv-alone-anchor > button",
+      faded: ".la3d-bar, .la3d-compass, .la3d-more, .la3d-hud, .la3d-rchips, .la3d-mchip, .la3d-mkey, .psc-atlas .psc-scroll, .lv-alone-anchor > button, .lv-homes-foot",
       view: ()=>this._view,
       render: ()=>this._render(),
     });
@@ -2293,15 +2293,16 @@ class PadSpanLightsApp extends HTMLElement {
            house fade away (they come back with a touch, a mouse or a key),
            so a big wall shows the house, not its buttons. */
         /* The ⋯ beside the compass goes and comes back with it; so do the
-           Motion chip (and its colour key, if open), Live Aboard's Rooms ▾ and the flat map's scene row. */
+           Motion chip (and its colour key, if open), Live Aboard's Rooms ▾ and the flat map's scene row; and the
+           regrouped Atlas's foot row (Walls ▾, the angles), as the bar it stands for (its rail and edge stay). */
         :host([data-wall]) .la3d-bar, :host([data-wall]) .la3d-compass, :host([data-wall]) .la3d-more, :host([data-wall]) .la3d-hud, :host([data-wall]) .la3d-rchips,
         :host([data-wall]) .la3d-mchip, :host([data-wall]) .la3d-mkey, :host([data-wall]) .psc-atlas,
-        :host([data-wall]) .lv-alone-anchor > button{transition:opacity .6s ease}
+        :host([data-wall]) .lv-alone-anchor > button, :host([data-wall]) .lv-homes-foot{transition:opacity .6s ease}
         :host([data-wall]:not([data-wall-active])) .la3d-bar, :host([data-wall]:not([data-wall-active])) .la3d-compass,
         :host([data-wall]:not([data-wall-active])) .la3d-more, :host([data-wall]:not([data-wall-active])) .la3d-hud, :host([data-wall]:not([data-wall-active])) .la3d-rchips,
         :host([data-wall]:not([data-wall-active])) .la3d-mchip, :host([data-wall]:not([data-wall-active])) .la3d-mkey,
         :host([data-wall]:not([data-wall-active])) .psc-atlas,
-        :host([data-wall]:not([data-wall-active])) .lv-alone-anchor > button{opacity:0;pointer-events:none}
+        :host([data-wall]:not([data-wall-active])) .lv-alone-anchor > button, :host([data-wall]:not([data-wall-active])) .lv-homes-foot{opacity:0;pointer-events:none}
         :host([data-wall]:not([data-wall-active])) .psc-atlas *{pointer-events:none}
       </style>
       <div id="content"></div>
