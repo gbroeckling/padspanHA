@@ -74,15 +74,23 @@ async def ws_room_tags(hass: HomeAssistant, connection, msg) -> None:
 async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
     """Return all saved follow-alert configurations (persisted in AlertStore). One still on Auto-detect carries
     _places_state (alert_recipients): "waiting", it goes by v0.38.374's rule until it is saved with its places (the
-    house not saved yet, or an alert from before the update restored since); "nobody", changed back to Auto-detect
-    after it was saved: it goes to nobody until its places are picked. Never stored."""
+    house not saved yet, or an alert from before the update restored since), with _places_now, whom that rule tells
+    now and the save will keep (alert_recipients.places_now); "nobody", changed back to Auto-detect after it was saved:
+    it goes to nobody until its places are picked. Never stored."""
     from .const import DATA_ALERTS
-    from .alert_recipients import house_saved, unseen, waiting  # noqa: PLC0415
+    from .alert_recipients import house_saved, places_now, unseen, waiting  # noqa: PLC0415
     alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
     configs = alert_store.all() if alert_store else {}
     saved = house_saved(hass)
-    configs = {k: ({**c, "_places_state": "nobody" if saved and not unseen(c) else "waiting"} if waiting(c) else c)
-               for k, c in configs.items()}
+
+    def _shown(c: dict) -> dict:
+        if not waiting(c):
+            return c
+        if saved and not unseen(c):
+            return {**c, "_places_state": "nobody"}
+        now = places_now(hass, c)
+        return {**c, "_places_state": "waiting", **({"_places_now": now} if now is not None else {})}
+    configs = {k: _shown(c) for k, c in configs.items()}
     connection.send_result(msg["id"], {"configs": configs})
 
 
@@ -112,7 +120,8 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     if len(str(config)) > 50000:
         connection.send_error(msg["id"], "config_too_large", "These alert settings are too large to save.")
         return
-    from .alert_recipients import OLD_PAGE, clean, problem, recipients, send_problem, with_recipients  # noqa: PLC0415
+    from .alert_recipients import (  # noqa: PLC0415
+        OLD_PAGE, clean, keeps_waiting, problem, recipients, send_problem, with_recipients)
     ticked = any(config.get(k) for k in ("on_room_change", "on_arrive", "on_depart"))
     alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
     if alert_store is None:
@@ -126,7 +135,8 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
         if pairs is None:
             connection.send_error(msg["id"], "not_readable", "These alert settings could not be read.")
             return
-        why = problem(hass, pairs, needed=ticked, kept=kept)
+        # No rows for an alert still waiting for the update's save keeps it waiting (keeps_waiting): nobody to judge.
+        why = problem(hass, pairs, needed=ticked and not keeps_waiting(hass, stored, pairs), kept=kept)
         if why is not None:
             send_problem(connection, msg["id"], why)
             return
@@ -136,6 +146,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "old_page", OLD_PAGE)
         return
     config.pop("_places_state", None)
+    config.pop("_places_now", None)
     # Persist to AlertStore (disk-backed) — resolve padspan_id for stable identity
     from .const import DATA_DEVICE_REGISTRY
     _pid = None

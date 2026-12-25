@@ -177,7 +177,7 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
         if pairs is None:
             connection.send_error(msg["id"], "not_readable", "These alert settings could not be read.")
             return
-        from .alert_recipients import house_saved, recipients, waiting  # noqa: PLC0415
+        from .alert_recipients import _due, recipients  # noqa: PLC0415
         from .const import DATA_ALERTS, DOMAIN  # noqa: PLC0415
         store, addr = hass.data.get(DOMAIN, {}).get(DATA_ALERTS), str(msg.get("addr") or "").strip()
         if store is None and addr:
@@ -187,8 +187,9 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
             return
         stored = store.get_config(addr) if store is not None and addr else None
         kept = recipients(stored)
-        # An alert still on Auto-detect, the house not saved yet: it goes where v0.38.374 sends it, so its Test does too.
-        automatic = not pairs and waiting(stored) and not house_saved(hass)
+        # An alert still waiting for the update's save (the house not saved yet, or an alert from before the update
+        # restored since): it goes where v0.38.374 sends it, so its Test does too, by the senders' own test (_due).
+        automatic = not pairs and _due(hass, stored)
         why = None if automatic else problem(hass, pairs, kept=kept)   # the one check Save makes: a row Save keeps, Test sends
         if why is not None:
             send_problem(connection, msg["id"], why)

@@ -89,6 +89,9 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     unused: await form(which, { on_arrive: true, notify_service: "notify.pushover", recipients: [["notify.pushover", ""]],
                                 recipients_of: ["notify.pushover", ""], address_not_used: TYPO }),
     waiting: await form(which, { on_arrive: true, email: ME, _places_state: "waiting" }),
+    // Waiting, with what the automatic pick tells now (follow_alert_get's _places_now): shown, not rows.
+    waitingNow: await form(which, { on_arrive: true, email: ME, _places_state: "waiting",
+                                    _places_now: { alert: FROZEN, alarms: [...FROZEN, ["notify.smtp_home", ""]] } }),
     nobody: await form(which, { on_arrive: true, email: ME, _places_state: "nobody" }),
     roomNever: await form(which, { on_arrive: true, on_room_change: true, recipients: [["notify.pushover", ""]], recipients_of: ["", ""],
                                    picked_at_update: [["notify.pushover", ""]] }),

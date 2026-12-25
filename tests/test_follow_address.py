@@ -824,6 +824,83 @@ async def test_b3_an_owners_save_never_lets_an_older_padspan_tell_someone_new(mo
     assert "picked_at_update" not in store.data["b"], "changed by the owner: no longer PadSpan's pick"
 
 
+async def test_a_new_1_a_save_with_no_rows_while_it_waits_changes_nobodys_places(monkeypatch):
+    """The third review's A-new-1, end to end. D: Auto-detect, an address, nothing ticked (it sends no alert; under
+    0.38.374 the house's alarms went to the address and the old pick through it). C: Auto-detect, an address, ticked.
+    While the house waits the form shows them as the automatic pick, not as rows; the owner saves each with something
+    else changed: nothing about their places changes, and once the house is saved a Follow alert and a leak alarm
+    reach whom 0.38.374 reached. The same for an alert from before the update restored into a saved house."""
+    made = {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}}
+    sam = "sam@example.com"
+    configs = {"d": {"email": ME}, TAG: {"on_arrive": True, "email": sam}}
+    h, store = await _saved_house(monkeypatch, made, json.loads(json.dumps(configs)))
+    alarm_before = await _downgraded_alarm(h)
+    h.calls.clear()
+    await BEFORE.async_send_follow_alert(h.hass, "", sam, "PadSpan", "Keys arrived (Hall)")
+    alert_before = _sent(h)
+    assert {json.loads(c)[0] for c in alarm_before} == {"smtp_home"} and len(alarm_before) == 3, "both addresses and the pick"
+    d = await _owner_saves(h, store, "d", {**store.data["d"], "watch_rooms": ["Hall"], "recipients": []})
+    c = await _owner_saves(h, store, TAG, {**store.data[TAG], "on_depart": True, "recipients": [], "recipients_of": ["", sam]})
+    assert d["watch_rooms"] == ["Hall"] and c["on_depart"] is True, "his other changes are kept"
+    assert AR.waiting(d) and AR.waiting(c) and "recipients" not in d and "recipients_of" not in c, "still waiting"
+    assert await _alarm_here(h) == alarm_before
+    await _settle(monkeypatch, h)
+    assert not AR.pending(h.hass)
+    assert await _alarm_here(h) == alarm_before, "nothing dropped once the house is saved"
+    h.calls.clear()
+    await _arrive(h, store.data[TAG])
+    assert _sent(h) == alert_before
+    # A pre-update alert restored into the saved house, saved by the owner before its looks: the same.
+    store.data["r"] = {"email": TYPO}
+    await _owner_saves(h, store, "r", {**store.data["r"], "watch_rooms": ["Hall"], "recipients": []})
+    assert AR.unseen(store.data["r"])
+    h.calls.clear()
+    await BEFORE.async_send_follow_notice(h.hass, [("", ME), ("", sam), ("", TYPO)], "t", "m", "x", notification_id="x")   # 0.38.374's
+    want = Counter(map(json.dumps, _sent(h)))
+    await _settle(monkeypatch, h)
+    assert not AR.pending(h.hass) and await _alarm_here(h) == want
+
+
+async def test_a_new_1_over_made_up_houses_a_save_with_no_rows_while_it_waits_changes_nobody(monkeypatch):
+    """The property: in any house, every alert still waiting saved by the owner with no rows (something else
+    changed) ends saved with the same places, and tells the same people, as the twin house where nobody pressed Save."""
+    rng = random.Random(20261226)
+    for _n in range(250):
+        made = _made_up(rng)
+        made["late"], made["away"] = [], []
+        for cfg in made["configs"].values():
+            if rng.random() < .3:
+                for k in ("on_arrive", "on_room_change", "on_depart"):
+                    cfg.pop(k, None)                      # nothing ticked: only the alarms' share
+        twins = []
+        for press in (False, True):
+            h, store = _house_of(monkeypatch, made, json.loads(json.dumps(made["configs"])))
+            if press:
+                for key in [k for k, c in store.data.items() if AR.waiting(c)]:
+                    await _owner_saves(h, store, key, {**store.data[key], "watch_rooms": ["Hall"], "recipients": []})
+            await _settle(monkeypatch, h)
+            kept = {k: {f: c.get(f) for f in ("recipients", "notice_places", "picked_at_update", "notify_service", "email")}
+                    for k, c in store.data.items()}
+            twins.append((kept, await _after_all(h, made, store)))
+        assert twins[0] == twins[1], made
+
+
+async def test_a_new_1_the_form_reads_what_a_waiting_alert_tells_now_and_its_test_goes_there(monkeypatch):
+    """follow_alert_get gives a waiting alert _places_now (what the update's save would write), and Send Test with no
+    rows goes where it goes now, also for one from before the update restored into a saved house (the review's C-a)."""
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX)}}, {})
+    await _settle(monkeypatch, h)
+    store.data[TAG] = {"on_arrive": True, "email": ME}                 # restored from a backup of 0.38.374
+    conn = MagicMock()
+    await ws_follow.ws_follow_alert_get(h.hass, conn, {"id": 1})
+    got = conn.send_result.call_args.args[1]["configs"][TAG]
+    worked = AR.work_out(h.hass)["alerts"][TAG]
+    assert got["_places_state"] == "waiting" and got["_places_now"] == {"alert": worked[0], "alarms": worked[1]} and worked[0]
+    conn = MagicMock()
+    await ws_notify.ws_notify_test(h.hass, conn, {"id": 2, "recipients": [], "addr": TAG})
+    assert conn.send_result.call_args.args[1]["automatic"] is True and h.calls, "where it goes now"
+
+
 async def test_b3_what_the_update_saved_is_the_servers_never_the_pages(monkeypatch):
     """A page cannot write the fields, nor what the update's save wrote: a save with the places as they were keeps
     both as stored, whatever the page sent (notice_places would send the house's alarms to a place nobody checked)."""
@@ -1311,7 +1388,8 @@ _PICKERS = {"_suggested_targets", "_auto_targets", "address_targets", "_address_
             "follow_alert_targets", "todays_alert_pick", "todays_notice_pick"}
 _MAY = {("alert_recipients", f) for f in ("todays_alert_pick", "todays_notice_pick", "suggestion", "work_out", "can_mail",
                                           "async_send_notice", "notices_view", "distinct", "_from_follow",
-                                          "_without_pick")} | {   # _without_pick: the service that mails an address now, as async_send_to
+                                          "_without_pick", "places_now")} | {   # _without_pick: the service that mails an address now,
+    # as async_send_to; places_now: what the update's save would write for a waiting alert, shown in its form
     ("presence_coordinator", f) for f in ("_suggested_targets", "address_targets", "_address_targets", "_told_by", "async_send_to")} | {
     ("alert_rule_374", f) for f in ("_send_auto", "async_send_follow_alert", "async_send_follow_notice", "_old_pick")} | {
     ("alert_link", "is_mail")}
@@ -1427,6 +1505,10 @@ def test_the_form_shows_the_places_by_name_and_says_padspan_picked_them(run, for
                                        "places: they are used at once, and the automatic pick no longer gets it."]
     assert got["nobody"]["lines"][0] == "Nobody gets these alerts until you pick where to send them.", "R-6: never the old rule"
     assert got["phone"]["places"] == "Goes to: notify.mobile_app_pixel (the address beside it is not used).", "what is really used"
+    now = got["waitingNow"]
+    assert now["lines"][:2] == ["Now it goes to jordan@example.com by mail; notify.pushover: the automatic pick, saved as its places "
+                                "once PadSpan saves them.", "Alarms go to notify.smtp_home through this alert."], "A-new-1: what it tells now"
+    assert now["saved"] == [], "shown, not rows: a Save with no rows, which changes nothing about its places"
     assert ("Its room changes were never sent: nobody to tell for them. Save to send them to these places too."
             in got["roomNever"]["lines"]), "left ticked, and said"
 

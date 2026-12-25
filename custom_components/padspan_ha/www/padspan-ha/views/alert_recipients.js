@@ -14,7 +14,8 @@
 //   keepRows(cfg, rows)         the rows being edited, kept on the open form's alert until Save
 //   recipientRows(el, ctx, opt) the editor: {node, rows()}. opt: {rows, picked (the rows PadSpan picked at the update,
 //                               or none), unused (an address typed before and never told), nobody (the words for no
-//                               row; "" for none), waiting, roomNever, onChange(rows)}. ctx: {state, ws} (state caches
+//                               row; "" for none), waiting, now (a waiting alert's _places_now: what the automatic pick
+//                               tells now and the update's save keeps), roomNever, onChange(rows)}. ctx: {state, ws} (state caches
 //                               the notify targets). A row is a target, or an address alone (mailed by a mail service)
 //   noticePlaces(el, ctx, settings, save)   Settings' "Where alarms go": the house's notices' places, with Save
 //   testedWords(r)              the Test's answer (padspan_ha/notify_test with recipients) in words
@@ -123,6 +124,11 @@ export function recipientRows(el, ctx, opt) {
     const now = filled();
     const note = (text, colour) => node.appendChild(el("div", { style: `font-size:11px;line-height:1.4;color:${colour}` }, text));
     if (opt.waiting && !now.length) {
+      // What it tells now, by the automatic pick, and is saved with: shown, not rows, so a Save with no rows changes
+      // nothing about its places (alert_recipients.keeps_waiting).
+      const auto = opt.now || {}, alert = auto.alert || [], alarms = (auto.alarms || []).filter((p) => !alert.some((a) => _same(a, p)));
+      if (alert.length) note(t("Now it goes to {places}: the automatic pick, saved as its places once PadSpan saves them.", { places: alert.map(placeName).join("; ") }), "#e2e8f0");
+      if (alarms.length) note(t("Alarms go to {places} through this alert.", { places: alarms.map(placeName).join("; ") }), "#e2e8f0");
       note(t("Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it goes where Auto-detect sent it.")
         + " " + waitWords(state._notifyWaiting, "alert"), "#fbbf24");
     } else if (!now.length) {

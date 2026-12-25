@@ -17,9 +17,12 @@ A RECIPIENT is a place the owner can name, kept as a pair (notify target, addres
   (target, address)   that target told that address (an alert saved so before the update; SMTP or Google Mail now).
 
   async_send_alert           a Follow alert: to its places (recipients). One still on Auto-detect goes by v0.38.374's
-                             own sender (alert_rule_374) until the house is saved (house_saved), and to nobody after
-                             that, whatever happens (a page from before, an edit in 0.38.360): the form says "nobody to
-                             tell: pick where to send". An alert whose places the owner picks is his at once.
+                             own sender (alert_rule_374) until it is saved with its places: until the house is saved
+                             (house_saved), and for one from before the update that arrives later (unseen), until it
+                             is saved too. One changed back to Auto-detect after it was saved (an edit in 0.38.360) goes
+                             to nobody: the form says "nobody to tell: pick where to send". An alert whose places the
+                             owner picks is his at once; a save with no rows of one still waiting changes nothing
+                             about its places (keeps_waiting).
   async_send_notice          a notice of the house (alarms and the robovac's beacon: kind "alarm"; Vacation Mode turned
                              off: "vacation"). Saved house (notice_places): the places the Follow alerts are saved to
                              send to, read now (an owner's choice, so a phone changed in Follow changes them, as
@@ -185,6 +188,13 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
     kept from the stored alert while the places are its places, and picked_at_update and notice_places dropped once the
     owner changes them (they are his then, and the house's alarms take his rows). Changes and returns `cfg`."""
     was = before if isinstance(before, dict) else {}
+    if keeps_waiting(hass, was, pairs):
+        # No rows for an alert still waiting for the update's save: not a choice of nobody. It stays as it was for its
+        # places (its fields, no list, no mark), so the update's save gives it its places as if Save was not pressed.
+        for key in ("recipients", "recipients_of", *_UPDATE_MARKS, "address_not_used"):
+            cfg.pop(key, None)
+        cfg["notify_service"], cfg["email"] = _old_fields(was)
+        return cfg
     same = bool(was) and recipients(was) == list(pairs)
     cfg["recipients"] = [list(p) for p in pairs]
     first = None if same or not pairs else _without_pick(hass, list(pairs))
@@ -197,15 +207,38 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
     return cfg
 
 
+def keeps_waiting(hass: Any, before: Any, pairs: list[tuple[str, str]]) -> bool:
+    """An owner's save with no rows of an alert still waiting for the update's save (_due): it tells people now, by
+    v0.38.374's rule, and the form shows them as the automatic pick, not as rows; so no rows says nothing about its
+    places. Only rows the owner picks make the alert his (the third review's A-new-1)."""
+    return not pairs and hass is not None and _due(hass, before)
+
+
+def places_now(hass: Any, cfg: Any) -> dict[str, list[list[str]]] | None:
+    """For an alert still waiting for the update's save (_due): what it tells now and will be saved with, worked out as
+    the save does (work_out): {"alert": its places, "alarms": what the house's alarms take from it}. None for any other
+    alert, or when it can't be worked out. For the form: shown, never sent to by itself."""
+    try:
+        if not _due(hass, cfg):
+            return None
+        orig = _old_fields(cfg)
+        worked = todays_alert_pick(hass, cfg, True) if sends_today(cfg) else None
+        notices = (todays_notice_pick(hass, [orig], True) or []) if any(orig) else []
+        return {"alert": [list(p) for p in (worked[0] if worked else [])], "alarms": [list(p) for p in notices]}
+    except Exception:  # noqa: BLE001 — the form says only that it waits
+        _quiet_error("alert_recipients:places_now")
+        return None
+
+
 def house_saved(hass: Any) -> bool:
-    """The house has been saved with its places (notice_fallback is no longer None): from then on the old pick never
-    sends again."""
+    """The house has been saved with its places (notice_fallback is no longer None): from then on the old pick sends
+    only for an alert from before the update that arrived since (unseen), until that one is saved too."""
     return _settings(hass).get("notice_fallback") is not None
 
 
 def alert_places(hass: Any, cfg: Any) -> list[tuple[str, str]]:
-    """The places a Follow alert is saved to send to; [] for one still on Auto-detect (v0.38.374's sender has it until
-    the house is saved, and nobody after: async_send_alert)."""
+    """The places a Follow alert is saved to send to; [] for one still on Auto-detect (v0.38.374's sender has it while
+    it waits for the update's save, and nobody after: async_send_alert)."""
     return [] if waiting(cfg) else recipients(cfg)
 
 
