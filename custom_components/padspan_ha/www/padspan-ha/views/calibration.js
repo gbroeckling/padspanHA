@@ -2518,7 +2518,9 @@ function _matrixTab(ctx, el, cs, calData) {
     id: "anchor:" + (o.key || o.address || o.entity_id || ""),
     x_m: o.anchor_true_x_m, y_m: o.anchor_true_y_m, floor_id: o.anchor_true_floor_id,
     room: o.room, label: (o.user_label || o.name || o.key || "anchor"),
-    scanner_readings: Object.entries(o._source_rssi || {}).map(([source, mean_rssi]) => ({ source, mean_rssi })),
+    // A held reading is no measurement (positioning_held_readings sends each reading's age): heard this poll only.
+    scanner_readings: Object.entries(o._source_rssi || {}).filter(([source]) => !(o._source_rssi_age_s || {})[source])
+      .map(([source, mean_rssi]) => ({ source, mean_rssi })),
   }));
 
   const infoCard = el("div", { class: "card" });

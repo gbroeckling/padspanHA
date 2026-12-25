@@ -129,7 +129,8 @@ def coordinator(house: House, settings: dict[str, Any] | None = None, points: li
 def walk(coord: Any, house: House, stays: list[tuple[float, tuple[float, float, str]]], *, seed: int = 1, noise: float = 2.5,
          hears: float = 0.8, off: dict[str, tuple[float, float]] | None = None, swing: dict[int, dict[str, float]] | None = None,
          quiet: list[tuple[float, float]] | None = None, others: bool = False) -> list[SimpleNamespace]:
-    """stays: [(seconds, (x, y, floor))], one after the other. off: {receiver: (from, to)} it hears nothing. swing:
+    """stays: [(seconds, (x, y, floor))], one after the other. off: {receiver: (from, to)} it hears nothing, or a list of
+    such spans. swing:
     {poll: {receiver: dB more}}. quiet: [(from, to)] nothing hears the device. others: every receiver that is on hears
     something else all the time, as in a house with more than one device. Returns a row per poll."""
     poll_s = coord.update_interval.total_seconds()
@@ -139,6 +140,10 @@ def walk(coord: Any, house: House, stays: list[tuple[float, tuple[float, float, 
     coord.hass.async_create_task = lambda c, *a, **k: c.close() if hasattr(c, "close") else None
     coord.hass.async_create_background_task = lambda c, *a, **k: c.close() if hasattr(c, "close") else None
     slow = {s: 0.0 for s in house.receivers}
+    spans = {s: ([v] if v and not isinstance(v[0], (tuple, list)) else list(v or ())) for s, v in (off or {}).items()}
+
+    def is_off(s: str, now: float) -> bool:
+        return any(a <= now < b for a, b in spans.get(s, ()))
     last: dict[str, tuple[float, float]] = {}
     ends, t = [], 0.0
     for secs, spot in stays:
@@ -152,13 +157,12 @@ def walk(coord: Any, house: House, stays: list[tuple[float, tuple[float, float, 
                 for s, m in house.heard(*spot).items():
                     slow[s] = 0.8 * slow[s] + 0.6 * rng.gauss(0.0, noise * 0.6)
                     r = m + slow[s] + rng.gauss(0.0, noise * 0.8) + (swing or {}).get(i, {}).get(s, 0.0)
-                    a, b = (off or {}).get(s, (1e9, 1e9))
-                    if r > -98 and rng.random() < hears and not a <= now < b and not any(x <= now < y for x, y in quiet or ()):
+                    if r > -98 and rng.random() < hears and not is_off(s, now) and not any(x <= now < y for x, y in quiet or ()):
                         last[s] = (float(round(r)), now)
                 ads = [{"address": ADDR, "source": s, "rssi": r, "age_s": now - at, "last_seen": at} for s, (r, at) in last.items()]
                 mine = ads
                 if others:
-                    up = [s for s in house.receivers if not (off or {}).get(s, (1e9, 1e9))[0] <= now < (off or {}).get(s, (1e9, 1e9))[1]]
+                    up = [s for s in house.receivers if not is_off(s, now)]
                     ads = ads + [{"address": "C0:FF:EE:00:00:99", "source": s, "rssi": -80.0, "age_s": 0.0, "last_seen": now} for s in up]
                 box[0] = {"objects": {"list": [{"key": KEY, "kind": "ibeacon", "address": KEY, "all_addresses": [ADDR], "name": "Tag",
                                                 "user_label": "Tag", "identified": True,

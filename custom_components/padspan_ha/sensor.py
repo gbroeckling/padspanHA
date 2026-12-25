@@ -477,8 +477,9 @@ class PadSpanScannerDistanceSensor(NamedHere, CoordinatorEntity[PresenceCoordina
     _attr_native_unit_of_measurement = "m"
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_suggested_display_precision = 1
-    # New with every poll: live in the state, kept out of the database.
-    _unrecorded_attributes = frozenset({"rssi", "age_s"})
+    # New with every poll: live in the state, kept out of the database (rssi_age_s: a held reading's age,
+    # only with positioning_held_readings on).
+    _unrecorded_attributes = frozenset({"rssi", "age_s", "rssi_age_s"})
 
     def __init__(self, coordinator: PresenceCoordinator, key: str, source: str, uid_key: str | None = None) -> None:
         super().__init__(coordinator)
@@ -549,11 +550,13 @@ class PadSpanScannerDistanceSensor(NamedHere, CoordinatorEntity[PresenceCoordina
         obj = self._obj
         rssi = (obj.get("_source_rssi") or {}).get(self._source)
         age = obj.get("age_s")
-        return {
+        held = (obj.get("_source_rssi_age_s") or {}).get(self._source)     # positioning_held_readings: a held reading's
+        return {                                                            # age, so it never looks heard now
             "scanner": self._source,
             "rssi": round(rssi, 1) if rssi is not None else None,
             "age_s": round(age, 1) if isinstance(age, (int, float)) else None,
             "room": obj.get("room"),
+            **({"rssi_age_s": round(held, 1)} if isinstance(held, (int, float)) else {}),
         }
 
 
