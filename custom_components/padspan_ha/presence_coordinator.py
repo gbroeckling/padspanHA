@@ -964,7 +964,7 @@ async def async_send_to(
             await _async_notify(hass, svc, label, {"title": title, "message": message, **data}, link, context=context)
             return label
         except Exception:  # noqa: BLE001 — the next one that can mail it
-            _quiet_error("presence:address_send")
+            _quiet_error("presence:address_carrier")
     raise FollowNotifyNotSent("no_carrier", f"nothing in Home Assistant could mail {address}", address)
 
 
@@ -972,7 +972,7 @@ async def async_send_follow_alert(
     hass: HomeAssistant, pairs: list[tuple[str, str]], title: str, message: str,
     context: Any = None, *, link: str = "",
 ) -> list[tuple[str, str, str, FollowNotifyNotSent | None]]:
-    """A Follow alert, and Follow's Test: to each of its places (alert_recipients.alert_places), through async_send_to,
+    """A Follow alert's places, and Follow's Test: to each (alert_recipients.async_send_alert), through async_send_to,
     and to nobody else. The answer, one for each: (target, address, what it went through or "", why not or None)."""
     out: list[tuple[str, str, str, FollowNotifyNotSent | None]] = []
     for target, address in pairs:
@@ -1004,8 +1004,9 @@ async def async_send_follow_notice(
     kind: str = "alarm",
 ) -> str:
     """A notice that isn't about one device (an alarm, the robovac's beacon,
-    Vacation Mode) to where the house's notices go (alert_recipients.notice_places: the Follow alerts' places, read
-    now, and the ones an administrator added; `kind` "vacation" has no stand-in when there is none, as ever):
+    Vacation Mode) to where the house's notices go (alert_recipients.async_send_notice: the Follow alerts' places, read
+    now, and the ones an administrator added; v0.38.374's own loop until the house is saved; `kind` "vacation" has
+    no stand-in when there is none, as ever):
     "sent" if a target took it, "shown" if none did and Home Assistant's own notification shows it, ""
     if not even that. `what`: what it is, for the log.
     Such a notice is about the house and is said once, so it is never lost:
@@ -1023,14 +1024,12 @@ async def async_send_follow_notice(
         ha_start.async_at_started(hass, callback(lambda _hass: hass.async_create_task(async_send_follow_notice(
             hass, title, message, what, link, notification_id=notification_id, kind=kind))))
         return "later"
-    from .alert_recipients import notice_places  # noqa: PLC0415
-    sent = False
-    for target, address in notice_places(hass, kind):
-        try:
-            await async_send_to(hass, (target, address), title, message, link=link)
-            sent = True
-        except Exception as err:  # noqa: BLE001 — FollowNotifyNotSent or the call's own
-            _LOGGER.warning("%s not sent via %s: %s", what, target or address, err)
+    from .alert_recipients import async_send_notice  # noqa: PLC0415
+    try:
+        sent = await async_send_notice(hass, title, message, what, link, kind)
+    except Exception:  # noqa: BLE001 — nobody took it: Home Assistant's own notification shows it
+        _quiet_error("presence:notice_send")
+        sent = False
     if sent:
         return "sent"
     try:
@@ -6700,7 +6699,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         disagree about how a notification actually gets sent, or drift
         apart as one is fixed and the other forgotten. It sends through
         async_send_follow_alert, as Follow's Test button does, to the alert's
-        places (alert_recipients.alert_places) and to nobody else.
+        places (alert_recipients.async_send_alert) and to nobody else.
         Returns whether one took it. cooldown_suffix keys the 60s per-device throttle
         by ALERT TYPE, not just device — a room-change alert and an arrival
         alert commonly fire in the same poll for a newly-arrived device,
@@ -6716,10 +6715,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _quiet_error("presence:follow_notify_guest")
             pass
         from .alert_link import follow_page  # noqa: PLC0415
-        from .alert_recipients import alert_places  # noqa: PLC0415
+        from .alert_recipients import async_send_alert  # noqa: PLC0415
         sent = False
-        for target, address, label, err in await async_send_follow_alert(
-                self.hass, alert_places(self.hass, cfg), title, message, link=follow_page(self.hass, key)):
+        for target, address, label, err in await async_send_alert(
+                self.hass, cfg, title, message, link=follow_page(self.hass, key)):
             if err is not None:
                 _LOGGER.warning("Follow alert not sent via %s: %s", target or address, err)
             sent = sent or bool(label)

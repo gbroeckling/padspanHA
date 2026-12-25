@@ -503,7 +503,7 @@ async def test_yesterday_at_home_opens_traceback_on_its_day_and_says_its_link_on
 def test_the_test_in_manage_says_its_device_too():
     """Manage → Events' Test Notification; Follow's Send Test is RUN below (test-sends-key)."""
     src = (_WWW / "views" / "manage.js").read_text(encoding="utf-8")
-    assert "const payload = { recipients: places.rows(), key: obj.key || addr };" in src
+    assert "const payload = { recipients: places.rows(), key: obj.key || addr, addr };" in src
 
 
 def test_tell_a_person_has_no_link():

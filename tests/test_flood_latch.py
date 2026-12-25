@@ -418,6 +418,7 @@ def notices(monkeypatch):
         return preferred or "notify.auto"
     monkeypatch.setattr(PC, "async_send_follow_notify", _send)
     monkeypatch.setattr(AR, "notice_places", lambda hass, kind="alarm": list(out_targets))
+    monkeypatch.setattr(AR, "house_saved", lambda hass: True)     # a house saved since the update
     monkeypatch.setattr(WO, "_entity_area_name", lambda hass, eid: "Kitchen")
     ev = types.ModuleType("homeassistant.helpers.event")
     ev.async_call_later = MagicMock(side_effect=lambda hass, delay, cb: MagicMock())
@@ -596,7 +597,7 @@ def test_vacation_mode_the_beacon_and_alarms_go_where_the_house_notices_go_one_w
     for name in ("vacation_mode.py", "flood_latch.py", "robot_beacon.py"):
         src = (cc / name).read_text(encoding="utf-8")
         assert "follow_alert_targets" not in src and "async_send_follow_notice(" in src, name
-    assert "notice_places(hass, kind)" in (cc / "presence_coordinator.py").read_text(encoding="utf-8")
+    assert "async_send_notice(hass, title, message, what, link, kind)" in (cc / "presence_coordinator.py").read_text(encoding="utf-8")
     store = SimpleNamespace(all=lambda: {
         "a": {"notify_service": "notify.mobile_app_phone", "email": ""},
         "b": {"notify_service": "notify.mobile_app_phone", "email": ""},

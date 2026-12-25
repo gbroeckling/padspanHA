@@ -202,6 +202,7 @@ def house(monkeypatch, tmp_path):
     from custom_components.padspan_ha import alert_recipients, presence_coordinator
     monkeypatch.setattr(presence_coordinator, "async_send_follow_notify", _send)
     monkeypatch.setattr(alert_recipients, "notice_places", lambda hass, kind="alarm": [("notify.phone", "")])
+    monkeypatch.setattr(alert_recipients, "house_saved", lambda hass: True)     # a house saved since the update
     return rig, cal, backups, told
 
 

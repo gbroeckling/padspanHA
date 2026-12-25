@@ -388,6 +388,160 @@ async def test_c7_a_room_change_never_sent_is_left_ticked_and_still_not_sent(mon
     assert h.calls == []
 
 
+# ── the re-check of the fix round: R-1 to R-8 ───────────────────────────────
+
+@pytest.mark.parametrize("state", ["setup_error", "setup_retry", "setup_in_progress", "not_loaded", "migration_error", "failed_unload"])
+async def test_r1_an_integration_not_loaded_for_any_reason_keeps_the_house_waiting_and_says_so(monkeypatch, state):
+    """A Google Mail whose login expired (setup_error) once fixed would be sent to again by v0.38.374: saving without it
+    stops telling someone. Every state but loaded waits, unless the owner disabled or ignored the entry."""
+    h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}}, {TAG: {"on_arrive": True}})
+    entry = NS(domain="google_mail", title="Google Mail", state=NS(value=state), disabled_by=None, source="user")
+    h.hass.config_entries.async_entries = lambda domain=None: [entry]
+    await _settle(monkeypatch, h)
+    assert AR.waiting(store.data[TAG]) and AR.waiting_for(h.hass) == [("integration", "Google Mail")]
+    assert AR.report_word(h.hass) == "integration"
+    for off in ({"disabled_by": "user"}, {"source": "ignore"}):
+        h.hass.config_entries.async_entries = lambda domain=None, off=off: [NS(**{**vars(entry), **off})]
+        assert AR.unsettled(h.hass) == [], off
+
+
+async def test_r2_a_place_an_administrator_adds_is_told_at_once_while_the_house_waits(monkeypatch):
+    h, _store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}}, {TAG: {"on_arrive": True}})
+    _entries(h, "google_mail")
+    h.settings["notice_targets"] = [["notify.mobile_app_pixel", ""], ["notify.smtp_home", ""]]
+    await NOTICES["leak"](h)
+    assert _sent(h) == [("smtp_home", {}), ("mobile_app_pixel", {})], "v0.38.374's pick, then the place added, once each"
+    h.calls.clear()
+    await NOTICES["vacation"](h)
+    assert _sent(h) == [("mobile_app_pixel", {}), ("smtp_home", {})], "Vacation Mode: no stand-in, the places added"
+
+
+async def test_r2_an_alert_whose_places_the_owner_picks_is_his_at_once_and_the_freeze_leaves_it(monkeypatch):
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}}, {TAG: {"on_arrive": True}})
+    _entries(h, "google_mail")
+    store.data[TAG] = AR.with_recipients(dict(store.data[TAG]), [("notify.mobile_app_pixel", "")])
+    await _arrive(h, store.data[TAG])
+    assert _sent(h) == [("mobile_app_pixel", {})]
+    _entries(h)
+    await _settle(monkeypatch, h)
+    assert AR.recipients(store.data[TAG]) == [("notify.mobile_app_pixel", "")] and "picked_at_update" not in store.data[TAG]
+
+
+async def test_r3_send_test_and_save_make_one_check_of_a_row(monkeypatch):
+    h = house(monkeypatch, {"mobile_app_pixel": PHONE, "smtp_home": mail(ALEX)})
+    stored = {TAG: {"on_arrive": True, "notify_service": "notify.mobile_app_pixel", "email": ME}}
+    _saved(h, stored, [])
+    conn = MagicMock()
+    await ws_notify.ws_notify_test(h.hass, conn, {"id": 1, "recipients": [["notify.mobile_app_pixel", ME]], "addr": TAG})
+    assert conn.send_result.called and _sent(h) == [("mobile_app_pixel", TO)], "kept as Save keeps it"
+    conn = MagicMock()
+    await ws_notify.ws_notify_test(h.hass, conn, {"id": 1, "recipients": [["notify.mobile_app_pixel", ALEX]], "addr": TAG})
+    assert conn.send_error.call_args.args[1] == "no_address_here", "a new one, as Save refuses it"
+
+
+async def test_r4_before_the_save_a_pick_that_refuses_passes_to_the_next_as_in_v0_38_374(monkeypatch):
+    for refuses in (lambda s, _d: s == "smtp_home", lambda s, d: "target" in d):
+        h = house(monkeypatch, {"smtp_home": mail(ME), "pushover": OTHER}, refuses=refuses)
+        _entries(h, "google_mail")
+        store = _saved(h, {TAG: {"on_arrive": True, "email": ME}})
+        try:
+            await BEFORE.async_send_follow_alert(h.hass, "", ME, "PadSpan", "Keys arrived (Hall)")
+        except PC.FollowNotifyNotSent:
+            pass
+        before = _sent(h)
+        h.calls.clear()
+        await _arrive(h, store.data[TAG])
+        assert _sent(h) == before and before, before
+        h.calls.clear()
+        await BEFORE.async_send_follow_notice(h.hass, [("", ME)], "t", "m", "x", notification_id="x")
+        before = _sent(h)
+        h.calls.clear()
+        await NOTICES["leak"](h)
+        assert _sent(h) == before, before
+
+
+async def test_r5_nobody_gets_the_same_notice_twice(monkeypatch):
+    """Follow alert A to Jordan's own SMTP entity, B on Auto-detect with Jordan's address: v0.38.374 told Jordan once."""
+    h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}, "entities": E_ME},
+                                  {"a": {"on_arrive": True, "notify_service": "notify.home_jordan"}, "b": {"on_arrive": True, "email": ME}})
+    await BEFORE.async_send_follow_notice(h.hass, AS.follow_alert_targets(h.hass), "t", "m", "x", notification_id="x")
+    before = _sent(h)
+    await _settle(monkeypatch, h)
+    h.calls.clear()
+    await NOTICES["leak"](h)
+    assert _sent(h) == before == [ent("notify.home_jordan")]
+
+
+async def test_r6_once_the_house_is_saved_the_old_rule_never_sends_again(monkeypatch):
+    """An alert that is on Auto-detect after the save (an edit in 0.38.360 during a downgrade) goes to nobody, and so
+    do its notices, until its places are picked; the form says so."""
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX)}}, {TAG: {"on_arrive": True}})
+    await _settle(monkeypatch, h)
+    store.data["edited"] = {"on_arrive": True, "email": ME}            # saved by 0.38.360's form
+    await _arrive(h, store.data["edited"])
+    assert h.calls == [] and AR.waiting(store.data["edited"]) and not AR.pending(h.hass)
+    await NOTICES["vacation"](h)
+    assert h.calls == []
+    conn = MagicMock()
+    await ws_follow.ws_follow_alert_get(h.hass, conn, {"id": 1})
+    assert conn.send_result.call_args.args[1]["configs"]["edited"]["_places_state"] == "nobody"
+
+
+async def test_r6_if_the_alerts_save_fails_the_house_is_worked_out_again_the_same(monkeypatch):
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "pushover": OTHER}}, {TAG: {"on_arrive": True, "email": ME}})
+    on_disk = json.loads(json.dumps(store.data))
+    store.store.async_save = AsyncMock(side_effect=OSError("disk full"))
+    await _settle(monkeypatch, h)
+    first = store.data[TAG]["recipients"]
+    assert h.hass.data[DOMAIN][DATA_SETTINGS].store.async_save.call_count == 0, "the house is not marked saved on disk"
+    store.data.clear(), store.data.update(on_disk)                     # the next start reads the files
+    h.settings["notice_fallback"] = None
+    store.store.async_save = AsyncMock()
+    await _settle(monkeypatch, h)
+    assert store.data[TAG]["recipients"] == first
+
+
+async def test_r7_unloading_during_a_check_stops_the_timer_for_good(monkeypatch):
+    started, stopped = [], []
+    monkeypatch.undo()
+    monkeypatch.setattr(WO, "_entity_area_name", lambda _h, _e: "Kitchen")
+    import homeassistant.helpers as HH
+    ev = NS(async_track_time_interval=lambda _h, _cb, _dt: started.append(1) or (lambda: stopped.append(1)))
+    monkeypatch.setitem(__import__("sys").modules, "homeassistant.helpers.event", ev)
+    h, _store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}}, {TAG: {"on_arrive": True}})
+    _entries(h, "google_mail")
+    await AR.async_freeze(h.hass)
+    assert started == [1]
+    AR.async_stop_alert_recipients(h.hass)
+    assert stopped == [1]
+    await AR.async_freeze(h.hass)                                       # one in flight after the unload
+    assert started == [1], "no timer after the unload"
+    AR.async_setup_alert_recipients(h.hass)                             # set up again: looks again
+    assert started == [1, 1]
+    assert HH
+
+
+async def test_r8_readings_that_keep_changing_say_which_target(monkeypatch):
+    h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}}, {TAG: {"on_arrive": True}})
+    clock = [1000.0]
+    monkeypatch.setattr(AR, "_now", lambda: clock[0])
+    await AR.async_freeze(h.hass)
+    h.registry["aaa_mail"] = h.registry["pushover"]
+    clock[0] += AR.CHECK_EVERY_S
+    await AR.async_freeze(h.hass)
+    assert AR.waiting_for(h.hass) == [("changing", "notify.aaa_mail"), ("changing", "notify.pushover")]
+    assert AR.report_word(h.hass) == "changing" and AR.waiting(store.data[TAG])
+
+
+def test_the_report_counts_houses_waiting_by_a_word_only():
+    from custom_components.padspan_ha import telemetry as T
+    src = (_ROOT / "server" / "telemetry_summary.py").read_text(encoding="utf-8")
+    assert all(f'"{w}"' in src for w in AR.WAIT_WORDS) and "alerts_waiting_section" in src
+    assert 'alerts_waiting: "' in (_WWW / "views" / "installbase.js").read_text(encoding="utf-8")
+    payload = {"install_id": "", "env": {"alerts_waiting": "integration"}}
+    T.assert_shareable({k: v for k, v in payload.items() if k in T._TOP_KEYS})
+
+
 # The reviewer's B-2 to B-4 of the week's review (the addresses and the names).
 
 async def test_b2_an_address_typed_is_one_more_place_never_instead(monkeypatch):
@@ -510,11 +664,11 @@ async def _alert_before(h, cfg, event):
 
 
 async def _alert_after(h, cfg, event):
-    """Today's coordinator: the same gate on the alert's own fields, then its places."""
+    """Today's coordinator: the same gate on the alert's own fields, then its sender."""
     ns, email = cfg.get("notify_service") or "", (cfg.get("email") or "").strip()
     if not cfg.get(event) or (event == "on_room_change" and not email and not ns):
         return
-    await PC.async_send_follow_alert(h.hass, AR.alert_places(h.hass, cfg), "PadSpan", "Keys moved")
+    await AR.async_send_alert(h.hass, cfg, "PadSpan", "Keys moved")
 
 
 async def _before_all(h, made):
@@ -596,7 +750,7 @@ async def test_after_the_update_a_target_added_renamed_or_removed_changes_nobody
         await _settle(monkeypatch, h)
         if AR.pending(h.hass):
             continue                          # an SMTP mailbox down for good: still v0.38.374's rule, as the test above holds
-        chosen = {k: AR.alert_places(h.hass, c) for k, c in store.data.items()}
+        chosen = {k: AR.recipients(c) for k, c in store.data.items()}
         notices = (AR.notice_places(h.hass, "alarm"), AR.notice_places(h.hass, "vacation"))
         named = {t.removeprefix("notify.") for pairs in [*chosen.values(), *notices] for t, _a in pairs}
         unrelated = [s for s in list(h.registry) if s not in named and s != "send_message"]
@@ -606,7 +760,7 @@ async def test_after_the_update_a_target_added_renamed_or_removed_changes_nobody
         if len(unrelated) > 1:
             del h.registry[unrelated[1]]                                          # removed
         await _settle(monkeypatch, h)
-        assert {k: AR.alert_places(h.hass, c) for k, c in store.data.items()} == chosen
+        assert {k: AR.recipients(c) for k, c in store.data.items()} == chosen
         assert (AR.notice_places(h.hass, "alarm"), AR.notice_places(h.hass, "vacation")) == notices
 
 
@@ -690,8 +844,10 @@ async def test_a_saved_alert_keeps_its_places_and_the_first_for_an_older_padspan
     assert (saved["notify_service"], saved["email"]) == ("notify.mobile_app_pixel", "")
     conn, saved = await _save_alert(h, {"recipients": []}, monkeypatch)
     assert conn.send_result.called and AR.recipients(saved) == []
-    conn, saved = await _save_alert(h, {"on_arrive": True, "notify_service": "notify.mobile_app_pixel"}, monkeypatch)
-    assert conn.send_result.called and AR.recipients(saved) == [("notify.mobile_app_pixel", "")]
+    # R-6: a page from before, with a target too, is asked to reload: it would put one target over a list of places.
+    conn, saved = await _save_alert(h, {"on_arrive": True, "notify_service": "notify.mobile_app_pixel"}, monkeypatch,
+                                    {TAG: AR.with_recipients({}, [("notify.mobile_app_pixel", ""), ("", ME)])})
+    assert saved is None and conn.send_error.call_args.args[1:] == ("old_page", AR.OLD_PAGE)
 
 
 # ── the Test tells exactly the places shown ─────────────────────────────────
@@ -713,28 +869,40 @@ async def test_a_test_that_passes_is_an_alert_that_arrives_to_exactly_those(monk
 
 # ── no send path calls the old pick once the house is saved ─────────────────
 
-_PICKERS = {"_suggested_targets", "address_targets", "_address_targets", "_told_by", "is_mail", "follow_alert_targets",
-            "todays_alert_pick", "todays_notice_pick"}
-_MAY = {("alert_recipients", f) for f in ("todays_alert_pick", "todays_notice_pick", "suggestion", "work_out", "freeze",
-                                          "async_freeze", "can_mail", "alert_places", "_from_follow", "notice_places")} | {
+_PICKERS = {"_suggested_targets", "_auto_targets", "address_targets", "_address_targets", "_told_by", "is_mail",
+            "follow_alert_targets", "todays_alert_pick", "todays_notice_pick"}
+_MAY = {("alert_recipients", f) for f in ("todays_alert_pick", "todays_notice_pick", "suggestion", "work_out", "can_mail",
+                                          "async_send_notice", "notices_view", "distinct")} | {
     ("presence_coordinator", f) for f in ("_suggested_targets", "address_targets", "_address_targets", "_told_by", "async_send_to")} | {
+    ("alert_rule_374", f) for f in ("_send_auto", "async_send_follow_alert", "async_send_follow_notice", "_old_pick")} | {
     ("alert_link", "is_mail")}
 
 
 def test_the_old_pick_is_called_only_where_it_may_be():
-    """Walk the code: the old pick and its address rules are called to work the update out, to send an alert or
-    notice not saved yet (alert_places, notice_places, _from_follow: each behind waiting / notice_fallback None), to
-    suggest, and to choose which mail service mails an address (async_send_to, can_mail)."""
-    found = set()
+    """Walk the code: the old pick and its address rules are called to save the house (work_out), to suggest, to choose
+    which mail service mails an address (async_send_to, can_mail), to leave out who was told already (distinct), and by
+    v0.38.374's own senders (alert_rule_374), which only async_send_alert and async_send_notice call, each behind
+    house_saved."""
+    found, rule = set(), set()
     for path in _PKG.glob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for fn in ast.walk(tree):
             if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 for node in ast.walk(fn):
-                    name = getattr(node.func, "id", None) or getattr(node.func, "attr", None) if isinstance(node, ast.Call) else None
+                    if not isinstance(node, ast.Call):
+                        continue
+                    name = getattr(node.func, "id", None) or getattr(node.func, "attr", None)
                     if name in _PICKERS and fn.name != name:
                         found.add((path.stem, fn.name))
+                    if getattr(getattr(node.func, "value", None), "id", None) == "alert_rule_374":
+                        rule.add((path.stem, fn.name))
     assert found <= _MAY, sorted(found - _MAY)
+    assert rule == {("alert_recipients", "async_send_alert"), ("alert_recipients", "async_send_notice")}, rule
+    src = (_PKG / "alert_recipients.py").read_text(encoding="utf-8")
+    for fn in ("async_send_alert", "async_send_notice"):
+        body = src[src.index(f"def {fn}("):]
+        body = body[:body.index("\ndef ") if "\ndef " in body else len(body)]
+        assert body.index("house_saved(hass)") < body.index("alert_rule_374"), fn
 
 
 @pytest.mark.parametrize("kind", NOTICES)
@@ -742,9 +910,11 @@ async def test_once_saved_every_send_works_with_the_old_pick_gone(monkeypatch, k
     h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}},
                                   {TAG: {"on_arrive": True, "email": ME}, "b": {"on_arrive": True, "notify_service": "notify.mobile_app_pixel"}})
     await _settle(monkeypatch, h)
+    from custom_components.padspan_ha import alert_rule_374
     for name in ("todays_alert_pick", "todays_notice_pick", "suggestion"):
         monkeypatch.setattr(AR, name, MagicMock(side_effect=AssertionError("picked at a send")))
-    monkeypatch.setattr(PC, "_told_by", MagicMock(side_effect=AssertionError("picked at a send")))
+    for name in ("async_send_follow_alert", "async_send_follow_notice", "_send_auto"):
+        monkeypatch.setattr(alert_rule_374, name, MagicMock(side_effect=AssertionError("v0.38.374's sender after the save")))
     await NOTICES[kind](h)
     await _arrive(h, store.data[TAG])
     assert ("smtp_home", TO) in _sent(h) and ("mobile_app_pixel", {}) in _sent(h)
@@ -775,7 +945,7 @@ async def test_settings_takes_where_alarms_go_from_an_administrator_only(monkeyp
     for user, msg, code in ((True, {"notice_targets": [["notify.mobile_app_pixel", ME], ["", ME]]}, None),   # one kept as it was
                             (True, {"notice_targets": [["notify.mobile_app_pixel", ALEX]]}, "no_address_here"),
                             (False, {"notice_targets": [["notify.mobile_app_pixel", ""]]}, "unauthorized"),
-                            (True, {"notice_fallback": [["notify.pushover", ""]]}, "invalid_format"),        # only removed
+                            (True, {"notice_fallback": [["notify.pushover", ""]]}, "remove_only"),           # only removed
                             (True, {"notice_fallback": []}, None),
                             (True, {"notice_targets": []}, None)):
         conn = MagicMock()
@@ -812,7 +982,10 @@ def test_the_form_shows_the_places_by_name_and_says_padspan_picked_them(run, for
     assert got["unused"]["lines"][-1] == ("jordan@exmaple.con was typed here before, but nothing in your Home Assistant could mail "
                                           "it, so it never got these.")
     assert got["waiting"]["lines"] == ["Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it "
-                                       "goes where Auto-detect sent it."]
+                                       "goes where Auto-detect sent it. It waits for Google Mail to load in Home Assistant "
+                                       "(Settings → Devices & services). Who it would pick keeps changing between two readings: "
+                                       "notify.pixel. Fix that, or choose the places yourself: your choice is used at once."]
+    assert got["nobody"]["lines"][0] == "Nobody gets these alerts until you pick where to send them.", "R-6: never the old rule"
     assert ("Its room changes were never sent: nobody to tell for them. Save to send them to these places too."
             in got["roomNever"]["lines"]), "left ticked, and said"
 
@@ -840,4 +1013,6 @@ def test_settings_shows_where_alarms_go_and_that_they_follow_the_follow_alerts(r
     assert got["follow"]["saved"][-1] == {"notice_targets": [["notify.smtp_home", ""]]}
     assert ("Nobody is chosen, so they show only in Home Assistant's own notifications. Pick where to send them."
             in got["none"]["lines"])
-    assert "Waiting for: google_mail." in got["waiting"]["lines"]
+    assert ("It waits for Google Mail to load in Home Assistant (Settings → Devices & services). It waits for "
+            "notify.home_jordan, which is unavailable. Fix that, or choose the places yourself: your choice is used at once."
+            in got["waiting"]["lines"])

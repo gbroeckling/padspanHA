@@ -122,9 +122,14 @@ async def ws_notify_services_list(hass: HomeAssistant, connection, msg) -> None:
     out: dict[str, Any] = {"services": result, "has_send_message": has_send_message}
     # What Auto-detect would have picked: offered beside an empty choice, never chosen for anyone (alert_recipients);
     # and, for an administrator, where the house's notices go (Settings' "Where alarms go"): addresses are in it.
-    from .alert_recipients import notices_view, suggestion  # noqa: PLC0415
+    from .alert_recipients import notices_view, suggestion, waiting_for  # noqa: PLC0415
     offered = suggestion(hass)
     out["suggested"] = offered[0] if offered else ""
+    try:
+        # What a house not saved yet waits for (an integration's name, an entity, never an address): the forms say it.
+        out["waiting"] = [list(w) for w in waiting_for(hass)]
+    except Exception:  # noqa: BLE001 — the forms say only that it waits
+        _quiet_error("ws_notify:waiting_for")
     if getattr(getattr(connection, "user", None), "is_admin", False) is True:
         try:
             out["notices"] = notices_view(hass)
@@ -140,6 +145,7 @@ async def ws_notify_services_list(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("email"): str,        # a page from before 0.38.375: one target and its address
         vol.Optional("service"): str,
         vol.Optional("key"): str,          # the device whose alerts are tested: the link to it goes along
+        vol.Optional("addr"): str,         # the alert's own key: the places it is saved with are tested as Save keeps them
     }
 )
 @websocket_api.async_response
@@ -163,9 +169,13 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     if rows is not None:
         pairs = clean(rows)
         if pairs is None:
-            connection.send_error(msg["id"], "invalid_format", "These alert settings could not be read.")
+            connection.send_error(msg["id"], "not_readable", "These alert settings could not be read.")
             return
-        why = problem(hass, pairs)
+        from .alert_recipients import recipients  # noqa: PLC0415
+        from .const import DATA_ALERTS, DOMAIN  # noqa: PLC0415
+        store, addr = hass.data.get(DOMAIN, {}).get(DATA_ALERTS), str(msg.get("addr") or "").strip()
+        kept = recipients(store.get_config(addr)) if store is not None and addr else []
+        why = problem(hass, pairs, kept=kept)        # the one check Save makes: a row Save keeps is a row Test sends
         if why is not None:
             send_problem(connection, msg["id"], why)
             return

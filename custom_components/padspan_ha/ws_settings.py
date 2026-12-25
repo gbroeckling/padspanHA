@@ -1373,7 +1373,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             if "notice_targets" in msg:
                 _np = _clean_pairs(msg["notice_targets"])
                 if _np is None:
-                    connection.send_error(msg["id"], "invalid_format", "These alert settings could not be read.")
+                    connection.send_error(msg["id"], "not_readable", "These alert settings could not be read.")
                     return
                 _why = _pairs_problem(hass, _np, needed=False, kept=_clean_pairs(st.data.get("notice_targets")) or [])
                 if _why is not None:
@@ -1383,7 +1383,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             if "notice_fallback" in msg:
                 _nf, _was = _clean_pairs(msg["notice_fallback"]), _clean_pairs(st.data.get("notice_fallback")) or []
                 if _nf is None or any(_p not in _was for _p in _nf):
-                    connection.send_error(msg["id"], "invalid_format", "The place PadSpan saved at the update can only be removed.")
+                    connection.send_error(msg["id"], "remove_only", "The place PadSpan saved at the update can only be removed.")
                     return
                 payload["notice_fallback"] = [list(_p) for _p in _nf]
         for _rk in ("positioning_innermost_room", "positioning_outdoor_rooms", "positioning_wall_materials"):

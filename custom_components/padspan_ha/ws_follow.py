@@ -71,10 +71,15 @@ async def ws_room_tags(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.async_response
 @trim_if_enhanced_security
 async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
-    """Return all saved follow-alert configurations (persisted in AlertStore)."""
+    """Return all saved follow-alert configurations (persisted in AlertStore). One still on Auto-detect carries
+    _places_state (alert_recipients): "waiting", it goes by v0.38.374's rule until the house is saved; "nobody", the
+    house is saved and it goes to nobody until its places are picked. Never stored."""
     from .const import DATA_ALERTS
+    from .alert_recipients import house_saved, waiting  # noqa: PLC0415
     alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
     configs = alert_store.all() if alert_store else {}
+    saved = house_saved(hass)
+    configs = {k: ({**c, "_places_state": "nobody" if saved else "waiting"} if waiting(c) else c) for k, c in configs.items()}
     connection.send_result(msg["id"], {"configs": configs})
 
 
@@ -95,8 +100,8 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     in notify_service and email for an older PadSpan. An alert with something ticked and nobody to tell is refused
     in plain words, with what Auto-detect used as a suggestion. A place it was saved with is kept as it is, whatever it
     is; a new one is refused only when it cannot work (alert_recipients.problem). A page from before 0.38.375 sends
-    notify_service and email alone: one target is saved as it always was, and none (Auto-detect, which no longer
-    picks) is asked to reload.
+    notify_service and email alone, and is asked to reload: it would save Auto-detect again, or one target over a list
+    of places.
     """
     addr = str(msg.get("addr") or "").strip()
     config = msg.get("config") or {}
@@ -110,18 +115,18 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     if "recipients" in config:
         pairs = clean(config.get("recipients"))
         if pairs is None:
-            connection.send_error(msg["id"], "invalid_format", "These alert settings could not be read.")
+            connection.send_error(msg["id"], "not_readable", "These alert settings could not be read.")
             return
         why = problem(hass, pairs, needed=ticked, kept=kept)
         if why is not None:
             send_problem(connection, msg["id"], why)
             return
         config = with_recipients(dict(config), pairs)
-    elif not str(config.get("notify_service") or "").strip() and ticked:
-        # A page from before 0.38.375 on Auto-detect, which no longer picks: asked to reload. One with a target is
-        # saved as it always was.
+    else:
+        # A page from before 0.38.375: it would save Auto-detect again, or put one target over a list of places.
         connection.send_error(msg["id"], "old_page", OLD_PAGE)
         return
+    config.pop("_places_state", None)
     # Persist to AlertStore (disk-backed) — resolve padspan_id for stable identity
     from .const import DATA_DEVICE_REGISTRY
     _pid = None
