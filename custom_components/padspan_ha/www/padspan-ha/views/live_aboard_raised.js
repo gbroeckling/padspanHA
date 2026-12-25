@@ -329,7 +329,7 @@ export function createRaisedLayer(ctx){
     let changed = false;
     units.forEach((U, i) => {
       const from = U.dy, to = dys[i];
-      if (from === to) return;
+      if (Math.abs(from - to) < 0.5) return;                   // the same spot, worked out again to a hair: no ease
       U.set(to);                                             // where it goes, for the look below
       moving = moving.filter(m => m.id !== "word " + U.id);
       moving.push({ id: "word " + U.id, set: (x, y) => { void x; U.set(y); }, from: [0, from, 0], to: [0, to, 0], t0: performance.now(), word: true, back: () => U.set(from) });

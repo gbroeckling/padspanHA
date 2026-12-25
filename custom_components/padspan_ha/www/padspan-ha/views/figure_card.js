@@ -21,8 +21,10 @@
 // for less motion, or Stand is pressed). Save writes that one figure to the
 // 3D file (house3d_edit: the server checks it against the builders' own
 // lists, as Furnish's Save does) and the house draws it at once; Remove takes
-// the figure away (they are a soft marker again); Cancel, Esc or a tap beside
-// the card leaves everything as it was. Someone with no figure yet gets a new
+// the figure away (they are a soft marker again); Cancel leaves everything as
+// it was, and so do Esc, ✕ or a tap beside the card, which ask first once
+// something was changed (Save, Discard, Keep editing: unsaved_work.js, as the
+// 3D editor asks). Someone with no figure yet gets a new
 // one to start from. What places them in the house (their phone or tag) is
 // not this card's: it says where that is picked.
 //
@@ -37,6 +39,7 @@ const _q = new URL(import.meta.url).search;
 // asked for again, and the page keeps one copy of the rest (lights_map.js _laLoad).
 const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const PE = await import(`./live_aboard_people.js${_q}`);
+const { holdUnsaved, unsavedChoices } = await import(`./unsaved_work.js${_q}`);
 const { el } = await import(`./live_aboard_photo.js${_shared}`).catch(() => import(`./live_aboard_photo.js${_q}`));
 const { SHEET: C } = await import(`./robovac_card.js${_shared}`).catch(() => import(`./robovac_card.js${_q}`));
 // prefers-reduced-motion: the panel's one check (it imports nothing itself).
@@ -88,6 +91,8 @@ export function figureCardMachine(F, figure){
     params: JSON.parse(first),
     // A new figure is a change by itself: Save is there to make it.
     dirty: () => !had || JSON.stringify(m.params) !== first,
+    // Something the person changed here: leaving without a choice asks first (unsaved_work.js).
+    changed: () => JSON.stringify(m.params) !== first,
     set(key, v){
       if (key.startsWith("colors.")) m.params.colors[key.slice(7)] = v;
       else m.params[key] = v;
@@ -129,7 +134,7 @@ export function closeFigureCard(){
 }
 /** The card as it is now (for the tests), or null. */
 export function figureCardState(){
-  return _open ? { key: _open.key, params: _open.m.params, dirty: _open.m.dirty(), saving: _open.saving, text: _open.sheet.textContent } : null;
+  return _open ? { key: _open.key, params: _open.m.params, dirty: _open.m.dirty(), saving: _open.saving, asking: !!_open.asking, text: _open.sheet.textContent } : null;
 }
 
 /**
@@ -154,15 +159,20 @@ export function openFigureCard(o){
   const desktop = typeof window !== "undefined" && window.innerWidth > 768;
   if (desktop) { overlay.style.alignItems = "center"; sheet.style.borderRadius = "16px"; sheet.style.maxWidth = "640px"; sheet.style.maxHeight = "90vh"; }
   overlay.appendChild(sheet);
-  overlay.addEventListener("click", (e) => { if (e.target === overlay) closeFigureCard(); });
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) leave(); });
   for (const ev of ["pointerdown", "pointerup", "wheel"]) sheet.addEventListener(ev, (e) => e.stopPropagation());
   const PW = 230, PH = 330;
   const preview = PE.makePreview(F, PW, PH, true);
   // The editor's own frame for it (live_aboard_people.js .prev), which this card's page does not carry.
   preview.el.style.cssText = `width:${PW}px;height:${PH}px;border-radius:10px;background:linear-gradient(#69727c,#3b4148);display:flex;align-items:center;justify-content:center`;
   const still = prefersStill();
-  const st = { key: o.key, m, overlay, sheet, preview, saving: false, error: null, sure: false, walk: !still, raf: 0, t0: 0,
-               esc: (e) => { if (e.key === "Escape") closeFigureCard(); } };
+  const st = { key: o.key, m, overlay, sheet, preview, saving: false, error: null, sure: false, walk: !still, raf: 0, t0: 0, asking: null,
+               esc: (e) => { if (e.key === "Escape") leave(); } };
+  // Left without a choice (a tap beside it, Esc, ✕): changed, it asks first, as the 3D editor does; else it closes.
+  function leave(){
+    if (holdUnsaved(() => !why && m.changed(), (go) => { st.asking = go; foot(); }, closeFigureCard)) return;
+    closeFigureCard();
+  }
   _open = st;
 
   // The figure as it will be: walking on the spot while Walk is on (one whole turn every WALK_TURN_MS), standing and
@@ -192,7 +202,7 @@ export function openFigureCard(o){
       el("div", { style: C.head },
         el("div", {}, el("div", { style: C.title }, t("{name}'s figure", { name: o.name })),
           ...(o.lines || []).slice(0, 2).map(l => el("div", { style: C.muted }, l))),
-        el("button", { style: C.close, title: t("Close"), "aria-label": t("Close"), onclick: () => closeFigureCard() }, "✕")),
+        el("button", { style: C.close, title: t("Close"), "aria-label": t("Close"), onclick: () => leave() }, "✕")),
     ];
     if (!m.had) kids.push(el("div", { style: C.muted }, t("No figure yet: this is a new one. Save keeps it.")));
     // Simple or Lifelike: two buttons, the one picked pressed.
@@ -225,6 +235,20 @@ export function openFigureCard(o){
   const footEl = el("div", { style: "position:sticky;bottom:-18px;padding:2px 0 14px;background:linear-gradient(180deg,rgba(11,23,16,0),#0b1710 30%)" });
   function foot(){
     const kids = [];
+    if (st.asking && !st.saving) {
+      // Not saved yet: the same three answers as the 3D editor's (unsaved_work.js).
+      kids.push(el("div", { style: C.warn, role: "alert" }, t("Your changes to this figure are not saved yet.")));
+      if (st.error) kids.push(el("div", { style: C.warn }, st.error));
+      const row = el("div", { style: `${C.row};justify-content:flex-end;margin-top:12px` });
+      for (const c of unsavedChoices({
+        save: () => send(m.entry(), t("Saved {name}'s figure", { name: o.name })),
+        discard: () => { const go = st.asking; st.asking = null; go(); },
+        keep: () => { st.asking = null; foot(); },
+      })) row.append(el("button", { style: c.key === "save" ? C.primary : C.btn, title: c.title, "data-unsaved": c.key, onclick: c.act }, c.text));
+      kids.push(row);
+      footEl.replaceChildren(...kids);
+      return;
+    }
     if (why) kids.push(el("div", { style: C.warn }, why));
     if (st.error) kids.push(el("div", { style: C.warn, role: "alert" }, st.error));
     const save = el("button", { style: C.primary, onclick: () => send(m.entry(), t("Saved {name}'s figure", { name: o.name })) }, st.saving ? t("Saving…") : t("Save"));

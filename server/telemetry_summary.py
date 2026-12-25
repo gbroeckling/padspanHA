@@ -361,7 +361,9 @@ _GFX_FIX = (("overview_live:", "a poll moved a marker on this live map (page loa
             ("atlas_poll:", "the Atlas's poll, each minute's median (look:ms)"),
             ("client_load:", "navigation to first drawing (page:s)"),
             ("house3d_context_restored", "3D graphics given back after the browser took them"),
-            ("house3d_retry:", "3D retries (after:result)"),
+            ("house3d_retry:", "3D retries made by themselves (after:result)"),
+            ("house3d_rest:", "a wall back home by itself with its bars shown again (page loads)"),
+            ("reading_reported:", "a steady temperature or humidity shown because its sensor reported (page loads)"),
             ("house3d_fallback:load", "3D house files failed to load (error is then the guard alone)"),
             ("house3d_frame:", "3D median frame per drawing run (ms)"),
             ("house3d_quality:", "what Auto chose for 3D"),
@@ -1083,6 +1085,19 @@ def name_layout_section(reports: list[dict]) -> list[str]:
     keep apart (crowded), each with its installs; the words not seen left out."""
     return _events_section("Live Aboard's names of tags and people: laid out, chips, opened, crowded (page loads; installs)",
                            reports, _NAME_LAYOUT, 10)
+
+
+# The Overview's faults fixed (telemetry.OVERVIEW_UI_EVENTS, 2026-12-24): the phone's alarm pill opened (each tap), and
+# once per page load each the Flat map zoomed by wheel, pinch, keys or a button, a Flat-map device placed by its real
+# position or by its room.
+_OVERVIEW_UI = tuple(f"overview_ui:{w}" for w in ("alarm_pill", "flat_zoom_wheel", "flat_zoom_pinch", "flat_zoom_keys",
+                                                  "flat_zoom_button", "flat_place_position", "flat_place_room"))
+
+
+def overview_ui_section(reports: list[dict]) -> list[str]:
+    """The Overview's fixed faults over the window: each word, events and installs, the words not seen left out."""
+    return _events_section("Overview: phone alarm pill opened; Flat map zoomed (page loads) and its devices placed by "
+                           "position or room (page loads) (events; installs)", reports, _OVERVIEW_UI, 20)
 
 
 # Small rooms read as the robovac cleans (telemetry.ROBOT_DWELL_EVENTS, robot.beacon.small_rooms, 2026-12-22): a small
@@ -2029,6 +2044,9 @@ def main() -> int:
         print(line)
     print()
     for line in name_layout_section(reports):
+        print(line)
+    print()
+    for line in overview_ui_section(reports):
         print(line)
     print()
     for line in small_rooms_section(reports):

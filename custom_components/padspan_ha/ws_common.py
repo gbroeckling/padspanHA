@@ -247,6 +247,8 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     # read and reply (round 6).
     out.pop("vacation_mode_pattern", None)
     out.pop("vacation_mode_pattern_prev", None)
+    # A key saved from the iPhone key reader, waiting for its tracker to go to its person (ws_key_reader): backend-only.
+    out.pop("key_reader_person_trackers", None)
     # The moisture sensors that are no leak sensors marked in the latches the
     # panel reads (flood_latch.panel_latches, issue #112).
     from .flood_latch import panel_latches as _panel_latches  # noqa: PLC0415

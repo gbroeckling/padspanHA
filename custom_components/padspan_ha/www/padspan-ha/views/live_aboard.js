@@ -53,7 +53,7 @@ const _FIRST_OPEN = [
   "views/live_aboard_show.js", "views/live_aboard_edgecut.js", "views/live_aboard_director.js",
   "views/person_home.js", "views/live_aboard_fps.js", "views/live_aboard_walk.js", "views/live_aboard_storey.js",
   "views/live_aboard_finish.js", "views/fabric_compass.js", "views/figure_body.js", "views/device_name.js",
-  "views/room_spot.js", "views/placed.js",
+  "views/room_spot.js", "views/placed.js", "views/unsaved_work.js",
 ];
 // What is not the 3D view's own (the panel's modules: its words, the Atlas's code, the cards it shares) is asked for
 // under the page's stamp, never this view's &retry=n: after a failed download only the 3D view's own files are
@@ -105,6 +105,7 @@ const [
   STOREY,
   SURF,
   FIN,
+  UNSAVED,
 ] = await Promise.all([
   import(`../vendor/three/three.module.min.js${new URL(import.meta.url).search}`),
   import(`./live_aboard_house.js${new URL(import.meta.url).search}`),
@@ -230,6 +231,9 @@ const [
   // material and wall colours, a floor's outside walls; drawn in Classic and
   // Studio. The draft's module loads it too, so it is never missing here.
   import(`./live_aboard_finish.js${new URL(import.meta.url).search}`),
+  // A card holding unsaved work (unsaved_work.js): Edit and Furnish's draft asks the same three things as the figure
+  // card, and the browser warns before the page goes while the draft holds changes.
+  import(`./unsaved_work.js${new URL(import.meta.url).search}`),
 ]);
 const NO_FILE = DRAFT.ownedOf(null);
 
@@ -360,9 +364,14 @@ const OWN_WALL_M = 0.5;
 // per window size (it is asked every frame), and only once the view is on
 // the page: before that it can't see the wall it is in. `attr`: another of
 // the wall's marks on the page (wall_mode.js), such as data-wall-low-fps.
+// The PadSpan iPhone app's page (lights_panel.js _app: data-app beside
+// data-wall) is laid out as a wall, full screen, but it is a phone in a
+// hand: never a wall here (2026-12-23 review), so it frames, keeps and draws
+// as a phone does. Its look is the wall's (the :host([data-wall]) rules).
 const onWallPage = (el, attr = "data-wall") => {
   const rn = el && el.getRootNode ? el.getRootNode() : null;
-  return !!(rn && rn.host && rn.host.hasAttribute && rn.host.hasAttribute(attr));
+  const h = rn && rn.host;
+  return !!(h && h.hasAttribute && h.hasAttribute(attr) && !h.hasAttribute("data-app"));
 };
 const wallUiOf = (() => {
   const seen = new Map();   // property -> [key, value]
@@ -1258,6 +1267,12 @@ function createSlot(slotKey){
     root.appendChild(pill);
     paintWallButtons();
   }
+  /** Every bar control that shows a choice this screen keeps (Walls, Roof, the floor stepper with Explode, full
+   *  screen), painted from the choices as they are now. The bar is built before the host's store of them arrives
+   *  (attach hands p.prefs), so each attach paints them again, not only a change: on the owner's wall the Roof
+   *  button was lit with the roof saved Off, and its first tap changed the setting but not the button. Menus and
+   *  the ⋯ list are built from the choices each time they open. */
+  function paintChoices(){ paintWallButtons(); paintFloors(); paintFull(); }
   function paintWallButtons(){
     if (!bar) return;
     const btns = bar.querySelectorAll("[data-la3d-walls] button");
@@ -1361,6 +1376,16 @@ function createSlot(slotKey){
     openBareNow();
   }
   function openBareNow(){ if (mapOnly && !wallScreen() && !furnishOn && !(editor && editor.active)) setBare(true, false); }
+  /** The screen at rest, however its bars were hidden (a pinch past the fit, ⛶ on a kiosk): the sidebar with
+   *  them aside (openBareNow), a wall with them shown, as it opens. Going home by itself ends here: on the
+   *  owner's wall a visitor's pinch left the bar, the floor stepper and the scene row hidden after the house
+   *  had flown home, with only a faint ☰ (counted: house3d_rest:bars_back). */
+  function restBars(){
+    if (!wallScreen()) { openBareNow(); return; }
+    if (!bare || fsOn) return;
+    setBare(false, false);
+    HOUSE.countHouse3dOnce("house3d_rest:bars_back", send);
+  }
   /** After a zoom by hand (the wheel, a pinch, a double-tap): in past the
    *  fit level, the map alone; back out to it, the bars. */
   function afterZoom(inward){
@@ -1534,8 +1559,9 @@ function createSlot(slotKey){
     const i = s.at + d;
     if (i >= 0 && i < s.names.length && (i !== s.at || s.all)) s.go(i);
   }
-  /** A wall screen (?kiosk=1, or the page says it is a wall). */
-  const wallScreen = () => !!(lastP && lastP.kiosk === true) || onWallPage(root);
+  /** A wall screen (?kiosk=1, or the page says it is a wall). Not the iPhone app's page (app): nothing on it leads
+   *  off the page (kiosk), but it is a phone in a hand. */
+  const wallScreen = () => !!(lastP && lastP.kiosk === true && lastP.app !== true) || onWallPage(root);
   /** Explode as this screen has it: as this browser set it, else on for the
    *  sidebar (not a wall) and off anywhere else. */
   function explodeOn(){
@@ -1825,14 +1851,27 @@ function createSlot(slotKey){
     // On a wall the menu is drawn k times larger (CSS zoom), and zoom scales
     // its left/bottom too: place it in screen pixels, then divide by k.
     const k = wallUiOf(root, "--wall-ctl"), mw = m.getBoundingClientRect().width || 180 * k;
-    m.style.left = `${Math.max(8, Math.min(ar.left - rr.left, rr.width - 8 - mw)) / k}px`;
+    const x = Math.max(8, Math.min(ar.left - rr.left, rr.width - 8 - mw));
+    m.style.left = `${x / k}px`;
+    // Clear of what floats over the view's upper corners (the emergency button), across the menu's own width.
+    const clear = cornerClear(rr.left + x, rr.left + x + mw, rr);
     // Over its button, as from the bar; under it from the top of the view (Rooms ▾).
     if (ar.top - rr.top < rr.height / 3) {
-      m.style.top = `${Math.max(8, ar.bottom - rr.top + 6) / k}px`;
+      const top = Math.max(8, ar.bottom - rr.top + 6, clear);
+      m.style.top = `${top / k}px`;
       // Down to the bar, not over it.
       const br = bar && typeof bar.getBoundingClientRect === "function" ? bar.getBoundingClientRect() : null;
-      if (br && br.height > 0 && br.top - ar.bottom - 14 > 160) m.style.maxHeight = `${(br.top - ar.bottom - 14) / k}px`;
-    } else m.style.bottom = `${Math.max(8, rr.bottom - ar.top + 6) / k}px`;
+      if (br && br.height > 0 && br.top - rr.top - top - 8 > 160) m.style.maxHeight = `${(br.top - rr.top - top - 8) / k}px`;
+    } else {
+      m.style.bottom = `${Math.max(8, rr.bottom - ar.top + 6) / k}px`;
+      // Up to the corner's keep-out at most: what does not fit scrolls (as it does under the view's own top).
+      if (clear) {
+        m.style.maxHeight = `${Math.max(120, ar.top - 6 - rr.top - clear) / k}px`;
+        // Its padding and border come on top of max-height: measured, the rest taken off.
+        const over = rr.top + clear - m.getBoundingClientRect().top;
+        if (over > 0) m.style.maxHeight = `${Math.max(120 / k, parseFloat(m.style.maxHeight) - over / k)}px`;
+      }
+    }
     menuEl = m;
     markMenus();
     const away = guard((e) => { const path = e.composedPath ? e.composedPath() : []; if (!path.includes(m) && !path.includes(anchor)) closeMenu(); });
@@ -2020,7 +2059,7 @@ function createSlot(slotKey){
     // The 3D editor: its page in this element, its marks in this scene, its
     // presses handed over by wirePointer while it is open.
     editor = EDIT.createEditor({
-      THREE, HOUSE, DRAFT, root, canvas, bar, guard,
+      THREE, HOUSE, DRAFT, root, canvas, bar, guard, unsaved: UNSAVED,
       camera: () => camera, scene: () => scene, floors: () => floorsUi, shellGen: () => shellGen,
       pick: (x, y) => pickAt(x, y), blocked: (v, own) => blocked(v, own), device: (eid) => deviceInfo(eid),
       // Heights' "Move it": the room floor under a point of the screen, and the host's write of a device's new spot
@@ -2951,7 +2990,7 @@ function createSlot(slotKey){
   function openWhere(byKey){
     if (!WHERE || !root || whereCard) return;
     hidePill();
-    const wall = wallScreen(), go = !!(houseP && houseP.admin === true) && !wall;
+    const wall = wallScreen(), go = !!(houseP && houseP.admin === true) && !wall && !(lastP && lastP.kiosk === true);
     whereCard = WHERE.createWhereCard({
       guard, wall,
       north: () => ({ now: bearingNow(), preview: northPreview, canSave: northSavable() }),
@@ -4266,20 +4305,25 @@ function createSlot(slotKey){
     return out;
   }
   /** The controls over the house, for the names to keep clear of (live_aboard_raised.js): [{x0, y0, x1, y1, id}] px in
-   *  the view. Whatever stands over the canvas in the view's own box and the card round it (the bars, the compass, ⋯,
-   *  Rooms ▾, the People and Motion line, the floors' tags, the vacuum's button, the alarm's dial), read off the page
-   *  as it is; one that fills most of the view (a see-through layer over it) is not a control. */
+   *  the view. What the host floats over the view's corners, as every menu and card keeps clear of it (cornerBoxes: the
+   *  alarm's dial, ☰ over the map alone), and whatever else stands over the canvas in the view's own box and the card
+   *  round it (the bars, the compass, ⋯, Rooms ▾, the People and Motion line, the floors' tags, the vacuum's button),
+   *  read off the page as it is; one that fills most of the view (a see-through layer over it) is not a control. */
   function coverBoxes(){
     if (!canvas || !root) return [];
     const c = canvas.getBoundingClientRect(), out = [];
     if (!c.width || !c.height) return out;
+    const corners = cornerEls();
+    const control = (w, h) => w * h > 0 && w * h <= 0.4 * c.width * c.height;   // filling most of the view: no control
+    for (const b of cornerBoxes()) if (control(b.width, b.height)) out.push({ x0: b.left - c.left, y0: b.top - c.top, x1: b.right - c.left, y1: b.bottom - c.top, id: "corner" });
     const add = (el, depth) => {
       if (!el || el === canvas || el === root || !el.getBoundingClientRect) return;
+      if (corners.some(n => n === el || (typeof el.contains === "function" && el.contains(n)))) return;   // cornerBoxes' own, above
       const cs = typeof getComputedStyle === "function" ? getComputedStyle(el) : null;
       if (cs && (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0")) return;
       const r = el.getBoundingClientRect();
       if (r.width * r.height < 4 || (cs && cs.display === "contents")) { if (depth < 2) for (const k of el.children || []) add(k, depth + 1); return; }
-      if (r.width * r.height > 0.4 * c.width * c.height || (cs && !/absolute|fixed|sticky/.test(cs.position))) return;
+      if (!control(r.width, r.height) || (cs && !/absolute|fixed|sticky/.test(cs.position))) return;
       if (r.right <= c.left || r.left >= c.right || r.bottom <= c.top || r.top >= c.bottom) return;
       out.push({ x0: r.left - c.left, y0: r.top - c.top, x1: r.right - c.left, y1: r.bottom - c.top, id: String(el.className || el.tagName).split(" ")[0] });
     };
@@ -5340,7 +5384,9 @@ function createSlot(slotKey){
     const coarse = () => (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0)
       || (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches);
     return WALK.createWalk({ root, canvas, guard, world: () => walkWorld(), apply: () => walkCam(), render: () => requestRender(),
-      stop: () => stopWalk(), countOnce: (name) => HOUSE.countHouse3dOnce(name, send), coarse });
+      stop: () => stopWalk(), countOnce: (name) => HOUSE.countHouse3dOnce(name, send), coarse,
+      // Stop walking clear of what floats over the view's corner (cornerClear): px from the view's top.
+      clearTop: (el) => { const b = el.getBoundingClientRect(); return b.width > 0 ? Math.ceil(cornerClear(b.left, b.right, root.getBoundingClientRect())) : 0; } });
   }
   /** Walk from here: false (and why, in a toast) when there is nothing to stand on, or a tool has the view. */
   function startWalk(){
@@ -5515,15 +5561,38 @@ function createSlot(slotKey){
   /** Where the panel's top must be (its own px, under the wall's zoom `k`) to be clear of what floats over the view's
    *  upper right corner across the panel's width; 0 when its own place is clear. */
   function roomPanelTop(el, rr, k){
-    const pr = el.getBoundingClientRect(), rn = root.getRootNode ? root.getRootNode() : null, scope = rn && rn.querySelector ? rn : document;
-    let need = 0;
-    for (const n of [scope.querySelector(".lv-emerg"), root.querySelector(".la3d-solo")]) {
-      const b = n && typeof n.getBoundingClientRect === "function" ? n.getBoundingClientRect() : null;
-      if (!b || !(b.width > 0) || !(b.height > 0) || b.left >= pr.right || b.right <= pr.left || b.top > rr.top + rr.height / 2) continue;
-      need = Math.max(need, b.bottom - rr.top + 8);
-    }
+    const pr = el.getBoundingClientRect(), need = cornerClear(pr.left, pr.right, rr);
     const own = (bare ? 62 : 10) * k;
     return need > own ? Math.ceil(need / k) : 0;
+  }
+  /** What the host floats over the view's corners, and the view's own ☰ while the map is alone: the emergency button
+   *  (lights_panel.js _emergencyOverlay: on the owner's wall it covered the top rows of Views ▾ and most of Walk's
+   *  "✕ Stop walking", the only way out of Walk on touch). Their boxes as drawn (screen px), read each time: none of it
+   *  is laid out as the view is built. */
+  function cornerBoxes(){
+    const out = [];
+    for (const n of cornerEls()) {
+      const b = typeof n.getBoundingClientRect === "function" ? n.getBoundingClientRect() : null;
+      if (b && b.width > 0 && b.height > 0) out.push(b);
+    }
+    return out;
+  }
+  /** The elements cornerBoxes measures (the names' keep-out boxes take them from here too: coverBoxes). */
+  function cornerEls(){
+    if (!root) return [];
+    const rn = root.getRootNode ? root.getRootNode() : null, scope = rn && rn.querySelector ? rn : document;
+    return [scope.querySelector(".lv-emerg"), bare ? root.querySelector(".la3d-solo") : null].filter(Boolean);
+  }
+  /** How far below the view's top `rr` (screen px) something spanning left..right (screen px) must start to be clear of
+   *  what floats over the view's upper corners (cornerBoxes); 0 when nothing is in its way. Every menu, card and
+   *  corner button the view opens there keeps to it. */
+  function cornerClear(left, right, rr){
+    let need = 0;
+    for (const b of cornerBoxes()) {
+      if (b.left >= right || b.right <= left || b.top > rr.top + rr.height / 2) continue;
+      need = Math.max(need, b.bottom - rr.top + 8);
+    }
+    return need;
   }
   /** The panel's "More devices of the area (n)": what Home Assistant puts in the room's area that the sheet doesn't list. */
   function paintRoomMore(api){
@@ -6763,10 +6832,10 @@ function createSlot(slotKey){
       // With Edgecut on, home is Edgecut: home's floor (chosen first) and its angle, Edgecut's distance and middle.
       go: (g, smooth) => (edgecutOn() ? edgeFrame(smooth, edgeGoal(g.theta, g.phi)) : goTo(g, smooth)),
       flying: () => !!cam.fly,
-      // bars: true the bars back; "aside" the map alone, as the sidebar opens (going back by itself:
-      // nobody is there, so less on the screen); false as they are. Where your house is and the
-      // needle's pill close too, an unsaved north put back (cancelNorth).
-      closeAll: (bars) => { closeMenu(); cancelNorth(); if (use) use.clear(); if (bars === "aside") openBareNow(); else if (bars && bare) setBare(false, false); },
+      // bars: true the bars back; "aside" the screen's own resting state (going back by itself: nobody
+      // is there): restBars; false as they are. Where your house is and the needle's pill close too,
+      // an unsaved north put back (cancelNorth).
+      closeAll: (bars) => { closeMenu(); cancelNorth(); if (use) use.clear(); if (bars === "aside") restBars(); else if (bars && bare) setBare(false, false); },
       tracked: () => tracked,
       toPerson: (key) => flyToPerson(key),
       showCard: (key) => { const T = tracked && tracked.pickable().find(x => x.key === key); if (T && use) use.show({ kind: T.kind, key: T.key, anchor: T.at, live: T.live, label: T.label, card: panel ? panel.cardOf(T.key, T.card) : T.card }); },
@@ -7549,7 +7618,7 @@ function createSlot(slotKey){
         if (failed) return false;
         place(s);
         if (want && want.tool) freshShow = false;            // a tool asked for (the setup wizard): its bars stay
-        paintFloors(); paintFull(); showHint(); peopleClock(); syncFps();
+        paintChoices(); showHint(); peopleClock(); syncFps();
         if (panel) panel.attach();
         if (director) director.attach();
         return !failed;

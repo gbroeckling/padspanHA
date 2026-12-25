@@ -27,6 +27,7 @@
 //
 // Where PadSpan placed a device never changes here: this is the drawing only. Pure (but for onResize at the end, the
 // maps' one shared watch on the page): one unit in, the same unit out; each map measures its markers and draws them.
+// hitOf and hitBox at the end: what a tap on the Overview's maps opens, one rule for both.
 
 /** How much further apart two markers that were one group last time may stand and still be one. */
 export const STICK = 1.3;
@@ -591,6 +592,26 @@ export function onResize(el, fn){
   });
   el._psResizeObs = ro;
   ro.observe(el);
+}
+
+// What a tap or a click on the Overview's maps (the Tilted map, overview.js; the Flat map, plan_viewer.js) opens: the
+// thing drawn on top where it landed, the same for a mouse and a finger. The nearest marked thing round what the
+// browser found there: a group's chip, a device, a receiver, a room. The maps used to ask "a receiver here?" before "a
+// device here?", each its own way. A name is a box for this (hitBox): a tap between its letters is still on it, not on
+// whatever lies under the gap.
+const HIT_KINDS = [["data-group-key", "group"], ["data-obj-key", "device"], ["data-scanner-src", "receiver"], ["data-room", "room"]];
+/** {kind: "group" | "device" | "receiver" | "room", key, el} for what a tap on `target` hits, or null. */
+export function hitOf(target){
+  for (let el = target; el && typeof el.hasAttribute === "function"; el = el.parentNode) {
+    for (const [a, kind] of HIT_KINDS) if (el.hasAttribute(a)) return { kind, key: el.getAttribute(a), el };
+  }
+  return null;
+}
+/** An unseen box that takes a tap over a name's whole extent (x, y its middle; hw, hh half its size), drawn just
+ *  under the name in the name's own group. */
+export function hitBox(x, y, hw, hh){
+  const v = (n) => String(+Number(n).toFixed(1));
+  return `<rect data-hit-box="" x="${v(x - hw)}" y="${v(y - hh)}" width="${v(2 * hw)}" height="${v(2 * hh)}" fill="#000" fill-opacity="0"/>`;
 }
 
 /** A group's chip, drawn round (0, 0) in its own units: r its radius, font its count's size, col its colour (as the

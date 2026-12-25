@@ -265,7 +265,7 @@ if (Cls) {
     hass.states = { ...STATES, [eid]: ST(eid, "off", { device_class: "motion" }, 30_000) };
     let push = null;
     hass.connection = { subscribeEvents: async () => () => {}, addEventListener() {}, removeEventListener() {},
-      subscribeMessage: async (cb, msg) => { push = cb; blip.subscribed = msg; return () => {}; } };
+      subscribeMessage: async (cb, msg) => { if (msg.type === "padspan_ha/motion_reconnects") { push = cb; blip.subscribed = msg; } return () => {}; } };
     const el = new Cls();
     el.connectedCallback();
     el.hass = hass;
@@ -286,7 +286,8 @@ if (Cls) {
 // registered its commands, so the first re-subscribe is refused. Once PadSpan
 // is up, the subscription must be live again — once — and pushes must land.
 const restart = { liveBefore: null, liveWhileLoading: null, liveAfter: null, delivered: null,
-  liveAfterDisconnect: null, readyListenersAfterDisconnect: null, wire: null };
+  liveAfterDisconnect: null, readyListenersAfterDisconnect: null, wire: null,
+  reportsLiveBefore: null, reportsLiveAfter: null, reportsDelivered: null };
 if (Cls) {
   try {
     const conn = fakeConnection();
@@ -297,23 +298,50 @@ if (Cls) {
     el.connectedCallback();
     el.hass = hass;
     await el._boot(); await flush();
-    restart.liveBefore = conn.live;
+    restart.liveBefore = conn.liveOf("padspan_ha/motion_reconnects");
+    restart.reportsLiveBefore = conn.liveOf("padspan_ha/sensor_reports");
     conn.padspanLoaded = false;
     await conn.restart(); await flush();
     restart.liveWhileLoading = conn.live;
     conn.padspanLoaded = true;
     el.hass = { ...hass };                      // HA hands the panel a fresh hass, same connection
     await flush(); await flush();
-    restart.liveAfter = conn.live;
+    restart.liveAfter = conn.liveOf("padspan_ha/motion_reconnects");
+    restart.reportsLiveAfter = conn.liveOf("padspan_ha/sensor_reports");
     el.state._motionReconnects = "untouched";
     conn.push("padspan_ha/motion_reconnects", { "binary_sensor.hall_motion": { at: "a", last_changed: "b" } });
     restart.delivered = el.state._motionReconnects !== "untouched";
+    conn.push("padspan_ha/sensor_reports", { "sensor.hall_temp": "2026-12-24T10:00:00+00:00" });
+    restart.reportsDelivered = !!(el.state._sensorReports && el.state._sensorReports["sensor.hall_temp"]);
     el.disconnectedCallback();
     await flush();
     restart.liveAfterDisconnect = conn.live;
     restart.readyListenersAfterDisconnect = conn.listenerCount("ready");
     restart.wire = conn.wire;
   } catch (e) { fail("HA restart", "lifecycle", e); }
+}
+
+// Two Atlas pages on one connection (the Overview embeds the Atlas inside the panel): ONE sensor_reports
+// subscription between them, both fed, gone once both let go (push_subscription.js sharedSubscription).
+const shared = { live: null, bothFed: null, liveOneLeft: null, liveNone: null };
+if (Cls) {
+  try {
+    const conn = fakeConnection();
+    conn.subscribeEvents = async () => () => {};
+    const hass = makeHass({ settings: BASE });
+    hass.connection = conn;
+    const a = new Cls(), b = new Cls();
+    a.connectedCallback(); b.connectedCallback();
+    a.hass = hass; b.hass = hass;
+    await a._boot(); await b._boot(); await flush();
+    shared.live = conn.liveOf("padspan_ha/sensor_reports");
+    conn.push("padspan_ha/sensor_reports", { "sensor.hall_temp": "2026-12-24T10:00:00+00:00" });
+    shared.bothFed = !!(a.state._sensorReports && a.state._sensorReports["sensor.hall_temp"] && b.state._sensorReports && b.state._sensorReports["sensor.hall_temp"]);
+    a.disconnectedCallback(); await flush();
+    shared.liveOneLeft = conn.liveOf("padspan_ha/sensor_reports");
+    b.disconnectedCallback(); await flush();
+    shared.liveNone = conn.liveOf("padspan_ha/sensor_reports");
+  } catch (e) { fail("shared subscription", "lifecycle", e); }
 }
 
 // The "Test emergency lighting" button (emergency_test.py): hidden without
@@ -1320,4 +1348,44 @@ if (Cls) {
   delete globalThis.location; delete globalThis.history;
 }
 
-process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)
+// The iPhone app's page (/padspan-app, panel.py: its panel config says app): the Atlas alone filling the screen on every
+// tier and layout (the wall's fitted map), its controls never faded, none of a wall's own doings (no Wake Lock asked),
+// nothing on it leading off the page; the same page without the app in its config as it always was. house3dApp: app on
+// the 3D house's host this page hands the map card (buildLightsMapCard's host.house3d, read through its keepCard), the
+// one way the mark reaches Live Aboard (lights_map.js: app beside kiosk, so wallScreen is no wall there); a wall
+// (?kiosk=1) is kiosk without it.
+const app = {};
+if (Cls) {
+  let asked = 0;
+  const realLock = globalThis.navigator.wakeLock;
+  try {
+    Object.defineProperty(globalThis.navigator, "wakeLock", { configurable: true, writable: true,
+      value: { request: async () => { asked += 1; return { released: false, release() {} }; } } });
+    for (const [name, tier, v2, cfg, search] of [["free", "free", false, { app: true }], ["pro", "pro", true, { app: true }],
+                                                 ["notApp", "free", false, { title: "Atlas" }],
+                                                 ["wallKiosk", "free", false, { title: "Atlas" }, "?kiosk=1"]]) {
+      if (search) globalThis.location = { search };
+      const el = new Cls();
+      el.panel = { config: cfg };
+      el.connectedCallback();
+      el.hass = makeHass({ settings: { ...BASE, tier, atlas_layout_v2: v2, atlas_3d_enabled: false } });
+      await el._boot(); await flush(); await flush();
+      el._render(); await flush();
+      const fitted = el.shadowRoot.querySelector("#content")._all().some(n => n.classList && n.classList.contains("lv-wall"));
+      let apiApp;
+      try { apiApp = el._useApi({}, []).app; } catch (e) { apiApp = "error: " + e; }
+      let handed = null;
+      el._cardKeep = { card: { isConnected: true }, refresh: (h) => { handed = h; return false; } };
+      el._render(); await flush();
+      const house3dApp = !handed || !handed.house3d ? "no 3D host handed" : "app" in handed.house3d ? handed.house3d.app : "no app on it";
+      app[name] = { wall: el.hasAttribute("data-wall"), active: el.hasAttribute("data-wall-active"), kiosk: el._kiosk(), fitted,
+                    awake: asked, ui: el.style && el.style.getPropertyValue ? el.style.getPropertyValue("--wall-ui") || null : null,
+                    mark: el.hasAttribute("data-app"), apiApp, house3dApp };
+      el.disconnectedCallback();
+      if (search) delete globalThis.location;
+    }
+  } catch (e) { fail("app", "lifecycle", e); }
+  finally { Object.defineProperty(globalThis.navigator, "wakeLock", { configurable: true, writable: true, value: realLock }); }
+}
+
+process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, shared, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink, app }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

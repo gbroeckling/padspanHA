@@ -12,5 +12,12 @@
 "Ripple's radio links": "Liaisons radio de Ripple",
 "A line on the map between the two switches of each Ripple link, bright while it senses motion; dashed where a switch isn't placed and stands at a point inside its room": "Une ligne sur la carte entre les deux interrupteurs de chaque liaison Ripple, vive tant qu’elle détecte un mouvement ; en tirets là où un interrupteur n’est pas placé et se trouve en un point à l’intérieur de sa pièce",
 "{n} beacons too close to show apart: {names}. Tap to show each one, or zoom in.": "{n} balises trop proches pour être montrées séparément : {names}. Touchez pour voir chacune, ou zoomez.",
-"Tap to put them back together": "Touchez pour les regrouper"
+"Tap to put them back together": "Touchez pour les regrouper",
+"Save": "Enregistrer",
+"Discard": "Abandonner",
+"Save them, then go on": "Les enregistrer, puis continuer",
+"Throw them away, then go on": "Les abandonner, puis continuer",
+"Keep editing": "Continuer à modifier",
+"Stay here": "Rester ici",
+"Your changes to this figure are not saved yet.": "Vos modifications de cette figure ne sont pas encore enregistrées."
 }
