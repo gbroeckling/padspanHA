@@ -1,4 +1,5 @@
 {
+"{n} home": "{n} zu Hause",
 "Unlinked": "Nicht verknüpft",
 "Arrived home": "Nach Hause gekommen",
 "Went into {room}": "Hat {room} betreten",
@@ -529,5 +530,11 @@
 "Off: a tap switches no light here": "Aus: Ein Tippen schaltet hier kein Licht",
 "People are off for the whole house: an administrator turns them on (Views ▾, or View ▾ on a phone → Show people).": "Personen sind fürs ganze Haus aus: Ein Administrator schaltet sie ein (Ansichten ▾, auf dem Handy Ansicht ▾ → Personen zeigen).",
 "The floors fitted together to fill the screen": "Die Etagen ineinandergefügt, damit sie den Bildschirm füllen",
-"The rooms fill the screen edge to edge": "Die Räume füllen den Bildschirm von Rand zu Rand"
+"The rooms fill the screen edge to edge": "Die Räume füllen den Bildschirm von Rand zu Rand",
+"Discard": "Verwerfen",
+"Save them, then go on": "Speichern und dann weiter",
+"Throw them away, then go on": "Verwerfen und dann weiter",
+"Keep editing": "Weiter bearbeiten",
+"Stay here": "Hier bleiben",
+"Your changes to this figure are not saved yet.": "Deine Änderungen an dieser Figur sind noch nicht gespeichert."
 }

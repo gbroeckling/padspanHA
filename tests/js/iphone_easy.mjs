@@ -74,7 +74,9 @@ function makeCtx(over = {}) {
         if (over._oldBackend && ("device_id" in msg || "follow" in msg)) { const e = new Error("extra keys not allowed"); e.code = "invalid_format"; throw e; }
         return { ok: true, canonical_id: "irk:ffeeddccbbaa99887766554433221100", verified: true, matched_count: 1, followed: !!msg.follow };
       }
-      if (type === "padspan_ha/settings_set") return { settings: { atlas_3d_carries: over._carriesFull ? {} : msg.atlas_3d_carries } };
+      // ws_settings.add_carried: one key added on the server; a person already carrying the most keeps them.
+      if (type === "padspan_ha/atlas_carries_add") return over._carriesFull ? { carried: false, atlas_3d_carries: {} }
+        : { carried: true, atlas_3d_carries: { [msg.person]: [msg.key] } };
       return {};
     } }, { get: (t, k) => k in t ? t[k] : quiet() });
   return { ctx: { hass: { states: PEOPLE, user: { is_admin: true } }, state, helpers, actions, toast: () => {} }, calls, events };
@@ -127,11 +129,11 @@ for (const mode of ["basic", "advanced"]) {
   }
   const add = calls.find(c => c[0] === "padspan_ha/irk_add");
   const label = calls.find(c => c[0] === "padspan_ha/object_label_set");
-  const carry = calls.find(c => c[0] === "padspan_ha/settings_set");
+  const carry = calls.find(c => c[0] === "padspan_ha/atlas_carries_add");
   check(`save: ${mode}: saved under the name typed, tied to this phone and followed`, add && add[1].name === "Sam's phone" && add[1].device_id === "dev-sam" && add[1].follow === true
     && ctx.state.followedAddrs.has("IRK:FFEEDDCCBBAA99887766554433221100"), add);
   check(`save: ${mode}: labelled and given to its person`, label && label[1].label === "Sam's phone" && label[1].address === "irk:ffeeddccbbaa99887766554433221100"
-    && carry && (carry[1].atlas_3d_carries["person.sam"] || []).includes("irk:ffeeddccbbaa99887766554433221100"), [label, carry]);
+    && carry && carry[1].person === "person.sam" && carry[1].key === "irk:ffeeddccbbaa99887766554433221100", [label, carry]);
   check(`save: ${mode}: counted where, and with a person`, events.includes("phone_key_saved_overview") && events.includes("phone_key_person"), events);
   // An Android row saves exactly as it always did: its own name, no tie, no label, no person.
   const pInput = all(pixel, n => n.localName === "input" && /Paste IRK/.test(n.placeholder || attr(n, "placeholder") || ""))[0];
@@ -251,15 +253,15 @@ for (const open of [true, false]) {
   irk.value = "ffeeddccbbaa99887766554433221100";
   addBtn.click(); for (let i = 0; i < 4; i++) await wait();
   check("save: manager: no name, saved under the old default, nobody's", calls.some(c => c[0] === "padspan_ha/irk_add" && c[1].name === "PadSpan Device" && !c[1].device_id)
-    && !calls.some(c => c[0] === "padspan_ha/settings_set"), calls);
+    && !calls.some(c => c[0] === "padspan_ha/atlas_carries_add" || c[0] === "padspan_ha/settings_set"), calls);
   calls.length = 0;
   irk.value = "ffeeddccbbaa99887766554433221100";
   name.value = "Alex's watch"; person.value = "person.alex";
   addBtn.click(); for (let i = 0; i < 8; i++) await wait();
-  const carry = calls.find(c => c[0] === "padspan_ha/settings_set");
+  const carry = calls.find(c => c[0] === "padspan_ha/atlas_carries_add");
   check("save: manager: saved, labelled and given to its person", calls.some(c => c[0] === "padspan_ha/irk_add" && c[1].name === "Alex's watch")
     && calls.some(c => c[0] === "padspan_ha/object_label_set" && c[1].label === "Alex's watch")
-    && carry && (carry[1].atlas_3d_carries["person.alex"] || []).length === 1, calls);
+    && carry && carry[1].person === "person.alex" && /^irk:/.test(carry[1].key), calls);
   check("save: manager: counted", events.includes("phone_key_saved_manager"));
   ctx.state._irkPanelStatus = { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true };
   const note = find(BT.render(ctx), n => attr(n, "data-irk-add") === "msg");
@@ -280,7 +282,7 @@ for (const open of [true, false]) {
     ins[0].value = "Sam's iPad"; ins[1].value = "ffeeddccbbaa99887766554433221100"; person.value = "person.sam";
     find(row, n => n.localName === "button" && n.textContent === "Add").click();
     for (let i = 0; i < 8; i++) await wait();
-    check("save: card: saved and given to its person", calls.some(c => c[0] === "padspan_ha/irk_add" && c[1].name === "Sam's iPad") && calls.some(c => c[0] === "padspan_ha/settings_set")
+    check("save: card: saved and given to its person", calls.some(c => c[0] === "padspan_ha/irk_add" && c[1].name === "Sam's iPad") && calls.some(c => c[0] === "padspan_ha/atlas_carries_add")
       && events.includes("phone_key_saved_card"), calls);
     check("save: card: things full, it says whose-it-is wasn't saved", /Could not save whose it is\./.test(row.textContent), row.textContent);
     ctx.state._pbleStatus = { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true };   // the status came back

@@ -71,4 +71,21 @@ async function sheetWith(item, toggle) {
   check("lock", b.textContent === "Entriegeln", { after_lock: b.textContent });
 }
 
+// A wall's sheet is read from across the room, so it is drawn larger (api.kiosk); the iPhone app's page is kiosk too
+// (nothing on it leads off it) but a phone in a hand (api.app): its sheet at a phone's size, as anywhere else.
+{
+  const zoomOf = (api) => {
+    const before = new Set(document.body.children);
+    LM.openAggregateSheet({ floodLatches: {}, doorInvertByEid: {}, controlsFor: () => null, toggle: async () => true, ...api },
+      { title: "Küche", sub: "", items: [] });
+    const added = document.body.children.filter(c => !before.has(c));
+    const sheet = added[0] && added[0].children[0];
+    const z = sheet ? String(sheet.style.zoom || "") : null;
+    for (const c of added) document.body.removeChild(c);
+    return z;
+  };
+  const got = { wall: zoomOf({ kiosk: true }), app: zoomOf({ kiosk: true, app: true }), page: zoomOf({}) };
+  check("wall_sheet", got.wall === "1.35" && got.app === "" && got.page === "", got);
+}
+
 console.log(JSON.stringify({ cases, failures }));

@@ -28,7 +28,8 @@
 const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
 const { isOutdoorFloorId, offsetPolygonInward, barrierNoReading, fabricFrame, floorIdAtLevel, floorNameAtLevel } =
   await import(`./iso_lights.js${_shared}`);
-const { deviceClassOf, airQualityBadness, HUMIDITY_BORDER, AIR_BORDER, MOTION_PULSE: MOTION_BLUE, isWledLight, isPartitionLight, openingOpen } =
+const { deviceClassOf, airQualityBadness, HUMIDITY_BORDER, AIR_BORDER, MOTION_PULSE: MOTION_BLUE, isWledLight, isPartitionLight, openingOpen,
+        readingFresh, READING_FRESH_MS } =
   await import(`./light_codes.js${_shared}`);
 // The shared Atlas card's readings: the state words, which floors share a
 // plate, and which sensors read backwards.
@@ -130,24 +131,28 @@ export const BAR_WORDS = ["cut", "up", "down", "glass", "roof", "floor_up", "flo
   "iso", "top", "turn", "fit", "views", "walls_menu", "view_menu", "full", "plan_3d", "plan"];
 export const HELP_FROM = ["views", "show"];
 export const HELP_SCREENS = ["wall", "touch", "mouse"];
+// Going home by itself (2026-12-24, live_aboard_panel.js; telemetry.py HOUSE3D_REST_WORDS): a wall's bars, hidden by a
+// pinch, shown again as it flew back home. Once per page load; never where.
+export const REST_WORDS = ["bars_back"];
 export const HOUSE3D_EVENTS = ["house3d_opened", ...HOUSE3D_FALLBACK_KINDS.map(k => `house3d_fallback:${k}`), ...GFX_OFF_WORDS.map(w => `house3d_gfx_off:${w}`), ...WALL_DRAW_KINDS.map(k => `house3d_wall_draw:${k}`), "house3d_wet_window",
   "house3d_loft_rail", "house3d_mezzanine", "house3d_wall_capped", "house3d_scan_size", "house3d_scan_fill", ...HOUSE_SIZE_BANDS.map(b => `house3d_fallback_size:${b}`),
   ...STAIR_USE_EVENTS, ...SHOW_EVENTS, ...LOOK_KINDS.map(k => `house3d_look:${k}`), ...ROOM_WAYS.map(w => `house3d_rooms:${w}`), "house3d_room_set",
   ...FIN.FINISH_EVENTS,
   ...WALK_WAYS.map(w => `house3d_walk:${w}`), ...ROBOT_EVENTS, ...COMPASS_WORDS.map(w => `house3d_compass:${w}`),
-  ...BAR_WORDS.map(w => `house3d_bar:${w}`), ...HELP_FROM.flatMap(f => HELP_SCREENS.map(k => `house3d_help:${f}:${k}`))];
+  ...BAR_WORDS.map(w => `house3d_bar:${w}`), ...HELP_FROM.flatMap(f => HELP_SCREENS.map(k => `house3d_help:${f}:${k}`)),
+  ...REST_WORDS.map(w => `house3d_rest:${w}`)];
 // The graphics review's 3D counters (2026-12-22, decision D4; telemetry.py GFX_FIX_EVENTS's house3d_ words, held
 // equal by tests/test_gfx_report_words.py). Counts and buckets only.
 //   house3d_context_restored        the graphics given back after the browser took them, once per page load
 //   house3d_retry:<from>:<result>   each try the view makes by itself (lights_map.js _laHeal, capped there) after
-//                                   context_lost, slow_gpu or load, and how it went
+//                                   context_lost, slow_gpu, load, error or no_webgl, and how it went
 //   house3d_frame:<ms>              the median of a run of 30 or more frames drawn back to back (one each display
 //                                   frame: a flight, a walk, a drag), when the run ends
 //   house3d_quality:<w>             what Auto chose, once per page load: high_fast (High at 20 ms a frame or less),
 //                                   high, low, flat (too slow: the flat Atlas)
 //   house3d_rebuild:<ms>            each full rebuild's longest block: the build, or the frame that first draws it
 //   house3d_ambient:<kind>:<min>    how long a run of something moving by itself lasted while drawn, at its end
-export const RETRY_FROM = ["context_lost", "slow_gpu", "load"];
+export const RETRY_FROM = ["context_lost", "slow_gpu", "load", "error", "no_webgl"];
 export const RETRY_RESULTS = ["ok", "fail"];
 export const FRAME_MS = ["lt17", "17_34", "34_67", "67up"];
 export const QUALITY_WORDS = ["high_fast", "high", "low", "flat"];
@@ -2342,8 +2347,8 @@ export function deviceZ(kind, ceil, stored){
 }
 // The temperature's tint (iso_lights.js TEMP_TINT, the digits' ink): over 34
 // bright orange, from 20 a slight red, under 20 a slight blue. A reading
-// counts while it is fresh — reported in the last hour (TEMP_FRESH_MS).
-export const TEMP_WARM_AT = 20, TEMP_HOT_OVER = 34, TEMP_FRESH_MS = 60 * 60 * 1000;
+// counts while it is fresh — given in the last hour (light_codes.js readingFresh, the flat map's own rule).
+export const TEMP_WARM_AT = 20, TEMP_HOT_OVER = 34, TEMP_FRESH_MS = READING_FRESH_MS;
 export const TEMP_TINT = { hot: { wash: "#f97316", ink: "#fb923c" }, warm: { wash: "#ef4444", ink: "#fca5a5" },
                            cool: { wash: "#3b82f6", ink: "#93c5fd" } };
 export const tempBand = (t) => (t > TEMP_HOT_OVER ? "hot" : t >= TEMP_WARM_AT ? "warm" : "cool");
@@ -2383,8 +2388,7 @@ export function readoutOf(l, nowMs){
     color = !live ? STALE_INK : b > 0 ? airColor(airHue(b)) : AIR_BORDER;
   } else {
     const v = kind === "temp" ? l.temperature : l.humidity;
-    const fresh = l.last_changed ? nowMs - Date.parse(l.last_changed) : NaN;
-    live = Number.isFinite(v) && fresh >= 0 && fresh < TEMP_FRESH_MS;
+    live = Number.isFinite(v) && readingFresh(l, nowMs);
     color = !live ? STALE_INK : kind === "temp" ? TEMP_TINT[tempBand(Number(v))].ink : HUMIDITY_BORDER;
   }
   const w = live ? stateWordOf(l) : null;

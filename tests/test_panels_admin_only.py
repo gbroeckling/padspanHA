@@ -47,7 +47,8 @@ def test_everyone_sees_padspan_unless_someone_says_otherwise() -> None:
 @pytest.mark.parametrize("saved,want", [({}, False), ({"panels_admin_only": False}, False), ({"panels_admin_only": True}, True)])
 async def test_both_panels_carry_the_choice(monkeypatch, saved, want) -> None:
     calls = await _registered(monkeypatch, {"lights_panel_enabled": True, **saved})
-    assert [(c["frontend_url_path"], c["require_admin"]) for c in calls] == [("padspan-ha", want), ("padspan-lights", want)]
+    assert [(c["frontend_url_path"], c["require_admin"]) for c in calls] == [("padspan-ha", want), ("padspan-lights", want),
+                                                                            ("padspan-app", want)]
 
 
 async def test_without_settings_the_panel_still_registers_for_everyone(monkeypatch) -> None:
@@ -56,7 +57,7 @@ async def test_without_settings_the_panel_still_registers_for_everyone(monkeypat
     hass = MagicMock()
     hass.data = {DOMAIN: {}}
     await panel.async_setup_panel(hass)
-    assert [(c["frontend_url_path"], c["require_admin"]) for c in calls] == [("padspan-ha", False)]
+    assert [(c["frontend_url_path"], c["require_admin"]) for c in calls] == [("padspan-ha", False), ("padspan-app", False)]
 
 
 async def _set(monkeypatch, admin: bool, before: bool, again=None, **msg) -> tuple[dict, MagicMock, AsyncMock]:

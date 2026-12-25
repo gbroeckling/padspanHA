@@ -336,5 +336,13 @@
 "{n} held back by an earlier version": {"one": "1 von einer früheren Version zurückgehalten", "other": "{n} von einer früheren Version zurückgehalten"},
 "Nothing more from that clean can be added now.": "Von dieser Reinigung lässt sich jetzt nichts mehr hinzufügen.",
 "Add them": "Hinzufügen",
-"{n} from a clean you said had lost its tag": {"one": "1 aus einer Reinigung, bei der du sagtest, der Tag sei abgefallen", "other": "{n} aus einer Reinigung, bei der du sagtest, der Tag sei abgefallen"}
+"{n} from a clean you said had lost its tag": {"one": "1 aus einer Reinigung, bei der du sagtest, der Tag sei abgefallen", "other": "{n} aus einer Reinigung, bei der du sagtest, der Tag sei abgefallen"},
+"from a LiDAR walk": "von einem LiDAR-Rundgang",
+"Outside the drawn rooms": "Außerhalb der gezeichneten Räume",
+"{n} points": {"one": "1 Punkt", "other": "{n} Punkte"},
+"Remove it": "Entfernen",
+"LiDAR walks": "LiDAR-Rundgänge",
+"Points from the PadSpan app's walks, each where the phone was. Remove a walk if it went wrong.": "Punkte aus den Rundgängen mit der PadSpan-App, jeder dort, wo das Handy war. Entferne einen Rundgang, wenn er schiefgegangen ist.",
+"LiDAR walk: {rooms}": "LiDAR-Rundgang: {rooms}",
+"LiDAR walk": "LiDAR-Rundgang"
 }

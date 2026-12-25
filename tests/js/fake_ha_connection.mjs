@@ -27,6 +27,8 @@ export function fakeConnection() {
     removeEventListener(t, f) { listeners[t] = (listeners[t] || []).filter(x => x !== f); },
     listenerCount(t) { return (listeners[t] || []).length; },
     get live() { return subs.length; },
+    /** How many live subscriptions of `type` (a panel keeps more than one). */
+    liveOf(type) { return subs.filter(s => s.message.type === type).length; },
     subscribeMessage(callback, message, options) {
       const id = nextId++;
       const ok = conn.padspanLoaded;

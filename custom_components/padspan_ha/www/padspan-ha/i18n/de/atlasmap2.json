@@ -1,10 +1,6 @@
 {
-"This screen can't draw Live Aboard (no WebGL). Tap to try again": "Dieser Bildschirm kann Live Aboard nicht zeichnen (kein WebGL). Tippen, um es noch einmal zu versuchen",
 "This browser has switched its graphics off (it does that after a graphics crash). Restart the browser to get Live Aboard back.": "Dieser Browser hat seine Grafik abgeschaltet (das tut er nach einem Grafikabsturz). Starte den Browser neu, um Live Aboard zurückzubekommen.",
 "This wall screen's browser needs restarting.": "Der Browser dieses Wandbildschirms muss neu gestartet werden.",
-"This screen is too slow for Live Aboard. Tap to try again": "Dieser Bildschirm ist zu langsam für Live Aboard. Tippen, um es noch einmal zu versuchen",
-"Live Aboard stopped (the graphics were reset). Reload to try again": "Live Aboard wurde angehalten (die Grafik wurde zurückgesetzt). Lade neu, um es noch einmal zu versuchen",
-"Live Aboard stopped with an error. Reload to try again": "Live Aboard wurde mit einem Fehler angehalten. Lade neu, um es noch einmal zu versuchen",
 "All floors": "Alle Etagen",
 "House map": "Hauskarte",
 "Couldn't turn {name} off": "{name} ließ sich nicht ausschalten",
@@ -206,5 +202,12 @@
 "Revert": "Zurücksetzen",
 "Show": "Zeigen",
 "Hide": "Ausblenden",
-"Live Aboard: your house in 3D, to turn, pan and zoom": "Live Aboard: dein Haus in 3D, zum Drehen, Verschieben und Zoomen"
+"Live Aboard: your house in 3D, to turn, pan and zoom": "Live Aboard: dein Haus in 3D, zum Drehen, Verschieben und Zoomen",
+"This screen can't draw Live Aboard (no WebGL).": "Dieser Bildschirm kann Live Aboard nicht zeichnen (kein WebGL).",
+"This screen is too slow for Live Aboard.": "Dieser Bildschirm ist zu langsam für Live Aboard.",
+"Live Aboard stopped (the graphics were reset).": "Live Aboard wurde angehalten (die Grafik wurde zurückgesetzt).",
+"Live Aboard stopped with an error.": "Live Aboard wurde mit einem Fehler angehalten.",
+"Live Aboard's files didn't arrive.": "Die Dateien von Live Aboard sind nicht angekommen.",
+"Tap to try again.": "Tippen, um es noch einmal zu versuchen.",
+"Trying again by itself in {n} minutes. Tap to try now.": {"one": "Neuer Versuch von selbst in 1 Minute. Tippen, um es jetzt zu versuchen.", "other": "Neuer Versuch von selbst in {n} Minuten. Tippen, um es jetzt zu versuchen."}
 }

@@ -735,5 +735,21 @@ await tryCase("setup: with no Audio line (the classic layout) the speakers follo
   check(name, JSON.stringify(drawn) === JSON.stringify(["Kitchen"]) && asked >= 1 && none === 0, { drawn, asked, none });
 });
 
+// ── a saved choice on its button (the owner's wall: roof Off, Roof lit) ────
+await tryCase("prefs: a saved choice shows on its button from the first draw: Roof Off is not lit, and one tap lights it", async () => {
+  store.set("roof_show-roof", "off");
+  await open("show-roof");
+  const rb = q("[data-la3d-roof]");
+  const first = rb ? rb.getAttribute("aria-pressed") : null;
+  click(rb); await settle();
+  const after = { pressed: rb ? rb.getAttribute("aria-pressed") : null, saved: store.get("roof_show-roof") };
+  click(rb); await settle();
+  const again = { pressed: rb ? rb.getAttribute("aria-pressed") : null, saved: store.get("roof_show-roof") };
+  LA.releaseLiveAboardSlot("show-roof");
+  check("prefs: a saved choice shows on its button from the first draw: Roof Off is not lit, and one tap lights it",
+    first === "false" && after.pressed === "true" && after.saved === "auto" && again.pressed === "false" && again.saved === "off",
+    { first, after, again });
+});
+
 LA.releaseLiveAboardSlot("show-a");
 console.log(JSON.stringify({ cases, failures, lists: { events: SHOW.SHOW_EVENTS, keys: SHOW.SHOW_KEYS } }));

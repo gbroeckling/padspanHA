@@ -19,7 +19,7 @@ const { assignLightCodes, resolveLightShape, LIGHT_SHAPES, LIGHT_TYPE_OVERRIDES,
         TEMP_BORDER, healthOf,
         AIR_QUALITY_CLASSES, AIR_BORDER, airQualityBadness, airQualityWord, isAirQualityEntity,
         classBorder, isControllable, hasFixedGlyph, isAtlasEntity, inWholeHousePresets, castsLight, deviceClassOf, emergencyWord, emergencyKind, openingOpen, coverPercent,
-        floodLatchActive, floodAlarming } =
+        floodLatchActive, floodAlarming, reportedAt, readingFresh } =
   await import(`./light_codes.js${new URL(import.meta.url).search}`);
 const { tierAtLeast, addonAllowed, addonGate, addonPrice, addonOfferSeen, ADDONS_URL, vacuumAllowed, placementTier, house3dTier, tipUsed } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
@@ -1667,9 +1667,10 @@ export function openAggregateSheet(api, spec, o = {}){
     if (o && typeof o.onClose === "function") o.onClose(); };
   if (overlay) overlay.addEventListener("click", e => { if (e.target === overlay) close(); });
   const sheet = mk("div", into ? _S.inPanel : _S.sheet + (desktop ? ";border-radius:16px" : ""));
-  // On a wall (api.kiosk) the card is read from across the room: larger, every part of it alike.
+  // On a wall (api.kiosk) the card is read from across the room: larger, every part of it alike. Not on the iPhone
+  // app's page (api.app): a phone in a hand.
   // Its height cap is zoomed too: divided back, so the card's top and bottom stay on the screen (it ran off a 1080p wall).
-  if (!into && api && api.kiosk) { sheet.style.zoom = "1.35"; sheet.style.setProperty("max-height", "calc(78vh / 1.35)"); }
+  if (!into && api && api.kiosk && !api.app) { sheet.style.zoom = "1.35"; sheet.style.setProperty("max-height", "calc(78vh / 1.35)"); }
   const greyed = ";opacity:.45;cursor:default";
   let drawn = null;
   // before / after (room controls, room_controls.js, only while a screen has them on): {sig, draw()} parts drawn
@@ -3518,6 +3519,9 @@ function _realLastChanged(lc, r){
 // reconnects = the host's motion_reconnects subscription (motion_reconnects.py):
 // {entity_id: {at, last_changed}} for each motion sensor back from an offline
 // blip in the state it had before — see _realLastChanged.
+// reports = the host's sensor_reports subscription (sensor_reports.py):
+// {entity_id: ISO time} when each temperature or humidity sensor's device last
+// gave anything, for a reading that holds steady (light_codes.js readingFresh).
 /** gatherLights' devices without a Zigbee device's duplicate copy (zigbee_twins.js:
  *  the same unit in ZHA and Zigbee2MQTT, the Zigbee2MQTT one kept), unless that
  *  copy is in use (inUse(eid): placed, or linked to a wall): {lights, twins}.
@@ -3534,7 +3538,7 @@ export function withoutZigbeeDuplicates(lights, settings, inUse){
   for (const eid of used) { const w = TW.duplicateWarning(eid, settings, byEid); if (w) rows[eid] = w; }
   return { lights: lights.filter(l => ok.has(l.entity_id)), twins: { hidden: r.hidden, note: TW.hiddenNote(r.hidden, r.via), rows } };
 }
-export function gatherLights(states, areaMap, shapeOverrides, tier, platformMap, typeOverrides, pairMap, manufacturerMap, nowMs, historical = false, reconnects = null, linkedCovers = null){
+export function gatherLights(states, areaMap, shapeOverrides, tier, platformMap, typeOverrides, pairMap, manufacturerMap, nowMs, historical = false, reconnects = null, linkedCovers = null, reports = null){
   // tier: the tier, or {tier, addons} (the install's add-ons): the W- and P-series strips and the fixture shapes are
   // the light design tools (designUnlocked: Bright, Pro or Advanced smart lighting).
   const paid = designUnlocked(tier);
@@ -3609,10 +3613,10 @@ export function gatherLights(states, areaMap, shapeOverrides, tier, platformMap,
       // paired primary reads its OWN last_changed only — see the fold
       // comment above "state" for why the occupancy half is never
       // consulted, here or there.
-      // last_reported first (HA 2024.3+): a sensor that reports the same
-      // reading with the same attributes moves only that one, so a room
-      // holding 21.5° for an hour went to "–°" on last_updated alone.
-      last_changed:  eid.startsWith("sensor.") ? (states[eid].last_reported || states[eid].last_updated || null)
+      // When it last GAVE its reading (light_codes.js reportedAt): its state's
+      // last_reported (never in a browser's states) or last_updated, or the
+      // integration's report (`reports`, sensor_reports.py), the newest.
+      last_changed:  eid.startsWith("sensor.") ? reportedAt(states[eid], reports && reports[eid])
                      : eid.startsWith("binary_sensor.") || eid.startsWith("cover.") ? _realLastChanged(states[eid].last_changed, reconnects && reconnects[eid])
                      : null,
       // The reading itself, rounded — "inside is simply the temperature, 3
@@ -3862,7 +3866,7 @@ const _la3dPickers = new Map();       // slot -> the newest card's Map / 3D swit
 // three.js nor looks again. Too slow is kept for this browser session only
 // (one frame-time check: a tablet busy at boot, or a GPU process that crashed
 // once, is not slow for good). A tap on the greyed 3D button, or on the
-// reason beside it, forgets either and tries once more (la3dRetry).
+// reason beside it, tries once more, whatever stopped it (la3dRetry, _laTry).
 // A browser that has drawn Live Aboard before (the view marks it "drawn" as
 // it opens: live_aboard.js decideQuality) and has no WebGL2 now has switched
 // its graphics off, as Chrome does after a graphics crash until it is
@@ -3925,12 +3929,20 @@ function _laHasGl(){
     return true;
   } catch (_) { return false; }
 }
-// 3D that stopped for something time can mend is tried again by itself on a later poll (_laHeal, from mount3d), a few
-// times per page load, waiting longer each time, so a wall nobody taps or reloads gets it back: a code download that
-// failed (load), a lost graphics context the browser never gave back (context_lost: the view waited for it first), and
-// on a wall a "too slow" verdict (slow_gpu: one check, on a wall busy at boot or with a GPU that crashed once, is
-// not slow for good; elsewhere a tap tries again, la3dRetry). The first wait (ms); each try doubles it.
-const _LA_HEAL_MS = { load: 30000, context_lost: 60000, slow_gpu: 180000 }, _LA_HEAL_TRIES = 3;
+// 3D that stopped is tried again by itself on a later poll (_laHeal, from mount3d), a few times per page load, waiting
+// longer each time, so a wall nobody taps or reloads gets it back. On every screen: a code download that failed (load),
+// a lost graphics context the browser never gave back (context_lost: the view waited for it first) and an error (one
+// throw is not broken for good: a kiosk wall stayed flat until someone restarted its browser, 2026-12-24). On a wall
+// also (_LA_WALL_ONLY) a "too slow" verdict (slow_gpu: one check, on a wall busy at boot or with a GPU that crashed
+// once, is not slow for good) and no WebGL (no_webgl: a browser that switched its graphics off may switch them back
+// on); elsewhere those two wait for a tap, so a slow desktop never flips into 3D and back by itself. A tap always
+// tries now (la3dRetry); both go through _laTry. The first wait (ms); each try doubles it.
+const _LA_HEAL_MS = { load: 30000, context_lost: 60000, error: 60000, slow_gpu: 180000, no_webgl: 180000 }, _LA_HEAL_TRIES = 3;
+const _LA_WALL_ONLY = ["slow_gpu", "no_webgl"];
+/** A wall: kiosk (?kiosk=1), and not the iPhone app's page (kiosk too, but a phone in a hand: lights_panel.js _app). */
+const _laWall = (h3) => !!h3 && h3.kiosk === true && h3.app !== true;
+/** Does `why` heal by itself on this screen (wall: _laWall)? */
+const _laHealsHere = (why, wall) => !!_LA_HEAL_MS[why] && (wall || !_LA_WALL_ONLY.includes(why));
 const _laHeals = new Map();           // "<from>" or "<from>:<slot>" -> {n: tries made, at: when the next is due}
 // A screen whose 3D view then runs an hour without stopping (_LA_HEAL_LASTS) gets its tries back: a wall left on for
 // weeks is not held flat for good by a few bad nights. A wall that really is too slow never runs that long, so it
@@ -3958,29 +3970,41 @@ function _laHealDue(key, from, now = Date.now()){
   h.at = now + _LA_HEAL_MS[from] * 2 ** h.n;
   return true;
 }
-/** Forget what was kept (no WebGL, too slow) and make each of `slots`' failed views afresh: a tap (la3dRetry) or by
- *  itself (_laHeal). The next attach starts it again. */
+/** Forget what was kept (no WebGL, too slow) and make each of `slots`' failed views afresh. The next attach starts it again. */
 function _laAfresh(slots){
   _laForget();
   if (_LA) for (const k of slots) if (_LA.liveAboardSlot(k).failed) _LA.releaseLiveAboardSlot(k);
+}
+/** Try 3D again now, whatever stopped it: the one way back, a tap's (la3dRetry) and by itself (_laHeal). The code
+ *  download asked for again (under &retry=n), or what was kept forgotten and each of `slots`' failed views made afresh. */
+function _laTry(slots){
+  if (_laLoadFailed) { _laLoadFailed = false; _laLoading = null; _laLoadTry++; return; }
+  _laAfresh(slots);
+}
+/** When `slot`'s next try by itself at `why` is due (ms), or null with none left this page load or none made by
+ *  itself on this screen (wall: _laWall; elsewhere too slow and no WebGL wait for a tap). Not yet seen (the
+ *  next poll starts its wait): a whole wait from now. */
+function _laNextTry(why, slot, wall, now = Date.now()){
+  if (!_laHealsHere(why, wall)) return null;
+  const h = _laHeals.get(why === "load" ? "load" : `${why}:${slot}`);
+  if (!h) return now + _LA_HEAL_MS[why];
+  return h.n >= _LA_HEAL_TRIES ? null : h.at;
 }
 // A context lost in the view's first seconds (live_aboard.js .lostEarly): the GPU could not cope with the start, so the
 // view starts lighter (p.lighter: Auto on Low) the next time in this browser session, for this build, as too slow is kept.
 const _LA_LIGHTER = "padspan_la3d_lighter";
 const _laLighter = () => { try { return sessionStorage.getItem(_LA_LIGHTER) === _LA_BUILD; } catch (_) { return false; } };
 const _laLostEarly = (s) => { if (s && s.lostEarly && !_laLighter()) { try { sessionStorage.setItem(_LA_LIGHTER, _LA_BUILD); } catch (_) {} } };
-/** The screen's 3D wanted and stopped for something time can mend: tried again once its wait is over (see above). */
+/** The screen's 3D wanted and stopped: tried again once its wait is over (see above), whatever stopped it. */
 function _laHeal(h3){
   if (_laLoadFailed) {
-    if (!_laHealDue("load", "load")) return;
-    _laLoadFailed = false; _laLoading = null; _laLoadTry++;
+    if (_laHealDue("load", "load")) _laTry([]);
     return;
   }
   const why = _laCannotHere() || (_LA ? _LA.liveAboardSlot(h3.slot).failed : null);
   if (_LA && !why) { _laLasts(h3.slot); return; }
   _laWorking.delete(h3.slot);
-  const from = why === "context_lost" || (why === "slow_gpu" && h3.kiosk === true) ? why : null;
-  if (from && _laHealDue(`${from}:${h3.slot}`, from)) { _laAfresh([h3.slot]); _laRetryFor.set(h3.slot, from); }
+  if (why && _laHealsHere(why, _laWall(h3)) && _laHealDue(`${why}:${h3.slot}`, why)) { _laTry([h3.slot]); _laRetryFor.set(h3.slot, why); }
 }
 /** The slot's 3D view seen working on this poll: an hour of it gives back the slot's tries (the code, once it has
  *  arrived, is never asked for again). */
@@ -3988,8 +4012,7 @@ function _laLasts(slot, now = Date.now()){
   const since = _laWorking.get(slot);
   if (since === undefined) { _laWorking.set(slot, now); return; }
   if (now - since < _LA_HEAL_LASTS) return;
-  _laHeals.delete(`context_lost:${slot}`);
-  _laHeals.delete(`slow_gpu:${slot}`);
+  for (const why of Object.keys(_LA_HEAL_MS)) _laHeals.delete(`${why}:${slot}`);
 }
 function _laRetryTake(slot){ const r = _laRetryFor.get(slot) || null; _laRetryFor.delete(slot); return r; }
 /** One report word through the card's sender; a try at the download that worked is counted in _laLoad's .then. */
@@ -4001,6 +4024,8 @@ function _laLoad(slot, mount, telemetry){
     if (!_laNoGlSent) { _laNoGlSent = true; try { if (typeof telemetry === "function") telemetry("house3d_fallback:no_webgl"); } catch (_) {} }
     _laNoGl = true;
     _laRemember("no_webgl");
+    // A try by itself at no WebGL (_laHeal) that found none again; one that found it is counted by the view it opens.
+    if (_laRetryFor.get(slot) === "no_webgl") { _laRetryFor.delete(slot); _laSay(telemetry, "house3d_retry:no_webgl:fail"); }
     return;
   }
   _laWaiting.set(slot, mount);
@@ -4025,15 +4050,25 @@ function _laLoad(slot, mount, telemetry){
       for (const fn of waiting) { try { fn(); } catch (_) {} }
     });
 }
-// kiosk: a wall (?kiosk=1), where the graphics switched off get one line more.
+// What stopped 3D, said plainly; then what happens next (_laNextWords). wall: a wall (?kiosk=1, not the iPhone app's
+// page: _laWall) with no try left by itself, where the graphics switched off get one line more (while a try is left the
+// next-try words say what happens, and the two never contradict each other).
 const _LA_WHY = {
-  no_webgl: (kiosk) => (!_laDrawn() ? t("This screen can't draw Live Aboard (no WebGL). Tap to try again")
+  no_webgl: (wall) => (!_laDrawn() ? t("This screen can't draw Live Aboard (no WebGL).")
     : t("This browser has switched its graphics off (it does that after a graphics crash). Restart the browser to get Live Aboard back.")
-      + (kiosk ? " " + t("This wall screen's browser needs restarting.") : "")),
-  slow_gpu: () => t("This screen is too slow for Live Aboard. Tap to try again"),
-  context_lost: () => t("Live Aboard stopped (the graphics were reset). Reload to try again"),
-  error: () => t("Live Aboard stopped with an error. Reload to try again"),
+      + (wall ? " " + t("This wall screen's browser needs restarting.") : "")),
+  slow_gpu: () => t("This screen is too slow for Live Aboard."),
+  context_lost: () => t("Live Aboard stopped (the graphics were reset)."),
+  error: () => t("Live Aboard stopped with an error."),
+  load: () => t("Live Aboard's files didn't arrive."),
 };
+/** What happens next, in words: the try it makes by itself while one is left, and that a tap tries now. */
+function _laNextWords(why, slot, wall, now = Date.now()){
+  const at = _laNextTry(why, slot, wall, now);
+  if (at === null) return t("Tap to try again.");
+  const min = Math.max(1, Math.ceil((at - now) / 60000));
+  return tn(min, "Trying again by itself in {n} minute. Tap to try now.", "Trying again by itself in {n} minutes. Tap to try now.");
+}
 // A hold then a drag in 3D dims exactly as wirePress does, with its two helpers.
 export { _exactBrightness, _tellProblems };
 
@@ -4642,17 +4677,20 @@ export function buildLightsMapCard(hostIn){
   const la3dDo = (fn) => { if (!la3dOn()) return false; const s = la3dSlot(); if (!s) return false; fn(s); return true; };
   let la3dZoomLbl = null;
   const la3dSlot = () => (_LA && h3 ? _LA.liveAboardSlot(h3.slot) : null);
-  // Why this screen cannot show 3D right now: the fallback kind, or null.
+  // Why this screen cannot show 3D right now: the fallback kind (load: the code never arrived), or null.
   const la3dWhy = () => {
     const s = la3dSlot(), failed = s && s.failed;
     if (failed) _laRemember(failed);                  // no WebGL, too slow: kept (see _LA_FAILED)
-    return (_laLoadFailed ? "error" : _laCannotHere() || failed) || null;
+    return (_laLoadFailed ? "load" : _laCannotHere() || failed) || null;
   };
-  // The same, said plainly ("" when it can). The graphics-off line counted as shown, and a word waiting sent (_laGfxCount).
+  // The same, said plainly, and what happens next ("" when it can). The graphics-off line counted as shown, and a word
+  // waiting sent (_laGfxCount).
   const la3dWhyNot = () => {
     const why = la3dWhy();
     _laGfxCount(why === "no_webgl" && _laDrawn() ? "shown" : null, h3 && h3.telemetry);
-    return why ? (_LA_WHY[why] || _LA_WHY.error)(!!h3 && h3.kiosk === true) : "";
+    if (!why) return "";
+    const kind = _LA_WHY[why] ? why : "error", wall = _laWall(h3), slot = h3 ? h3.slot : "";
+    return `${_LA_WHY[kind](wall && _laNextTry(kind, slot, wall) === null)} ${_laNextWords(kind, slot, wall)}`;
   };
   // The 3D house's basics on the free rung (editions.js house3dTier): no longer called experimental.
   const la3dBasics = () => !!h3 && house3dTier(h3.settings) === "free";
@@ -4882,6 +4920,9 @@ export function buildLightsMapCard(hostIn){
           // The ⋯ list's links and "Set it up" (live_aboard_show.js LINK_WORDS):
           // the host's way to that part of Settings or Mapping, or none.
           goTo: typeof h3.goTo === "function" ? h3.goTo : null, kiosk: h3.kiosk === true,
+          // The iPhone app's page (lights_panel.js _app): kiosk, and a phone in a hand, never a wall (live_aboard.js
+          // wallScreen: its framing, kept view, Explode and figure card are a phone's there).
+          app: h3.app === true,
           // A feature tip in the ⋯ list while it is open (views/tips.js menuTip): the host's, none on a wall.
           tip: typeof h3.tip === "function" && h3.kiosk !== true ? h3.tip : null,
           // The scene row on its bottom bar (scene_row.js): the same tiles and taps as under the flat map.
@@ -4928,17 +4969,15 @@ export function buildLightsMapCard(hostIn){
     }
     mount3d();
   };
-  // Greyed for no WebGL or too slow: a tap tries once more. What was kept is
-  // forgotten, and a screen's view that failed is made afresh (its failure
-  // is kept for the page load); failing again, the reason is back. An error
-  // still says to reload; a lost context and a failed download are tried again
-  // by themselves (_laHeal).
+  // Greyed, whatever stopped it: a tap tries once more now (_laTry, the way a try by itself goes too). What was kept
+  // is forgotten, a screen's view that failed is made afresh, a download that failed is asked for again; failing
+  // again, the reason is back.
   // The graphics-off line tapped and the graphics there again: counted (back_tap).
   const la3dRetry = () => {
     const why = la3dWhy();
-    if (!_LA_KEEP.includes(why)) return;
+    if (!why) return;
     const off = why === "no_webgl" && _laDrawn();
-    _laAfresh(_la3dPickers.keys());
+    _laTry([..._la3dPickers.keys()]);
     pick3d(true);
     if (off && !_laCannotHere()) _laGfxCount("back_tap", h3 && h3.telemetry);
   };

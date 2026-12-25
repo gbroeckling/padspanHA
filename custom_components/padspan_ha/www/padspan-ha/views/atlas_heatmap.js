@@ -25,7 +25,8 @@ const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill }));
 export const HEATMAP_KINDS = ["temp", "humidity", "co2"];
 export const HEATMAP_LABELS = { temp: "Temperature", humidity: "Humidity", co2: "CO₂" };
-const FRESH_MS = 60 * 60 * 1000;
+// Reported within the hour: the Atlas's one rule (light_codes.js readingFresh).
+const { readingFresh } = await import(`./light_codes.js${new URL(import.meta.url).search}`);
 
 // Colour stops per kind, in the units drawn (°C, %, ppm). Temperature and
 // humidity are a comfort band (green) with cold/dry and hot/damp either side;
@@ -51,8 +52,7 @@ export function heatReadingOf(li, kind, nowMs) {
     v = Number.isFinite(li.air_value) ? li.air_value : NaN;
   }
   if (!Number.isFinite(v)) return NaN;
-  const age = li.last_changed ? nowMs - Date.parse(li.last_changed) : NaN;
-  return age >= 0 && age < FRESH_MS ? v : NaN;
+  return readingFresh(li, nowMs) ? v : NaN;
 }
 
 const hexMix = (a, b, t) => {

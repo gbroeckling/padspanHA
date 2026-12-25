@@ -97,7 +97,7 @@ def test_the_lock_and_the_fade_are_the_atlas_own(ctl) -> None:
     iso = _iso()
     c = ctl["copies"]
     marker = iso[iso.index("const markerSvg="):]
-    marker = marker[:marker.index("const tempFreshMs")]
+    marker = marker[:marker.index("const tempLive=")]
     assert f'const fill=on?lit:(SHOW?THEME.fixtureOffFill:"{c["LOCK_LOOK"]["off"]}");' in marker
     assert f"*(dim?{_n(c['DIM_K'])}:1);" in marker
     assert f'((entry&&entry.color)||"{c["LOCK_LOOK"]["locked"]}")' in iso

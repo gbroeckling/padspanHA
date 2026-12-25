@@ -307,6 +307,10 @@ guest_tags:refresh
 heldout:room_of
 house3d_heights:move_heights
 licence_homes:machine_id
+lidar_walk:answer
+lidar_walk:pair
+lidar_walk:save
+lidar_walk:tick
 lights_follow:area_entities
 lights_follow:bump
 lights_follow:guest_keys
@@ -581,6 +585,9 @@ scan_lofts:report
 sensor:ha_version
 sensor:room_reason
 sensor:room_reason_hold
+sensor_reports:reading
+sensor_reports:registry
+sensor_reports:stop
 settings_store:calibration_set_aside
 settings_store:first_run
 settings_store:load
@@ -616,8 +623,10 @@ setup:unload_device_registry
 setup:unload_emergency_test
 setup:unload_espresense
 setup:unload_flood_latch
+setup:unload_key_reader
 setup:unload_forensics
 setup:unload_house3d_people
+setup:unload_lidar_walks
 setup:unload_object_history
 setup:unload_panel
 setup:unload_power_teams
@@ -864,6 +873,7 @@ vacuum_run:shutdown
 vacuum_run:timers
 vacuum_run:use
 vacuum_run:wifi
+vacuum_sampler:device_addresses
 vacuum_sampler:manager
 vacuum_sampler:on_adv
 vacuum_sampler:register
@@ -985,6 +995,7 @@ ws_house3d_photo:server_url
 ws_house3d_photo:write
 ws_house3d_stairs:bump
 ws_house3d_stairs:stairs_read_picture
+key_reader:tracker_made
 ws_irk:abort_flow
 ws_irk:add_irk_parse
 ws_irk:add_irk_resolver

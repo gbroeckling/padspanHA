@@ -249,8 +249,9 @@ export function createPanel(v){
     return { floor: f ? f.id : null, goal: null, set: false, all: !!(f && f.all) };
   }
   /** Back home: menus and cards closed, no one followed, its floor, its camera.
-   *  bars: true the map alone ends too (Home view, by hand); "aside" the bars
-   *  step aside (going back by itself: nobody is there, 2026-11-19); false the
+   *  bars: true the map alone ends too (Home view, by hand); "aside" the
+   *  screen's own resting state (going back by itself: nobody is there,
+   *  2026-11-19): the bars aside on the sidebar, shown on a wall; false the
    *  view opening leaves them as it has them (aside, on the sidebar). Walls,
    *  the Look and Explode stay as they were left. */
   function goHome(smooth, bars = true){
@@ -378,7 +379,7 @@ export function createPanel(v){
     lbl.textContent = t("People:");
     const b = doc.createElement("button");
     b.type = "button";
-    b.textContent = `${list.length} home`;
+    b.textContent = t("{n} home", { n: list.length });
     b.title = t("Go to each person in turn");
     b.setAttribute("aria-label", tn(list.length, "{n} person home: go to each in turn", "{n} people home: go to each in turn"));
     b.addEventListener("click", v.guard((e) => { stop(e); nextPerson(); }));

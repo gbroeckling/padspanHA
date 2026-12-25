@@ -1,4 +1,5 @@
 {
+"{n} home": "{n} à la maison",
 "Nothing from that run waits to be added.": "Rien de ce parcours n’attend d’être ajouté.",
 "{n} spots from the run of {when} UTC were held back by an earlier version of PadSpan.": {"one": "1 point du parcours du {when} UTC a été retenu par une version précédente de PadSpan.", "other": "{n} points du parcours du {when} UTC ont été retenus par une version précédente de PadSpan."},
 "PadSpan counts the tag as on the robovac now. Nothing is added until you press; left alone, they are left out 7 days after the run.": "PadSpan compte maintenant le tag comme posé sur le robot aspirateur. Rien n’est ajouté tant que vous n’appuyez pas ; sinon, ils sont écartés 7 jours après le parcours.",
@@ -21,5 +22,12 @@
 "People are off for the whole house: an administrator turns them on (Views ▾, or View ▾ on a phone → Show people).": "Les personnes sont désactivées pour toute la maison : un administrateur les active (Views ▾, ou View ▾ sur un téléphone → Afficher les personnes).",
 "The floors fitted together to fill the screen": "Les étages assemblés pour remplir l’écran",
 "The rooms fill the screen edge to edge": "Les pièces remplissent l’écran d’un bord à l’autre",
-"The small code chips beside devices": "Les petites étiquettes de code à côté des appareils"
+"The small code chips beside devices": "Les petites étiquettes de code à côté des appareils",
+"Save": "Enregistrer",
+"Discard": "Abandonner",
+"Save them, then go on": "Les enregistrer, puis continuer",
+"Throw them away, then go on": "Les abandonner, puis continuer",
+"Keep editing": "Continuer à modifier",
+"Stay here": "Rester ici",
+"Your changes to this figure are not saved yet.": "Vos modifications de cette figure ne sont pas encore enregistrées."
 }

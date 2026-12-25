@@ -142,4 +142,70 @@ const out = {};
   out.noDblReset = T.st();
 }
 
+// pageScroll (the Overview's Flat map, a map in a page that scrolls): one finger on the map not zoomed in is the
+// page's (no preventDefault, touch-action pan-x pan-y, the map stays); two fingers pinch; zoomed in, one finger moves
+// the map and every touch is the map's (touch-action none). The zoom kept from the drawing before (initial), each
+// change told (onChange), each zoom's way told (onZoom), the buttons' zoomBy, and a press that moved the map told
+// from a tap (moved).
+{
+  const changes = [], ways = [];
+  const T = setup({ pageScroll: true, minScale: 0.5, maxScale: 8, onChange: (st) => changes.push(st), onZoom: (w) => ways.push(w) });
+  const startTouch = T.viewport.style.touchAction;
+  const st0 = fire(T.svg, "touchstart", { touches: [pt(100, 100)] });
+  const mv0 = fire(T.svg, "touchmove", { touches: [pt(100, 160)] });
+  fire(T.svg, "touchend", { touches: [] });
+  const oneFinger = { ...T.st(), prevented: mv0.defaultPrevented || st0.defaultPrevented, moved: T.pz.moved() };
+  fire(T.svg, "touchstart", { touches: [pt(100, 100), pt(200, 100)] });
+  const pmv = fire(T.svg, "touchmove", { touches: [pt(50, 100), pt(250, 100)] });
+  fire(T.svg, "touchend", { touches: [pt(250, 100)] });
+  fire(T.svg, "touchend", { touches: [] });
+  const pinch = { ...T.st(), prevented: pmv.defaultPrevented, touchAction: T.viewport.style.touchAction, moved: T.pz.moved() };
+  fire(T.svg, "touchstart", { touches: [pt(100, 100)] });
+  const mv1 = fire(T.svg, "touchmove", { touches: [pt(130, 110)] });
+  fire(T.svg, "touchend", { touches: [] });
+  const zoomedDrag = { ...T.st(), prevented: mv1.defaultPrevented, moved: T.pz.moved() };
+  fire(T.svg, "touchstart", { touches: [pt(100, 100)] });
+  fire(T.svg, "touchend", { touches: [] });
+  const tapMoved = T.pz.moved();
+  T.pz.zoomBy(1.25);
+  const button = T.st();
+  T.pz.reset();
+  out.pageScroll = { startTouch, oneFinger, pinch, zoomedDrag, tapMoved, button, afterReset: { ...T.st(), touchAction: T.viewport.style.touchAction },
+    ways, changes: changes.length };
+  // A new drawing starts at the zoom the one before had (initial), its touch-action set at once.
+  const K = setup({ pageScroll: true, initial: { scale: 2, tx: -40, ty: -10 } });
+  out.kept = { ...K.st(), touchAction: K.viewport.style.touchAction };
+  // The other callers: no touch-action written, no transform at attach.
+  const O = setup();
+  out.othersUntouched = { touchAction: O.viewport.style.touchAction || "", transform: O.inner.style.transform || "" };
+}
+
+// One zoom range for every way of zooming (the caller's minScale / maxScale): a pinch past 5x on a map allowed 8x, a
+// slight pinch at + 's 8x stays at 8x, and a caller with no range keeps the module's 5x for a pinch too.
+{
+  const pinchBy = (T, d0, d1) => {
+    fire(T.svg, "touchstart", { touches: [pt(200 - d0 / 2, 100), pt(200 + d0 / 2, 100)] });
+    fire(T.svg, "touchmove", { touches: [pt(200 - d1 / 2, 100), pt(200 + d1 / 2, 100)] });
+    fire(T.svg, "touchend", { touches: [] });
+    return T.pz.getState().scale;
+  };
+  const A = setup({ pageScroll: true, minScale: 0.5, maxScale: 8 });
+  const sevenX = pinchBy(A, 50, 350);
+  const B = setup({ pageScroll: true, minScale: 0.5, maxScale: 8 });
+  B.pz.zoomBy(10);
+  const atPlus = B.pz.getState().scale;
+  const afterSlight = pinchBy(B, 100, 106);
+  const C = setup();
+  const plain = pinchBy(C, 50, 350);
+  // pageScroll: the page already scrolling under the first finger (moves no longer cancelable): a second finger does
+  // not zoom the map as well.
+  const D = setup({ pageScroll: true });
+  fire(D.svg, "touchstart", { touches: [pt(100, 100)] });
+  fire(D.svg, "touchmove", { touches: [pt(100, 120)], cancelable: false });
+  fire(D.svg, "touchstart", { touches: [pt(100, 120), pt(200, 120)] });
+  const mv = fire(D.svg, "touchmove", { touches: [pt(50, 120), pt(250, 120)], cancelable: false });
+  fire(D.svg, "touchend", { touches: [] });
+  out.oneRange = { sevenX, atPlus, afterSlight, plain, scrolling: { scale: D.pz.getState().scale, prevented: mv.defaultPrevented } };
+}
+
 console.log(JSON.stringify(out));

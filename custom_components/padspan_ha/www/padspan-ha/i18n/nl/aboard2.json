@@ -1,4 +1,5 @@
 {
+"{n} home": "{n} thuis",
 "Nothing from that run waits to be added.": "Niets van die rit wacht nog om toegevoegd te worden.",
 "{n} spots from the run of {when} UTC were held back by an earlier version of PadSpan.": {"one": "1 plek van de rit van {when} UTC is door een eerdere versie van PadSpan achtergehouden.", "other": "{n} plekken van de rit van {when} UTC zijn door een eerdere versie van PadSpan achtergehouden."},
 "PadSpan counts the tag as on the robovac now. Nothing is added until you press; left alone, they are left out 7 days after the run.": "PadSpan telt de tag nu als op de robotstofzuiger. Er wordt niets toegevoegd tot je drukt; anders blijven ze 7 dagen na de rit weg.",
@@ -21,5 +22,12 @@
 "People are off for the whole house: an administrator turns them on (Views ▾, or View ▾ on a phone → Show people).": "Mensen staan voor het hele huis uit: een beheerder zet ze aan (Views ▾, of View ▾ op een telefoon → Mensen tonen).",
 "The floors fitted together to fill the screen": "De verdiepingen in elkaar gepast om het scherm te vullen",
 "The rooms fill the screen edge to edge": "De kamers vullen het scherm van rand tot rand",
-"The small code chips beside devices": "De kleine codelabels naast apparaten"
+"The small code chips beside devices": "De kleine codelabels naast apparaten",
+"Save": "Opslaan",
+"Discard": "Verwerpen",
+"Save them, then go on": "Opslaan en dan verder",
+"Throw them away, then go on": "Weggooien en dan verder",
+"Keep editing": "Verder bewerken",
+"Stay here": "Hier blijven",
+"Your changes to this figure are not saved yet.": "Je wijzigingen aan deze figuur zijn nog niet opgeslagen."
 }
