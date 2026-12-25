@@ -9,6 +9,7 @@
 // Shared by Follow's Movement Alerts, Manage → Events and Settings' alarms (one way to show and choose them).
 //
 //   alertRecipients(cfg)        the rows a saved alert has, [[target, address]], read as the server reads them
+//   keepRows(cfg, rows)         the rows being edited, kept on the open form's alert until Save
 //   recipientRows(el, ctx, opt) the editor: {node, rows()}. opt: {rows, picked (the rows PadSpan picked at the update,
 //                               or none), unused (an address typed before and never told), nobody (the words for no
 //                               row), onChange(rows)}. ctx: {state, ws} (state caches the notify targets)
@@ -30,6 +31,13 @@ export function alertRecipients(cfg) {
   const list = Array.isArray(cfg.recipients) ? cfg.recipients.map(_pair).filter((p) => p && (p[0] || p[1])) : [];
   if (list.length && _same(_pair(cfg.recipients_of), old)) return list;
   return old[0] ? [old] : [];
+}
+
+/** The rows being edited, kept on the open form's alert so a redraw before Save shows them (alertRecipients reads them
+ *  back); Save sends them and the server writes the rest. */
+export function keepRows(cfg, rows) {
+  cfg.recipients = rows;
+  cfg.recipients_of = [String(cfg.notify_service || "").trim(), String(cfg.email || "").trim()];
 }
 
 /** One place, in words: the target, and the address it mails. */

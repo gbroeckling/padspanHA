@@ -592,7 +592,7 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
   // picked for an alert when it is sent (presence_coordinator.py async_send_follow_alert, alert_recipients.py).
   const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
     rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, unused: cfg.address_not_used,
-    onChange: (rows) => { cfg.recipients = rows; ctx.state.followAlertConfig[addr] = cfg; },
+    onChange: (rows) => { REC.keepRows(cfg, rows); ctx.state.followAlertConfig[addr] = cfg; },
   });
 
   // On-change toggle

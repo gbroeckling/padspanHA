@@ -2175,7 +2175,7 @@ function _buildNotifications(ctx, el){
     // Where it goes: the places chosen, one row each; nothing is picked when an alert is sent (alert_recipients.py).
     const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
       rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, unused: cfg.address_not_used,
-      onChange: (rows) => { cfg.recipients = rows; ctx.state.followAlertConfig[addr] = cfg; },
+      onChange: (rows) => { REC.keepRows(cfg, rows); ctx.state.followAlertConfig[addr] = cfg; },
     });
     places.node.style.marginBottom = "8px";
     row.appendChild(places.node);
