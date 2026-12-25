@@ -18,7 +18,7 @@ const [
   HELD,
   { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, irkAdd, noPhonesText, helpNoteText, transmitterAdvice },
   { t, tn },
-  { whosWhereCard },
+  { whosWhereCard, followedOf },
   { locationHealthLine },
   { middleOf, placeDevices, atEdge },
   MG,
@@ -60,7 +60,7 @@ const [
   // is in which room from its scanners' Home Assistant areas. If it can't
   // load, the Overview goes on as it always was.
   import(`./whos_where.js${new URL(import.meta.url).search}`)
-    .catch(() => ({ whosWhereCard: () => null })),
+    .catch(() => ({ whosWhereCard: () => null, followedOf: (o, s, byList) => !!byList() })),
   // How often PadSpan was right this week, and the one thing to do about it (location_health.js). Optional.
   import(`./location_health.js${new URL(import.meta.url).search}`)
     .catch(() => ({ locationHealthLine: () => null })),
@@ -385,7 +385,7 @@ export function renderClassic(ctx, opts){
   // Quiet mode counts what every other view shows: labelled, identified or followed.
   const objectsTotal = objSummary ? (_quietMode
     ? ((liveSnap.objects.list || []).filter(o => o.user_label || o.identified
-        || (ctx.actions.followedHas && ctx.actions.followedHas(o.address || o.key || ""))).length)
+        || followedOf(o, ctx.state.settings, () => ctx.actions.followedHas && ctx.actions.followedHas(o.address || o.key || ""))).length)
     : objSummary.total) : tagsCount;
   const unidentifiedCount = objSummary ? objSummary.unidentified : 0;
 
@@ -1851,9 +1851,9 @@ export function renderClassic(ctx, opts){
 
       // Followed beacons — positioned using server k-NN first (same as calibration
       // beacon tune), with client-side fingerprint as high-confidence enhancement only.
-      const followedObjects = allObjects.filter(o =>
+      const followedObjects = allObjects.filter(o => followedOf(o, ctx.state.settings, () =>
         ctx.actions.followedHas(o.address || "") || ctx.actions.followedHas(o.entity_id || "") || ctx.actions.followedHas(o.key || "")
-      );
+      ));
       const _keyOf = (o) => o.key || o.address || o.entity_id || "";
       // Persistent pins + unlabeled objects with known room positions.
       // When persistent ON: show followed items at their last known room (away = red crosshair, active = teal dot).
@@ -2656,12 +2656,12 @@ export function renderClassic(ctx, opts){
       const roomColorFn2 = ctx.helpers.roomColor;
       for(const rr of ovRoomRows){
         const color = roomColorFn2(rr.room);
-        const hasFollowed = rr.objects.some(o=> ctx.actions.followedHas(o.address||"") || ctx.actions.followedHas(o.entity_id||""));
+        const hasFollowed = rr.objects.some(o=> followedOf(o, ctx.state.settings, () => ctx.actions.followedHas(o.address||"") || ctx.actions.followedHas(o.entity_id||"")));
         // Build object summary chips
         const objChips = el("div",{style:"display:flex;flex-wrap:wrap;gap:3px;margin-top:2px"});
         for(const o of (rr.objects||[]).slice(0,6)){
           const oKey = o.address || o.entity_id || "";
-          const isF = ctx.actions.followedHas(oKey);
+          const isF = followedOf(o, ctx.state.settings, () => ctx.actions.followedHas(oKey));
           const tagLbl = deviceName(o, "?");
           const lbl = (_guestName(o) || tagLbl).substring(0,16);
           const oc = isF ? "#fbbf24" : (o.identified ? "#5eead488" : "#f59e0b88");

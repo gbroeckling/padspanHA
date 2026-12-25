@@ -108,6 +108,15 @@ export function followedObj(o, followedHas){
   return [o && o.address, o && o.entity_id, o && o.key, o && o.canonical_id].some(k => k && followedHas(k));
 }
 
+/** Whether an object is followed, as each screen shows it: by the followed list the settings carry (the panel's own
+ *  copy, changed at once by Follow: `byList()`, each screen's own test of it), or, for a screen whose settings carry
+ *  no list, by the snapshot's own word (o.followed: snapshot_builder.mark_followed_and_carried). That one needs no
+ *  key, so it is what a screen without the phones' keys goes by (a phone's key is an administrator's alone). */
+export function followedOf(o, settings, byList){
+  if (settings && Array.isArray(settings.followed_addrs)) return !!byList();
+  return !!(o && o.followed === true);
+}
+
 const othersText = (n) => tn(n, "{n} other Bluetooth device", "{n} other Bluetooth devices");
 
 /** Phones in Private BLE Device that no one tracks yet and that aren't heard
@@ -129,7 +138,7 @@ export function whosWhereCard(ctx){
   const snap = ctx.state.live?.snapshot;
   if (ctx.state.dataMode !== "live" || !snap) return null;
   const opts = {
-    followed: (o) => followedObj(o, ctx.actions.followedHas),
+    followed: (o) => followedOf(o, ctx.state.settings, () => followedObj(o, ctx.actions.followedHas)),
     away: (o) => ctx.helpers.isAway(o, ctx.helpers.awayTimeoutS(ctx.state.settings)),
     isScanner: ctx.helpers.isScanner,
   };

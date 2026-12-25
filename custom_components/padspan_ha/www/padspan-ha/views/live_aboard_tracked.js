@@ -148,6 +148,8 @@ export function trackedOf(snapshot){
     if (o.guest && o.guest.name) { const to = placed ? out : byRoom; to[to.length - 1].guest = String(o.guest.name); }
     // Its floor unsure (presence_coordinator._placed): the room stays, the card says where else it may be.
     if (placed && o.floor_split === true) out[out.length - 1].unsure = placedLine(o).text;
+    // Who carries it, by the snapshot's own word (snapshot_builder.mark_followed_and_carried): carriedOf reads it.
+    if (Array.isArray(o.carried_by) && o.carried_by.length) { const to = placed ? out : byRoom; to[to.length - 1].carriedBy = o.carried_by.map(String); }
   }
   return out.concat(byRoom);
 }
@@ -212,6 +214,17 @@ export function carriesOf(raw){
   }
   return out;
 }
+/** What each person carries by the snapshot's own word, for a screen whose settings carry no atlas_3d_carries
+ *  (each tracked thing's carriedBy: its people, snapshot_builder.mark_followed_and_carried): {"person.x": [tracked
+ *  keys]}, in the snapshot's order. It needs no key, so it is what a screen without the phones' keys goes by (a
+ *  phone's key is an administrator's alone). */
+export function carriedOf(tracked){
+  const out = {};
+  for (const o of tracked || []) for (const eid of (o && Array.isArray(o.carriedBy) ? o.carriedBy : [])) {
+    if (typeof eid === "string" && eid.startsWith("person.") && o.key && !(out[eid] || []).includes(o.key)) (out[eid] = out[eid] || []).push(o.key);
+  }
+  return out;
+}
 /** Who keeps each picked thing: the first person (by id, the order people
  *  are matched in) to have picked it. → Map(key → person id). */
 export function carriesOwners(carries, ids){
@@ -236,7 +249,10 @@ export function peopleOf(states, tracked, carries){
   const st = states && typeof states === "object" ? states : {};
   const pool = tracked || [], byKey = new Map(pool.map(o => [o.key, o]));
   const ids = Object.keys(st).filter(e => e.startsWith("person.")).sort();
-  const C = carriesOf(carries), owner = carriesOwners(C, ids);
+  // Who carries what: the settings' (People & devices' picks, changed at once there), or, for a screen given none,
+  // the snapshot's own word (carriedOf).
+  const C = carries && typeof carries === "object" && !Array.isArray(carries) ? carriesOf(carries) : carriedOf(pool);
+  const owner = carriesOwners(C, ids);
   const taken = new Set(owner.keys()), out = [];
   const attrs = (eid) => (st[eid] && st[eid].attributes) || {};
   const trackersOf = (eid) => { const a = attrs(eid); return [...(Array.isArray(a.device_trackers) ? a.device_trackers : []), a.source].filter(Boolean).map(String); };

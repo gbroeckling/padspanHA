@@ -18,6 +18,9 @@ const locateView =
   await import(`./locate.js${new URL(import.meta.url).search}`);
 // Reduce motion: the panel's one check (iso_motion.js).
 const { prefersStill } = await import(`./iso_motion.js${new URL(import.meta.url).search}`);
+// Whether a device is followed: the settings' list, or for a screen given none, the snapshot's own word (whos_where.js).
+const { followedOf } = await import(`./whos_where.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ followedOf: (o, s, byList) => !!byList() }));
 
 export function render(ctx) {
   const { el, esc, helpBtn, radioShortId } = ctx.helpers;
@@ -198,7 +201,7 @@ function _buildSelector(ctx, el, helpBtn, allObjects, currentAddr, isBasic) {
     const id = o.address || o.entity_id || "";
     if (!id) continue;
     if (_isScanner(o)) continue;
-    if (_quietMode && !o.user_label && !o.identified && !ctx.actions.followedHas(id)) continue;
+    if (_quietMode && !o.user_label && !o.identified && !followedOf(o, ctx.state.settings, () => ctx.actions.followedHas(id))) continue;
     const name = pickName(o, id);
     const room = o.room ? ` · ${o.room}` : "";
     const rssiStr = o.rssi != null ? ` (${o.rssi} dBm)` : "";
