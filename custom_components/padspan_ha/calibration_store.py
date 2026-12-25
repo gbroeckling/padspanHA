@@ -373,8 +373,9 @@ CHANGERS: dict[str, tuple[str, str]] = {
     "ws_vacuum.py:ws_vacuum_robot_use_apply:vacuum_use.async_apply": (BACKUP, "_auto_backup slot robot_run, refused "
                                                                       "without one"),
     # PadSpan's own act, not a press: the backup from before the clean's first point holds none of the points going out.
-    "robot_beacon.py:BeaconEngine._take_back:vacuum_use.async_take_out": (BACKUP, "_auto_backup slot robot_beacon, given "
-                                                                          "to async_take_out, before a clean's points "
+    "robot_beacon.py:BeaconEngine._take_back:vacuum_use.async_take_out": (BACKUP, "_auto_backup slot robot_beacon_take_"
+                                                                          "back (_take_back_backup), given to "
+                                                                          "async_take_out, before a clean's points "
                                                                           "found not good come out; none could be made: "
                                                                           "they come out all the same, counted "
                                                                           "(take_back_not_backed_up), so known-wrong "

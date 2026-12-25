@@ -389,7 +389,9 @@ async def test_good_points_are_never_touched_when_the_others_come_out(house, mon
     assert {str(p["id"]) for p in cal.points} <= known and len(known) > len(cal.points)
     assert at_out and all(len(s) == before for s in at_out)                 # no backup before the take-out was asked
     if case == "backed":
-        assert slots[before:] == ["robot_beacon"]
+        # A slot of its own: in the clean's (robot_beacon) it pushed out the backups from before the cleans' first
+        # points after one and a half cleans, not three.
+        assert slots[before:] == ["robot_beacon_take_back"]
     assert ("robot_dwell:take_back_not_backed_up" in rig.counted) == (case == "no_backup")
 
 

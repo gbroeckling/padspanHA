@@ -356,7 +356,7 @@ def test_every_place_that_changes_points_is_in_the_table_and_says_how_it_is_kept
     assert {k for k, (kind, _) in CS.CHANGERS.items() if kind == CS.WHOLE} == {
         "ws_backup.py:ws_store_backup_restore:direct", "ws_factory_reset.py:ws_factory_reset:direct"}
     # The owner decided (2026-12-24): deleting a map, either way, and a robovac's Undo take calibration's backup by the
-    # store's one route; a clean's points found bad, PadSpan's own take-back, one in the clean's own slot. None is left
+    # store's one route; a clean's points found bad, PadSpan's own take-back, one in a slot of its own. None is left
     # waiting on a decision.
     assert not hasattr(CS, "PENDING")
     for key in ("ws_maps.py:ws_maps_delete:async_clear_map", "ws_maps.py:ws_maps_delete_migrate:direct",
@@ -364,7 +364,7 @@ def test_every_place_that_changes_points_is_in_the_table_and_says_how_it_is_kept
                 "vacuum_run.py:RunEngine.async_undo:vacuum_use.async_take_out"):
         assert CS.CHANGERS[key][0] == CS.BACKUP and "async_backup_first" in CS.CHANGERS[key][1], key
     take_back = CS.CHANGERS["robot_beacon.py:BeaconEngine._take_back:vacuum_use.async_take_out"]
-    assert take_back[0] == CS.BACKUP and "slot robot_beacon" in take_back[1]
+    assert take_back[0] == CS.BACKUP and "slot robot_beacon_take_back" in take_back[1]
 
 
 # ── The writers that changed points by a press with no backup at all (found while listing every writer) ────────────
