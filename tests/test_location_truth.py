@@ -83,6 +83,11 @@ def test_a_dock_reading_counts_only_with_the_robovac_on_its_dock_and_its_tag_on_
             went, away, moved, off, fine]
     assert len(LT.robovac_checks(recs, day_of)) == 1
     assert S.dock_ok(recs[0]) and not S.dock_ok(went) and not S.dock_ok(away)
+    # The owner's No for the clean before it (cleans before 2026-12-15 were asked) is the same as a fall shown: the one
+    # rule for dock readings (S.dock_kept), which the location checks kept their own copy of until 2026-12-24.
+    said_no = [dock("bd_no", oid="bo_n"), outing("bo_n", {}), answer("bo_n", False)]
+    assert LT.robovac_checks(said_no, day_of) == []
+    assert len(LT.robovac_checks([*said_no[:2], answer("bo_n", True)], day_of)) == 1
 
 
 def test_a_pause_counts_by_the_programs_own_gates_and_only_with_an_answer():

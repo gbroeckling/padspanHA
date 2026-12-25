@@ -12,8 +12,10 @@
 // much), says the lofts they show together, lists the changes a later scan shows (a wall moved, furniture or stairs found
 // elsewhere) for the owner to take or keep and those answered (to ask again), lets a scan be left out (or put back), and
 // for each room offers Take the new outline (the outline its scans show together; a backup first; Undo; a turn past a
-// placement's own error asked first) or Keep as drawn. Nothing in the house moves on its own. Nothing for a non-admin, in
-// Sample or on a wall screen. Its words are the "lineup" group's.
+// placement's own error asked first) or Keep as drawn. Take sends back the room's token the card was shown with, and the
+// server refuses ("changed") when it would now take something else; the card then shows the place again. A scan of the
+// place whose plan was deleted is listed as history only: part of nothing (scan_history.in_force). Nothing in the house
+// moves on its own. Nothing for a non-admin, in Sample or on a wall screen. Its words are the "lineup" group's.
 
 const V = new URL(import.meta.url).search;
 const PM = await import(`./plan_measure.js${V}`);
@@ -32,6 +34,7 @@ const WHY = () => ({ backup_failed: t("The safety backup couldn't be made, so no
   no_outline: t("This scan has no outline of that room alone to take."), not_rescan: t("This scan isn't a new scan of a room scanned before."),
   not_placed: t("Measure or line up the scan first, so it can be compared with the older one."), no_record: t("That room scan isn't there any more."),
   nothing: t("There is nothing to undo for this room."),
+  changed: t("What the card showed has changed since. Look at it again, then press again. Nothing was changed."),
   not_lined_up: t("This scan couldn't be lined up on the walls already known, so its outline isn't taken.") });
 const refusedText = (r) => (r && WHY()[r.code]) || (r && r.message) || t("Nothing was changed.");
 
@@ -71,6 +74,7 @@ async function act(ctx, kind, room, extra = {}) {
     s.msg = t("Lining this scan up turns its plan by {deg}°. Check the drawing, then take it again to go ahead.", { deg: Math.round(Math.abs(r.turn_deg || 0)) });
     ctx.actions.renderRooms(); return;
   }
+  if (r && r.ok === false && r.code === "changed") { s.msg = refusedText(r); await load(ctx); return; }   // shown again as it is now
   if (!r || r.ok === false) { s.msg = refusedText(r); ctx.actions.renderRooms(); return; }
   if (kind === "take") s.msg = t("{room} now has the outline its scans show together.", { room }) + " " + t("A backup from just before is in Manage → Data → Backup & Restore.");
   else if (kind === "undo") s.msg = r.left_as_is ? tn(r.left_as_is, "Put back as it was, but for 1 thing changed since, left as it is.", "Put back as it was, but for {n} things changed since, left as they are.") : t("Put back as it was.");
@@ -124,6 +128,10 @@ function scanRow(ctx, pv, x) {
   const box = el("div", { "data-place-scan": x.id, style: "margin:6px 0;padding:6px 8px;border:1px solid #1b3526;border-radius:6px;font-size:12px;color:#cbd5e1" });
   const head = [x.name || "", day(x.at), x.file ? (FILES()[x.file] || x.file) : "", x.app || ""].filter(Boolean).join(" · ");
   box.appendChild(el("div", { style: "font-weight:600;color:#e2e8f0" }, head + (x.id === pv.this ? " " + t("(this scan)") : "")));
+  if (x.gone) {                                          // its plan deleted: history, part of nothing, nothing to press
+    box.appendChild(MUTED(ctx, t("Its plan was deleted: listed here as history only. What it saw is no longer part of the place.")));
+    return box;
+  }
   const twin = (pv.scans || []).find(y => y.id === x.same_capture_as);
   if (x.dropped) box.appendChild(MUTED(ctx, t("Left out: what it saw is not in the place.")));
   else if (x.left_out === "apart") box.appendChild(MUTED(ctx, t("Left out: it shares no walls with the place's other scans, so what it saw is not in the place.")));
@@ -194,7 +202,7 @@ function roomBlock(ctx, r) {
   const asked = s.askTurn === r.room;
   box.appendChild(row(ctx, [
     btn(ctx, s.busy ? t("Working…") : asked ? t("Take it, turned") : t("Take the new outline"),
-      () => { if (r.can_take && !s.busy) act(ctx, "take", r.room, asked ? { accept_turn: true, turn_deg: s.askDeg } : {}); },
+      () => { if (r.can_take && !s.busy) act(ctx, "take", r.room, { shown: r.shown || "", ...(asked ? { accept_turn: true, turn_deg: s.askDeg } : {}) }); },
       { primary: true, disabled: !r.can_take || s.busy, attrs: { "data-rescan": asked ? "take-turned" : "take" } }),
     btn(ctx, t("Keep as drawn"), () => act(ctx, "keep", r.room), { disabled: s.busy, attrs: { "data-rescan": "keep" } })]));
   return box;
@@ -254,7 +262,7 @@ export function line(ctx, map) {
   const made = (h.corrected || []).filter(c => c.state !== "not_last");
   if (made.length) said.push(t("corrected {plans}", { plans: made.map(c => `${c.plan} (${day(c.at)})`).join(", ") }));
   if (said.length) wrap.appendChild(el("div", { "data-rescan": "history", style: "font-size:11px;color:#64748b" }, said.join(" · ")));
-  if (h.rescan_of) {
+  if (h.rescan_of && (h.place_scans == null || h.place_scans > 1)) {   // its place has another scan on the house (a deleted one's is history)
     const o = h.rescan_of;
     wrap.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:#94a3b8" }, [
       el("span", {}, o.at ? t("A new scan of {name} ({day}).", { name: o.name || "", day: day(o.at) }) : t("A new scan of {name}.", { name: o.name || "" })),

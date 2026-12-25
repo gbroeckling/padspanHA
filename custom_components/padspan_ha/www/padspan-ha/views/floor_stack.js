@@ -9,8 +9,10 @@
 // says by how much and which way, what would move (the robovac's map, link and points with the floor: a floor moved
 // whole changes no size), and offers Move <floor> (a backup first). After a move the check runs again and the line says
 // where the floor sits now; its card lists the floor's moves, the newest one Undo away. A doubtful suggestion is said
-// and asks for a second press. Nothing moves on its own. Nothing for a non-admin, in Sample or on a wall screen. Its
-// words are the "lineup" group's.
+// and asks for a second press. Nothing moves on its own. Move and Undo send back the token the check gave with what the
+// card shows (the pair's `shown`, the move's `shown`), and the server refuses ("changed") when what it works out now is
+// another, so a press never applies anything but what was on the card; the card then asks again. Nothing for a
+// non-admin, in Sample or on a wall screen. Its words are the "lineup" group's.
 
 const V = new URL(import.meta.url).search;
 const PM = await import(`./plan_measure.js${V}`);
@@ -28,7 +30,8 @@ const WHY = () => ({ backup_failed: t("The safety backup couldn't be made, so no
   moved_since: t("A plan of this floor was moved again since, so the move can't be undone here. Restore the backup made before it instead (Manage, Data, Backup & Restore)."),
   undo_failed: t("The undo couldn't be finished. Restore the backup made before the move instead (Manage, Data, Backup & Restore)."),
   disagree: t("The house's evidence disagrees on where this floor sits. Check it before you move it."),
-  weak: t("Only the outside walls say so, and few of them line up. Check it before you move it.") });
+  weak: t("Only the outside walls say so, and few of them line up. Check it before you move it."),
+  changed: t("What the card showed has changed since. Look at it again, then press again. Nothing was changed.") });
 const refusedText = (r) => (r && r.code === "robovac_running"
   ? t("The robovac {name} is cleaning or on a room location run. Let it finish, or stop it on its card, then try again: nothing was changed.", { name: r.robovac || "" })
   : null) || (r && WHY()[r.code]) || (r && r.message) || t("Nothing was changed.");
@@ -64,20 +67,23 @@ export function wayWords(ctx, shift) {
   return parts.length === 2 ? t("{a} and {b}", { a: parts[0], b: parts[1] }) : parts.join("");
 }
 
-async function openMove(ctx, floor) {
+/** Review: the check asked again first, so the card shows what the house says now, then what the move would move. */
+async function openMove(ctx, floor, msg = "") {
   const s = st(ctx);
-  s.open = floor; s.move = null; s.msg = ""; s.warned = null; ctx.actions.renderRooms();
+  s.open = floor; s.move = null; s.msg = msg; s.warned = null; s.pv = null;
+  await check(ctx);
   s.move = (await call(ctx, { type: "padspan_ha/floor_stack_preview", floor_id: floor })) || { ok: false };
   ctx.actions.renderRooms();
 }
 
-async function act(ctx, kind, floor, accept = false) {
+async function act(ctx, kind, floor, shown, accept = false) {
   const s = st(ctx);
   if (s.busy) return;
   s.busy = true; s.msg = ""; ctx.actions.renderRooms();
-  const r = await call(ctx, { type: `padspan_ha/floor_stack_${kind}`, floor_id: floor, ...(accept ? { accept_warning: true } : {}) });
+  const r = await call(ctx, { type: `padspan_ha/floor_stack_${kind}`, floor_id: floor, shown: shown || "", ...(accept ? { accept_warning: true } : {}) });
   s.busy = false;
   if (r && r.ok === false && r.needs === "accept_warning") { s.warned = r.code; ctx.actions.renderRooms(); return; }
+  if (r && r.ok === false && r.code === "changed") { await openMove(ctx, floor, refusedText(r)); return; }   // shown again as it is now
   if (!r || r.ok === false) { s.msg = refusedText(r); ctx.actions.renderRooms(); return; }
   const mv = (r && r.moved) || {}, robovac = mv.robovac_maps || mv.robovac_points || mv.robovacs;
   s.msg = kind === "move" ? t("Moved: the floor now sits over {lower}.", { lower: r.lower || "" })
@@ -134,9 +140,9 @@ function moveCard(ctx, p, moves) {
   const ready = !!m && m.ok !== false && !s.busy;
   const warned = !!s.warned;
   box.appendChild(row(ctx, [
-    btn(ctx, s.busy ? t("Working…") : warned ? t("Move it anyway") : t("Move {floor}", { floor: p.upper_name }), () => { if (ready) act(ctx, "move", p.upper, warned); },
+    btn(ctx, s.busy ? t("Working…") : warned ? t("Move it anyway") : t("Move {floor}", { floor: p.upper_name }), () => { if (ready) act(ctx, "move", p.upper, p.shown, warned); },
       { primary: true, disabled: !ready, attrs: { "data-stack": "move" } }),
-    ...(moved ? [btn(ctx, t("Undo the last move"), () => act(ctx, "undo", p.upper), { disabled: s.busy, attrs: { "data-stack": "undo" } })] : []),
+    ...(moved ? [btn(ctx, t("Undo the last move"), () => act(ctx, "undo", p.upper, moves[moves.length - 1].shown), { disabled: s.busy, attrs: { "data-stack": "undo" } })] : []),
     btn(ctx, t("Close"), () => { Object.assign(s, { open: null, move: null, msg: "", warned: null }); ctx.actions.renderRooms(); }, { attrs: { "data-stack": "close" } })]));
   box.appendChild(MUTED(ctx, t("Nothing moves until you press. A backup is taken first, and Undo puts everything back.")));
   return box;
@@ -146,9 +152,11 @@ function moveCard(ctx, p, moves) {
 export function line(ctx) {
   if (!allowed(ctx)) return null;
   const s = st(ctx);
-  // Asked again when the rooms in metres change (a floor moved, a line-up carried along, a room redrawn), never on a poll.
-  const key = JSON.stringify((ctx.state.model && ctx.state.model.room_geometry_m) || {});
-  if (s.key !== key && !s.loading) { s.key = key; s.pv = null; }
+  // Asked again whenever the panel has fetched the house again (the model, or the plan list: a line-up, a scan added or
+  // deleted, a floor's level changed, a room redrawn, a floor moved), never on a poll, and never by reading what a plan
+  // holds: only that a fresh copy came. Each press is held to what the card showed anyway (the token, above).
+  const model = ctx.state.model || null, plans = (ctx.state.maps && ctx.state.maps.list) || null;
+  if ((s.seenModel !== model || s.seenPlans !== plans) && !s.loading) { s.seenModel = model; s.seenPlans = plans; s.pv = null; }
   if (!s.pv) { check(ctx); return null; }
   const pairs = (s.pv.ok && s.pv.pairs) || [];
   if (!pairs.length) return null;

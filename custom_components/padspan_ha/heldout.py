@@ -617,7 +617,10 @@ def evaluate(points: list[dict[str, Any]], *,
     counted: set[str] = set()          # rooms with at least one spot that was tested
     for i in tests:
         t = pts[i]
-        query = fps[i]
+        # A test spot is a place a device is located from by distance: its own readings taken right at a receiver (a
+        # Radio verifier check) leave its query (contact, calibration_store.distance_point), as they leave every model
+        # it is tested on; left in, the spatial solve put a check on its receiver to 0.03 m and swung the verdict.
+        query = {s: v for s, v in fps[i].items() if s not in mask.get(id(t), ())}
         if not query or len(query) < MIN_LIVE_SCANNERS:
             continue
         tested += 1

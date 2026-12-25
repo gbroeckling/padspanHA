@@ -9,6 +9,7 @@ Split out of websocket.py; registration stays there.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 import voluptuous as vol
@@ -572,22 +573,49 @@ async def ws_maps_replace_image(hass: HomeAssistant, connection, msg) -> None:
 _MAP_BACKUP_FAILED = "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again."
 
 
-async def _backed_up_for(cal: Any, map_id: str) -> bool:
-    """Calibration's backup (the store's own, async_backup_first) before a map is deleted: True once made, or when no
-    calibration point is on that map (none of them changes, so none is made); False: none could be made, and the caller
-    changes nothing at all."""
-    if cal is None or not any(isinstance(p, dict) and p.get("map_id") == map_id for p in cal.data.get("points") or []):
-        return True
+async def _refused_for(connection, msg: dict, cal: Any, map_id: str) -> bool:
+    """True when a map must not be deleted now for its calibration points, the refusal sent; False: it may. Calibration's
+    backup (the store's own, async_backup_first) first when a point is on that map (none: nothing of calibration
+    changes, so none is made); none could be made: refused. Calibration not loaded (starting up, or a file that could
+    not be read): whether points are on the map can't be told, and a map deleted then leaves its points on a map that
+    is gone, so refused as well (the review of 2026-12-24), as a robovac's Undo is. A refusal changes nothing at all."""
+    code = "not_ready" if cal is None else await _backup_for(cal, map_id)
+    if code:
+        connection.send_error(msg["id"], code, NOT_LOADED_MESSAGE if code == "not_ready" else _MAP_BACKUP_FAILED)
+    return bool(code)
+
+
+async def _backup_for(cal: Any, map_id: str) -> str | None:
+    """_refused_for's backup: None once made, or when no point is on that map; "backup_failed": none could be made."""
+    if not any(isinstance(p, dict) and p.get("map_id") == map_id for p in cal.data.get("points") or []):
+        return None
+    # What it brings back, said where a restore is chosen (the review of 2026-12-24): calibration, the map's points in
+    # it. Not the map: the delete removes its picture file, and an automatic backup never holds pictures
+    # (ws_backup._auto_backup), so a restore of this one puts the points back on no plan.
     try:
-        await cal.async_backup_first("Before a map with calibration points on it was deleted")
+        await cal.async_backup_first("Before a map was deleted: calibration with that map's points. The map itself is "
+                                     "not in this backup, so its points come back with no plan to show them on.")
     except PointsChangeRefused:
-        return False
-    return True
+        return "backup_failed"
+    return None
+
+
+def _one_delete_at_a_time(handler):
+    """A map's delete, either way, waits for one going to finish (the review of 2026-12-24: two deletes of one map at
+    once both found its points and both took calibration's backup, so one press pushed out two older ones). The second
+    then finds the map as the first left it: its points gone, so no backup (_refused_for), or the map gone."""
+    async def one_at_a_time(hass: HomeAssistant, connection, msg) -> None:
+        async with hass.data.setdefault(f"{DOMAIN}_maps_delete_lock", asyncio.Lock()):
+            await handler(hass, connection, msg)
+    one_at_a_time.__name__, one_at_a_time.__qualname__ = handler.__name__, handler.__qualname__
+    one_at_a_time.__doc__ = handler.__doc__
+    return one_at_a_time
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/maps_delete", "map_id": str})
 @websocket_api.require_admin
 @websocket_api.async_response
+@_one_delete_at_a_time
 async def ws_maps_delete(hass: HomeAssistant, connection, msg) -> None:
     """Delete a map and scrub every OTHER store's reference to it.
 
@@ -595,11 +623,11 @@ async def ws_maps_delete(hass: HomeAssistant, connection, msg) -> None:
     points, traceback frames, and the settings' hidden_map_ids list all
     hold their own copy of map_id, so each is walked and cleaned up here
     explicitly before the map record itself is removed. The map's
-    calibration points go first, after calibration's backup (_backed_up_for):
-    no backup, and nothing at all changes; their change failing stops the
-    delete too, so a map is never gone with its points left behind. The
-    other cleanups are best-effort (a failure there must never block the
-    delete the user actually asked for).
+    calibration points go first, after calibration's backup (_refused_for):
+    no backup, or calibration not loaded, and nothing at all changes; their
+    change failing stops the delete too, so a map is never gone with its
+    points left behind. The other cleanups are best-effort (a failure there
+    must never block the delete the user actually asked for).
     """
     ms = hass.data.get(DOMAIN, {}).get(DATA_MAPS)
     if not ms:
@@ -607,18 +635,16 @@ async def ws_maps_delete(hass: HomeAssistant, connection, msg) -> None:
         return
     map_id = msg.get("map_id") or ""
     cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
-    if not await _backed_up_for(cal, map_id):
-        connection.send_error(msg["id"], "backup_failed", _MAP_BACKUP_FAILED)
+    if await _refused_for(connection, msg, cal, map_id):
         return
     # Clean up calibration data for the deleted map. Not caught: if it fails the map stays, never deleted with its
     # points left behind (the backup just made holds them as they were).
-    if cal:
-        await cal.async_clear_map(map_id)
-        try:
-            from .ws_calibration import _note_points_seen  # noqa: PLC0415
-            await _note_points_seen(hass, cal)
-        except Exception:
-            _quiet_error("ws_maps:delete_calibration")
+    await cal.async_clear_map(map_id)
+    try:
+        from .ws_calibration import _note_points_seen  # noqa: PLC0415
+        await _note_points_seen(hass, cal)
+    except Exception:
+        _quiet_error("ws_maps:delete_calibration")
 
     # Clean up traceback frames referencing this map
     try:
@@ -682,6 +708,7 @@ def _note_map_deleted(hass: HomeAssistant, ms: Any, migrated: bool) -> None:
 )
 @websocket_api.require_admin
 @websocket_api.async_response
+@_one_delete_at_a_time
 async def ws_maps_delete_migrate(hass: HomeAssistant, connection, msg) -> None:
     """Delete a map after migrating its data (receivers, beacons, room_bounds,
     calibration) to a target map on the same z-level.
@@ -706,8 +733,7 @@ async def ws_maps_delete_migrate(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "not_found", "Target map not found")
         return
     # Its calibration points are taken to the target plan: calibration's backup before anything changes, else refused.
-    if not await _backed_up_for(hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION), src_id):
-        connection.send_error(msg["id"], "backup_failed", _MAP_BACKUP_FAILED)
+    if await _refused_for(connection, msg, hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION), src_id):
         return
 
     _mdl_x = hass.data.get(DOMAIN, {}).get(DATA_MODEL)

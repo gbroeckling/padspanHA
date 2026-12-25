@@ -12,11 +12,12 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
-from custom_components.padspan_ha.const import DATA_MAPS, DOMAIN
+from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_MAPS, DOMAIN
 from custom_components.padspan_ha.ws_maps import ws_maps_delete_migrate
 
 _MAPS_JS = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
@@ -49,7 +50,7 @@ async def test_the_migration_reports_what_it_moved_by_key():
                 "receivers": [{"source": "esp_a", "label": "Kitchen", "x": 0.7, "y": 0.7}]},
     })
     hass = MagicMock()
-    hass.data = {DOMAIN: {DATA_MAPS: ms}}
+    hass.data = {DOMAIN: {DATA_MAPS: ms, DATA_CALIBRATION: SimpleNamespace(data={"points": []})}}   # loaded, no point
     conn = MagicMock()
     await ws_maps_delete_migrate(hass, conn, {"id": 1, "map_id": "src", "target_map_id": "tgt"})
     mig = conn.send_result.call_args[0][1]["migrated"]

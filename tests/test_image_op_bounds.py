@@ -214,7 +214,8 @@ async def test_migrating_a_circle_scales_its_radius_from_source_values(tmp_path)
     0.12 circle must land at 0.06, not 0.141."""
     from custom_components.padspan_ha.model_store import ModelStore
     from custom_components.padspan_ha.ws_maps import ws_maps_delete_migrate
-    from custom_components.padspan_ha.const import DOMAIN, DATA_MAPS, DATA_MODEL
+    from types import SimpleNamespace
+    from custom_components.padspan_ha.const import DOMAIN, DATA_CALIBRATION, DATA_MAPS, DATA_MODEL
 
     ms = MapsStore.__new__(MapsStore)
     ms.hass = MagicMock(); ms.store = AsyncMock(); ms.maps_dir = tmp_path
@@ -240,7 +241,7 @@ async def test_migrating_a_circle_scales_its_radius_from_source_values(tmp_path)
     }}
 
     hass = MagicMock()
-    hass.data = {DOMAIN: {DATA_MAPS: ms, DATA_MODEL: mdl}}
+    hass.data = {DOMAIN: {DATA_MAPS: ms, DATA_MODEL: mdl, DATA_CALIBRATION: SimpleNamespace(data={"points": []})}}
     conn = MagicMock()
     await ws_maps_delete_migrate(hass, conn, {"id": 1, "map_id": "s1", "target_map_id": "t1"})
 
