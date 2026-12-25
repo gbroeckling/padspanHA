@@ -1574,6 +1574,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._coverage_floor: float | None = None
         self._coverage_floor_src: str = "inactive"
         self._coverage_stamp: tuple | None = None
+        self._coverage_seen: tuple | None = None         # what decides it is worked out again (_refresh_coverage_floor)
         self._outside_by_cov: dict[str, bool] = {}
         # Trailing best-RSSI per object, so the outside rule is not decidable by
         # a single poll in which the strongest scanner happened to be silent.
@@ -3241,9 +3242,11 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         Inactive when nothing on the site is outdoors (no outdoor scanner and
         no outdoor room): a site with no notion of outside cannot attribute to
         it. Otherwise measured (indoor_coverage_floor) when the calibration has
-        enough indoor points, else modelled from scanner geometry. Cached on
-        the inputs — point count, scanner set, path-loss settings — so it costs
-        nothing on the polls where nothing changed.
+        enough indoor points, else modelled from scanner geometry. Worked out
+        again only when an input moved (_coverage_seen: the store's count of
+        its points' changes, the receivers' places, path-loss settings, the
+        rooms), so a poll where nothing changed reads no point; _coverage_stamp
+        is what it was last worked out from.
         """
         has_outdoors = any(is_outdoor_floor(f) for f in (source_to_floor or {}).values())
         rooms_m = model.room_geometry_m() if model else {}
@@ -3258,6 +3261,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             rooms_m = {r: g for r, g in rooms_m.items() if r not in outdoor}
         if not has_outdoors:
             self._coverage_floor, self._coverage_floor_src, self._coverage_stamp = None, "inactive:no_outdoors", None
+            self._coverage_seen = None
             return
         _calib = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
         from .calibration_store import distance_points, receiver_at  # noqa: PLC0415
@@ -3270,13 +3274,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # The points by the store's own count of their changes (CalibrationStore._rf_changes, as match_points keeps
         # itself), never by reading them: a poll where nothing changed touches no point, however many there are. The
         # receivers by their places: one moved onto or off a point's spot changes what is contact there.
-        stamp = (getattr(_calib, "_rf_changes", 0), id(raw), len(raw or ()), tuple(sorted(self._scanner_positions.items())),
-                 tuple(sorted(_ats.items())), ref, n_exp, len(rooms_m))
-        if outdoor:
-            stamp += (tuple(sorted(outdoor)),)
-        if stamp == self._coverage_stamp:
+        seen = (getattr(_calib, "_rf_changes", 0), id(raw), len(raw or ()), tuple(sorted(self._scanner_positions.items())),
+                tuple(sorted(_ats.items())), ref, n_exp, len(rooms_m), tuple(sorted(outdoor or ())))
+        if seen == self._coverage_seen:
             return
-        self._coverage_stamp = stamp
+        self._coverage_seen = seen
+        stamp = (len(raw or ()), tuple(sorted(self._scanner_positions)), ref, n_exp, len(rooms_m))
+        self._coverage_stamp = stamp + (tuple(sorted(outdoor)),) if outdoor else stamp
         # Readings taken right at a receiver are contact, not how well the house hears a device (distance_points).
         points = distance_points(list(raw or ()), _ats)
         if outdoor:

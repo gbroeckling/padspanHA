@@ -310,7 +310,7 @@ def _cov_coord(outdoor: frozenset, points: list[dict]) -> SimpleNamespace:
     cal = SimpleNamespace(data={"points": points})
     hass = SimpleNamespace(data={DOMAIN: {"calibration": cal, DATA_SETTINGS: SimpleNamespace(data={})}})
     c = SimpleNamespace(hass=hass, _outdoor_rooms=outdoor, _scanner_positions={"a": (1, 1, "main")}, _floor_stack_idx={},
-                        _coverage_stamp=None, _coverage_floor=None, _coverage_floor_src="", _innermost=False)
+                        _coverage_stamp=None, _coverage_seen=None, _coverage_floor=None, _coverage_floor_src="", _innermost=False)
     c._indoor_only = PresenceCoordinator._indoor_only
     return c
 

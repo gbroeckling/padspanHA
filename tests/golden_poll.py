@@ -98,6 +98,8 @@ STATE_LEFT_OUT = {
     "_floor_rooms": "geometry read each poll", "_pl_fits": "calibration fits read each poll",
     "_last_source_to_area": "scanner areas read each poll",
     "_pin_rooms": "the pins read each poll",
+    "_coverage_seen": "what decides the coverage floor is worked out again: the calibration store's count of changes "
+                      "and its list's id, which differ run to run; what it was worked out from is _coverage_stamp",
     # positioning_innermost_room, positioning_outdoor_rooms and positioning_wall_materials, which no scenario turns on:
     # tests/test_room_rules.py. Read each poll; the words are the opt-in report's, replaced after each poll.
     "_innermost": "innermost room, off", "_outdoor_rooms": "outdoor rooms, off", "_outdoor_of": "outdoor rooms, off",
