@@ -31,7 +31,21 @@ Two facts run through the whole table:
 *open*. **Now** is what a non-admin gets while Enhanced security is on: *trimmed* (the command
 carries `@trim_if_enhanced_security`), *refused* (switch), or *as before*.
 
-With Enhanced security **off**, every answer is exactly what it was before this change.
+With Enhanced security **off**, every answer is exactly what it was before this change, but for a phone's key.
+
+## A phone's key, Enhanced security on or off
+
+A phone's IRK goes to no one who is not an administrator (the owner's rule, `ws_common`'s phone-key rule). Every
+`padspan_ha/*` command is registered again behind `keys_guarded` (`guard_every_command`, the last step of
+`websocket.async_register_websockets`), so it holds for every command, one added later too: for a non-admin, every
+key this house holds (in hex either case, with separators, in every byte order the resolver tries, or base64) and
+anything written as a key (after `irk:`, `irk_` or `irk=`) becomes its stand-in in every answer, refusal,
+exception and pushed update, the same stand-in the trim gives it. A stand-in sent back is turned into the key again
+before the command sees it (with the switch on, the trim's own way back does that), so a page saving what it was
+shown keeps every key; one this house cannot turn back is refused. Entity attributes and `padspan_ha.dump_devices`
+(for a non-admin caller) carry no key either, and a room change's tag id spells a phone's key as its stand-in.
+`tests/test_phone_keys_admin_only.py` calls every registered command as a non-admin, switch off and on, and
+`tests_ha/test_phone_keys.py` does it in a real Home Assistant.
 
 ## The trim
 

@@ -143,6 +143,14 @@ Its commands are administrators' only, as a room scan is.
   copy whenever it is asked (the phones and every placed thing, without unknown Bluetooth addresses or raw
   advertisements); the panels ask for it only with Optimize for scale on. A phone heard by its Bluetooth identity
   is an object of kind `private_ble` with its `padspan_id`.
+- **Who is followed and who carries what, by PadSpan ID:** every object in `live_snapshot` (full or slim) has
+  `followed: true` when `settings.followed_addrs` names it (by its key, address, canonical id or entity id, case
+  aside; no such field otherwise), and `carried_by: ["person.…", …]`, the people whose `settings.atlas_3d_carries`
+  lists its key or canonical id, in id order (no such field when nobody carries it). Go by these and the object's
+  `padspan_id`, not by the keys in the settings: a phone's Bluetooth key goes to administrators only
+  (`ws_common`'s phone-key rule, Enhanced security on or off), and anyone else gets each key, in the settings and
+  everywhere else, as a stand-in (`irk:hidden-` and 12 hex digits) that PadSpan turns back into the key when it is
+  sent back.
 - **Walk for true positions** (`lidar_walk.py`):
   - `padspan_ha/walk_start {map_id, device_id}`: a placed scan's map and the phone: `device_id` is the
     `padspan_id` the live snapshot gives it (`ps_` and 12 hex), so the app never sends a key; an address the phone
