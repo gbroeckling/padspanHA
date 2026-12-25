@@ -241,6 +241,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # 2026-12-16, off by default: devices followed on a map of what each receiver hears where, where enough was measured
     # (signal_locator.py); elsewhere, and off, everything is what it was.
     "positioning_signal_map": False,
+    # 2026-12-25, off by default: the signal map takes the readings the rest of positioning holds, a receiver gone quiet
+    # about every device holds its own longer, to one bound, and a hold ends once the device is clearly heard elsewhere
+    # (presence_coordinator._held_longer, _held_after).
+    "positioning_held_readings": False,
     # 2026-12-21 (House mapping hard cases), three choices of their own, each used only where this house's own test
     # finds it better (house_shape.py). floor_loss: a floor is charged only where the path crosses one, not through a
     # stairwell or the space over a room that rises, at this house's own value (floor_loss.py). heights: rooms' raises

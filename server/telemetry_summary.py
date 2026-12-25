@@ -947,6 +947,33 @@ def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list
                   or ["  none reported"])
 
 
+
+# Held readings count in all of positioning (telemetry.HELD_READINGS_EVENTS, 2026-12-25, only while
+# positioning_held_readings is on), of the house's own devices, a poll each: a held reading decided the floor, or the
+# room (without it the answer would have been another); and how the hold of the receiver a device was loudest at
+# ended: heard there again, the device heard elsewhere (a move seen), its time ran out (a move maybe shown late).
+# Beside them the installs with the switch on (features.held_readings).
+_HELD_READINGS = (("held_readings:floor", "a held reading decided the floor"),
+                  ("held_readings:room", "a held reading decided the room"),
+                  ("held_readings:back", "hold ended: heard there again"),
+                  ("held_readings:elsewhere", "hold ended: heard elsewhere (a move seen)"),
+                  ("held_readings:bound", "hold ended: its time ran out (maybe late)"))
+
+
+def held_readings_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    """Held readings count in all of positioning: the installs with it on (latest report per install), its counts."""
+    on = sum(1 for r in latest.values() if (r.get("features") or {}).get("held_readings") is True)
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    words = dict(_HELD_READINGS)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in words and _num(v):
+                use[k] += int(_num(v))
+                who[k].add(r.get("install_id"))
+    rows = [f"  {name:<44} {use[k]:>9}  {len(who[k]):>4} installs" for k, name in _HELD_READINGS if use[k]]
+    return [f"Held readings count in all of positioning: on in {on} installs (events; installs)"] + (rows or ["  none reported"])
+
 # Floor unsure where the signal map never measured (telemetry.LOCATION_EVENTS floor_unsure:*, 2026-12-22), each poll
 # while the map has a map: the house's own devices with a spot, those of them shown "Floor unsure" so, and each time that
 # came or went for one of them (how steady it is).
@@ -2160,6 +2187,9 @@ def main() -> int:
         print(line)
     print()
     for line in alerts_waiting_section(latest):
+        print(line)
+    print()
+    for line in held_readings_section(latest, reports):
         print(line)
     print()
     for line in floor_unsure_section(reports):
