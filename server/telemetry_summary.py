@@ -1125,6 +1125,19 @@ def small_rooms_section(reports: list[dict]) -> list[str]:
     return _events_section("Small rooms read as the robovac cleans (events; installs)", reports, _SMALL_ROOMS, 14)
 
 
+# A robovac clean's backups that could not be made (telemetry.ROBOT_DWELL_EVENTS): points_not_backed_up a clean's points
+# left out because the backup before its first point failed; take_back_not_backed_up (2026-12-24) points PadSpan took
+# back out as not good though no backup of them could be made first. Both should stay at nothing: a count here is a
+# house whose storage could not be written.
+_CLEAN_NO_BACKUP = ("robot_dwell:points_not_backed_up", "robot_dwell:take_back_not_backed_up")
+
+
+def clean_no_backup_section(reports: list[dict]) -> list[str]:
+    """A robovac clean's backups that could not be made, over the window: each word, events and installs."""
+    return _events_section("Robovac clean: a backup that could not be made (events; installs)", reports,
+                           _CLEAN_NO_BACKUP, 26)
+
+
 # Ripple's radio links on the Atlas (ripple.report, env.ripple links_*, 2026-12-22; atlas_ripple_enabled, the feature
 # ripple_links): pairs of switches, and how many the Atlas draws, only near, or not at all and why. Held equal to
 # ripple.LINK_KEYS by tests/test_telemetry.py.
@@ -2062,6 +2075,9 @@ def main() -> int:
         print(line)
     print()
     for line in small_rooms_section(reports):
+        print(line)
+    print()
+    for line in clean_no_backup_section(reports):
         print(line)
     print()
     for line in ripple_links_section(latest):

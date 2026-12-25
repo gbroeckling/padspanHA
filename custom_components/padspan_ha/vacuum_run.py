@@ -122,7 +122,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from .calibration_store import ROBOT_LABEL
+from .calibration_store import ROBOT_LABEL, PointsChangeRefused
 from .const import CALIBRATION_STORE_KEY, DATA_CALIBRATION, DATA_FABRIC, DOMAIN
 from . import vacuum_import as vi
 from . import vacuum_use as vu
@@ -1911,7 +1911,9 @@ class RunEngine:
     async def async_undo(self, run_id: str) -> int:
         """Remove exactly that run's points: every point labelled as its own
         (vacuum_use.async_take_out), then the other runs' visits at those spots
-        weigh again. Nothing else is touched."""
+        weigh again. Nothing else is touched. The owner's press: calibration's
+        own backup first (async_backup_first) when the run has a point to take
+        out; none could be made: refused, and the run is still undoable."""
         run = next((r for r in self.vs.data.get("runs") or [] if r.get("id") == run_id), None)
         if not run:
             raise RunRefused("not_found", "That run is no longer in the list")
@@ -1931,7 +1933,11 @@ class RunEngine:
             vu.sync_undone(self.vs.data.get("runs") or [], cal.list_points())
             if run.get("undone"):
                 raise RunRefused("undone", "That run was undone already")
-            removed = await vu.async_take_out(cal, self._owners(), run)
+            try:
+                removed = await vu.async_take_out(cal, self._owners(), run, backup=lambda: (
+                    cal.async_backup_first("Before a robovac run's calibration points were taken out by its Undo")))
+            except PointsChangeRefused:
+                raise RunRefused("undo_no_backup", vu.UNDO_NO_BACKUP) from None
             run["undone"], run["undone_at"], run["removed"] = True, _now_iso(), removed
             run["stops"] = [s for s in run.get("stops") or [] if not s.get("held")]    # no answer for a run undone
             run.pop("held_at", None)

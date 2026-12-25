@@ -2097,6 +2097,14 @@ def test_the_summary_has_ripples_links_and_the_small_rooms():
     assert any("room_read" in x and " 5 " in x and "2 installs" in x for x in out)
     assert any("room_short" in x and " 1 " in x and "1 installs" in x for x in out)
     assert S.small_rooms_section([])[-1].strip() == "none reported"
+    out = S.clean_no_backup_section([{"install_id": "a", "usage": {"robot_dwell:take_back_not_backed_up": 2}},
+                                     {"install_id": "b", "usage": {"robot_dwell:take_back_not_backed_up": 1,
+                                                                   "robot_dwell:points_not_backed_up": 4}}])
+    assert out[0].startswith("Robovac clean: a backup that could not be made")
+    assert any("take_back_not_backed_up" in x and " 3 " in x and "2 installs" in x for x in out)
+    assert any("points_not_backed_up" in x and " 4 " in x and "1 installs" in x for x in out)
+    assert S.clean_no_backup_section([])[-1].strip() == "none reported"
+    assert set(S._CLEAN_NO_BACKUP) <= T.ROBOT_DWELL_EVENTS
 
 
 def test_the_days_counts_survive_a_restart_and_only_closed_names_come_back():

@@ -100,6 +100,7 @@ export const BEACON_QUIET = {
 export const BEACON_REFUSED = {
   not_found: () => t("That clean is no longer in the list."),
   undone: () => t("That clean's points were taken out already."),
+  undo_no_backup: () => t("The safety backup couldn't be made, so no calibration point was removed."),
   no_backup: () => t("Calibration could not be backed up, so nothing was added."),
 };
 /** A survey spot's dot on the results map, by its result (beacon_codes.json "results_cell"). */

@@ -29,7 +29,7 @@ from custom_components.padspan_ha import vacuum_import as vi
 from custom_components.padspan_ha import vacuum_run as vr
 from custom_components.padspan_ha import ws_backup
 from custom_components.padspan_ha import ws_vacuum as wsv
-from custom_components.padspan_ha.const import DATA_CALIBRATION, DOMAIN
+from custom_components.padspan_ha.const import CALIBRATION_STORE_KEY, DATA_CALIBRATION, DOMAIN
 
 CC = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
 PS = 5                                     # cm per map pixel
@@ -206,6 +206,15 @@ class _Cal:
         self.points = [dict(p) for p in (points or [])]
         self.added = []
         self.made = len(self.points)                  # ids never reused, as calibration_store's random ones
+        self.hass = None
+
+    async def async_backup_first(self, note):
+        """calibration_store's own: its slot, through ws_backup._auto_backup (each test's), refused without one."""
+        from custom_components.padspan_ha.calibration_store import CalibrationStore
+        return await CalibrationStore.async_backup_first(self, note)
+
+    def _undo_backups(self):
+        return set()
 
     def list_points(self):
         return list(self.points)
@@ -479,6 +488,26 @@ def test_undo_removes_exactly_that_runs_points(monkeypatch, fast):
     assert again.error[0] == "undone"
     gone = asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id="rr_nope"))
     assert gone.error[0] == "not_found"
+
+
+def test_a_runs_undo_takes_calibrations_backup_first_and_takes_nothing_out_without_one(monkeypatch, fast):
+    """The owner's decision (2026-12-24): a run's Undo takes calibration's own backup first (its slot), before any
+    point comes out; none could be made: refused in words, every point still in and the run still undoable."""
+    h, vs, cal, events = _house_with(monkeypatch, _Valetudo())
+    asyncio.run(_start_and_wait(h, "Kitchen"))
+    run, points = vs.data["runs"][-1], copy.deepcopy(cal.points)
+    seen: list = []
+
+    async def backup(hass, note, keys, **kw):
+        seen.append((kw.get("slot"), keys, len(cal.points)))
+        return None if len(seen) == 1 else "bk_2"
+    monkeypatch.setattr(ws_backup, "_auto_backup", backup)
+    refused = asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=run["id"]))
+    assert refused.error == ("undo_no_backup", vu.UNDO_NO_BACKUP)
+    assert cal.points == points and not run.get("undone")
+    done = asyncio.run(_ws(wsv.ws_vacuum_run_undo, h, run_id=run["id"]))
+    assert done.error is None and done.result["removed"] == len(points) - 1 > 0 and cal.points == [OWNER_POINT]
+    assert seen == [("calibration", [CALIBRATION_STORE_KEY], len(points))] * 2         # before anything came out
 
 
 def test_the_bulk_delete_takes_only_the_ids_given():
@@ -2858,7 +2887,7 @@ def test_a_spot_many_runs_stood_on_still_weighs_one_runs_weight():
         _sums_hold(cal, runs)
     sums = sorted(round(w, 9) for w, _b in _spot_sums(cal, runs).values())
     assert sums == [0.5, 1.0] and min(p["weight"] for p in _robot_pts(cal)) == pytest.approx(0.5 / 6)
-    asyncio.run(vu.async_take_out(cal, runs, runs[0]))
+    asyncio.run(vu.async_take_out(cal, runs, runs[0], backup=AsyncMock()))
     runs[0]["undone"] = True
     _sums_hold(cal, runs)
     assert sorted(round(w, 9) for w, _b in _spot_sums(cal, runs).values()) == [0.5, 1.0]
