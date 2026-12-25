@@ -160,6 +160,9 @@ export const SHOW_ITEMS = [
   { key: "rain", group: "look", get words() { return t("Rain and snow"); }, get hint() { return t("Rain and snow falling round the house"); }, link: "weather" },
   { key: "theme", group: "look", get words() { return t("Theme colours"); }, get hint() { return t("Off: the Classic look on this screen"); }, link: "showcase" },
   { key: "forest", group: "look", get words() { return t("West Coast Forest trees"); }, get hint() { return t("The trees round the house"); }, link: "showcase" },
+  // The visitors' card at the map's lower left (atlas_visitors.js): a line of the regrouped Atlas's only (views/atlas_homes.js,
+  // This screen → Cards and buttons; homes: never listed by rowsOf, so neither ⋯ list shows it). On unless a screen unticks it.
+  { key: "visitors", group: "house", get words() { return t("Visitors"); }, get hint() { return t("Who is visiting now, and the room each is in, at the map's lower left"); }, flat: true, homes: true },
 ];
 const BY_KEY = new Map(SHOW_ITEMS.map(it => [it.key, it]));
 // The groups' names in the panel's language (SHOW_GROUPS stays the English list).
@@ -296,7 +299,7 @@ export function rowsOf(on, ready){
   for (const [g, gw] of SHOW_GROUPS) {
     const rows = [];
     for (const it of SHOW_ITEMS) {
-      if (it.group !== g || it.later) continue;
+      if (it.group !== g || it.later || it.homes) continue;
       const r = ready && ready[it.key];
       const link = it.link && LINK_WORDS[it.link] ? { where: it.link, words: linkWords(it.link)[0], title: linkWords(it.link)[1] } : null;
       rows.push({ key: it.key, words: it.words, hint: it.hint, brief: it.brief || null, always: !!it.always, on: !!on[it.key],
@@ -484,6 +487,74 @@ const CSS = `
 :host([data-wall]) .la3d-show .la3d-setup{break-before:avoid;margin:-2px 4px 4px 36px;padding:3px 3px 3px 8px;font-size:11.5px;line-height:1.25}`;
 
 /**
+ * One line of the list as drawn, the one way for the ⋯ list (createShowMenu) and the regrouped Atlas's Layers and This
+ * screen (views/atlas_homes.js): its tick (its words, where it acts when the host says so, and what it hides or does),
+ * its link and its "not set up" note with that note's button. Not set up: greyed, a dashed box; people and tags off for
+ * the house: the tick does what the note's button does (the way to their switch, the host's setup). A wall drops the
+ * hints (the CSS) but keeps a line's note that it waits on another line (waits: the view's) and the one short line
+ * (brief) of a line that changes what a tap does or whose name doesn't say what it does.
+ * o = { cls: {row, tick, box, name, note, wall, not, link, setup} (the classes), attr (the row's data attribute),
+ *       role (the tick's), wall, toggle(r), setup(r), go(where, key), canGo(where), close(), where(r) (a node after the
+ *       name, or null), wrap(fn) (the listener: the view's guard) }
+ * Returns [the row, its note or null].
+ */
+export function showRow(doc, r, o){
+  const d = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+  const stop = (e) => { if (e && e.stopPropagation) e.stopPropagation(); };
+  const wrap = o.wrap || ((fn) => fn), c = o.cls;
+  const row = d("div", c.row);
+  row.setAttribute(o.attr, r.key);
+  const tick = d("button", c.tick);
+  tick.type = "button";
+  tick.setAttribute("role", o.role);
+  tick.setAttribute("aria-checked", String(!!r.on));
+  const box0 = d("span", c.box);
+  const words = d("span", null);
+  words.style.minWidth = "0";
+  const where = o.where ? o.where(r) : null;
+  const name = where ? d("span", c.name) : d("span", c.name, r.words);
+  if (where) name.append(doc.createTextNode(r.words), where);
+  words.appendChild(name);
+  const note = d("span", c.note, r.always ? t("Always shown") : r.hint);
+  if (r.waits) note.classList.add(c.wall);
+  else if (r.brief && o.wall) { note.textContent = r.brief; note.classList.add(c.wall); }
+  words.appendChild(note);
+  tick.append(box0, words);
+  // In English the line's name is lower case inside the sentence; other languages keep their capitals.
+  const inSentence = currentLanguage() === "en" ? r.words.toLowerCase() : r.words;
+  tick.title = r.always ? t("{what}: always shown, so an alarm is never missed", { what: r.words }) : r.on ? t("Hide {what} on this screen", { what: inSentence }) : t("Show {what} on this screen", { what: inSentence });
+  // A note (setup.note: ticked, nothing to show yet) is said under a line that stays as it is, to untick.
+  const locked = r.setup && !r.setup.perm && !r.setup.note;
+  if (r.setup && !r.setup.note) tick.classList.add(c.not);
+  if (r.always || locked) { tick.setAttribute("aria-disabled", "true"); if (r.setup) tick.title = r.setup.text; }
+  else tick.addEventListener("click", wrap((e) => { stop(e); if (r.setup && r.setup.perm) { o.close(); o.setup(r); } else o.toggle(r); }));
+  row.appendChild(tick);
+  if (r.link && o.canGo(r.link.where) && !(r.setup && r.setup.button)) {
+    const a = d("button", c.link, `${r.link.words} ›`);
+    a.type = "button";
+    a.title = t("Open {where}", { where: r.link.title });
+    a.setAttribute("data-go", r.link.where);
+    a.addEventListener("click", wrap((e) => { stop(e); o.close(); o.go(r.link.where, r.key); }));
+    row.appendChild(a);
+  }
+  let s = null;
+  if (r.setup) {
+    s = d("div", c.setup);
+    s.setAttribute("data-setup", r.key);
+    s.appendChild(d("span", null, r.setup.text));
+    if (r.setup.button && (r.setup.perm || (r.setup.go && o.canGo(r.setup.go)))) {
+      const b = d("button", null, r.setup.button);
+      b.type = "button";
+      b.addEventListener("click", wrap((e) => { stop(e); o.close(); o.setup(r); }));
+      s.appendChild(b);
+    }
+  }
+  return [row, s];
+}
+const SHOW_ROW_CLS = { row: "la3d-srow", tick: "la3d-stick", box: "la3d-sbox", name: "la3d-sname", note: "la3d-snote", wall: "la3d-swall",
+  not: "la3d-snot", link: "la3d-slink", setup: "la3d-setup" };
+
+/**
  * The ⋯ button and its list, in the view's element. v = {
  *   root, guard(fn)
  *   rows()           rowsOf(...) for the list now
@@ -579,56 +650,14 @@ export function createShowMenu(v){
       gEl.setAttribute("role", "group");
       gEl.setAttribute("aria-label", g.words);
       gEl.appendChild(d("i", null, g.words));
+      // Each line (showRow); a wall drops the hints (columns, no scrolling) but keeps waits and brief.
+      const wall = onWall();
       for (const r of g.rows) {
-        const row = d("div", "la3d-srow");
-        row.setAttribute("data-show", r.key);
-        const tick = d("button", "la3d-stick");
-        tick.type = "button";
-        tick.setAttribute("role", "menuitemcheckbox");
-        tick.setAttribute("aria-checked", String(!!r.on));
-        const box0 = d("span", "la3d-sbox");
-        const words = d("span", null);
-        words.style.minWidth = "0";
-        words.appendChild(d("span", "la3d-sname", r.words));
-        const note = d("span", "la3d-snote", r.always ? t("Always shown") : r.hint);
-        // A wall drops the hints (four columns, no scrolling), but keeps a line's note that it waits on another line
-        // (waits: the view's), and the one short line (brief) of a line that changes what a tap does or whose name
-        // doesn't say what it does.
-        if (r.waits) note.classList.add("la3d-swall");
-        else if (r.brief && onWall()) { note.textContent = r.brief; note.classList.add("la3d-swall"); }
-        words.appendChild(note);
-        tick.append(box0, words);
-        // In English the line's name is lower case inside the sentence; other languages keep their capitals.
-        const inSentence = currentLanguage() === "en" ? r.words.toLowerCase() : r.words;
-        tick.title = r.always ? t("{what}: always shown, so an alarm is never missed", { what: r.words }) : r.on ? t("Hide {what} on this screen", { what: inSentence }) : t("Show {what} on this screen", { what: inSentence });
-        // Not set up: greyed, a dashed box (people and tags: a tap still takes an administrator to their switch). A note
-        // (setup.note: ticked, nothing to show yet) is said under a line that stays as it is, to untick.
-        const locked = r.setup && !r.setup.perm && !r.setup.note;
-        if (r.setup && !r.setup.note) tick.classList.add("la3d-snot");
-        if (r.always || locked) { tick.setAttribute("aria-disabled", "true"); if (r.setup) tick.title = r.setup.text; }
-        else tick.addEventListener("click", v.guard((e) => { stop(e); v.toggle(r.key); paint(); }));
-        row.appendChild(tick);
-        if (r.link && v.canGo(r.link.where) && !(r.setup && r.setup.button)) {
-          const a = d("button", "la3d-slink", `${r.link.words} ›`);
-          a.type = "button";
-          a.title = t("Open {where}", { where: r.link.title });
-          a.setAttribute("data-go", r.link.where);
-          a.addEventListener("click", v.guard((e) => { stop(e); close(); v.go(r.link.where, r.key); }));
-          row.appendChild(a);
-        }
+        const [row, s] = showRow(doc, r, { cls: SHOW_ROW_CLS, attr: "data-show", role: "menuitemcheckbox", wall, wrap: v.guard,
+          toggle: (x) => { v.toggle(x.key); paint(); }, setup: (x) => v.setup(x), go: (where, key) => v.go(where, key),
+          canGo: (where) => v.canGo(where), close });
         gEl.appendChild(row);
-        if (r.setup) {
-          const s = d("div", "la3d-setup");
-          s.setAttribute("data-setup", r.key);
-          s.appendChild(d("span", null, r.setup.text));
-          if (r.setup.button && (r.setup.perm || (r.setup.go && v.canGo(r.setup.go)))) {
-            const b = d("button", null, r.setup.button);
-            b.type = "button";
-            b.addEventListener("click", v.guard((e) => { stop(e); close(); v.setup(r); }));
-            s.appendChild(b);
-          }
-          gEl.appendChild(s);
-        }
+        if (s) gEl.appendChild(s);
       }
       body.appendChild(gEl);
     }

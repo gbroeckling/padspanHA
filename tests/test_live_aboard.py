@@ -204,7 +204,8 @@ def test_the_3d_module_is_imported_once_behind_the_switch_and_cache_busted() -> 
     assert importers == ["lights_map.js"], importers
     lm = _js(_VIEWS / "lights_map.js").replace("\r\n", "\n")
     assert "const _LA_BUILD = new URL(import.meta.url).search;" in lm
-    assert 'const _laQ = () => _LA_BUILD + (_laLoadTry ? `${_LA_BUILD ? "&" : "?"}retry=${_laLoadTry}` : "");' in lm
+    assert 'const _laQ = () => _retryQ(_laLoadTry);' in lm
+    assert 'function _retryQ(n){ return _LA_BUILD + (n ? `${_LA_BUILD ? "&" : "?"}retry=${n}` : ""); }' in lm
     want = "import(`./live_aboard.js${_laQ()}`)"
     assert lm.count(want) == 2 and lm.count("import(`./live_aboard.js$") == 2
     at = lm.index("_laLoading = " + want)

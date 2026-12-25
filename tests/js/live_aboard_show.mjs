@@ -193,7 +193,7 @@ await tryCase("button: ⋯ beside the compass, clear of it, and the list opens g
   // Energy, the robot vacuum's card or the Test emergency lighting button (offered through roomLines, as Shades and
   // Thermostats are). Nor Puzzle pieces: the flat Map's layout, never in the 3D look's list; nor Ripple's radio links,
   // drawn on the flat Map only.
-  const want = SHOW.SHOW_ITEMS.filter(it => !it.later && !["scenes", "room_controls", "room_shades", "room_climate", "energy", "robot_vacuum", "robot_button", "emergency_button", "puzzle", "ripple_links"].includes(it.key)).map(it => it.key);
+  const want = SHOW.SHOW_ITEMS.filter(it => !it.later && !it.homes && !["scenes", "room_controls", "room_shades", "room_climate", "energy", "robot_vacuum", "robot_button", "emergency_button", "puzzle", "ripple_links"].includes(it.key)).map(it => it.key);
   check("button: ⋯ beside the compass, clear of it, and the list opens grouped with the alarms ticked and greyed",
     b && compass && b.parentNode === compass.parentNode && b.textContent === "⋯" && b.getAttribute("aria-expanded") === "true"
     && S().show.menu.open && groups.length === SHOW.SHOW_GROUPS.length && want.every(k => keys.includes(k)) && !keys.includes("scenes") && !keys.includes("puzzle")

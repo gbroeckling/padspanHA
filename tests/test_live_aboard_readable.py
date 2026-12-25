@@ -134,7 +134,7 @@ def test_each_word_counts_and_never_a_name() -> None:
     h = _hass()
     for name in T.HOUSE3D_BAR_EVENTS:
         assert T.bump(h, name), name
-        assert re.fullmatch(r"house3d_(bar:[a-z0-9_]+|help:(views|show):(wall|touch|mouse))", name), name
+        assert re.fullmatch(r"house3d_(bar:[a-z0-9_]+|help:(views|show|homes):(wall|touch|mouse))", name), name
     for bad in ("house3d_bar:", "house3d_bar:Main", "house3d_help:views", "house3d_help:menu:wall", "house3d_bar:floor:Basement"):
         assert not T.bump(h, bad), bad
     T.assert_shareable(T.build_payload(h))

@@ -85,7 +85,10 @@ def test_the_atlas_has_one_too_beside_refresh():
     assert "await import(`./ha_sidebar.js${STAMP}`)" in src
     head = src[src.index('el("div",{class:"lv-hero-title"},t("Atlas"))'):]
     head = head[:head.index("\\u21bb Refresh")]
-    assert 'id:"haSide"' in head and "HA_SIDEBAR.toggleHaSidebar(this, this._hass)" in head, "beside Refresh"
+    # Its press is the page's one toggle (_toggleHa), which This screen's door in the regrouped Atlas calls too.
+    assert 'id:"haSide"' in head and "onclick:()=>this._toggleHa()" in head, "beside Refresh"
+    toggle = src[src.index("  _toggleHa(){"):]
+    assert "HA_SIDEBAR.toggleHaSidebar(this, this._hass)" in toggle[:toggle.index("\n  }\n")]
     assert "was.dockedSidebar !== hass.dockedSidebar)){" in src and 'this._haBtn.setAttribute("aria-pressed"' in src
 
 

@@ -129,7 +129,7 @@ export const COMPASS_WORDS = ["opened", "north_saved", "copied", "go_ha", "go_br
 // or the ⋯ list's foot, on a wall, a touch screen or with a mouse. Never a room, a floor's name or a time.
 export const BAR_WORDS = ["cut", "up", "down", "glass", "roof", "floor_up", "floor", "floor_down", "all", "explode", "walk",
   "iso", "top", "turn", "fit", "views", "walls_menu", "view_menu", "full", "plan_3d", "plan"];
-export const HELP_FROM = ["views", "show"];
+export const HELP_FROM = ["views", "show", "homes"];
 export const HELP_SCREENS = ["wall", "touch", "mouse"];
 // The names of what is tracked (2026-12-24, live_aboard_raised.js layoutNames), once per page load each: names laid out
 // (two or more), one shown as a chip of dots on each other, one a tap opened, and a layout that could not keep every
@@ -1247,30 +1247,108 @@ export function frameMs(intervals, skip = 3){
  * Fill a band of the screen with a shape, as the perspective really draws it.
  * pts: [right, up, toward the camera] about the view's middle; tanH, tanV: the
  * lens's half-width and half-height at distance 1; top, bottom, side: the
- * band's edges (-1 to 1 of the screen; top > 0 > bottom). Returns {x, y, r}:
+ * band's edges (-1 to 1 of the screen; top > 0 > bottom); right: the band's right edge (side unless given).
+ * boxes: [{u0, u1, v0, v1}] of the screen (-1 to 1, u right, v up) no point may fall in: the regrouped Atlas's
+ * controls over the view (live_aboard.js homesBoxes), each kept clear of exactly, so the shape passes beside it and
+ * the rest of the band stays its. A box reaches the side of the screen it touches (the edge column the right, the foot
+ * row the left); one that touches neither is kept clear of as if it reached the side it is nearer. Returns {x, y, r}:
  * how far to move the camera's middle along right and up, and how far back to
  * stand: the nearest r at which a middle exists that keeps every point inside,
- * and the middle of those that do.
+ * and the middle of those that do (with boxes: the one nearest the band's middle height, centred across what is free
+ * at that height).
  */
-export function fillBand(pts, tanH, tanV, top, bottom, side){
+export function fillBand(pts, tanH, tanV, top, bottom, side, right = side, boxes = []){
   const spans = (r) => {
     let x0 = -Infinity, x1 = Infinity, y0 = -Infinity, y1 = Infinity;
     for (const p of pts) {
       const d = r - p[2];
-      x0 = Math.max(x0, p[0] - side * tanH * d); x1 = Math.min(x1, p[0] + side * tanH * d);
+      x0 = Math.max(x0, p[0] - right * tanH * d); x1 = Math.min(x1, p[0] + side * tanH * d);
       y0 = Math.max(y0, p[1] - top * tanV * d); y1 = Math.min(y1, p[1] - bottom * tanV * d);
     }
     return { x0, x1, y0, y1 };
   };
-  const fits = (s) => s.x0 <= s.x1 && s.y0 <= s.y1;
+  // Each box reaches a side: from the left (a point at its height must stay right of it: the middle no further right
+  // than a bound) or from the right (no further left than one); both: nothing at its height.
+  const cut = boxes.map(b => {
+    let left = b.u0 <= -side, rgt = b.u1 >= right;
+    if (!left && !rgt) { if (b.u0 + side < right - b.u1) left = true; else rgt = true; }
+    return { ...b, left, rgt };
+  });
+  /** A middle at distance r that keeps every point in the band and out of every box, or null. */
+  const middle = (r) => {
+    const s = spans(r);
+    if (!(s.x0 <= s.x1 && s.y0 <= s.y1)) return null;
+    const y = (s.y0 + s.y1) / 2;
+    if (!cut.length) return { x: (s.x0 + s.x1) / 2, y };
+    // For each point and box: the middle's heights at which the point is at the box's height ([a, b]), and there the
+    // bound on the middle across (lo: at least, hi: at most). Bounds that never bind are left out.
+    const runs = [];
+    for (const p of pts) {
+      const d = r - p[2];
+      for (const n of cut) {
+        const a = p[1] - n.v1 * tanV * d, b = p[1] - n.v0 * tanV * d;
+        if (b < s.y0 || a > s.y1) continue;
+        const lo = n.rgt ? (n.left ? Infinity : p[0] - n.u0 * tanH * d) : -Infinity;
+        const hi = n.left && !n.rgt ? p[0] - n.u1 * tanH * d : Infinity;
+        if (lo > s.x0 || hi < s.x1) runs.push([a, b, lo, hi]);
+      }
+    }
+    if (!runs.length) return { x: (s.x0 + s.x1) / 2, y };
+    // The heights where what binds changes; between two of them it is the same throughout. The bounds over each
+    // stretch, by a segment tree over the stretches (a bound covers the stretches inside its heights).
+    const ys = [s.y0, s.y1];
+    for (const q of runs) { if (q[0] > s.y0 && q[0] < s.y1) ys.push(q[0]); if (q[1] > s.y0 && q[1] < s.y1) ys.push(q[1]); }
+    const H = Float64Array.from(ys).sort(), K = Math.max(1, H.length - 1);
+    let size = 1;
+    while (size < K) size *= 2;
+    const loT = new Float64Array(2 * size).fill(-Infinity), hiT = new Float64Array(2 * size).fill(Infinity);
+    // The first height at or above v; the first above it.
+    const from = (v) => { let i = 0, j = H.length; while (i < j) { const m = (i + j) >> 1; if (H[m] < v) i = m + 1; else j = m; } return i; };
+    const past = (v) => { let i = 0, j = H.length; while (i < j) { const m = (i + j) >> 1; if (H[m] <= v) i = m + 1; else j = m; } return i; };
+    for (const [a, b, lo, hi] of runs) {
+      // The stretches [H[k], H[k+1]] inside [a, b] (a point at a box's very edge is not under it).
+      let l = from(Math.max(a, s.y0)) + size, u = Math.min(K, past(Math.min(b, s.y1)) - 1) + size;
+      for (; l < u; l >>= 1, u >>= 1) {
+        if (l & 1) { loT[l] = Math.max(loT[l], lo); hiT[l] = Math.min(hiT[l], hi); l++; }
+        if (u & 1) { u--; loT[u] = Math.max(loT[u], lo); hiT[u] = Math.min(hiT[u], hi); }
+      }
+    }
+    let best = null;
+    for (let k = 0; k < K; k++) {
+      let lo = s.x0, hi = s.x1;
+      for (let i = k + size; i >= 1; i >>= 1) { lo = Math.max(lo, loT[i]); hi = Math.min(hi, hiT[i]); }
+      if (lo > hi) continue;
+      const h0 = H[k], h1 = H.length > 1 ? H[k + 1] : H[k], yy = Math.min(h1, Math.max(h0, y)), off = Math.abs(yy - y);
+      if (!best || off < best.off) best = { x: (lo + hi) / 2, y: yy, off };
+    }
+    return best;
+  };
   let lo = Math.max(0.5, Math.max(...pts.map(p => p[2])) + 0.5), hi = lo;    // the camera stays in front of it
-  for (let i = 0; i < 40 && !fits(spans(hi)); i++) { lo = hi; hi *= 2; }   // bounded: bad numbers must never hang a wall
+  for (let i = 0; i < 40 && !middle(hi); i++) { lo = hi; hi *= 2; }        // bounded: bad numbers must never hang a wall
   for (let i = 0; i < 40; i++) {
     const m = (lo + hi) / 2;
-    if (fits(spans(m))) hi = m; else lo = m;
+    if (middle(m)) hi = m; else lo = m;
   }
+  const g = middle(hi);
+  if (g) return { x: g.x, y: g.y, r: hi };
   const s = spans(hi);
   return { x: (s.x0 + s.x1) / 2, y: (s.y0 + s.y1) / 2, r: hi };
+}
+
+/**
+ * Which controls' boxes a steady frame keeps clear of (the regrouped Atlas, live_aboard.js frameFor): every one, unless
+ * it covers nothing a tap reaches at the frame that does not keep clear of it (then it may lie over that empty corner,
+ * as the rail layout's bar lies over the view's foot). One by one, in order: ids, the boxes' names; fit(ids) the frame
+ * keeping clear of those; covers(frame, id) whether anything tappable lies under that box at that frame. Decided from
+ * the geometry alone, so the frame never changes when a control fades or comes back.
+ */
+export function steadyBoxes(ids, fit, covers){
+  let keep = ids.slice();
+  for (const id of ids) {
+    const rest = keep.filter(x => x !== id);
+    if (!covers(fit(rest), id)) keep = rest;
+  }
+  return keep;
 }
 
 // ── Lights: what each one is ─────────────────────────────────────────────────

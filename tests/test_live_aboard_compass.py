@@ -96,7 +96,7 @@ def test_one_save_path_and_no_calls_of_its_own() -> None:
     assert "enhanced_security: s.enhanced_security," in _js(_WWW / "lights_panel.js")
     # The hold is the Atlas's own, timed by the browser's stamps (no timer of the view's). The 3D view's imports start
     # together (tests/test_first_open.py pairs each name with the file that exports it): HOLD_MS with lights_map.js's.
-    assert "  { withoutGone, isTapLight, roomAggregate, openRoomSheet, HOLD_MS },\n" in la
+    assert "  { withoutGone, isTapLight, roomAggregate, openRoomSheet, HOLD_MS, menuRows },\n" in la
     assert "  import(`./lights_map.js${_shared}`),\n" in la
     assert "held = !moved && stampOf(ev) - spin.t0 >= HOLD_MS;" in la
     assert "else if (held && WHERE) openWhere(false);" in la

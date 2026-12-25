@@ -76,7 +76,7 @@ def test_the_host_lays_the_beacons_out_once_for_their_size_on_the_screen() -> No
     zoom = zoom[:zoom.index("\n  };\n")]
     assert "relayBeacons(isoDiv, _beaconsOf(view).memo);" in zoom
     build = lm[lm.index("  const rebuildISO = () => {"):]
-    build = build[:build.index("    const svgStr = buildIsoSVG(")]
+    build = build[:build.index("    let svgStr = buildIsoSVG(")]
     assert "beaconPx: _beaconsOf(view).memo.ppu || 0, beaconMemo: _beaconsOf(view).memo," in build
     assert "screenScale: WALL && host.wallUi ? host.wallUi() : 1," in build
     lp = (_WWW / "lights_panel.js").read_text(encoding="utf-8")

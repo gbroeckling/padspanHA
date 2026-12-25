@@ -217,6 +217,7 @@ VALUES: dict[str, list[tuple[str, Any]]] = {
             "lock.front": {"state": "on"}, "light.hall": {"state": "off"}}},
         {"name": "Nothing to restore", "entities": {"lock.front": {"state": "on"}}}]),
     "atlas_layout_v2": BOOL,
+    "atlas_layout_homes": BOOL,
     "traceback_house_focus": one(2),
     "vacation_mode_enabled": BOOL,
     "vacation_mode_intensity": one(70),

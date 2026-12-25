@@ -1134,7 +1134,7 @@ def compass_card_section(reports: list[dict]) -> list[str]:
 _BAR_BUTTONS = tuple(f"house3d_bar:{w}" for w in ("cut", "up", "down", "glass", "roof", "floor_up", "floor", "floor_down", "all",
                                                   "explode", "walk", "iso", "top", "turn", "fit", "views", "walls_menu", "view_menu",
                                                   "full", "plan_3d", "plan"))
-_HOW_IT_WORKS = tuple(f"house3d_help:{f}:{k}" for f in ("views", "show") for k in ("wall", "touch", "mouse"))
+_HOW_IT_WORKS = tuple(f"house3d_help:{f}:{k}" for f in ("views", "show", "homes") for k in ("wall", "touch", "mouse"))
 
 
 def la3d_bar_section(reports: list[dict]) -> list[str]:
@@ -1203,6 +1203,16 @@ _RIPPLE_LINKS = ("pairs", "drawn", "near", "unplaced", "floors", "together")
 _ATLAS_RAIL = (("atlas_rail:layers", "☰ Filter drawer opened"), ("atlas_rail:presets", "★ Presets drawer opened"),
                ("atlas_rail:view", "⚙ View drawer opened"), ("atlas_filter:clear", "\"Showing: … only\" ✕ pressed"),
                ("atlas_filter:dimmed_tap", "a tap on a dimmed device"), ("atlas_zoom:wheel", "ctrl/⌘ wheel or pinch zoom (page loads)"))
+# The Atlas regrouped (telemetry.py ATLAS_HOMES_EVENTS; held equal by tests/test_atlas_homes.py): the layout a page drew,
+# a home opened, a Layers set picked.
+_ATLAS_HOMES = (("atlas_layout:classic", "page loads on the classic layout"), ("atlas_layout:rail", "page loads on the rail layout"),
+               ("atlas_layout:homes", "page loads regrouped (five homes)"), ("atlas_home:layers", "Layers opened"),
+               ("atlas_home:scenes", "Scenes opened"), ("atlas_home:announce", "Announce pressed (regrouped)"),
+               ("atlas_home:screen", "This screen opened"), ("atlas_set:everyday", "set Everyday picked"), ("atlas_set:lights", "set Lights picked"),
+               ("atlas_set:comfort", "set Comfort picked"), ("atlas_set:security", "set Security picked"),
+               ("atlas_set:cleaning", "set For cleaning picked"), ("atlas_set:everything", "set Everything picked"),
+               ("atlas_homes_fallback:load", "regrouped file missed, rail shown"), ("atlas_homes_retry:load:ok", "regrouped file, retry worked"),
+               ("atlas_homes_retry:load:fail", "regrouped file, retry failed"), ("atlas_set:own", "My own picked (own lines back)"))
 
 
 def atlas_rail_section(reports: list[dict]) -> list[str]:
@@ -1218,6 +1228,21 @@ def atlas_rail_section(reports: list[dict]) -> list[str]:
                 who[k].add(r.get("install_id"))
     return ["Atlas rail, type filter and wheel zoom (events; installs)"] + (
         [f"  {w:<34} {use[k]:>7}  {len(who[k]):>4} installs" for k, w in _ATLAS_RAIL if use[k]] or ["  none reported"])
+
+
+def atlas_homes_section(reports: list[dict]) -> list[str]:
+    """The Atlas regrouped over the window: the layout pages drew, which home people open, which Layers set they pick;
+    events and installs, the words not seen left out."""
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    keys = {k for k, _ in _ATLAS_HOMES}
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in keys:
+                use[k] += int(v or 0)
+                who[k].add(r.get("install_id"))
+    return ["Atlas layout, homes and Layers sets (events; installs)"] + (
+        [f"  {w:<34} {use[k]:>7}  {len(who[k]):>4} installs" for k, w in _ATLAS_HOMES if use[k]] or ["  none reported"])
 
 
 def ripple_links_section(latest: dict[str, dict]) -> list[str]:
@@ -2160,6 +2185,9 @@ def main() -> int:
         print(line)
     print()
     for line in atlas_rail_section(reports):
+        print(line)
+    print()
+    for line in atlas_homes_section(reports):
         print(line)
     print()
     for line in clean_no_backup_section(reports):

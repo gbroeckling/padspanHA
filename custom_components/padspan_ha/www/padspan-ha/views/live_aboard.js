@@ -84,7 +84,7 @@ const [
   LOOKPICK,
   ROOMS,
   { airQualityWord, airQualityBadness },
-  { withoutGone, isTapLight, roomAggregate, openRoomSheet, HOLD_MS },
+  { withoutGone, isTapLight, roomAggregate, openRoomSheet, HOLD_MS, menuRows },
   WHERE,
   KEYS,
   DEVICES,
@@ -153,7 +153,7 @@ const [
     .catch(err => { console.warn("PadSpan: live_aboard_rooms failed to load", err); return null; }),
   // The Atlas's own word for the air (its room sheet's "Air Good").
   import(`./light_codes.js${_shared}`),
-  // The heights in Live Aboard's file no view reads (out of date: the map's).
+  // The heights in Live Aboard's file no view reads (out of date: the map's), and a menu's rows (menuRows).
   import(`./lights_map.js${_shared}`),
   // "Where your house is" (live_aboard_where.js): the card a hold on the compass opens (optional: missing, a hold is a tap).
   import(`./live_aboard_where.js${new URL(import.meta.url).search}`)
@@ -236,6 +236,8 @@ const [
   import(`./unsaved_work.js${new URL(import.meta.url).search}`),
 ]);
 const NO_FILE = DRAFT.ownedOf(null);
+// A menu's rows as the Atlas draws every menu (lights_map.js menuRows), in this view's classes.
+const MENU_CLS = { row: "la3d-mrow", head: "la3d-mhead", note: "la3d-mnote", seg: "la3d-mseg", x: "la3d-mx", sw: "la3d-sw" };
 
 // West Coast Forest's trees (live_aboard_forest.js): fetched the first time a
 // view follows the Atlas with that theme on (syncForest); otherwise never.
@@ -577,6 +579,12 @@ const CSS = `
    the map. While the ⋯ list or a menu is open (the panel's element carries
    data-la3d-menu) it steps under them, and is on top again once they close. */
 :host([data-la3d-menu]) .lv-mapcard > .lv-vacation{z-index:4}
+/* The Atlas regrouped (views/atlas_homes.js): its map's edge and homes stand for the bar's controls, ⋯ and Rooms ▾; the
+   bar keeps its scene row, and the compass, the chips and every card stay. Only while the host says so (p.homes). */
+.la3d.la3d-homes .la3d-bar > .la3d-side,.la3d.la3d-homes .la3d-more,.la3d.la3d-homes .la3d-rchips.la3d-rcompact{display:none}
+/* Its rail stays over the full-screen view (coverCss), so the view's own ☰ Controls is not needed: This screen's "Leave
+   full screen" (and Escape) bring it back. */
+.la3d.la3d-homes .la3d-solo{display:none}
 /* Over the 3D house (this sheet is in the page only while it shows) the
    banner takes a tap only on its controls: a light under it is still tapped.
    The flat map's banner is left exactly as it is. */
@@ -676,11 +684,19 @@ const DIAL_CLEAR = 14 + 72 + 20, DIAL_UNDER = 14 + (72 - 40) / 2;
 // over the list (the list is in the cover's own layer, so the banner can't be
 // put between them): where they overlap, the list's box is cut out of it,
 // for the eye and for a tap.
-const coverCss = (c, dial, cut) => `.lv-vacation{z-index:${COVER_TOP_Z}}
+// The Atlas regrouped (views/atlas_homes.js, p.homes): it lays its rail, edge, foot row and panel over the cover itself,
+// on every form (its fullPlace, measured: review D-5); here the view starts right of its rail where that is a column down
+// the left, and ends above its rows where they are rows at the foot (a phone: rowsH, as at rest the view leaves room for
+// them), so its own People and Motion line and scene row stay in sight; and its menus are over the cover.
+const homesCoverCss = (c, railW = 0, rowsH = 0) => `
+.lv-homes-menu{z-index:${COVER_TOP_Z + 2}}
+.la3d.la3d-cover.la3d-homes{left:${Math.round(c.left + railW)}px!important;width:${Math.round(c.width - railW)}px!important${
+  rowsH > 0 ? `;height:${Math.round(Math.max(120, c.height - rowsH))}px!important` : ""}}`;
+const coverCss = (c, dial, cut, homes = false, railW = 0, rowsH = 0) => `.lv-vacation{z-index:${COVER_TOP_Z}}
 :host([data-la3d-menu]) .lv-mapcard > .lv-vacation.lv-vacation{z-index:${COVER_TOP_Z}${cut ? `;clip-path:${cut}` : ""}}
 .lv-emerg{position:fixed;z-index:${COVER_TOP_Z};top:${Math.round(c.top + 14)}px;right:${Math.round(Math.max(0, (window.innerWidth || 0) - c.left - c.width) + 14)}px}${
   dial ? `
-.la3d .la3d-solo{top:${DIAL_CLEAR}px;right:${DIAL_UNDER}px}` : ""}`;
+.la3d .la3d-solo{top:${DIAL_CLEAR}px;right:${DIAL_UNDER}px}` : ""}${homes ? homesCoverCss(c, railW, rowsH) : ""}`;
 const CSS_PANEL = `.lv-hero > .lv-hint{display:none}
 @media (max-width:600px){.lv-emerg-label.on{max-width:32px;width:32px;padding:0;justify-content:center}
   .lv-emerg-label.on .lv-emerg-label-tx{display:none}.lv-emerg-label.on .lv-emerg-label-ic{display:inline-flex}}`;
@@ -1029,6 +1045,8 @@ function createSlot(slotKey){
   let keepOff = null;                                       // full screen: the page's cards kept in sight
   let mapOnly = false, bare = false, cover = false, fsOn = false, fsTarget = null, fitR = null, soloHold = null;
   let experimental = true;                                // the first-time card says it is (the host's experimental)
+  let homesOn = false;                                    // the Atlas regrouped hosts this view's controls (p.homes)
+  let wallItemsOf = () => [], wallWordOf = () => "";      // Walls ▾'s lines and the mode's word (buildRoot sets them)
   let dialOn = false;                                     // the emergency dial is in the panel (coverCss puts it in the cover's corner)
   // The view about to show afresh (made, or back after Map): on the sidebar
   // (not a wall, not Furnish) its first frame steps the bars aside (openBare).
@@ -1257,9 +1275,13 @@ function createSlot(slotKey){
     vbtn.classList.add("la3d-w");
     vbtn.setAttribute("data-la3d-saved", "");
     // A narrow screen: one row — Walls ▾, View ▾, the floor stepper, full screen.
-    const wbtn = seg(null, [[t("Walls ▾"), t("Cut, Up, Down or Glass, and the roof"), () => openMenu(wbtn, [
+    // Walls ▾'s lines: the narrow bar's menu and the regrouped Atlas's Walls ▾ (seg: the roof as one row of two).
+    wallItemsOf = (oneRoof = false) => [
       ...WALLS.map(([t, , m]) => ({ text: t, on: wallMode === m, act: () => setWalls(m, true) })),
-      ...(STOREY ? [null, ...ROOF.map(([t, title, v]) => ({ text: t, title, on: roofPick() === v, act: () => setRoof(v) }))] : [])]), "walls_menu"]]);
+      ...(STOREY ? [null, ...(oneRoof ? [{ seg: ROOF.map(([t, , v]) => ({ text: t, on: roofPick() === v, act: () => setRoof(v) })) }]
+        : ROOF.map(([t, title, v]) => ({ text: t, title, on: roofPick() === v, act: () => setRoof(v) })))] : [])];
+    wallWordOf = (m) => { const w = WALLS.find(x => x[2] === m); return w ? w[0] : ""; };
+    const wbtn = seg(null, [[t("Walls ▾"), t("Cut, Up, Down or Glass, and the roof"), () => openMenu(wbtn, wallItemsOf()), "walls_menu"]]);
     wbtn.classList.add("la3d-n");
     const abtn = seg(null, [[t("View ▾"), t("Angles, the floors, the whole house and your views"), () => openMenu(abtn, [
       ...ANGLES.map(([t, , n]) => ({ text: t, act: () => angle(n) })),
@@ -1418,7 +1440,16 @@ function createSlot(slotKey){
     const rn = root.getRootNode ? root.getRootNode() : null, scope = rn && rn.querySelector ? rn : document;
     const vac = menuOpen() ? scope.querySelector(".lv-mapcard > .lv-vacation") : null;
     dialOn = !!scope.querySelector(".lv-emerg");
-    if (coverStyle) coverStyle.textContent = coverCss(c, dialOn, vac ? cutOut(vac, root.querySelectorAll(".la3d-show, .la3d-menu, .la3d-where")) : null);
+    // The regrouped Atlas's rail, as wide as it is drawn (a column down the left; a phone's row takes no width), and its
+    // rows at the foot (a phone's edge, foot row and rail): their height.
+    const rail = homesOn ? scope.querySelector(".lv-homes-rail:not(.hidden)") : null, rr = rail && rail.getBoundingClientRect ? rail.getBoundingClientRect() : null;
+    const railW = rr && rr.height > rr.width ? rr.width : 0;
+    let rowsH = 0;
+    if (homesOn && rr && rr.width > rr.height) for (const n of scope.querySelectorAll(".lv-homes-edge, .lv-homes-foot, .lv-homes-rail:not(.hidden)")) {
+      const b = n.getBoundingClientRect ? n.getBoundingClientRect() : null;
+      if (b && b.width > b.height && b.height > 0 && getComputedStyle(n).display !== "none") rowsH += b.height;
+    }
+    if (coverStyle) coverStyle.textContent = coverCss(c, dialOn, vac ? cutOut(vac, root.querySelectorAll(".la3d-show, .la3d-menu, .la3d-where")) : null, homesOn, railW, rowsH);
   }
   /** `el`'s clip-path with each of `over`'s boxes cut out of it (even-odd), or null when none overlaps it. */
   function cutOut(el, over){
@@ -1493,7 +1524,7 @@ function createSlot(slotKey){
     freshShow = false;
     openBareNow();
   }
-  function openBareNow(){ if (mapOnly && !wallScreen() && !furnishOn && !(editor && editor.active)) setBare(true, false); }
+  function openBareNow(){ if (mapOnly && !homesOn && !wallScreen() && !furnishOn && !(editor && editor.active)) setBare(true, false); }
   /** The screen at rest, however its bars were hidden (a pinch past the fit, ⛶ on a kiosk): the sidebar with
    *  them aside (openBareNow), a wall with them shown, as it opens. Going home by itself ends here: on the
    *  owner's wall a visitor's pinch left the bar, the floor stepper and the scene row hidden after the house
@@ -1508,7 +1539,8 @@ function createSlot(slotKey){
    *  fit level, the map alone; back out to it, the bars. */
   function afterZoom(inward){
     if (inward) roomByZoom();                                // in to room scale: the room in the middle opens
-    if (!mapOnly || !fitR || furnishOn || (editor && editor.active)) return;
+    // The Atlas regrouped keeps its controls on the map's edge: a zoom never steps them aside.
+    if (!mapOnly || homesOn || !fitR || furnishOn || (editor && editor.active)) return;
     const s = SCREEN.soloStep({ at: cam.radius, fit: fitR, bare, hold: soloHold, inward });
     soloHold = s.hold;
     if (s.bare !== bare) setBare(s.bare, false);
@@ -1787,6 +1819,25 @@ function createSlot(slotKey){
                               act: () => showMenu.open() }] : []),
             ...(panel ? panel.menuItems() : [])];
   }
+  /** Go to ▾ in the regrouped Atlas (views/atlas_homes.js): every place to go, grouped. The whole house, home, Find
+   *  active (the host's own press: find), Walk; the saved views and Save this view; each room under its floor's name
+   *  (Rooms ▾'s list). Show people and tags are not here: they are Settings → Atlas's, never one tap from a screen. */
+  function homesGoItems(find){
+    const saved = readViews(), out = [{ text: t("Whole house"), act: () => { edgeLeave(); wholeHouse(); } }];
+    if (panel) for (const it of panel.menuItems()) if (it && !/^atlas_3d_/.test(String(it.key || "")) && (it.text === t("Home view") || it.text === t("Set as home"))) out.push(it);
+    if (typeof find === "function") out.push({ text: t("◎ Find active"), act: () => find() });
+    if (WALK) out.push({ text: t("Walk"), title: t("Walk through the house at eye height"), data: "la3d-walk", act: () => startWalk() });
+    out.push(null);
+    if (saved.length) out.push({ head: t("Saved views") });
+    saved.forEach((v, i) => out.push({ text: v.name, act: () => { edgeLeave(); goView(v); }, del: () => { saved.splice(i, 1); writeViews(saved); } }));
+    out.push({ text: t("Save this view"), act: () => saveView() });
+    const groups = ROOMS ? chipGroups() : [];
+    for (const g of groups) {
+      out.push({ head: groups.length > 1 && g.words ? g.words : t("Rooms") });
+      for (const c of g.rooms) out.push({ text: c.name, act: () => { HOUSE.countHouse3d("house3d_rooms:list", send); goRoom(c.fid, c.top, c.name); } });
+    }
+    return out;
+  }
   // The frame-rate readout: off unless this browser turned it on (Settings
   // → Live Aboard → Frame rate); each card the host builds asks again.
   function fpsOn(){ return prefGet(PREF_FPS) === "1"; }
@@ -1864,6 +1915,7 @@ function createSlot(slotKey){
   }
   /** The list over Views ▾ (View ▾ on a narrow screen), where the Look line was. */
   function openLookMenu(){
+    if (homesOn) return;                                     // the regrouped Atlas lists the looks in its own panel
     const a = menuAnchor && menuAnchor.isConnected !== false ? menuAnchor
       : bar ? bar.querySelector(narrowBar ? "[data-la3d-view] button" : "[data-la3d-saved] button") : null;
     if (a) openMenu(a, lookItems());
@@ -1925,53 +1977,12 @@ function createSlot(slotKey){
     closeMenu();
     if (again || !root) return;
     menuAnchor = anchor;
-    const d = (tag, cls) => { const n = document.createElement(tag); if (cls) n.className = cls; return n; };
-    const m = d("div", "la3d-menu");
+    const m = document.createElement("div");
+    m.className = "la3d-menu";
     m.setAttribute("role", "menu");
     m._from = anchor;
-    for (const it of items) {
-      if (!it) { m.appendChild(d("hr")); continue; }
-      if (it.head || it.note) { const h = d("div", it.head ? "la3d-mhead" : "la3d-mnote"); h.textContent = it.head || it.note; m.appendChild(h); continue; }
-      if (it.seg) {
-        const row = d("div", "la3d-mseg");
-        row.setAttribute("role", "group");
-        for (const s of it.seg) {
-          const b = d("button");
-          b.type = "button"; b.textContent = s.text;
-          b.setAttribute("aria-pressed", String(!!s.on));
-          b.addEventListener("click", guard((e) => { e.stopPropagation(); closeMenu(); s.act(); }));
-          row.appendChild(b);
-        }
-        m.appendChild(row);
-        continue;
-      }
-      const row = d("div", "la3d-mrow"), b = d("button");
-      b.type = "button"; b.textContent = it.text;
-      const fb = Number.isInteger(it.badge) ? badgeOf(it.badge) : null;
-      if (fb) b.prepend(fb);
-      if (Array.isArray(it.swatch)) {
-        const sw = d("span", "la3d-sw");
-        sw.style.background = `linear-gradient(135deg,${it.swatch[0]} 0 42%,${it.swatch[1]} 42% 66%,${it.swatch[2]} 66%)`;
-        b.prepend(sw);
-      }
-      const dot = it.dot ? dotOf(it.dot) : null;
-      if (dot) b.appendChild(dot);
-      if (it.title) b.title = it.title;
-      if (it.data) b.setAttribute(`data-${it.data}`, "");
-      b.setAttribute("role", it.on === undefined ? "menuitem" : it.check ? "menuitemcheckbox" : "menuitemradio");
-      if (it.on !== undefined) b.setAttribute("aria-checked", String(!!it.on));
-      if (it.disabled) b.disabled = true;
-      b.addEventListener("click", guard((e) => { e.stopPropagation(); closeMenu(); it.act(); }));
-      row.appendChild(b);
-      if (it.del) {
-        const x = d("button", "la3d-mx");
-        x.type = "button"; x.textContent = "✕"; x.title = t("Forget \"{name}\"", { name: it.text });
-        x.setAttribute("aria-label", x.title);
-        x.addEventListener("click", guard((e) => { e.stopPropagation(); closeMenu(); it.del(); }));
-        row.appendChild(x);
-      }
-      m.appendChild(row);
-    }
+    // Its rows, drawn the one way the Atlas's menus are (lights_map.js menuRows).
+    menuRows(m, items, { cls: MENU_CLS, badge: badgeOf, dot: dotOf, pick: (fn) => guard((e) => { e.stopPropagation(); closeMenu(); fn(); }) });
     root.appendChild(m);
     const rr = root.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
     // On a wall the menu is drawn k times larger (CSS zoom), and zoom scales
@@ -5197,6 +5208,23 @@ function createSlot(slotKey){
       const b = houseBox;
       pts.push(new THREE.Vector3(b.x0, b.z0, b.y0), new THREE.Vector3(b.x1, b.z1, b.y1));
     }
+    // The same rooms with each wall's run every 0.5 m, asked for only where the frame keeps clear of boxes (frameFor,
+    // the regrouped Atlas's controls): a wall must not pass across one between two corners.
+    pts.outline = () => {
+      const out = [];
+      for (const r of (house && house.rooms) || []) {
+        if (r.floor.outdoor || !HOUSE.floorShown(r.floor, topElev)) continue;
+        const lo = r.floor.elev - HOUSE.SLAB_T, hi = r.floor.elev + (r.h ?? r.floor.h) - HOUSE.SLAB_T;
+        r.pts.forEach((q, i) => {
+          const e = r.pts[(i + 1) % r.pts.length], k = Math.max(1, Math.ceil(Math.hypot(e[0] - q[0], e[1] - q[1]) / 0.5));
+          for (let j = 0; j < k; j++) {
+            const x = q[0] + (e[0] - q[0]) * j / k, z = q[1] + (e[1] - q[1]) * j / k;
+            out.push(new THREE.Vector3(x, lo, z), new THREE.Vector3(x, hi, z));
+          }
+        });
+      }
+      return out.length ? out : pts;
+    };
     return pts;
   }
   /** Frame the showing floors from the camera's direction (or `dir`); with
@@ -5218,7 +5246,9 @@ function createSlot(slotKey){
     // A wall's bars fade when nobody is there: they don't get to shrink the house.
     const wall = onWallPage(root), rot = wall ? root.getRootNode().host.getAttribute("data-wall-rotate") : null;
     // The map alone: the bar, the tip and the chips are stepping aside (their fade may not have ended): only the rain line stays.
-    for (const el of root.querySelectorAll(wall ? ".la3d-tip, .la3d-mchip, .la3d-wet, .la3d-pchip, .psc-row" : bare ? ".la3d-wet" : ".la3d-tip, .la3d-mchip, .la3d-wet, .la3d-bar, .la3d-rchips:not(.la3d-rcompact)")) {
+    const els = [...root.querySelectorAll(wall ? ".la3d-tip, .la3d-mchip, .la3d-wet, .la3d-pchip, .psc-row" : bare ? ".la3d-wet" : ".la3d-tip, .la3d-mchip, .la3d-wet, .la3d-bar, .la3d-rchips:not(.la3d-rcompact)")];
+    // (The regrouped Atlas's rail, edge column and foot row are not strips: frameFor keeps clear of their boxes, homesBoxes.)
+    for (const el of els) {
       const r = el.getBoundingClientRect && el.getBoundingClientRect();
       if (!r || !(r.height > 0) || !(r.width > 0) || getComputedStyle(el).visibility === "hidden") continue;
       // A wall turned by its link: these are the turned boxes, the page's top along a side of the screen.
@@ -5240,9 +5270,67 @@ function createSlot(slotKey){
    *  the bar, where the band the larger of the two leaves on both sides is
    *  under 60% of the view (held at 60%, the house's front ran under the
    *  row). Else it stays in the middle of the view, as ever. */
-  const banded = (pad) => !!pad.H && (onWallPage(root)
+  /** The regrouped Atlas's controls over the view (p.homes) are boxes the house passes beside (homesBoxes): it fills
+   *  what they leave, in the band, wherever they stand (a desk too). */
+  const banded = (pad) => !!pad.H && (onWallPage(root) || homesBoxes().length > 0
     || (!!bar && bar.classList.contains("psc-has") && 1 - 2 * Math.max(pad.top, pad.bottom) / pad.H < 0.6));
-  /** side: {right, bottom} px a room's panel covers: the room fits what is left (flyToRoom moves it there). */
+  /** The regrouped Atlas's controls over this view (p.homes): the edge column, the foot row (Walls ▾, the angles) and
+   *  the rail or its "› Controls" where they lie over it (at rest the rail is beside the view, and a phone's rows are
+   *  under it: none of those), as {left, top, right, bottom} px of the view. The house's frame keeps clear of exactly
+   *  these boxes, not of the strips they stand in (frameFor; the owner's rule: a screen-filling view fills edge to
+   *  edge). A box counts whether its control shows or has faded (a wall's idle): the frame never moves with a fade. */
+  function homesBoxes(){
+    if (!homesOn || !root || !canvas || typeof root.getBoundingClientRect !== "function") return [];
+    const rn = root.getRootNode ? root.getRootNode() : null, scope = rn && rn.querySelector ? rn : document;
+    const W = canvas.clientWidth || 0, H = canvas.clientHeight || 0;
+    if (!W || !H) return [];
+    const r0 = root.getBoundingClientRect(), rot = onWallPage(root) ? rn.host.getAttribute("data-wall-rotate") : null;
+    const out = [];
+    for (const n of scope.querySelectorAll(".lv-homes-edge, .lv-homes-foot, .lv-homes-rail:not(.hidden), .lv-homes-rail.hidden > .lv-homes-show")) {
+      const r = n.getBoundingClientRect ? n.getBoundingClientRect() : null;
+      if (!r || !(r.width > 0) || !(r.height > 0)) continue;
+      // A wall turned by its link: these are the turned boxes, the page's top along a side of the screen (as uiPad).
+      const b = rot === "90" ? { left: r.top - r0.top, right: r.bottom - r0.top, top: r0.right - r.right, bottom: r0.right - r.left }
+        : rot === "270" ? { left: r0.bottom - r.bottom, right: r0.bottom - r.top, top: r.left - r0.left, bottom: r.right - r0.left }
+        : { left: r.left - r0.left, right: r.right - r0.left, top: r.top - r0.top, bottom: r.bottom - r0.top };
+      b.name = n.classList.contains("lv-homes-show") ? "show" : n.classList.contains("lv-homes-rail") ? "rail" : n.classList.contains("lv-homes-foot") ? "foot" : "edge";
+      if (b.right > 0 && b.left < W && b.bottom > 0 && b.top < H) out.push(b);
+    }
+    return out;
+  }
+  const HOMES_CLEAR = 8;                                     // px the house keeps clear of a regrouped control's box
+  const steadyMemo = new Map();                             // frameFor's steady choice of boxes, by the geometry it was made for
+  let steadySeen = null;                                     // the last choice made: [{box, under}] (_state, for the harness)
+  /** What a tap reaches under box `b` (px of the view) with the camera framing `f` (fillBand's, about `c` along right
+   *  and up, from `dir`): Live Aboard's own picking (a light, a device, a sensor, a chip, a name, a room's floor, indoors
+   *  or out) on an 8 px grid over the box, as words ("?" where it can't tell: kept clear). The caller puts the camera back. */
+  function tappableUnder(c, right, up, dir, f, b){
+    const r0 = root && root.getBoundingClientRect ? root.getBoundingClientRect() : null;
+    if (!r0 || !house || failed || (onWallPage(root) && hostEl().getAttribute("data-wall-rotate"))) return ["?"];
+    const target = c.clone().addScaledVector(right, f.x).addScaledVector(up, f.y);
+    camera.position.copy(target).addScaledVector(dir, f.r);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+    const seen = new Set();
+    for (let x = b.left; x <= b.right; x += 8) for (let y = b.top; y <= b.bottom; y += 8) {
+      const cx = r0.left + Math.min(x, b.right), cy = r0.top + Math.min(y, b.bottom), room = roomAtScreen(cx, cy), hit = pickAt(cx, cy);
+      if (room) seen.add(`room:${room.r.name}`);
+      if (hit) seen.add(String(hit.hit.key));
+    }
+    return [...seen];
+  }
+  /** A frame's middle moved so what it frames sits in the middle of what `side` leaves clear: right of it (something
+   *  at the side) or under it (a sheet at the bottom), by half of what is covered, at the frame's distance. */
+  function beside(g, side){
+    const H = (canvas && canvas.clientHeight) || 0;
+    if (!side || !H) return g;
+    const perPx = 2 * Math.tan(FOV / 2 * D2R) * g.radius / H, th = g.theta, ph = g.phi;
+    g.target.add(new THREE.Vector3(Math.cos(th), 0, -Math.sin(th)).multiplyScalar(side.right / 2 * perPx))
+      .add(new THREE.Vector3(-Math.cos(ph) * Math.sin(th), Math.sin(ph), -Math.cos(ph) * Math.cos(th)).multiplyScalar(-side.bottom / 2 * perPx));
+    return g;
+  }
+  /** side: {right, bottom} px a room's panel covers: the room fits what is left (flyToRoom moves it there). With none,
+   *  the regrouped Atlas's controls over the view (homesBoxes): the house fills the band beside their boxes. */
   function frameFor(theta, phi, pts, side = null){
     const keep = { p: camera.position.clone(), q: camera.quaternion.clone() };
     const dir = new THREE.Vector3(Math.sin(phi) * Math.sin(theta), Math.cos(phi), Math.sin(phi) * Math.cos(theta));
@@ -5251,7 +5339,8 @@ function createSlot(slotKey){
     camera.lookAt(c);
     camera.updateMatrixWorld();
     const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-    const W = (canvas && canvas.clientWidth) || 0, kx = side && W ? Math.max(0.35, 1 - side.right / W) : 1;
+    const W = (canvas && canvas.clientWidth) || 0, pad = uiPad(), band = !side && banded(pad);
+    const boxes = band ? homesBoxes() : [], kx = side && W ? Math.max(0.35, 1 - side.right / W) : 1;
     const tv = Math.tan(FOV / 2 * D2R), th = tv * camera.aspect * kx;
     // Centre on the projected extent, then back off until every corner fits.
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -5260,7 +5349,7 @@ function createSlot(slotKey){
     // Clear of what covers the top and the bottom: the house fits the band
     // the larger of the two leaves on both sides (6% clear), so it stays
     // in the middle of the view and the camera still turns about it.
-    const pad = uiPad(), ky = side && pad.H ? Math.max(0.35, 1 - side.bottom / pad.H) : 1;
+    const ky = side && pad.H ? Math.max(0.35, 1 - side.bottom / pad.H) : 1;
     const fr = (pad.H ? Math.max(0.6, 1 - 2 * Math.max(pad.top, pad.bottom) / pad.H) : 1) * ky, vk = pad.H ? 1.06 : 1.12;
     let need = 2;
     for (const q of pts) {
@@ -5268,10 +5357,34 @@ function createSlot(slotKey){
       need = Math.max(need, z + Math.abs(o.dot(right)) / th * 1.08, z + Math.abs(o.dot(up)) / (tv * fr) * vk);   // sides: 8% clear (4% ran a narrow screen's house to its edge)
     }
     // A wall, or a short screen: the house as large as the screen lets it be, in the band what stays on show leaves.
-    if (!side && banded(pad)) {
-      const f = HOUSE.fillBand(pts.map((q) => { const o = q.clone().sub(c); return [o.dot(right), o.dot(up), o.dot(dir)]; }), th, tv,
-                               1 - 2 * pad.top / pad.H - WALL_CLEAR, -1 + 2 * pad.bottom / pad.H + WALL_CLEAR,
-                               onWallPage(root) ? 1 - WALL_CLEAR : 1 / 1.08);   // sides as above, off a wall
+    if (band) {
+      // Sides as above, off a wall; clear of the regrouped Atlas's controls by their boxes (HOMES_CLEAR px round each),
+      // the walls' runs handed too (pts.outline) so no wall passes across a box between two corners.
+      const sideK = onWallPage(root) ? 1 - WALL_CLEAR : 1 / 1.08, M = HOMES_CLEAR, top = 1 - 2 * pad.top / pad.H - WALL_CLEAR, bottom = -1 + 2 * pad.bottom / pad.H + WALL_CLEAR;
+      const notch = (b) => ({ u0: 2 * (b.left - M) / W - 1, u1: 2 * (b.right + M) / W - 1, v0: 1 - 2 * (b.bottom + M) / pad.H, v1: 1 - 2 * (b.top - M) / pad.H });
+      const fp = (boxes.length && W && typeof pts.outline === "function" ? pts.outline() : pts).map((q) => { const o = q.clone().sub(c); return [o.dot(right), o.dot(up), o.dot(dir)]; });
+      const fit = (bs) => HOUSE.fillBand(fp, th, tv, top, bottom, sideK, sideK, W ? bs.map(notch) : []);
+      // ONE steady frame: clear of every control's box, unless the box covers nothing a tap reaches at the frame that
+      // doesn't keep clear of it (steadyBoxes). Decided by the geometry (the view's size, the house drawn, the angle, the
+      // boxes' places), kept for it, never by a control fading or coming back: a first touch on a wall only wakes it.
+      let keep = boxes;
+      if (boxes.length && W) {
+        const key = [W, pad.H, shellSig, topElev, theta.toFixed(4), phi.toFixed(4), pts.length, boxes.map(b => [b.left, b.top, b.right, b.bottom].map(Math.round).join(",")).join(";")].join("|");
+        let ids = steadyMemo.get(key);
+        if (!ids) {
+          const seen = [];
+          ids = HOUSE.steadyBoxes(boxes.map((_, i) => i), (is) => fit(is.map(i => boxes[i])), (g, i) => {
+            const under = tappableUnder(c, right, up, dir, g, boxes[i]);
+            seen.push({ box: boxes[i].name, under });
+            return under.length > 0;
+          });
+          steadySeen = seen;
+          if (steadyMemo.size > 32) steadyMemo.clear();
+          steadyMemo.set(key, ids);
+        }
+        keep = ids.map(i => boxes[i]);
+      }
+      const f = fit(keep);
       if (Number.isFinite(f.x + f.y + f.r)) {
         c.addScaledVector(right, f.x).addScaledVector(up, f.y);
         need = Math.max(2, f.r);
@@ -5843,14 +5956,9 @@ function createSlot(slotKey){
     for (const p of r.pts) pts.push(new THREE.Vector3(p[0], F.fl.elev, p[1]), new THREE.Vector3(p[0], F.fl.elev + Math.min(1.2, F.fl.h), p[1]));
     const g = frameFor(cam.theta, Math.max(0.35, Math.min(cam.phi, 1.05)), pts, side);
     g.radius = Math.max(MIN_R, g.radius * 1.12);
-    const H = (canvas && canvas.clientHeight) || 0;
-    if (side && H) {
-      // The room in the middle of what is left: the camera's middle moved right of it (a panel at the
-      // side) or under it (a sheet at the bottom), by half of what is covered, at the room's distance.
-      const perPx = 2 * Math.tan(FOV / 2 * D2R) * g.radius / H, th = g.theta, ph = g.phi;
-      g.target.add(new THREE.Vector3(Math.cos(th), 0, -Math.sin(th)).multiplyScalar(side.right / 2 * perPx))
-        .add(new THREE.Vector3(-Math.cos(ph) * Math.sin(th), Math.sin(ph), -Math.cos(ph) * Math.cos(th)).multiplyScalar(-side.bottom / 2 * perPx));
-    }
+    // The room in the middle of what is left (beside): the camera's middle moved right of it (a panel at the side) or
+    // under it (a sheet at the bottom), by half of what is covered, at the room's distance.
+    if (side) beside(g, side);
     flyTo(g, false);
     openRoomOf(at, g.radius);
   }
@@ -7114,7 +7222,10 @@ function createSlot(slotKey){
       // bars: true the bars back; "aside" the screen's own resting state (going back by itself: nobody
       // is there): restBars; false as they are. Where your house is and the needle's pill close too,
       // an unsaved north put back (cancelNorth); How it works closes with them (closeHint).
-      closeAll: (bars) => { closeMenu(); cancelNorth(); closeHint(false); if (use) use.clear(); if (bars === "aside") restBars(); else if (bars && bare) setBare(false, false); },
+      // Going back by itself in the regrouped Atlas (p.homes): its open panel and menu go too, by the card's own way
+      // (onTouch, as a touch on the view puts them away; review D-4).
+      closeAll: (bars) => { closeMenu(); cancelNorth(); closeHint(false); if (use) use.clear(); if (bars === "aside") restBars(); else if (bars && bare) setBare(false, false);
+        if (bars === "aside" && homesOn && typeof touchCb === "function") { try { touchCb(); } catch (_) { /* the card's, not ours */ } } },
       tracked: () => tracked,
       toPerson: (key) => flyToPerson(key),
       showCard: (key) => { const T = tracked && tracked.pickable().find(x => x.key === key); if (T && use) use.show({ kind: T.kind, key: T.key, anchor: T.at, live: T.live, label: T.label, card: panel ? panel.cardOf(T.key, T.card) : T.card }); },
@@ -7890,6 +8001,8 @@ function createSlot(slotKey){
         setFurnishView(!!furnishP);
         // The sidebar: the map alone when zoomed in, and full screen.
         mapOnly = p.mapOnly === true;
+        homesOn = p.homes === true;
+        if (root) root.classList.toggle("la3d-homes", homesOn);
         // Its basics no longer experimental where the host says so (editions.js house3dTier).
         experimental = p.experimental !== false;
         if (panelCss) panelCss.textContent = mapOnly ? CSS_PANEL : "";
@@ -7939,12 +8052,31 @@ function createSlot(slotKey){
     wholeHouse(){ try { if (renderer && !failed && camera) { wholeHouse(); return true; } } catch (_) { /* stays where it is */ } return false; },
     /** ☰'s ◎ Find active while this shows: fly to the Atlas's pick. */
     findDevice(eid){ try { return findDevice(String(eid)); } catch (_) { return false; } },
+    /** The Atlas regrouped (views/atlas_homes.js, through lights_map.js): this view's own controls for its map's edge
+     *  and its panels, the very functions the bar, Views ▾ and the ⋯ list call. Only while it shows (null: not drawn). */
+    homes(){
+      if (!renderer || failed) return null;
+      return {
+        rows: guard(() => showRows()), toggle: guard((key) => toggleShow(key)), setup: guard((r) => showSetup(r.key, r.setup)),
+        applied: guard(() => applyShow()), house: () => ({ ...showHouse }),
+        walls: () => ({ label: wallWordOf(wallMode), items: guard(() => wallItemsOf(true)) }),
+        angle: guard((n) => angle(n)),
+        goItems: guard((find) => homesGoItems(find)),
+        lookItems: LOOKPICK && !furnishOn ? guard(() => lookItems()) : null,
+        explode: floorSteps && floorSteps.names.length > 1 ? { on: () => explodeOn(), toggle: guard(() => toggleExplode()) } : null,
+        howto: guard(() => showHint(true, "homes")),
+        where: guard(() => openWhere(false)),
+        // In: the view full screen (or alone over the panel where full screen is refused: a kiosk); out again the same way.
+        full: guard(() => { if (fsOn) leaveFull(); else if (bare) setBare(false, true); else toggleFull(); }),
+        fullOn: () => !!(fsOn || bare),
+      };
+    },
     /** The feature is off: the flat Atlas back and the GL context given up. */
     release(){ try { writeCam(); cancelNorth(); endScreen(); showFlat(); teardown(); } catch (_) { /* best effort */ } },
     // A window on it, for the harness and for poking at it from the console.
     _state(){
       return { failed, error: firstError ? firstError.from : null, lost: !!lost, profile: quality.profile, measuring: quality.measuring, measured: { ...quality.measured }, wallMoves, wallCapped, frames, wallMode, topElev,
-               cam: { theta: cam.theta, phi: cam.phi, radius: cam.radius, target: cam.target.toArray(), moved: cam.moved },
+               cam: { theta: cam.theta, phi: cam.phi, radius: cam.radius, target: cam.target.toArray(), moved: cam.moved }, steady: steadySeen,
                sun: sunNow ? { ...sunNow, intensity: sun.intensity, sky: hemi.intensity, dir: sunDir.toArray() } : null, bearing, rose: roseDeg,
                north: { stored: storedBearing, preview: northPreview, hold: northHold ? northHold.b : null,
                         pill: !!(pill && pill.classList.contains("on")), spinning: !!spin, where: whereCard ? whereCard.state() : null },
@@ -8214,6 +8346,11 @@ function createSlot(slotKey){
     _pick(x, y){
       const r = pickAt(x, y);
       return r && { hit: r.hit.key, under: r.under.map(u => u.key), ...(r.hit.audio ? { audio: true } : {}) };
+    },
+    /** The room under a screen point (roomAtScreen, as a double-tap finds it): {name, outdoor}, or null. */
+    _room(x, y){
+      const a = camera ? roomAtScreen(x, y) : null;
+      return a ? { name: a.r.name, outdoor: !!a.F.fl.outdoor } : null;
     },
   };
 }

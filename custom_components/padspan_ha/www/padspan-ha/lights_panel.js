@@ -56,7 +56,8 @@ const { ensureLightsRegistry, gatherLights, buildLightsMapCard, buildLightsTable
         sunAmbient, toggleEntity, atlasLookFromSettings,
         wireUseSurface, tapSwitches, openControlCard, controlApiFor, openRoomSheet, openFloorSheet, openLightsSheet, openActivityCalendar, setManyStates, doorInvertOf,
         wireHoverHud, screenHeight, applyWholeHouse, ensureExactDevices,
-        vacationOptionsOf, vacationEndsText, closeVacationOptions, layChildren, screenShowLine, carryShowLine, peopleShownOn, withoutZigbeeDuplicates, confirmAsk, placeRoomDevices } =
+        vacationOptionsOf, vacationEndsText, closeVacationOptions, layChildren, screenShowLine, carryShowLine, peopleShownOn, withoutZigbeeDuplicates, confirmAsk, placeRoomDevices,
+        layoutAsked, layoutOf } =
   await import(`./views/lights_map.js${STAMP}`);
 // Which add-ons this install has (views/editions.js addonAllowed, the backend's
 // own answer, settings.addons_licensed): this page asks _addon(name).
@@ -215,7 +216,7 @@ class PadSpanLightsApp extends HTMLElement {
       walls: WALLS,
       params: ()=>this._wallParams(),
       hass: ()=>this._hass,
-      faded: ".la3d-bar, .la3d-compass, .la3d-more, .la3d-hud, .la3d-rchips, .la3d-mchip, .la3d-mkey, .psc-atlas .psc-scroll, .lv-alone-anchor > button",
+      faded: ".la3d-bar, .la3d-compass, .la3d-more, .la3d-hud, .la3d-rchips, .la3d-mchip, .la3d-mkey, .psc-atlas .psc-scroll, .lv-alone-anchor > button, .lv-homes-foot",
       view: ()=>this._view,
       render: ()=>this._render(),
     });
@@ -570,7 +571,12 @@ class PadSpanLightsApp extends HTMLElement {
       // as showcase/automorph above, but renders its OWN DISPLAY variant
       // (host.displayMode below): edge-to-edge map, a slim rail, no
       // onLayoutV2 handed to the host, so no toggle button shows here.
-      this.state._atlasLayoutV2 = !!s.atlas_layout_v2;
+      // The layout this screen draws (lights_map.js layoutOf): its own ?layout= (kept by this browser), else the
+      // house's. Neither asked nor kept, exactly the house's atlas_layout_v2, as ever; the regrouped arrangement
+      // (views/atlas_homes.js) only where this screen or the house (atlas_layout_homes, off for every house) asks.
+      const layoutNow = layoutOf(this._layoutAsked(), s);
+      this.state._atlasLayoutV2 = layoutNow !== "classic";
+      this.state._atlasLayoutHomes = layoutNow === "homes";
       this.state._wall = { wall_screen_in: s.wall_screen_in, wall_distance_m: s.wall_distance_m, wall_text_arcmin: s.wall_text_arcmin,
                            wall_night_dim: s.wall_night_dim, wall_pixel_shift: s.wall_pixel_shift,
                            wall_floor_cycle_s: s.wall_floor_cycle_s, wall_fully: s.wall_fully, wall_night_low_fps: s.wall_night_low_fps };
@@ -1094,6 +1100,55 @@ class PadSpanLightsApp extends HTMLElement {
   // Whether this screen keeps its own ⋯ list (Show on this screen): Pro's display layout, or a wall (the layout a wall
   // below Pro is drawn with too: the host's layoutV2). The classic layout has no ⋯ list: Settings → Atlas switches.
   _screenLines(){ return (String(this.state._tier||"").toLowerCase()==="pro" && !!this.state._atlasLayoutV2) || this.hasAttribute("data-wall"); }
+  // This screen's own layout (lights_map.js layoutAsked): its ?layout=, kept by this browser; null: the house's.
+  _layoutAsked(){
+    if(this._askedLayout === undefined){
+      let store = null;
+      try { store = window.localStorage; } catch (_) { store = null; }
+      this._askedLayout = layoutAsked(typeof location !== "undefined" ? location.search : "", store);
+    }
+    return this._askedLayout;
+  }
+  // The layout this screen draws: the rail layout and the regrouped arrangement where the tier has them (Pro, or any
+  // wall: host.layoutV2 below), else classic. A wall is never classic (its map is the rail layout's).
+  _layoutInUse(){
+    const pro = String((this.state || {})._tier || "").toLowerCase() === "pro", wall = this.hasAttribute("data-wall");
+    if(!((pro && !!this.state._atlasLayoutV2) || wall)) return "classic";
+    return this.state._atlasLayoutHomes === true ? "homes" : "rail";
+  }
+  // The opt-in report's word for it (telemetry.py ATLAS_HOMES_EVENTS), once a page load, only while the report is on.
+  _layoutSay(layout){
+    if(this._layoutSaid || !this.state._telemetryOn || !this._hass) return;
+    this._layoutSaid = true;
+    Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:`atlas_layout:${layout}` })).catch(()=>{});
+  }
+  // This screen's doors out in the regrouped arrangement (views/atlas_homes.js, This screen's foot): the header's own
+  // buttons and the ⋯ list's Settings → Atlas ›, each with the gate it has there. A wall leaves the page by none
+  // (kiosk): only Refresh, which leaves nothing.
+  _homesDoors(kiosk){
+    const admin = this._isAdmin(), basic = this._basicMode();
+    return {
+      settings: admin && !basic && !kiosk ? ()=>this._goPanel({ view:"settings", tab:"atlas" }) : null,
+      builder: admin && !basic && !kiosk ? ()=>this._gotoBuilder(null) : null,
+      panel: kiosk ? null : ()=>{ try { window.location.assign("/padspan-ha"); } catch (_) { /* stays here */ } },
+      refresh: ()=>this._refresh(),
+      ha: HA_SIDEBAR && !kiosk ? { label: ()=>HA_SIDEBAR.haLabel(this._hass), toggle: ()=>this._toggleHa() } : null,
+    };
+  }
+  // The header's ↻ Refresh (and This screen's): the registry read again and the page drawn anew.
+  _refresh(){ this._regStore.reg=null; this._boot().then(()=>this._render()); }
+  // The header's Hide HA / Show HA (and This screen's): Home Assistant's sidebar, counted while the report is on.
+  _toggleHa(){
+    const word = HA_SIDEBAR.toggleHaSidebar(this, this._hass);
+    if(this.state._telemetryOn && this._hass) Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:word })).catch(()=>{});
+  }
+  // The PadSpan panel on one of its screens, its card scrolled to (panel.js reads ?view=, ?tab= and ?part=): the ⋯
+  // list's links and "Set it up" (house3d.goTo), and This screen's Whole-house settings ›.
+  _goPanel(where){
+    const q = new URLSearchParams({ view: String(where.view), tab: String(where.tab) });
+    if (where.part) q.set("part", String(where.part));
+    try { window.location.assign(`/padspan-ha?${q.toString()}`); } catch (_) { /* stays here */ }
+  }
   // Audio on this screen: the ⋯ list's "Audio" (key room_controls), ticked per screen, where the screen has the list
   // (_screenLines: a wall's too, as its map's speakers follow, lights_map.js roomControlsOn); else Settings → Atlas →
   // Audio (atlas_audio_enabled) for the whole house.
@@ -1515,13 +1570,8 @@ class PadSpanLightsApp extends HTMLElement {
       // hidden, this is the way back from the Atlas. Not on a phone, where
       // the sidebar is a drawer anyway (styles.css #haSide).
       ...(HA_SIDEBAR ? [this._haBtn = el("button",{class:"lv-act",id:"haSide","aria-pressed":String(HA_SIDEBAR.haHidden(this._hass)),
-        title:t("Hide or show Home Assistant's sidebar, on this browser only"),onclick:()=>{
-          const word = HA_SIDEBAR.toggleHaSidebar(this, this._hass);
-          if(this.state._telemetryOn && this._hass) Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:word })).catch(()=>{});
-        }}, HA_SIDEBAR.haLabel(this._hass))] : []),
-      el("button",{class:"lv-act",onclick:()=>{
-        this._regStore.reg=null; this._boot().then(()=>this._render());
-      }},t("\u21bb Refresh")),
+        title:t("Hide or show Home Assistant's sidebar, on this browser only"),onclick:()=>this._toggleHa()}, HA_SIDEBAR.haLabel(this._hass))] : []),
+      el("button",{class:"lv-act",onclick:()=>this._refresh()},t("\u21bb Refresh")),
     ]));
     // While the one-time tip below is up it says all of this and more: the
     // header's line waits (hidden, still kept in step) until "Got it".
@@ -1594,6 +1644,9 @@ class PadSpanLightsApp extends HTMLElement {
     // links, the scene row's + New scene and ✎); what is set up elsewhere
     // says where, from another screen.
     const kiosk=this._kiosk();
+    // The layout drawn (_layoutInUse), counted once a page load while the usage report is on.
+    const layoutNow=this._layoutInUse();
+    this._layoutSay(layoutNow);
 
     const host={
       el,
@@ -1619,6 +1672,9 @@ class PadSpanLightsApp extends HTMLElement {
       // builder's own proTier, not the bright-or-pro `paid` above.
       // A wall below Pro (the plain wall mode, wallTier) is drawn by this layout too.
       layoutV2: (String(this.state._tier||"").toLowerCase()==="pro" && !!this.state._atlasLayoutV2) || this.hasAttribute("data-wall"),
+      // The regrouped arrangement (views/atlas_homes.js) where this screen or the house asks for it and the tier has
+      // the rail layout; never set otherwise, so the rail and classic layouts are drawn exactly as before.
+      ...(layoutNow === "homes" ? { layoutHomes: true, homesReady: ()=>this._render(), homesDoors: this._homesDoors(kiosk) } : {}),
       displayMode: true,
       // Audio (views/room_controls.js), where this install has it: offered in the ⋯ list (with its Set up ›), drawn
       // only while ticked there; on the classic layout, drawn while Settings → Atlas → Audio is on (audioOn).
@@ -1864,11 +1920,7 @@ class PadSpanLightsApp extends HTMLElement {
         // the PadSpan panel on that tab, its card scrolled to (panel.js reads
         // ?view=, ?tab= and ?part=). Not in Basic, where those are expert
         // screens, and never on a wall (kiosk), which would be left there.
-        goTo: this._basicMode() || kiosk ? null : (t)=>{
-          const q = new URLSearchParams({ view: String(t.view), tab: String(t.tab) });
-          if (t.part) q.set("part", String(t.part));
-          try { window.location.assign(`/padspan-ha?${q.toString()}`); } catch (_) { /* stays here */ }
-        },
+        goTo: this._basicMode() || kiosk ? null : (t)=>this._goPanel(t),
         kiosk,
         // The iPhone app's page (_app): kiosk, but not a wall (live_aboard.js wallScreen, lights_map.js).
         app: this._app(),
@@ -2241,15 +2293,16 @@ class PadSpanLightsApp extends HTMLElement {
            house fade away (they come back with a touch, a mouse or a key),
            so a big wall shows the house, not its buttons. */
         /* The ⋯ beside the compass goes and comes back with it; so do the
-           Motion chip (and its colour key, if open), Live Aboard's Rooms ▾ and the flat map's scene row. */
+           Motion chip (and its colour key, if open), Live Aboard's Rooms ▾ and the flat map's scene row; and the
+           regrouped Atlas's foot row (Walls ▾, the angles), as the bar it stands for (its rail and edge stay). */
         :host([data-wall]) .la3d-bar, :host([data-wall]) .la3d-compass, :host([data-wall]) .la3d-more, :host([data-wall]) .la3d-hud, :host([data-wall]) .la3d-rchips,
         :host([data-wall]) .la3d-mchip, :host([data-wall]) .la3d-mkey, :host([data-wall]) .psc-atlas,
-        :host([data-wall]) .lv-alone-anchor > button{transition:opacity .6s ease}
+        :host([data-wall]) .lv-alone-anchor > button, :host([data-wall]) .lv-homes-foot{transition:opacity .6s ease}
         :host([data-wall]:not([data-wall-active])) .la3d-bar, :host([data-wall]:not([data-wall-active])) .la3d-compass,
         :host([data-wall]:not([data-wall-active])) .la3d-more, :host([data-wall]:not([data-wall-active])) .la3d-hud, :host([data-wall]:not([data-wall-active])) .la3d-rchips,
         :host([data-wall]:not([data-wall-active])) .la3d-mchip, :host([data-wall]:not([data-wall-active])) .la3d-mkey,
         :host([data-wall]:not([data-wall-active])) .psc-atlas,
-        :host([data-wall]:not([data-wall-active])) .lv-alone-anchor > button{opacity:0;pointer-events:none}
+        :host([data-wall]:not([data-wall-active])) .lv-alone-anchor > button, :host([data-wall]:not([data-wall-active])) .lv-homes-foot{opacity:0;pointer-events:none}
         :host([data-wall]:not([data-wall-active])) .psc-atlas *{pointer-events:none}
       </style>
       <div id="content"></div>
