@@ -395,6 +395,106 @@ async def test_good_points_are_never_touched_when_the_others_come_out(house, mon
     assert ("robot_dwell:take_back_not_backed_up" in rig.counted) == (case == "no_backup")
 
 
+_REAL_AUTO_BACKUP = ws_backup._auto_backup        # the house fixture stands in for it; these tests run the real one
+
+
+class _HAStore:
+    """Home Assistant's Store as it behaves around a stop (helpers/storage.py): a save while Home Assistant is stopping
+    is kept in that object for the final write, and only that object's load sees it (anything else reads the file); a
+    write that fails (full: a full disk) is logged and returns normally."""
+    disk: dict = {}
+    finals: list = []
+    full = False
+
+    def __init__(self, hass, version, key, **_kw):
+        self.hass, self.key, self._data = hass, key, None
+
+    async def async_load(self):
+        return copy.deepcopy(self._data if self._data is not None else self.disk.get(self.key))
+
+    async def async_save(self, data):
+        self._data = copy.deepcopy(data)
+        if getattr(self.hass, "state", None) == "stopping":
+            if self not in self.finals:
+                self.finals.append(self)
+            return
+        self.write()
+
+    def write(self):
+        data, self._data = self._data, None
+        if data is not None and not self.full:
+            self.disk[self.key] = data
+
+    @classmethod
+    def final_write(cls):
+        for st in cls.finals:
+            st.write()
+
+
+def _ha_storage(monkeypatch):
+    import homeassistant.helpers.storage as _hs
+    _HAStore.disk, _HAStore.finals, _HAStore.full = {}, [], False
+    monkeypatch.setattr(_hs, "Store", _HAStore)
+    monkeypatch.setattr(ws_backup, "_auto_backup", _REAL_AUTO_BACKUP)
+
+
+def _on_disk(slot: str) -> list:
+    from custom_components.padspan_ha.const import BACKUPS_STORE_KEY
+    return [b for b in (_HAStore.disk.get(BACKUPS_STORE_KEY) or {}).get("backups") or [] if b.get("slot") == slot]
+
+
+@pytest.mark.parametrize("how", ["docked", "stopping", "full_disk"])
+async def test_a_take_back_counts_no_backup_only_when_none_reached_the_disk(house, monkeypatch, how):  # noqa: F811
+    """The take-back's count says what happened (the review of batch 2, 2026-12-24): points that left with no backup
+    on disk. Home Assistant stopping in the middle of a clean whose tag came off: the clean ends there (async_shutdown,
+    "unload") and the backup's save waits for Home Assistant's final write; it is there after it, so it is not counted.
+    A disk that takes nothing: counted. Through the real _auto_backup over Home Assistant's Store as it saves."""
+    rig, cal, _slots, _told = house
+    monkeypatch.setattr(vu, "LIVE_WINDOW_S", 40.0)
+    _ha_storage(monkeypatch)
+    monkeypatch.setattr(type(cal), "data", property(lambda s: {"points": copy.deepcopy(s.points)}), raising=False)
+    await start(rig)
+    await first_pause(rig)
+    for _ in range(3):
+        await go(rig, 5)
+        await still(rig)
+    await go(rig, 4)
+    await error(rig, 50)
+    rig.lying = LIE
+    assert await _until(rig, lambda: bool(rig.eng.o and rig.eng.o["came_off"]))
+    oid, good, before = rig.eng.o["id"], set(rig.eng.o["known"]), {str(p["id"]) for p in cal.points}
+    assert _on_disk("robot_beacon"), "the backup from before the clean's first point"
+    if how == "full_disk":
+        _HAStore.full = True
+    if how == "stopping":
+        rig.hass.state = "stopping"
+        await rig.eng.async_shutdown()
+        _HAStore.final_write()
+    else:
+        await home(rig)
+    gone, entry = before - {str(p["id"]) for p in cal.points}, rig.store.data["added"][oid]
+    assert gone and set(entry["pts"]) <= good and len(cal.points) == entry["n"]
+    taken = _on_disk("robot_beacon_take_back")
+    assert bool(taken) == (how != "full_disk")
+    assert ("robot_dwell:take_back_not_backed_up" in rig.counted) == (not taken)
+    if taken:
+        from custom_components.padspan_ha.const import CALIBRATION_STORE_KEY
+        assert gone <= {str(p["id"]) for p in taken[0]["stores"][CALIBRATION_STORE_KEY]["points"]}
+        assert _on_disk("robot_beacon"), "the final write kept the clean's own backup beside it"
+
+
+async def test_two_backups_made_while_home_assistant_stops_are_both_on_disk_after_its_final_write(monkeypatch):
+    """Each says it was made, and each is there: a backup list read through a new Store object did not see the first's
+    save waiting for the final write, and the second's list, written last, went without it."""
+    from custom_components.padspan_ha.const import CALIBRATION_STORE_KEY
+    _ha_storage(monkeypatch)
+    hass = SimpleNamespace(data={DOMAIN: {}}, state="stopping")
+    one = await ws_backup._auto_backup(hass, "one", [CALIBRATION_STORE_KEY], slot="a")
+    two = await ws_backup._auto_backup(hass, "two", [CALIBRATION_STORE_KEY], slot="b")
+    _HAStore.final_write()
+    assert one and two and [b["id"] for b in _on_disk("a") + _on_disk("b")] == [one, two]
+
+
 async def test_an_earlier_clean_whose_live_alarm_said_off_is_not_offered_unless_the_owner_said_on(house, monkeypatch):  # noqa: F811
     rig, _cal, _b, _told = house
     monkeypatch.setattr(vu, "LIVE_WINDOW_S", 40.0)
