@@ -3261,8 +3261,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         _calib = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
         # Readings taken right at a receiver are contact, not how well the house hears a device (distance_points).
-        from .calibration_store import distance_points  # noqa: PLC0415
-        points = distance_points(list(_calib.data.get("points") or []), _calib.receivers_at()) if _calib else []
+        from .calibration_store import distance_points, receiver_at  # noqa: PLC0415
+        _ats = {s: a for s, p in ((model.scanner_positions_m() or {}) if model else {}).items() if (a := receiver_at(p)) is not None}
+        points = distance_points(list(_calib.data.get("points") or []), _ats) if _calib else []
         _st = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
         _d = (_st.data if _st else {}) or {}
         ref = float(_d.get("ref_power", DEFAULT_REF_POWER))
