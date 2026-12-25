@@ -211,9 +211,11 @@ function drawingWidth(rules, vw, wall = false){
   const inner = vw - px(content["padding-left"]) - px(content["padding-right"]);
   const cardW = widthOf(card.width, inner - px(card["margin-left"]) - px(card["margin-right"]));
   const cardIn = cardW - px(card["border-left-width"]) - px(card["border-right-width"]) - px(card["padding-left"]) - px(card["padding-right"]);
-  const stageW = widthOf(stage.width, cardIn);
+  // The rail's width is the card's --lv-rail-w (as wide as the rail's words need: lights_map.js railFace).
+  const railW = card["--lv-rail-w"] || "0px";
+  const stageW = widthOf(String(stage.width || "").replace(/var\(--lv-rail-w\)/g, railW), cardIn);
   const svgW = stageW - (stage["box-sizing"] === "border-box" ? px(stage["padding-left"]) + px(stage["padding-right"]) : 0);
-  return { svgW, cardW, stageW, rail: { position: rail.position, flex: rail["flex-direction"] }, stageWidthRule: stage.width };
+  return { svgW, cardW, stageW, railW: px(railW), rail: { position: rail.position, flex: rail["flex-direction"] }, stageWidthRule: stage.width };
 }
 
 await tryCase("phone: the map has the phone's width, the rail a row above it", async () => {
@@ -227,7 +229,8 @@ await tryCase("phone: the map has the phone's width, the rail a row above it", a
   check("phone: the map has the phone's width, the rail a row above it",
     phone.svgW >= 0.95 * 390 && phone.svgW <= 390 && phone.rail.flex === "row" && phone.rail.position !== "absolute", phone);
   check("phone: on a desk the rail is the column beside the map it was",
-    desk.rail.flex === "column" && desk.rail.position === "absolute" && desk.stageWidthRule === "calc(100% - 44px)" && desk.svgW === desk.cardW - 2 - 44 - 20, desk);
+    desk.rail.flex === "column" && desk.rail.position === "absolute" && desk.stageWidthRule === "calc(100% - var(--lv-rail-w))"
+    && desk.railW >= 44 && desk.railW <= 72 && desk.svgW === desk.cardW - 2 - desk.railW - 20, desk);
   check("phone: a wall keeps its column, whatever its width", wall.rail.flex === "column" && wall.rail.position === "absolute", wall);
 });
 

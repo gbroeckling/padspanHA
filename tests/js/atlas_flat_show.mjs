@@ -119,13 +119,15 @@ function wiredHex(k){
   return { log, press };
 }
 
+// A rail button's icon (its word under it: lights_map.js railFace).
+const icon = (b) => { const i = b && b.querySelector ? b.querySelector(".lv-railicon") : null; return i ? i.textContent : ""; };
 await tryCase("button: ⋯ in the rail, after ‹ on screen (nothing in the rail moves), Live Aboard on or off; none on Mapping's flat map", async () => {
   const off = card(newView()), on = card(newView(), { la: true, slot: "flat-b" }), mapping = card(newView(), { display: false });
   const kids = off.rail ? off.rail.childNodes : [];
   const last = kids[kids.length - 1];
   check("button: ⋯ in the rail, after ‹ on screen (nothing in the rail moves), Live Aboard on or off; none on Mapping's flat map",
-    !!off.more && off.more.parentNode === off.rail && kids.indexOf(off.more) === kids.length - 2 && /^[‹›]$/.test(last.textContent)
-    && off.more.textContent === "⋯" && (off.more.title || off.more.getAttribute("title")) === "Show on this screen: pick what the map shows"
+    !!off.more && off.more.parentNode === off.rail && kids.indexOf(off.more) === kids.length - 2 && /^[‹›]$/.test(icon(last))
+    && icon(off.more) === "⋯" && (off.more.title || off.more.getAttribute("title")) === "Show on this screen: pick what the map shows"
     && !!on.more && !mapping.more && !mapping.all.some(n => n.getAttribute && n.getAttribute("data-la3d-show") !== null),
     { off: !!off.more, on: !!on.more, mapping: !!mapping.more, kids: kids.map(n => n.textContent) });
 });

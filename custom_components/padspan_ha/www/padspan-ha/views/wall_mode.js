@@ -264,10 +264,11 @@ export function createWallMode(host, opts){
     const on = host.hasAttribute("data-wall") && opts.params().shift;
     // Everything the page draws: #content, and Live Aboard's full screen,
     // which moves its view out to the top of the page (paintCover). The
-    // `translate` property, not transform: it adds to theirs.
+    // `translate` property, not transform: it adds to theirs. Never the card layer (lights_panel.js [data-ps-cards]):
+    // moved, it would hold its cards' fixed boxes to its own empty one.
     const moveAll = (x, y)=>{
       for(const el of (host.shadowRoot ? host.shadowRoot.children : [])){
-        if(el.tagName !== "STYLE" && el.id !== "wallDim") el.style.translate = x || y ? `${x}px ${y}px` : "";
+        if(el.tagName !== "STYLE" && el.id !== "wallDim" && !(el.hasAttribute && el.hasAttribute("data-ps-cards"))) el.style.translate = x || y ? `${x}px ${y}px` : "";
       }
     };
     if(!on){

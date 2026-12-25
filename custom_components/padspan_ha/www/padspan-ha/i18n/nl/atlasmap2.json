@@ -20,5 +20,12 @@
 "Yes, reset it for every screen": "Ja, voor elk scherm terugzetten",
 "Saving…": "Opslaan…",
 "Yes, replace it ({n} unavailable)": "Ja, vervangen ({n} niet beschikbaar)",
-"Set ✓ — saved the first {n} of {of} devices": "Ingesteld ✓ — de eerste {n} van {of} apparaten opgeslagen"
+"Set ✓ — saved the first {n} of {of} devices": "Ingesteld ✓ — de eerste {n} van {of} apparaten opgeslagen",
+"Filter": "Filter",
+"View": "Weergave",
+"Showing: {what} only": "Alleen „{what}” getoond",
+"Show all": "Alles tonen",
+"Show": "Tonen",
+"Hide": "Verbergen",
+"Map": "Kaart"
 }
