@@ -751,44 +751,108 @@ async def test_b2_the_house_is_marked_saved_only_once_the_alerts_are_stored(monk
     assert h.settings["notice_fallback"] == [["notify.pushover", ""]] and store.store.async_save.call_count == 1
 
 
-async def test_b3_saving_a_saved_alert_with_its_places_unchanged_keeps_the_old_fields(monkeypatch):
-    """Alert A to the phone, B on Auto-detect saved to smtp_home. The owner ticks "leaves" on B and saves it: its fields
-    stay on Auto-detect, so v0.38.374's alarm after a downgrade still goes to the phone alone (not smtp_home too)."""
-    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}},
-                                  {"a": {"on_arrive": True, "notify_service": "notify.mobile_app_pixel"}, "b": {"on_arrive": True}})
-    await _settle(monkeypatch, h)
-    b = store.data["b"]
+async def _owner_saves(h, store, addr, cfg):
+    """The owner's Save in Follow or Manage, through the real command."""
     alerts = h.hass.data[DOMAIN][DATA_ALERTS]
 
-    async def _keep(addr, cfg, padspan_id=None):
-        store.data[addr] = cfg
+    async def _keep(key, config, padspan_id=None):
+        store.data[key] = config
     alerts.async_save_config = _keep
     conn = MagicMock()
     conn.user = NS(is_admin=True)
-    await ws_follow.ws_follow_alert_save(h.hass, conn, {"id": 1, "type": "padspan_ha/follow_alert_save", "addr": "b",
-                                                         "config": {**b, "on_depart": True, "recipients": b["recipients"]}})
-    b = store.data["b"]
-    assert conn.send_result.called and (b.get("notify_service", ""), b.get("email", "")) == ("", "")
-    assert AS.follow_alert_targets(h.hass) == [("notify.mobile_app_pixel", "")], "what 0.38.374 reads: the phone alone"
-    await ws_follow.ws_follow_alert_save(h.hass, conn, {"id": 2, "type": "padspan_ha/follow_alert_save", "addr": "b",
-                                                         "config": {**b, "recipients": [["notify.mobile_app_pixel", ""]]}})
-    assert store.data["b"]["notify_service"] == "notify.mobile_app_pixel", "changed by the owner: his choice, written"
+    await ws_follow.ws_follow_alert_save(h.hass, conn, {"id": 1, "type": "padspan_ha/follow_alert_save", "addr": addr, "config": cfg})
+    assert conn.send_result.called, conn.send_error.call_args
+    return store.data[addr]
 
 
-def test_b3_only_one_function_writes_an_alerts_old_fields():
-    """Every writer of notify_service or email in an alert: with_recipients alone (the owner's save)."""
-    found = []
+async def _downgraded_alarm(h):
+    """The calls 0.38.374 makes for an alarm after a downgrade: its loop over the fields it reads (tests/alerts_before)."""
+    h.calls.clear()
+    await BEFORE.async_send_follow_notice(h.hass, AS.follow_alert_targets(h.hass) or [("", "")], "t", "m", "x", notification_id="x")
+    return Counter(map(json.dumps, _sent(h)))
+
+
+async def _alarm_here(h):
+    h.calls.clear()
+    await NOTICES["leak"](h)
+    return Counter(map(json.dumps, _sent(h)))
+
+
+async def test_b3_an_owners_save_never_lets_an_older_padspan_tell_someone_new(monkeypatch):
+    """The fields an older PadSpan reads (notify_service, email) after any owner's save: whom 0.38.374 then tells for
+    an alarm is among whom this version tells, and its alert goes to one of the alert's places. Alert A to the phone, B
+    on Auto-detect saved at the update to smtp_home (Alex's mailbox, the old pick). Saves: a tick changed with the
+    places as shown (the second review's B-3: the fields stay on Auto-detect); an address alone (written with the
+    service that mails it, never as Auto-detect with an address); changed away and back to the pick (it is the owner's
+    list then, and the house's alarms take it); nothing left (nothing ticked)."""
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}},
+                                  {"a": {"on_arrive": True, "notify_service": "notify.mobile_app_pixel"}, "b": {"on_arrive": True}})
+    await _settle(monkeypatch, h)
+    picked = store.data["b"]["recipients"]
+    assert picked == [["notify.smtp_home", ""]] and await _downgraded_alarm(h) == await _alarm_here(h)
+    saves = [
+        ("a tick, the places as shown", {"on_depart": True, "recipients": picked}, ("", "")),
+        ("an address alone", {"recipients": [["", ME]]}, ("notify.smtp_home", ME)),
+        ("the phone", {"recipients": [["notify.mobile_app_pixel", ""]]}, ("notify.mobile_app_pixel", "")),
+        ("back to the pick", {"recipients": picked}, ("notify.smtp_home", "")),
+        ("nobody, nothing ticked", {"on_arrive": False, "on_depart": False, "recipients": []}, ("", "")),
+    ]
+    for why, change, fields in saves:
+        b = await _owner_saves(h, store, "b", {**store.data["b"], **change})
+        assert (b.get("notify_service", ""), b.get("email", "")) == fields, why
+        old, now = await _downgraded_alarm(h), await _alarm_here(h)
+        assert not old - now, (why, "0.38.374 after a downgrade would tell", old - now)
+        if fields[0]:
+            assert list(fields) in b["recipients"] or ["", fields[1]] in b["recipients"], (why, "its alert: one of its places")
+    assert "picked_at_update" not in store.data["b"], "changed by the owner: no longer PadSpan's pick"
+
+
+async def test_b3_what_the_update_saved_is_the_servers_never_the_pages(monkeypatch):
+    """A page cannot write the fields, nor what the update's save wrote: a save with the places as they were keeps
+    both as stored, whatever the page sent (notice_places would send the house's alarms to a place nobody checked)."""
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "pushover": OTHER}}, {"b": {"on_arrive": True}})
+    await _settle(monkeypatch, h)
+    stored = dict(store.data["b"])
+    b = await _owner_saves(h, store, "b", {**stored, "notify_service": "notify.pushover", "email": ALEX,
+                                           "notice_places": [["notify.pushover", ""]], "picked_at_update": [["notify.pushover", ""]]})
+    assert AR._old_fields(b) == AR._old_fields(stored) == ("", ""), "as an older PadSpan reads them: as they were"
+    assert {k: b.get(k) for k in ("notice_places", "picked_at_update", "recipients")} == {
+        k: stored.get(k) for k in ("notice_places", "picked_at_update", "recipients")}
+
+
+_FIELDS = ("notify_service", "email")
+
+
+def _writes_a_field(node: ast.AST) -> bool:
+    """x["notify_service"] = / del / x.update(notify_service=...) / x.update({"notify_service": ...}) / x.setdefault("email",
+    ...) / x.pop("email"), and a dict made with "notify_service" in it."""
+    key = lambda n: isinstance(n, ast.Constant) and n.value in _FIELDS    # noqa: E731
+    if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign, ast.Delete)):
+        targets = node.targets if isinstance(node, (ast.Assign, ast.Delete)) else [node.target]
+        subs = [s for t in targets for s in (t.elts if isinstance(t, ast.Tuple) else [t])]
+        return any(isinstance(s, ast.Subscript) and key(s.slice) for s in subs)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("update", "setdefault", "pop", "__setitem__"):
+        return (any(key(a) for a in node.args[:1]) or any(k.arg in _FIELDS for k in node.keywords)
+                or any(isinstance(a, ast.Dict) and any(key(k) for k in a.keys) for a in node.args))
+    if isinstance(node, ast.Dict):
+        return any(isinstance(k, ast.Constant) and k.value == "notify_service" for k in node.keys)
+    return False
+
+
+def test_b3_only_the_owners_save_writes_an_alerts_old_fields():
+    """Every writer of notify_service or email in the code: with_recipients alone (the owner's save, held above), and
+    every way an alert is saved goes through it (follow_alert_save refuses a page that sends no places)."""
+    found = set()
     for path in _PKG.glob("*.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for fn in ast.walk(tree):
-            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                continue
-            for node in ast.walk(fn):
-                for t in (node.targets if isinstance(node, ast.Assign) else []):
-                    for sub in (t.elts if isinstance(t, ast.Tuple) else [t]):
-                        if isinstance(sub, ast.Subscript) and isinstance(sub.slice, ast.Constant) and sub.slice.value in ("notify_service", "email"):
-                            found.append((path.stem, fn.name))
-    assert set(found) <= {("alert_recipients", "with_recipients")}, sorted(set(found))
+        for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and any(map(_writes_a_field, ast.walk(fn))):
+                found.add((path.stem, fn.name))
+    assert found == {("alert_recipients", "with_recipients")}, sorted(found)
+    savers = {(p.stem, fn.name) for p in _PKG.glob("*.py") for fn in ast.walk(ast.parse(p.read_text(encoding="utf-8")))
+              if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef))
+              and any(isinstance(n, ast.Call) and getattr(n.func, "attr", None) == "async_save_config" for n in ast.walk(fn))}
+    # The owner's save, and a beacon's alert moved whole to its new address (shared_beacons: the same alert, unchanged).
+    assert savers == {("ws_follow", "ws_follow_alert_save"), ("shared_beacons", "_move_alert")}, sorted(savers)
 
 
 async def test_b5_the_waits_name_the_integration_never_an_entrys_title(monkeypatch):
@@ -1198,7 +1262,8 @@ async def test_a_test_that_passes_is_an_alert_that_arrives_to_exactly_those(monk
 _PICKERS = {"_suggested_targets", "_auto_targets", "address_targets", "_address_targets", "_told_by", "is_mail",
             "follow_alert_targets", "todays_alert_pick", "todays_notice_pick"}
 _MAY = {("alert_recipients", f) for f in ("todays_alert_pick", "todays_notice_pick", "suggestion", "work_out", "can_mail",
-                                          "async_send_notice", "notices_view", "distinct", "_from_follow")} | {
+                                          "async_send_notice", "notices_view", "distinct", "_from_follow",
+                                          "_without_pick")} | {   # _without_pick: the service that mails an address now, as async_send_to
     ("presence_coordinator", f) for f in ("_suggested_targets", "address_targets", "_address_targets", "_told_by", "async_send_to")} | {
     ("alert_rule_374", f) for f in ("_send_auto", "async_send_follow_alert", "async_send_follow_notice", "_old_pick")} | {
     ("alert_link", "is_mail")}

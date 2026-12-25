@@ -45,7 +45,8 @@ A RECIPIENT is a place the owner can name, kept as a pair (notify target, addres
 
 Nothing the update writes changes the fields an older PadSpan, or the update itself, reads: notify_service and email
 stay as they were, so working anything out again (a restore of the settings alone, a save that half failed, a trip to
-0.38.360 and back) gives the same answer, never "the saved ones plus the old pick".
+0.38.360 and back) gives the same answer, never "the saved ones plus the old pick". Only the owner's save writes them
+(with_recipients), and only so that an older PadSpan tells nobody this one does not.
 """
 from __future__ import annotations
 
@@ -154,18 +155,45 @@ def unseen(cfg: Any) -> bool:
     return waiting(cfg) and "recipients_of" not in cfg
 
 
-def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: Any = None) -> dict[str, Any]:
-    """`cfg` saved by the owner to these places: the list, and in the fields an older PadSpan reads (notify_service,
-    email) the first of them, all it can send to. Those fields are rewritten only when the places changed: saved with
-    the places it had (`before`, the alert as stored), they keep what they were, so an older PadSpan after a downgrade
-    sends where it sent before (an alert saved at the update keeps its Auto-detect fields, never the old pick written in
-    them: that pick would join the alarms there). Changes and returns `cfg`."""
+_UPDATE_MARKS = ("picked_at_update", "notice_places")   # what the update's save wrote: true while the rows are its rows
+
+
+def _without_pick(hass: Any, pairs: list[tuple[str, str]]) -> tuple[str, str] | None:
+    """The first of these places an older PadSpan sends to as this one does, with nothing picked: a row naming a target,
+    as it is; an address on its own row, through the service that mails it now (the one async_send_to would use), told
+    that address. None when no row is such a place. ("", address) is never written: an older PadSpan reads it as
+    Auto-detect with an address, and may tell the old pick as well."""
+    for target, address in pairs:
+        if target:
+            return target, address
+        if hass is not None:
+            from .presence_coordinator import _address_targets  # noqa: PLC0415
+            reach = _address_targets(hass, address, True)[0]
+            if reach:
+                return _as_pair(hass, reach[0])[0], address
+    return None
+
+
+def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: Any = None, hass: Any = None) -> dict[str, Any]:
+    """`cfg` saved by the owner to these places (`before`: the alert as stored). The list; and the fields an older
+    PadSpan reads (notify_service, email), so that after a downgrade it tells nobody this one does not:
+      - the places as they were: the fields as they were (an alert saved at the update keeps its fields; the old pick
+        written in them would join the alarms there, the second review's B-3);
+      - other places: the first an older PadSpan sends to with nothing picked (_without_pick), all it can send to;
+        none such: as they were, so it sends where it sent before this save; no place at all (nothing ticked): none.
+    What the update's save wrote (picked_at_update, notice_places, address_not_used) is the server's, never the page's:
+    kept from the stored alert while the places are its places, and picked_at_update and notice_places dropped once the
+    owner changes them (they are his then, and the house's alarms take his rows). Changes and returns `cfg`."""
+    was = before if isinstance(before, dict) else {}
+    same = bool(was) and recipients(was) == list(pairs)
     cfg["recipients"] = [list(p) for p in pairs]
-    if isinstance(before, dict) and decided(before) and recipients(before) == list(pairs):
-        cfg["notify_service"], cfg["email"] = _old_fields(before)
-    else:
-        cfg["notify_service"], cfg["email"] = pairs[0] if pairs else ("", "")
+    first = None if same or not pairs else _without_pick(hass, list(pairs))
+    cfg["notify_service"], cfg["email"] = first or (_old_fields(was) if pairs or same else ("", ""))
     cfg["recipients_of"] = list(_old_fields(cfg))
+    for key in (*_UPDATE_MARKS, "address_not_used"):
+        cfg.pop(key, None)
+        if key in was and (same or key not in _UPDATE_MARKS):
+            cfg[key] = was[key]
     return cfg
 
 

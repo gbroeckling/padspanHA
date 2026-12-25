@@ -99,8 +99,9 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     """Save follow/alert configuration for a tracked object.
 
     Persists to AlertStore so configs survive HA restarts. Who it tells is its chosen recipients
-    (alert_recipients): the form sends them as `recipients`, [[notify target, address]], saved with the first of them
-    in notify_service and email for an older PadSpan. An alert with something ticked and nobody to tell is refused
+    (alert_recipients): the form sends them as `recipients`, [[notify target, address]], saved with what an older
+    PadSpan may read in notify_service and email (alert_recipients.with_recipients: nobody it would tell that this
+    one does not). An alert with something ticked and nobody to tell is refused
     in plain words, with what Auto-detect used as a suggestion. A place it was saved with is kept as it is, whatever it
     is; a new one is refused only when it cannot work (alert_recipients.problem). A page from before 0.38.375 sends
     notify_service and email alone, and is asked to reload: it would save Auto-detect again, or one target over a list
@@ -129,7 +130,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
         if why is not None:
             send_problem(connection, msg["id"], why)
             return
-        config = with_recipients(dict(config), pairs, before=stored)
+        config = with_recipients(dict(config), pairs, before=stored, hass=hass)
     else:
         # A page from before 0.38.375: it would save Auto-detect again, or put one target over a list of places.
         connection.send_error(msg["id"], "old_page", OLD_PAGE)
