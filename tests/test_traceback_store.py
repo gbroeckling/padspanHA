@@ -348,3 +348,31 @@ def test_the_panel_picks_the_same_best_source(tmp_path) -> None:
     res = subprocess.run([node, str(tmp_path / "run.mjs")], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert res.returncode == 0, res.stderr
     assert json.loads(res.stdout.strip().splitlines()[-1]) == [w for _s, w in _SOURCE_CASES]
+
+
+def test_the_panel_guesses_a_room_from_the_loudest_receiver_that_has_one(tmp_path) -> None:
+    """Where an object has no room, views/traceback.js names the room of its loudest receiver that has one; one whose
+    loudest receiver has no room is not left with none (the review of 12-25: the earlier rule tried every receiver)."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if node is None:
+        import pytest
+        pytest.skip("node is not installed")
+    src = (Path(__file__).resolve().parent.parent / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views"
+           / "traceback.js").read_text(encoding="utf-8")
+    body = "".join(src[i:src.index("\n}\n", i) + 2].replace("export ", "") for i in (
+        src.index("export function bestSource(sources) {"), src.index("export function roomOfSources(")))
+    areas = {"BB:02": "Closet", "AA:01": "Garage"}
+    cases = [([{"source": "CC:09", "rssi": -50, "age_s": 1.0}, {"source": "BB:02", "rssi": -60, "age_s": 1.0},
+               {"source": "AA:01", "rssi": -80, "age_s": 1.0}], None, "Closet"),
+             ([{"source": "CC:09", "rssi": -50, "age_s": 1.0}], "AA:01", "Garage"),
+             ([{"source": "CC:09", "rssi": -50, "age_s": 1.0}], None, None)]
+    (tmp_path / "run.mjs").write_text(
+        f"{body}\nconst A = {json.dumps(areas)};\nconst CASES = {json.dumps(cases)};\n"
+        "console.log(JSON.stringify(CASES.map(([s, o]) => roomOfSources(s, o, A))));\n", encoding="utf-8")
+    res = subprocess.run([node, str(tmp_path / "run.mjs")], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert res.returncode == 0, res.stderr
+    assert json.loads(res.stdout.strip().splitlines()[-1]) == [w for _s, _o, w in cases]

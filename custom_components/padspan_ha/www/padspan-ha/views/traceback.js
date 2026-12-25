@@ -68,6 +68,15 @@ export function bestSource(sources) {
   return (heard.length ? heard.reduce((a, b) => (b.rssi > a.rssi ? b : a)) : rows[0]).source;
 }
 
+/** A live object's room guessed from its receivers where it has none: the room of the loudest receiver that has one
+ *  (bestSource among them), else its own source's. Before the loudest-receiver rule every source was tried until one had
+ *  a room; asking only the loudest left a device whose loudest receiver has no room with none. */
+export function roomOfSources(sources, source, areaOf) {
+  const name = s => (typeof s === "string" ? s : (s && s.source) || "");
+  const best = bestSource((sources || []).filter(s => areaOf[name(s)]));
+  return areaOf[best] || (source && areaOf[source]) || null;
+}
+
 /** Another view was drawn (panel.js _viewDrawn), however Traceback was left: its playback stops and it no longer
  *  holds the screen against the poll. What the visit read is the visit's own: the Distance Traveled card's read
  *  (up to 4000 frames) is let go, and the poll stops asking (_tracebackPolled). */
@@ -1022,11 +1031,8 @@ export function render(ctx) {
     const _resolveRoom = (obj) => {
       // 1. Direct room field
       if (obj.room && obj.room !== "unknown" && obj.room !== "not_home") return obj.room;
-      // 2. Try to get room from strongest source scanner
-      const srcName = bestSource(obj.sources);
-      if (srcName && _radioAreaMap[srcName]) return _radioAreaMap[srcName];
-      if (obj.source && _radioAreaMap[obj.source]) return _radioAreaMap[obj.source];
-      return null;
+      // 2. The room of the loudest receiver that has one (roomOfSources)
+      return roomOfSources(obj.sources, obj.source, _radioAreaMap);
     };
 
     // Unplaced cluster position — above the top-left of the map
