@@ -11,6 +11,7 @@ confirmation after a restart (no room before it) fired as a change from None.
 
 from __future__ import annotations
 
+import re
 import sys
 import types
 from types import SimpleNamespace
@@ -153,17 +154,19 @@ async def test_the_card_lists_every_id_a_follow_is_sent_under_and_none_it_cannot
     from custom_components.padspan_ha import websocket as W
     from custom_components.padspan_ha.tag_integration import followed_tag_ids
     two = {"irk:" + "ab" * 16: {"address": ADDR, "kind": "private_ble"}, f"ble:{ADDR}": {"address": ADDR}}
-    assert followed_tag_ids(ADDR, two) == ["padspan_irk_" + "ab" * 16, "padspan_ble_aa_bb_cc_dd_ee_ff"]
-    assert followed_tag_ids(ADDR, {}) == []
-    assert followed_tag_ids("IBEACON:U:1:2", {}) == ["padspan_ibeacon_u_1_2"]
-    assert followed_tag_ids("irk:" + "ab" * 16, {}) == ["padspan_irk_" + "ab" * 16]
     _tags_, hass = _tags([ADDR, "11:22:33:44:55:66"])
+    phone = followed_tag_ids(hass, "irk:" + "ab" * 16, {})
+    # A phone's key is in no tag id (Home Assistant's tag list and tag entity are everyone's): its stand-in is.
+    assert len(phone) == 1 and re.fullmatch(r"padspan_irk_hidden_[0-9a-f]{12}", phone[0]), phone
+    assert followed_tag_ids(hass, ADDR, two) == [*phone, "padspan_ble_aa_bb_cc_dd_ee_ff"]
+    assert followed_tag_ids(hass, ADDR, {}) == []
+    assert followed_tag_ids(hass, "IBEACON:U:1:2", {}) == ["padspan_ibeacon_u_1_2"]
     hass.data[DOMAIN]["presence_coordinator"] = SimpleNamespace(data=two)
     hass.config.components = {"tag"}
     conn = MagicMock()
     await W.ws_tags_status(hass, conn, {"id": 1})
     rows = [(m["object_key"], m["tag_id"], m["id_known"]) for m in conn.send_result.call_args.args[1]["followed_tag_mappings"]]
-    assert rows == [(ADDR, "padspan_irk_" + "ab" * 16, True), (ADDR, "padspan_ble_aa_bb_cc_dd_ee_ff", True),
+    assert rows == [(ADDR, phone[0], True), (ADDR, "padspan_ble_aa_bb_cc_dd_ee_ff", True),
                     ("11:22:33:44:55:66", "", False)]
     from pathlib import Path
     js = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views"

@@ -54,17 +54,25 @@ def _followed_by(key: str, obj: dict[str, Any]) -> set[str]:
     return ids - {""}
 
 
-def followed_tag_ids(followed: str, objects: dict[str, Any]) -> list[str]:
+def room_change_tag_id(hass: HomeAssistant, key: str) -> str:
+    """The tag id a thing's room changes are sent under (_emit_room_change): its key made a tag id, a phone's key as
+    its stand-in (padspan_irk_hidden_<12 hex digits>). Home Assistant keeps each tag scanned in its tag list, and its
+    tag entity carries the id, which everyone signed in reads: no phone's key goes there (ws_common's phone-key rule)."""
+    from .ws_common import keys_hidden_everywhere  # noqa: PLC0415
+    return _sanitize_tag_id(keys_hidden_everywhere(hass, str(key)))
+
+
+def followed_tag_ids(hass: HomeAssistant, followed: str, objects: dict[str, Any]) -> list[str]:
     """The tag ids a followed entry's room changes are sent under (async_emit_room_changes): the key of each object
-    heard now that it follows, made a tag id. Heard nowhere now: the entry itself when it is a key (an iBeacon's, an
-    IRK's, a "ble:" one), the one its room changes are sent under; none for a bare address, which may be a BLE
-    device's (ble:<address>) or a phone's (its IRK): known once it is heard."""
+    heard now that it follows, made a tag id (room_change_tag_id). Heard nowhere now: the entry itself when it is a
+    key (an iBeacon's, an IRK's, a "ble:" one), the one its room changes are sent under; none for a bare address,
+    which may be a BLE device's (ble:<address>) or a phone's (its IRK): known once it is heard."""
     want = str(followed).upper()
     keys = [k for k, o in (objects or {}).items() if isinstance(o, dict) and want in _followed_by(k, o)]
     if not keys:
         from .entity_identity import key_kind  # noqa: PLC0415 - the one rule for a key's spelling
         keys = [str(followed)] if key_kind(followed) not in ("mac", "") else []
-    return list(dict.fromkeys(_sanitize_tag_id(k) for k in keys))
+    return list(dict.fromkeys(room_change_tag_id(hass, k) for k in keys))
 
 
 def _ha_tag_name(hass: HomeAssistant, tag_id: str) -> str:
@@ -204,7 +212,7 @@ class TagIntegration:
         self._room_tag_last[key] = now
         self._room_tag_sent[key] = new_room
 
-        tag_id = _sanitize_tag_id(key)
+        tag_id = room_change_tag_id(self.hass, key)
 
         # Get display label
         obj = result.get(key) or {}

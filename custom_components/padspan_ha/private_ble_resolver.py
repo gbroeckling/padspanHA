@@ -474,6 +474,10 @@ class PrivateBLEResolver:
     def device_count(self) -> int:
         return len(self._devices)
 
+    def key_bytes(self) -> list[bytes]:
+        """Every key the resolver holds, from every source it reads (ws_common's phone-key rule hides them)."""
+        return [d["irk_bytes"] for d in self._devices if isinstance(d.get("irk_bytes"), (bytes, bytearray))]
+
     def count_rpas(self, addresses: list[str] | set[str]) -> int:
         """Count how many addresses in the list are Resolvable Private Addresses."""
         return sum(1 for a in addresses if _is_rpa(a.upper()))
@@ -595,6 +599,11 @@ class PrivateBLEResolver:
 # ── module-level singleton per hass instance ──────────────────────────────────
 # Keyed by hass object id to support test harnesses with multiple hass instances.
 _resolvers: dict[int, PrivateBLEResolver] = {}
+
+
+def resolver_held(hass: HomeAssistant) -> PrivateBLEResolver | None:
+    """The resolver get_resolver made for this Home Assistant, or None before its first use: nothing loaded or waited for."""
+    return _resolvers.get(id(hass))
 
 
 async def get_resolver(hass: HomeAssistant) -> PrivateBLEResolver:

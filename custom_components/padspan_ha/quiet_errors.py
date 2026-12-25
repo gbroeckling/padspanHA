@@ -731,6 +731,7 @@ snapshot:view_entries
 snapshot:view_states
 snapshot:ws_away
 snapshot:ws_calibration_status
+snapshot:ws_followed_carried
 snapshot:ws_guest_overlay
 snapshot:ws_label_links
 snapshot:ws_objects_envelope
@@ -915,6 +916,8 @@ ws_common:es_secret_load
 ws_common:es_secret_save
 ws_common:init
 ws_common:is_rpa_addr
+ws_common:keys_guard
+ws_common:keys_refresh
 ws_common:object_history_ttl_s
 ws_common:pro_expiry_state
 ws_common:store_file_written

@@ -4727,6 +4727,36 @@ def snapshot_ttl_s(hass: HomeAssistant, fresh: bool = False) -> float:
         return _SNAPSHOT_CACHE_TTL_S
 
 
+def mark_followed_and_carried(objects: list, settings: dict) -> None:
+    """Each live object's place in Follow and in who carries what, so a screen needs no key to know (ws_common's
+    phone-key rule gives someone who is not an administrator the keys in the settings as stand-ins only):
+      followed: true      on an object settings.followed_addrs names, by its key, address, canonical id or entity
+                          id, case aside (an address inside a "ble:" key counts): the entries Follow's own room
+                          changes and the slim copy go by. Not there on any other object.
+      carried_by: [ids]   the Home Assistant people (person.*) whose settings.atlas_3d_carries list its key or
+                          canonical id, case aside, in id order. Not there on an object nobody carries.
+    Each object is someone's by its PadSpan ID (padspan_id) beside them. The objects are the answer's own copies."""
+    from .tag_integration import _followed_by  # noqa: PLC0415 — Follow's own rule for what names an object
+    followed = {str(f).upper() for f in (settings.get("followed_addrs") or []) if isinstance(f, str) and f}
+    carriers: dict[str, list[str]] = {}
+    carries = settings.get("atlas_3d_carries")
+    for person in sorted(carries) if isinstance(carries, dict) else ():
+        for k in carries[person] if isinstance(carries[person], list) else ():
+            if isinstance(k, str) and k and person not in carriers.setdefault(k.lower(), []):
+                carriers[k.lower()].append(person)
+    if not followed and not carriers:
+        return
+    for o in objects:
+        if not isinstance(o, dict):
+            continue
+        key = str(o.get("key") or "")
+        if followed and (_followed_by(key, o) | {str(o.get("entity_id") or "").upper()}) & followed:
+            o["followed"] = True
+        by = sorted({p for k in (key, str(o.get("canonical_id") or "")) if k for p in carriers.get(k.lower(), ())})
+        if by:
+            o["carried_by"] = by
+
+
 def slim_snapshot(snap: dict, followed: set[str]) -> dict:
     """The snapshot a screen that draws people needs: every object that is
     not a bare Bluetooth address, and every bare one that is identified,
@@ -5282,6 +5312,14 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
     except Exception:
         _quiet_error("snapshot:ws_vacuum")
         pass
+
+    # Who is followed and who carries what, on each object (mark_followed_and_carried): the panel and the iPhone app go
+    # by these, never by matching the keys in the settings, which someone who is not an administrator gets as stand-ins.
+    try:
+        _mf_st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+        mark_followed_and_carried((snap.get("objects") or {}).get("list") or [], (_mf_st.data if _mf_st else None) or {})
+    except Exception:  # noqa: BLE001 — the objects as they were
+        _quiet_error("snapshot:ws_followed_carried")
 
     # The slim copy: asked for by a screen with Optimize for scale on (the panels ask only then), or by the PadSpan
     # iPhone app, which draws only the phones and placed things (2026-12-23). Counted as a wall's only with the setting.

@@ -48,7 +48,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import area_registry
 
-from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, trims_for, shallow, ROOMS_MAX
+from .ws_common import admin_if_enhanced_security, guard_every_command, trim_if_enhanced_security, trims_for, shallow, ROOMS_MAX
 from .const import (
     refusal,
     NOT_LOADED_MESSAGE,
@@ -677,6 +677,8 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_capture_get)
     websocket_api.async_register_command(hass, ws_capture_delete)
     websocket_api.async_register_command(hass, ws_capture_replay)
+    # Last: every command above, however it was registered, behind the phone-key guard (ws_common.keys_guarded).
+    guard_every_command(hass)
     _ensure_log_handler()
     _LOGGER.debug("PadSpan HA websocket commands registered")
 
@@ -1291,7 +1293,7 @@ async def ws_tags_status(hass: HomeAssistant, connection, msg) -> None:
                                             or (_reg is not None and hasattr(_reg, "resolve") and _reg.resolve(addr)))
             # One line for each id it is sent under (a follow two devices answer to has two); none yet for one not
             # heard, by an address that may be a BLE device's or a phone's: "id_known" false, the card says so.
-            tag_ids = followed_tag_ids(addr, _objects)
+            tag_ids = followed_tag_ids(hass, addr, _objects)
             for tag_id in tag_ids or [""]:
                 mappings.append({
                     "object_key": addr,

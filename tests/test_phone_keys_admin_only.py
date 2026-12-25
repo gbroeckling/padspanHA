@@ -1,0 +1,728 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+"""A phone's key never reaches someone who is not an administrator (ws_common's phone-key rule, the owner's rule).
+
+Every padspan_ha/* command Home Assistant holds after PadSpan registered its commands (found at run time, from the
+registration itself: one added later is called too) is called as a household member who is not an administrator,
+with Enhanced security off and on, in a house with made-up random keys in every place a key lives: the saved keys,
+the resolver's, the key reader's offers, followed, who carries what, the settings by device, the labels, the device
+list, the live snapshot, the coordinator, Lost & Found, the movement log, Traceback and the log. Every answer,
+refusal, exception and pushed update is searched for each key in every spelling the code uses and a few it does
+not (so a new one shows up here): hex in either case, plain and with separators, in every byte order the resolver
+tries, base64 and base32. A command that cannot usefully be called is in CANNOT_CALL with its reason; any other that
+cannot be called fails here. An administrator's command gets its own connection and message, untouched.
+
+The keys are made up at each run and never printed: a failure names the command and the spelling, never a key,
+and pytest is told not to spell out what a failed assert compared (PYTEST_DONT_REWRITE).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import functools
+import inspect
+import json
+import os
+import sys
+import time
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+import voluptuous as vol
+
+from custom_components.padspan_ha import websocket as W
+from custom_components.padspan_ha import ws_common as C
+from custom_components.padspan_ha.const import (
+    DATA_DEVICE_REGISTRY, DATA_LOST_AND_FOUND, DATA_MOVEMENT, DATA_OBJECTS, DATA_SETTINGS, DATA_TRACEBACK, DOMAIN,
+)
+from homeassistant.components import websocket_api
+from tests.conftest import background_task, executor_job
+from tests.test_enhanced_security import _commands
+from tests.test_telemetry import _hass as _telemetry_house
+
+# Made up at each run: 0-4 written in the stores, 5 the resolver's alone, 6 an offer's alone, 7 written as a key in
+# the log alone.
+KEYS = [os.urandom(16) for _ in range(8)]
+K = [k.hex() for k in KEYS]
+MAC = "5A:11:22:33:44:55"
+
+# Commands that cannot usefully be called by this walker, each with why. Anything not here is called.
+CANNOT_CALL: dict[str, str] = {}
+
+
+# ── the house ────────────────────────────────────────────────────────────────
+
+class _Traceback:
+    """The Traceback store's three reads, holding a phone by its key."""
+
+    async def async_get_frames(self, **kw):
+        frames = [{"ts": time.time(), "objects": {f"irk:{K[0]}": {"room": "Kitchen", "x_m": 1.0, "y_m": 1.0}}}]
+        return (frames, 1) if kw.get("with_count") else frames
+
+    async def async_get_object_keys(self):
+        return [{"key": f"irk:{K[0]}", "label": "Alex's phone"}, {"key": f"ble:IRK:{K[3].upper()}", "label": ""}]
+
+    async def async_get_time_range(self):
+        return {"start": time.time() - 60, "end": time.time(), "count": 1}
+
+    async def async_dwell(self, start_ts, end_ts, tz_name):
+        return {"objects": {f"irk:{K[0]}": {"label": "Alex's phone"}}, "days": [],
+                "dwell": {f"irk:{K[0]}": {"Kitchen": 600}}, "entries": {}, "occupancy": {}}
+
+
+def _bare(cls, hass, store_attr: str):
+    """A store with no file behind it (the suite's Store is a mock that cannot take a mock Home Assistant)."""
+    out = cls.__new__(cls)
+    out.hass = hass
+    setattr(out, store_attr, MagicMock())
+    return out
+
+
+def _real(cls, hass, data, *files):
+    """A real store over `data`, with no file behind it."""
+    out = cls.__new__(cls)
+    out.hass, out.data = hass, data
+    for name in files:
+        setattr(out, name, MagicMock())
+    return out
+
+
+def _house(on: bool):
+    """A house with keys in every place a key lives (KEYS)."""
+    from custom_components.padspan_ha.calibration_store import CalibrationStore
+    from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_FABRIC, DATA_MAPS, DATA_MODEL
+    from custom_components.padspan_ha.device_registry import DeviceRegistry
+    from custom_components.padspan_ha.fabric_store import FabricStore
+    from custom_components.padspan_ha.model_store import DEFAULT_DATA, ModelStore
+    from custom_components.padspan_ha.random_forest import RandomForestLocator
+    from tests.conftest import maps_store_with
+    from custom_components.padspan_ha.lost_and_found_store import LostAndFoundStore
+    from custom_components.padspan_ha.movement_store import MovementStore
+    from custom_components.padspan_ha.object_store import ObjectStore
+    from custom_components.padspan_ha.private_ble_resolver import PrivateBLEResolver, _resolvers
+    from custom_components.padspan_ha.ws_key_reader import DATA_KEY_READER
+    h = _telemetry_house()
+    h.async_create_background_task = background_task
+    h.async_add_executor_job = executor_job
+    dom = h.data[DOMAIN]
+    st = dom[DATA_SETTINGS]
+    st.data.update({
+        "enhanced_security": on,
+        "atlas_3d_enabled": True, "atlas_3d_people": True, "atlas_3d_tags": True,
+        "irk_devices": [{"name": "Alex's phone", "irk_hex": K[0]}, {"name": "Sam's phone", "irk_hex": K[1].upper(),
+                                                                  "via": "irk_capture"}],
+        "followed_addrs": [f"IRK:{K[0].upper()}", f"IRK:{K[2].upper()}", f"BLE:IRK:{K[3].upper()}", MAC],
+        "atlas_3d_carries": {"person.alex": [f"irk:{K[0]}"], "person.sam": [f"irk:{K[2]}", f"ble:IRK:{K[3].upper()}"]},
+        "device_heights": {f"irk:{K[1]}": "carried"},
+        "parked_things": {f"irk:{K[2]}": ""},
+        "locate_self_key": f"irk:{K[0]}",
+        "key_reader_person_trackers": {f"irk:{K[4]}": "person.alex"},
+        "room_tag_map": {"Kitchen": [f"irk:{K[0]}"]},
+    })
+
+    async def _set(**kw):                 # as SettingsStore.async_set: a new dict each time
+        st.data = {**st.data, **kw}
+        return st.data
+    st.async_set = _set
+    st.get = lambda key, default=None: st.data.get(key, default)
+    entries = h.config_entries.async_entries
+    h.config_entries.async_entries = lambda domain=None: entries(domain) if domain else []
+    fabric = _real(FabricStore, h, {"floors": {}, "scanner_positions_m": {}, "beacon_positions_m": {},
+                                    "rf_barriers_m": [], "light_positions_m": {}, "history": [],
+                                    **dom[DATA_FABRIC].data}, "_raw_store", "store")
+    model = _real(ModelStore, h, {**DEFAULT_DATA, **dom[DATA_MODEL].data}, "_raw_store", "store")
+    model.fabric = fabric
+    cal = _real(CalibrationStore, h, {"points": [{"room": "Kitchen", "label": "Kitchen door", "map_id": "m1",
+                                                  "x_frac": 0.5, "y_frac": 0.5, "scanner_readings": []}], "model": {}}, "_raw_store", "store")
+    cal._rf, cal._model = RandomForestLocator(), model
+    dom.update({DATA_FABRIC: fabric, DATA_MODEL: model, DATA_CALIBRATION: cal,
+                DATA_MAPS: maps_store_with([{"id": "m1", "name": "Ground floor", "floor_id": "main"}])})
+    res = PrivateBLEResolver(h)
+    res._devices = [{"canonical_id": f"irk:{K[5]}", "name": "Phone from Home Assistant", "irk_bytes": KEYS[5]}]
+    res._source_info = [{"name": "Phone from Home Assistant", "source": "private_ble_device", "entry_id": "e5",
+                         "via": "", "entity_id": ""}]
+    res._loaded_at = time.monotonic() + 1e6
+    _resolvers[id(h)] = res
+    dom[DATA_KEY_READER] = {"armed_until": time.time() + 600, "readers": {}, "timer": None, "offers": {
+        "o1": {"irk": KEYS[6], "name_hint": "Visitor", "matched_count": 0, "verified": False, "at": time.time(),
+               "source": "reader"}}}
+    objs = _bare(ObjectStore, h, "_store")
+    objs._data = {f"IRK:{K[0].upper()}": {"label": "Alex's phone"}, f"IRK:{K[2].upper()}": {"label": "Sam's phone"}}
+    dom[DATA_OBJECTS] = objs
+    reg = DeviceRegistry(SimpleNamespace(data={}))
+    for k in (f"irk:{K[0]}", f"irk:{K[2]}"):
+        reg.resolve_or_create(k, persist=True)
+    dom[DATA_DEVICE_REGISTRY] = reg
+    lf = _bare(LostAndFoundStore, h, "store")
+    lf.records = {f"irk:{K[0]}": {"room": "Kitchen", "label": "Alex's phone", "ts": time.time()}}
+    dom[DATA_LOST_AND_FOUND] = lf
+    mv = _bare(MovementStore, h, "store")
+    mv.entries = [{"device": f"irk:{K[0]}", "from": "Hall", "to": "Kitchen", "ts": time.time()}]
+    dom[DATA_MOVEMENT] = mv
+    dom[DATA_TRACEBACK] = _Traceback()
+    phone = {"key": f"irk:{K[0]}", "canonical_id": f"irk:{K[0]}", "kind": "private_ble", "name": f"irk:{K[0]}",
+             "private_ble_name": "Alex's phone", "address": MAC, "all_addresses": [MAC], "room": "Kitchen",
+             "x_m": 1.0, "y_m": 1.0, "floor_id": "main", "identified": True, "age_s": 1.0,
+             "padspan_id": reg.resolve(f"irk:{K[0]}")}
+    esp = {"key": f"ble:IRK:{K[3].upper()}", "canonical_id": f"ble:IRK:{K[3].upper()}", "kind": "ble",
+           "name": f"ble:IRK:{K[3].upper()}", "room": "Hall", "x_m": 2.0, "y_m": 1.0, "floor_id": "main", "age_s": 2.0}
+    snap = dict(dom["snapshot_cache"][1])
+    snap["objects"] = {"list": [phone, esp, *snap["objects"]["list"]], "summary": snap["objects"]["summary"]}
+    snap["room_tag_map"] = {"Kitchen": [f"irk:{K[0]}"], "Hall": [f"ble:IRK:{K[3].upper()}"]}
+    dom["snapshot_cache"] = (time.monotonic() + 1e6, snap)
+    dom["presence_coordinator"].data = {f"irk:{K[0]}": {**phone}, f"ble:IRK:{K[3].upper()}": {**esp}}
+    # A log line naming one key as a key, held nowhere, and a key the house holds, bare.
+    C._ensure_log_handler().records.append({"ts": time.time(), "level": "WARNING", "logger": "private_ble_resolver",
+                                            "message": f"No match for irk:{K[7]}; Sam's phone is {K[1]}"})
+    return h
+
+
+def _spellings(raw: bytes) -> dict[str, tuple[str, bool]]:
+    """name -> (spelling, compared without case)."""
+    out: dict[str, tuple[str, bool]] = {}
+    swap = raw[8:] + raw[:8]
+    for order, b in (("", raw), ("reversed ", raw[::-1]), ("halves swapped ", swap), ("swapped reversed ", swap[::-1])):
+        hx = b.hex()
+        out[f"{order}hex"] = (hx, True)
+        for sep, word in ((":", "colons"), ("-", "dashes"), (" ", "spaces")):
+            out[f"{order}hex with {word}"] = (sep.join(hx[i:i + 2] for i in range(0, 32, 2)), True)
+        b64, url = base64.b64encode(b).decode(), base64.urlsafe_b64encode(b).decode()
+        out[f"{order}base64"] = (b64.rstrip("="), False)
+        out[f"{order}base64 url-safe"] = (url.rstrip("="), False)
+        out[f"{order}base32"] = (base64.b32encode(b).decode().rstrip("="), True)
+    return out
+
+
+SPELLINGS = [(i, name, s, nocase) for i, raw in enumerate(KEYS) for name, (s, nocase) in _spellings(raw).items()]
+
+
+def leaks(sent: list[bytes]) -> list[str]:
+    """Which key, in which spelling, is in what was sent: names only, never a key."""
+    text = b"\n".join(sent).decode("utf-8", "replace")
+    low = text.lower()
+    return sorted({f"key {i} as {name}" for i, name, s, nocase in SPELLINGS if (s.lower() in low if nocase else s in text)})
+
+
+# ── Home Assistant's side ────────────────────────────────────────────────────
+
+class _Unauthorized(Exception):
+    pass
+
+
+def _json(value) -> bytes:
+    return json.dumps(value, default=repr).encode()
+
+
+class FakeConnection:
+    """Home Assistant's ActiveConnection as 2026.10 has it: every message, made by send_result, send_event,
+    send_error or async_handle_exception, goes out through its send_message attribute."""
+
+    def __init__(self, admin: bool) -> None:
+        self.user = SimpleNamespace(is_admin=admin, id="u-member", name="member")
+        self.sent: list[bytes] = []
+        self.subscriptions: dict = {}
+        self.send_message = self._send
+
+    def _send(self, message) -> None:
+        self.sent.append(message if isinstance(message, bytes) else
+                         message.encode() if isinstance(message, str) else _json(message))
+
+    def context(self, msg):
+        return SimpleNamespace(user_id=self.user.id)
+
+    def send_result(self, msg_id, result=None) -> None:
+        self.send_message(_json({"id": msg_id, "type": "result", "success": True, "result": result}))
+
+    def send_event(self, msg_id, event=None) -> None:
+        self.send_message(_json({"id": msg_id, "type": "event", "event": event}))
+
+    def send_error(self, msg_id, code, message, translation_key=None, translation_domain=None,
+                   translation_placeholders=None) -> None:
+        self.send_message(_json({"id": msg_id, "type": "result", "success": False, "error": {
+            "code": code, "message": message, "translation_placeholders": translation_placeholders}}))
+
+    def async_handle_exception(self, msg, err) -> None:
+        from homeassistant.exceptions import HomeAssistantError
+        if isinstance(err, _Unauthorized):
+            code, text = "unauthorized", "Unauthorized"
+        elif isinstance(err, vol.Invalid):
+            from voluptuous.humanize import humanize_error
+            code, text = "invalid_format", humanize_error(msg, err)
+        elif isinstance(err, TimeoutError):
+            code, text = "timeout", "Timeout"
+        elif isinstance(err, HomeAssistantError):
+            code, text = "home_assistant_error", str(err)
+        else:
+            code, text = "unknown_error", ""
+        self.send_message({"id": msg["id"], "type": "result", "success": False,
+                           "error": {"code": code, "message": text or "Unknown error"}})
+
+
+_ADMIN_ONLY = {c for c, (_m, adm, _g) in _commands().items() if adm}
+
+
+def _as_home_assistant_runs_it(command: str, fn):
+    """A handler as Home Assistant runs it: the stubbed suite's async_response and require_admin are no-ops, so
+    here they do what Home Assistant's do (a task that answers an exception; Unauthorized before the handler)."""
+    run = fn
+    if inspect.iscoroutinefunction(fn):
+        @functools.wraps(fn)
+        def run(hass, connection, msg):
+            async def _go():
+                try:
+                    await fn(hass, connection, msg)
+                except Exception as err:  # noqa: BLE001
+                    connection.async_handle_exception(msg, err)
+            asyncio.get_running_loop().create_task(_go())
+    if command.removeprefix(f"{DOMAIN}/") in _ADMIN_ONLY:
+        inner = run
+
+        @functools.wraps(inner)
+        def run(hass, connection, msg):  # noqa: F811
+            if not connection.user.is_admin:
+                raise _Unauthorized
+            inner(hass, connection, msg)
+    return run
+
+
+class _MissingHomeAssistant:
+    """The suite stubs only the Home Assistant modules most tests import; a registration that imports another
+    (homeassistant.const, say) gets a stub of it, which answers any name with a mock, as the suite's own do."""
+
+    def __init__(self) -> None:
+        self.made: list[str] = []
+
+    def find_spec(self, name, path=None, target=None):
+        import importlib.machinery
+        if not name.startswith("homeassistant.") or name in sys.modules:
+            return None
+        return importlib.machinery.ModuleSpec(name, self, is_package=True)
+
+    def create_module(self, spec):
+        import types
+        mod = types.ModuleType(spec.name)
+        mod.__path__ = []
+        mod.__getattr__ = lambda attr: MagicMock()
+        self.made.append(spec.name)
+        return mod
+
+    def exec_module(self, module) -> None:
+        return None
+
+
+class _FileLess:
+    """Home Assistant's Store with no file: what a store made while a command runs reads and writes."""
+
+    def __init__(self, hass, version, key, *args, **kwargs) -> None:
+        self.key = key
+
+    async def async_load(self):
+        return None
+
+    async def async_save(self, data) -> None:
+        return None
+
+    def async_delay_save(self, data_func, delay=0) -> None:
+        return None
+
+    async def async_remove(self) -> None:
+        return None
+
+
+@pytest.fixture(autouse=True)
+def _home_assistant_modules(monkeypatch):
+    finder = _MissingHomeAssistant()
+    sys.meta_path.insert(0, finder)
+    for name, mod in list(sys.modules.items()):
+        if (name.startswith("custom_components.padspan_ha") or name == "homeassistant.helpers.storage") \
+                and getattr(mod, "Store", None) is MagicMock:
+            monkeypatch.setattr(mod, "Store", _FileLess)
+    yield
+    sys.meta_path.remove(finder)
+    for name in finder.made:
+        sys.modules.pop(name, None)
+
+
+def registered(hass, monkeypatch) -> dict:
+    """Every command as Home Assistant holds it once PadSpan registered its commands: {command: (handler, schema)}."""
+    table: dict = {}
+
+    def register(_hass, command_or_handler, handler=None, schema=None):
+        if handler is None:
+            handler, schema = command_or_handler, command_or_handler.ws_schema
+            command_or_handler = schema["type"]
+            handler = _as_home_assistant_runs_it(command_or_handler, handler)
+        table[command_or_handler] = (handler, schema)
+    monkeypatch.setattr(websocket_api, "async_register_command", register)
+    monkeypatch.setattr(websocket_api, "DOMAIN", "websocket_api", raising=False)
+    hass.data["websocket_api"] = table
+    W.async_register_websockets(hass)
+    return table
+
+
+# ── a message for each command ───────────────────────────────────────────────
+
+_KEYISH = {"key", "obj_key", "device", "address", "addr", "canonical_id", "follow_add", "follow_remove",
+           "followed_addrs", "locate_self_key", "keys", "identity", "object_key"}
+
+
+def _sample(v, key_text: str):
+    if v is bool:
+        return True
+    if v in (int, float) or getattr(v, "padspan_expects", "") == "number":
+        return 1
+    if v is str or getattr(v, "padspan_expects", "") == "text":
+        return key_text
+    if v is list:
+        return [key_text]
+    if v is dict:
+        return {}
+    if isinstance(v, vol.In):
+        opts = list(v.container)
+        return opts[0] if opts else key_text
+    if isinstance(v, (vol.Any, vol.All)):
+        for one in v.validators:
+            if one is not None:
+                return _sample(one, key_text)
+    if isinstance(v, (vol.Coerce, vol.Range, vol.Clamp)):
+        return 1
+    if isinstance(v, vol.Length):
+        return []
+    if isinstance(v, (dict, vol.Schema)):
+        return {}
+    if isinstance(v, list):
+        return [key_text]
+    return key_text
+
+
+def message(command: str, schema, n: int, key_text: str) -> dict:
+    msg = {"id": n, "type": command}
+    for marker, v in (schema.items() if isinstance(schema, dict) else ()):
+        name = str(marker)
+        if name == "type":
+            continue
+        if isinstance(marker, vol.Required) or name in _KEYISH:
+            msg[name] = [key_text] if name in ("follow_add", "follow_remove", "followed_addrs", "keys") \
+                else key_text if name in _KEYISH else _sample(v, key_text)
+    return msg
+
+
+async def call(hass, handler, conn, msg, timeout: float = 5.0) -> bool:
+    """One command run to its end (its tasks too); False when it did not end in time."""
+    before = asyncio.all_tasks()
+    try:
+        handler(hass, conn, msg)
+    except Exception as err:  # noqa: BLE001 — Home Assistant answers what escapes a handler (async_handle)
+        conn.async_handle_exception(msg, err)
+    for _ in range(5):
+        new = asyncio.all_tasks() - before - {asyncio.current_task()}
+        if not new:
+            return True
+        _done, pending = await asyncio.wait(new, timeout=timeout)
+        if pending:
+            for t in pending:
+                t.cancel()
+            return False
+    return True
+
+
+# ── the walker ───────────────────────────────────────────────────────────────
+
+async def walk(on: bool, monkeypatch, admin: bool = False) -> tuple[dict, list, list, int]:
+    """Every command called once, each in a house of its own (what one changes never hides what another shows):
+    ({command: leaks}, hung, silent, how many were called)."""
+    table = registered(_house(on), monkeypatch)
+    cmds = sorted(c for c in table if c.startswith(f"{DOMAIN}/"))
+    assert len(cmds) > 300, "the registration found too few commands to mean anything"
+    assert not [c for c in cmds if not getattr(table[c][0], "keys_guarded", False)], "a command outside the guard"
+    assert set(CANNOT_CALL) <= {c.removeprefix(f"{DOMAIN}/") for c in cmds}, "CANNOT_CALL names a command no longer there"
+    found, hung, silent, n = {}, [], [], 0
+    for n, command in enumerate(cmds, 1):
+        name = command.removeprefix(f"{DOMAIN}/")
+        if name in CANNOT_CALL:
+            continue
+        hass = _house(on)
+        h = await C._hidden_ready(hass)
+        C._refresh_keys(hass, h)
+        # What a member's screen holds for Alex's phone: its key's stand-in (the settings and the snapshot give it so).
+        key_text = "irk:" + C._hide(h, K[0], "hex")
+        handler, schema = table[command]
+        conn = FakeConnection(admin=admin)
+        if not await call(hass, handler, conn, message(command, schema, n, key_text)):
+            hung.append(name)
+        if not conn.sent:
+            silent.append(name)
+        bad = leaks(conn.sent)
+        if bad:
+            found[name] = bad
+    return found, hung, silent, n
+
+
+@pytest.fixture(autouse=True)
+def _forget_the_houses():
+    from custom_components.padspan_ha.private_ble_resolver import _resolvers
+    held, log = set(_resolvers), C._ensure_log_handler()
+    kept = list(log.records)
+    yield
+    for k in set(_resolvers) - held:
+        _resolvers.pop(k, None)
+    log.records[:] = kept
+
+
+@pytest.mark.parametrize("on", [False, True], ids=["enhanced security off", "enhanced security on"])
+async def test_no_command_gives_a_member_a_phone_key(on, monkeypatch):
+    found, hung, silent, _n = await walk(on, monkeypatch)
+    assert not found, found
+    assert not hung, f"did not end within 5 s (add each to CANNOT_CALL with its reason, or fix it): {hung}"
+    assert not silent, f"answered nothing: {silent}"
+
+
+# The commands that hand a member a key when the rule is taken away: the walker is not blind.
+NAMED_WITHOUT_THE_RULE = {"settings_get", "settings_set", "live_snapshot", "movement_history_get", "traceback_objects",
+                          "traceback_get", "insights_get", "occupancy_estimate", "logs_get", "device_registry_list",
+                          "object_label_list", "parked_things"}
+
+
+async def test_the_walker_sees_a_key_once_the_rule_is_taken_away(monkeypatch):
+    monkeypatch.setattr(C, "_hide_keys", lambda h, s, mint=True, used=None: s)
+    monkeypatch.setattr(C, "_hide_keys_bytes", lambda h, b: b)
+    found, _hung, _silent, _n = await walk(False, monkeypatch)
+    assert NAMED_WITHOUT_THE_RULE <= set(found), sorted(NAMED_WITHOUT_THE_RULE - set(found))
+
+
+# ── an administrator: untouched ──────────────────────────────────────────────
+
+async def test_an_administrators_command_never_meets_the_guard(monkeypatch):
+    """For an administrator every command runs with the caller's own connection and message: nothing hides,
+    nothing is turned back (keys_guarded's first line), so each answer is exactly what it was."""
+    met: list = []
+    monkeypatch.setattr(C, "_guarded_run", lambda *a, **k: met.append("run"))
+    monkeypatch.setattr(C, "_guarded_later", lambda *a, **k: met.append("later"))
+    monkeypatch.setattr(C, "_KeyGuard", lambda *a, **k: met.append("guard"))
+    _found, hung, _silent, n = await walk(False, monkeypatch, admin=True)
+    assert n > 300 and not met, met
+
+
+def _answer(conn) -> dict:
+    return json.loads(conn.sent[-1])
+
+
+@pytest.mark.parametrize("command", ["padspan_ha/settings_get", "padspan_ha/live_snapshot"])
+async def test_an_administrators_answer_is_byte_for_byte_what_it_was(command, monkeypatch):
+    hass = _house(False)
+    table = registered(hass, monkeypatch)
+    guarded, schema = table[command]
+    direct = guarded.__wrapped__
+    sent = []
+    for handler in (direct, guarded, direct):
+        conn = FakeConnection(admin=True)
+        assert await call(hass, handler, conn, {"id": 1, "type": command})
+        out = _answer(conn)
+        if isinstance(out.get("result"), dict):
+            out["result"].pop("built_s_ago", None)
+            out["result"].pop("build_s", None)
+        sent.append(json.dumps(out, sort_keys=True))
+    assert sent[0] == sent[1] == sent[2]
+    assert leaks([sent[1].encode()]), "an administrator still gets the keys"
+
+
+# ── what a member sends back ─────────────────────────────────────────────────
+
+async def _ask(hass, table, admin: bool, command: str, **kw) -> dict:
+    conn = FakeConnection(admin=admin)
+    assert await call(hass, table[f"{DOMAIN}/{command}"][0], conn, {"id": 9, "type": f"{DOMAIN}/{command}", **kw})
+    out = _answer(conn)
+    assert not leaks(conn.sent) or admin
+    return out
+
+
+def _stored(hass) -> dict:
+    return hass.data[DOMAIN][DATA_SETTINGS].data
+
+
+@pytest.mark.parametrize("on", [False, True], ids=["enhanced security off", "enhanced security on"])
+async def test_a_member_saving_what_it_was_given_loses_no_key(on, monkeypatch):
+    hass = _house(on)
+    table = registered(hass, monkeypatch)
+    before = json.loads(json.dumps(_stored(hass)))
+    shown = (await _ask(hass, table, False, "settings_get"))["result"]["settings"]
+    assert all("hidden-" in f.lower() for f in shown["followed_addrs"]) if on else \
+        all("hidden-" in f.lower() for f in shown["followed_addrs"][:3]) and shown["followed_addrs"][3] == MAC
+    assert all("irk_hex" not in d for d in shown["irk_devices"])
+    # The whole followed list sent back as it was shown: every key is still there, as it was.
+    out = await _ask(hass, table, False, "settings_set", followed_addrs=shown["followed_addrs"])
+    assert out["success"], out.get("error")
+    assert _stored(hass)["followed_addrs"] == before["followed_addrs"], "the followed list changed"
+    # One unfollowed and followed again by its stand-in, as Follow sends it (upper case).
+    sam = shown["followed_addrs"][1]
+    assert (await _ask(hass, table, False, "settings_set", follow_remove=[sam.upper()]))["success"]
+    assert _stored(hass)["followed_addrs"] == [f for f in before["followed_addrs"] if f != f"IRK:{K[2].upper()}"], \
+        "the unfollow did not take the real key out"
+    assert (await _ask(hass, table, False, "settings_set", follow_add=[sam.upper()]))["success"]
+    assert f"IRK:{K[2].upper()}" in _stored(hass)["followed_addrs"], "the follow did not put the real key back"
+    # A stand-in this house cannot turn back is refused, never kept where the key was.
+    held = list(_stored(hass)["followed_addrs"])
+    out = await _ask(hass, table, False, "settings_set", followed_addrs=["IRK:hidden-000000000000", *shown["followed_addrs"]])
+    assert not out["success"] and out["error"]["code"] == "not_found", out.get("error")
+    assert _stored(hass)["followed_addrs"] == held, "a refused save changed the followed list"
+    # Who carries what is an administrator's to change: a member's copy is refused, the keys stay.
+    out = await _ask(hass, table, False, "settings_set", atlas_3d_carries=shown["atlas_3d_carries"])
+    assert not out["success"]
+    assert _stored(hass)["atlas_3d_carries"] == before["atlas_3d_carries"], "who carries what changed"
+    if not on:
+        # A setting by device a member may change while Enhanced security is off: saved by its real key.
+        out = await _ask(hass, table, False, "settings_set", device_heights=shown["device_heights"])
+        assert out["success"], out.get("error")
+        assert _stored(hass)["device_heights"] == before["device_heights"], "a height lost its real key"
+
+
+async def test_a_page_open_across_a_restart_still_saves_the_keys(monkeypatch):
+    hass = _house(False)
+    table = registered(hass, monkeypatch)
+    shown = (await _ask(hass, table, False, "settings_get"))["result"]["settings"]
+    salt = hass.data[DOMAIN][C._DATA_HIDDEN]["salt"]
+    hass.data[DOMAIN].pop(C._DATA_HIDDEN)                 # Home Assistant restarted: nothing remembered...
+
+    async def _same_secret(_hass):                        # ...but the same secret, from PadSpan's own store
+        return salt
+    monkeypatch.setattr(C, "_secret", _same_secret)
+    before = list(_stored(hass)["followed_addrs"])
+    out = await _ask(hass, table, False, "settings_set", followed_addrs=shown["followed_addrs"])
+    assert out["success"], out.get("error")
+    assert _stored(hass)["followed_addrs"] == before, "the followed list changed across the restart"
+
+
+async def test_followed_and_carried_go_by_the_snapshot_not_by_the_keys(monkeypatch):
+    """The snapshot's objects say who is followed and who carries them (snapshot_builder.mark_followed_and_carried):
+    a member's screen and the iPhone app need no key to know."""
+    hass = _house(False)
+    table = registered(hass, monkeypatch)
+    for slim in (False, True):
+        snap = (await _ask(hass, table, False, "live_snapshot", slim=slim))["result"]["snapshot"]
+        objs = {o.get("private_ble_name") or o.get("name"): o for o in snap["objects"]["list"]}
+        phone = objs["Alex's phone"]
+        assert phone["followed"] is True and phone["carried_by"] == ["person.alex"] and phone["padspan_id"]
+        esp = next(o for o in snap["objects"]["list"] if o.get("room") == "Hall")
+        assert esp["followed"] is True and esp["carried_by"] == ["person.sam"]
+        assert all("followed" not in o and "carried_by" not in o for o in snap["objects"]["list"]
+                   if o is not phone and o is not esp)
+
+
+# ── the guard, path by path ──────────────────────────────────────────────────
+
+async def _guarded(handler, hass, admin=False, **kw):
+    conn = FakeConnection(admin=admin)
+    msg = {"id": 5, "type": "padspan_ha/x", **kw}
+    assert await call(hass, C.keys_guarded(_as_home_assistant_runs_it("padspan_ha/x", handler)), conn, msg)
+    return conn
+
+
+async def test_every_way_out_is_hidden():
+    """An answer (a key in it as a value, as a dict's key, bare or in base64), a refusal's words, a translation's
+    placeholders, an exception's words (Home Assistant's own error, a schema error quoting what was sent, any
+    other), and an update pushed later through the same connection."""
+    hass = _house(False)
+    await C._hidden_ready(hass)
+    pushes: list = []
+
+    async def answer(h, conn, msg):
+        conn.send_result(msg["id"], {f"irk:{K[0]}": [K[1], base64.b64encode(KEYS[5]).decode(), f"ble:IRK:{K[3].upper()}"],
+                                     "offer": KEYS[6][::-1].hex()})
+
+    async def refuse(h, conn, msg):
+        conn.send_error(msg["id"], "bad", f"No phone irk:{K[2]} here", translation_placeholders={"key": K[1]})
+
+    async def raise_ha(h, conn, msg):
+        from homeassistant.exceptions import HomeAssistantError
+        raise HomeAssistantError(f"Key {K[1].upper()} refused")
+
+    async def raise_schema(h, conn, msg):
+        raise vol.Invalid("not a phone", path=["key"])
+
+    async def raise_other(h, conn, msg):
+        raise ValueError(f"irk:{K[4]}")
+
+    async def subscribe(h, conn, msg):
+        conn.subscriptions[msg["id"]] = lambda: None
+        pushes.append(lambda: conn.send_message(websocket_api.event_message(msg["id"], {"key": f"irk:{K[0]}"})))
+        pushes.append(lambda: conn.send_event(msg["id"], {"keys": [K[5]]}))
+        conn.send_result(msg["id"])
+
+    stand_in = "irk:" + C._hide(hass.data[DOMAIN][C._DATA_HIDDEN], K[0], "hex")
+    for handler in (answer, refuse, raise_ha, raise_schema, raise_other, subscribe):
+        conn = await _guarded(handler, hass, key=stand_in)
+        assert conn.sent and not leaks(conn.sent), (handler.__name__, leaks(conn.sent))
+    for push in pushes:
+        push()
+    assert not leaks(conn.sent) and len(conn.sent) == 3, leaks(conn.sent)
+    # The schema error quotes what the command was given, the real key the stand-in stood for: hidden as well.
+    conn = await _guarded(raise_schema, hass, key=stand_in)
+    assert "hidden-" in conn.sent[-1].decode()
+    # An administrator's answer is the very one the handler made.
+    conn = await _guarded(answer, hass, admin=True)
+    assert leaks(conn.sent), "an administrator still gets the keys"
+
+
+async def test_a_sync_command_and_one_that_raises_before_its_task():
+    hass = _house(False)
+    await C._hidden_ready(hass)
+
+    def sync_answer(h, conn, msg):
+        conn.send_result(msg["id"], {"key": f"irk:{K[0]}"})
+
+    def sync_raise(h, conn, msg):
+        raise ValueError(f"irk:{K[0]}")
+    for handler in (sync_answer, sync_raise):
+        conn = await _guarded(handler, hass)
+        assert conn.sent and not leaks(conn.sent), handler.__name__
+
+
+# ── entities, services, tag ids ──────────────────────────────────────────────
+
+@pytest.mark.parametrize("on", [False, True], ids=["enhanced security off", "enhanced security on"])
+def test_no_entity_attribute_holds_a_key(on, monkeypatch):
+    """Everyone signed in reads every entity's attributes, administrator or not, whatever the switch says."""
+    from tests import test_entity_attributes_secure as TEA
+    obj = {**TEA.OBJ, "key": f"irk:{K[0]}", "canonical_id": f"irk:{K[0]}", "name": f"irk:{K[0]}",
+           "private_ble_name": "Alex's phone", "padspan_id": "ps_0123456789ab", "kind": "private_ble",
+           "identity": K[1], "linked_entities": [f"device_tracker.padspan_irk_{K[2]}"]}
+    monkeypatch.setattr(TEA, "OBJ", obj)
+    monkeypatch.setattr(TEA, "K", f"irk:{K[0]}")
+    monkeypatch.setattr(TEA, "REASON", {**TEA.REASON, "positioning": f"matched irk:{K[0]} ({K[1]})"})
+    found = {}
+    for name in TEA.CLASSES:
+        hass = TEA._hass(on)
+        hass.data[DOMAIN][DATA_SETTINGS].data["irk_devices"] = [{"name": "Sam's phone", "irk_hex": K[1]}]
+        bad = leaks([_json(TEA._entity(name, hass).extra_state_attributes)])
+        if bad:
+            found[name] = bad
+    assert not found, found
+
+
+async def test_the_dump_service_answers_a_member_without_keys():
+    hass = _house(False)
+    await C._hidden_ready(hass)
+
+    async def user(uid):
+        return SimpleNamespace(is_admin=uid == "u-admin")
+    hass.auth.async_get_user = user
+    payload = {"devices": {f"irk:{K[0]}": {"name": K[1]}}}
+    member = await C.keys_hidden_for_call(hass, SimpleNamespace(context=SimpleNamespace(user_id="u-member")), payload)
+    admin = await C.keys_hidden_for_call(hass, SimpleNamespace(context=SimpleNamespace(user_id="u-admin")), payload)
+    automation = await C.keys_hidden_for_call(hass, SimpleNamespace(context=SimpleNamespace(user_id=None)), payload)
+    assert not leaks([_json(member)]) and admin is payload and automation is payload
+
+
+def test_a_plain_32_hex_id_that_is_no_key_stays():
+    """Home Assistant's device and entity ids look like a key: only this house's keys, and what is written as one,
+    are hidden."""
+    h = dict(C._EARLY_HIDDEN, fwd=C.OrderedDict(), back=C.OrderedDict(), text=C.OrderedDict(),
+             keys=frozenset(C._key_orders(KEYS[0])))
+    device_id = os.urandom(16).hex()
+    assert C._hide_keys(h, f"device {device_id}") == f"device {device_id}"
+    assert C._hide_keys(h, f"config/devices/device/{device_id}") == f"config/devices/device/{device_id}"
+    assert "hidden-" in C._hide_keys(h, f"irk:{device_id}")          # written as a key: hidden though unknown
+    assert "hidden-" in C._hide_keys(h, KEYS[0][::-1].hex().upper())  # one of the house's, reversed, in capitals

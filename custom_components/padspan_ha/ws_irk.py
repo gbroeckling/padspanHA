@@ -850,8 +850,9 @@ async def ws_private_ble_add_irk(hass: HomeAssistant, connection, msg) -> None:
             errors = result2.get("errors") or {}
             if errors:
                 err_detail = ", ".join(f"{k}: {v}" for k, v in errors.items())
-                _LOGGER.debug("private_ble flow errors for format %s: %s",
-                              irk_value[:20], err_detail)
+                # Which spelling by its length only: part of a key in the log is part of the key (ws_common's rule).
+                _LOGGER.debug("private_ble flow errors for a key of %d characters: %s",
+                              len(irk_value), err_detail)
                 _abort_flow()
                 return None, err_detail
 
