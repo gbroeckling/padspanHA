@@ -7107,6 +7107,17 @@ export function buildLightsMapCard(hostIn){
                rain: abSet.atlas_3d_weather !== false, codes: !host.hideDeviceCodes, trails: _laPrefs.get("trails") === "1",
                roof: _laPrefs.get(`roof_${flatSlot}`) !== "off" };
     };
+    // What the 3D view last said of this screen's lines (their "not set up" notes, plain words) and of the house's own
+    // values, kept per screen in this browser while 3D shows: the flat map's Layers says the same of the lines only 3D
+    // draws, also on a page that opened flat (review C-6). Written only when it changed.
+    const SAID_KEY = `said3d_${flatSlot}`;
+    const said3d = () => { try { const o = JSON.parse(_laPrefs.get(SAID_KEY) || "null"); return o && typeof o === "object" && o.ready && typeof o.ready === "object" ? o : null; } catch (_) { return null; } };
+    const keep3d = (rows3, house) => {
+      const ready = {};
+      for (const g of rows3) for (const r of g.rows) if (r.setup && !r.setup.note && !r.setup.perm) ready[r.key] = { text: r.setup.text, go: r.setup.go || null, perm: null, button: r.setup.button || null };
+      const next = JSON.stringify({ ready, house: { radios: !!house.radios, codes: !!house.codes, rain: !!house.rain, trails: !!house.trails } });
+      if (_laPrefs.get(SAID_KEY) !== next) _laPrefs.set(SAID_KEY, next);
+    };
     const FLAT_ONLY = ["ripple_links", "puzzle", "other_floors"];
     const actsIn = (key) => (FLAT_ONLY.includes(key) ? "flat"
       : key === "alarms" || key === "furniture" || key === "visitors" || (_showList && _showList.FLAT_KEYS.includes(key)) ? "both" : "3d");
@@ -7124,15 +7135,27 @@ export function buildLightsMapCard(hostIn){
         const a = actsIn(r.key);
         out.set(r.key, { ...r, from, acts: a === "both" || a === (view3 ? "3d" : "flat") ? null : a });
       };
-      if (h) for (const g of h.rows()) for (const r of g.rows) add(r, "3d");
+      if (h) {
+        const rows3 = h.rows();
+        for (const g of rows3) for (const r of g.rows) add(r, "3d");
+        keep3d(rows3, h.house());
+      }
       for (const g of flatList(M).rows()) for (const r of g.rows) add(r, "flat");
       if (!h && h3) {
-        const hv = houseVals(), on = M.resolveShown(showOver(), hv), ready = {};
+        // The lines only 3D draws, set from the flat map, say what 3D says of them (review C-6: ticked here, greyed with
+        // "not set up" there): the 3D view's own word where this page has it (shown before, now flat), else the last it
+        // gave on this screen (said3d), and the house's own values as the 3D view reads them.
+        const sl = la3dSlot(), live = sl && typeof sl.homes === "function" ? sl.homes() : null, kept = said3d();
+        const hv = live ? live.house() : kept && kept.house ? { ...houseVals(), ...kept.house } : houseVals();
+        const on = M.resolveShown(showOver(), hv), ready = {}, waits = {};
+        if (live) for (const g of live.rows()) for (const r of g.rows) { if (r.setup && !r.setup.perm) ready[r.key] = r.setup; if (r.waits) waits[r.key] = r.hint; }
+        else if (kept) Object.assign(ready, kept.ready);
         // People and tags off for the house: known here as in 3D (the house's settings), said the same way.
-        for (const k of ["people", "tags"]) if (!hv[k]) { ready[k] = M.setupLine(k, (host.house3d || {}).admin === true); on[k] = false; }
+        for (const k of ["people", "tags"]) if (!hv[k]) ready[k] = M.setupLine(k, (host.house3d || {}).admin === true);
+        for (const [k, r] of Object.entries(ready)) if (!r.note) on[k] = false;
         for (const g of M.rowsOf(on, ready)) for (const r of g.rows) {
           if ((actsIn(r.key) !== "3d" && r.key !== "furniture") || (r.key === "room_row" && WALL)) continue;
-          add(r, "pref");
+          add(waits[r.key] && !r.setup ? { ...r, hint: waits[r.key], waits: true } : r, "pref");
         }
       }
       // Furniture: one switch for the flat map and 3D (both keys written; each view reads its own).

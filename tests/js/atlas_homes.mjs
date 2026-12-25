@@ -407,6 +407,26 @@ await tryCase("own", async () => {
   check("own", byAttr(p2, "data-set", "everyday")[0].getAttribute("aria-pressed") === "true" && !byAttr(p2, "data-set", "own").length, "untouched: Everyday, no My own");
 });
 
+await tryCase("notes", async () => {
+  // On the flat map the lines only 3D draws say what 3D says of them (review C-6): here what the 3D view last said on
+  // this screen (kept while it showed); without it, as before (no note).
+  localStorage.setItem("padspan_la3d_said3d_notes", JSON.stringify({ ready: { windows: { text: "No windows are drawn yet. Set it up?", go: "walls", perm: null, button: "Yes ›" } },
+    house: { radios: false, codes: true, rain: true, trails: false } }));
+  const k = card(newView(), { screen: { slot: "notes", shownAt: 1 } });
+  await settle();
+  click(byAttr(k.c, "data-home", "layers")[0]);
+  const P = byAttr(k.c, "data-homes-panel", "layers")[0];
+  const win = byAttr(P, "data-line", "windows")[0], note = byAttr(P, "data-setup", "windows")[0];
+  check("notes", win && win.children[0].getAttribute("aria-checked") === "false" && win.children[0].getAttribute("aria-disabled") === "true", win && win.children[0].attributes);
+  check("notes", note && /No windows are drawn yet/.test(note.textContent), note && note.textContent);
+  const head = P._all().filter(n => n.className === "lv-homes-sec").map(sx => sx.children[0].textContent).find(w => w.startsWith("Doors, windows and locks"));
+  check("notes", head && !/5 of 5/.test(head), head);
+  const k2 = card(newView(), { screen: { slot: "notes2", shownAt: 1 } });
+  await settle();
+  click(byAttr(k2.c, "data-home", "layers")[0]);
+  check("notes", !byAttr(byAttr(k2.c, "data-homes-panel", "layers")[0], "data-setup", "windows").length, "nothing said: no note");
+});
+
 await tryCase("perm", async () => {
   // People off for the house (review D-6): an administrator off a wall taps the greyed line and gets what its note's
   // button gives, Settings → Atlas (never Live Aboard's hidden Views ▾ and its whole-house switch); on a wall, and for
