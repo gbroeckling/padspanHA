@@ -196,3 +196,16 @@ def test_the_sign_keeps_clear_of_the_3d_bar_and_live_aboard_reads_the_rail():
     la = _src("views/live_aboard.js")
     assert "width:calc(100% - var(--lv-rail-w,44px));margin-left:var(--lv-rail-w,44px)" in la
     assert "margin-left:calc(var(--lv-rail-w,44px) * var(--wall-ctl,var(--wall-ui,1)))" in la
+
+
+def test_each_rail_word_has_one_translation_whichever_group_comes_last():
+    """B5 again: the German rail read "Verbergen" or the cut-off "Ausblenden" by which of the lights panel's groups
+    arrived last (i18n.js useLanguage merges them as they come), as "Hide" stood in atlas1.json and atlasmap2.json with
+    two words. In each language a rail word has one translation across the groups the lights panel loads."""
+    groups = json.loads(re.search(r"const I18N_GROUPS = (\[.*?\]);", _src("lights_panel.js")).group(1))
+    for lang in ("de", "nl", "fr"):
+        cats = {g: json.loads((_WWW / "i18n" / lang / f"{g}.json").read_text(encoding="utf-8")) for g in groups
+                if (_WWW / "i18n" / lang / f"{g}.json").exists()}
+        for word in ("Filter", "Presets", "View", "Live Aboard", "Map", "Show", "Hide", "Controls", "Announce"):
+            seen = {g: c[word] for g, c in cats.items() if word in c}
+            assert len(set(seen.values())) <= 1, (lang, word, seen)
