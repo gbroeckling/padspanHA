@@ -7,4 +7,5 @@
 - **The live snapshot says who is followed and who carries each thing.** Each device in it now has `followed: true` when it is followed and `carried_by` with the people it was picked for in People & devices, next to its PadSpan ID. A screen or app can tell from these without reading anyone's keys.
 
 ### Fixed
+- **A Follow alert's link never carries a phone's key.** For a phone ESPresense reports by its key and that isn't saved in PadSpan's device list, the link in a Follow alert, and in Follow's Test, held the key (`?follow=ble:IRK:…`). Every phone's link now opens Follow on it by its PadSpan ID.
 - **The debug log no longer shows the first 20 characters of a phone key** while one is added to Home Assistant's Private BLE Device.

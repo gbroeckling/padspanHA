@@ -405,8 +405,13 @@ async def test_a_phones_bluetooth_key_never_leaves_in_a_link(monkeypatch):
     secret = "irk:00112233445566778899aabbccddeeff"
     h = await _follow(monkeypatch, key=secret, reg=Ids(**{secret: PID}))
     assert h.links() == [tap(FOLLOW)] * 3
+    # Not saved: its PadSpan ID still, the one worked out one way from the key (its entities and tag id go by it).
+    from custom_components.padspan_ha.device_registry import key_padspan_id
     h = await _follow(monkeypatch, key=secret, reg=Ids())
-    assert h.links() == [tap("/padspan-ha?view=follow")] * 3 and "00112233" not in json.dumps(h.calls)
+    assert h.links() == [tap(f"/padspan-ha?follow={key_padspan_id(secret)}")] * 3 and "00112233" not in json.dumps(h.calls)
+    # ESPresense's spelling of a phone's key is a phone's key too (the one rule, not a prefix of its own).
+    h = await _follow(monkeypatch, key="ble:IRK:00112233445566778899AABBCCDDEEFF", reg=Ids())
+    assert h.links() == [tap(f"/padspan-ha?follow={key_padspan_id(secret)}")] * 3 and "00112233" not in json.dumps(h.calls).lower()
 
 
 async def test_a_page_that_cannot_be_built_never_costs_an_alert(monkeypatch):

@@ -470,7 +470,8 @@ earlier version sent a phone's room changes under (<code>padspan_irk_</code> and
 <p>A phone's room changes now go under its PadSpan ID (<a href="/manual/home-assistant-reference/">chapter 14</a>), and
 PadSpan removed the old tags, which showed the key to everyone signed in. The notice names each
 automation and script and the new tag id to put in it. It is worked out again at every start and
-whenever automations are reloaded, and goes away once none waits for an old id.</p>
+whenever automations are reloaded, and goes away once none waits for an old id. A script you change is
+checked at the next start or automation reload: Home Assistant says nothing when scripts reload.</p>
 <h2 id="other-home-assistant-notifications">Other Home Assistant notifications</h2>
 <ul>
 <li><b>PadSpan HA update available</b>, once for each new stable version. To turn it off:

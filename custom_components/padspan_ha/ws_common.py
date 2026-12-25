@@ -715,8 +715,6 @@ def _unhide(h: dict, value: Any, strict: bool = True, member: bool = False, ctx:
             return real.upper()
         return real
 
-    key_tokens = h.get("key_tokens") or ()
-
     def _walk(v, ctx=None, place=False):
         nonlocal known, forged
         place = place or ctx in _KEY_PLACES
@@ -750,7 +748,7 @@ def _unhide(h: dict, value: Any, strict: bool = True, member: bool = False, ctx:
                 if real is None:
                     missing = True
                     return m.group(0)
-                key = key or tok in key_tokens
+                key = key or _is_key_token(h, tok)
                 return _cased(real, v, m.start())
             out = _TRIM_HIDDEN_RE.sub(_one, v)
             if missing:
@@ -1142,11 +1140,37 @@ def _hide_keys_bytes(h: dict, b: bytes, mint: bool = True, used: list | None = N
             used.append((norm, kind))
         tok = _hide(h, norm, kind, mint)
         if mint:
-            h.setdefault("key_tokens", set()).add(tok.lower())    # a key's stand-in: _unhide turns it back by place only
+            _key_token(h, tok)                 # a key's stand-in: _unhide turns it back by place only
         parts += (b[at:i], tok.encode("ascii"))
         at = j
     parts.append(b[at:])
     return b"".join(parts)
+
+
+_KEY_TOKENS_MAX = 5000         # stand-ins of keys this house does not hold (and of parts of keys) kept at most
+
+
+def _key_token(h: dict, tok: str) -> None:
+    """A stand-in made for a key that is not one of this house's own, kept as a key's (_is_key_token). At most
+    _KEY_TOKENS_MAX, the least recently made going first, and with it its way back (h["back"]): a stand-in no longer
+    known as a key's can then never come back as anything, so a caller sending parts of keys only pushes out their
+    own. The house's own keys' stand-ins are kept apart, always (h["house_tokens"], _refresh_keys)."""
+    low = tok.lower()
+    if low in h.get("house_tokens", ()):
+        return
+    kept = h.get("key_tokens")
+    if not isinstance(kept, OrderedDict):
+        kept = h["key_tokens"] = OrderedDict((t, None) for t in (kept or ()))
+    kept[low] = None
+    kept.move_to_end(low)
+    while len(kept) > _KEY_TOKENS_MAX:
+        gone, _ = kept.popitem(last=False)
+        h["back"].pop(gone, None)
+
+
+def _is_key_token(h: dict, tok: str) -> bool:
+    low = tok.lower()
+    return low in h.get("house_tokens", ()) or low in (h.get("key_tokens") or ())
 
 
 def _hide_keys(h: dict, s: str, mint: bool = True, used: list | None = None) -> str:
@@ -1295,9 +1319,7 @@ def _refresh_keys(hass: HomeAssistant, h: dict) -> None:
         ever |= found
         h["keys"] = frozenset(o for raw in ever for o in _key_orders(raw))
         h["text"].clear()             # what was remembered as hidden was hidden without them
-        tokens = h.setdefault("key_tokens", set())
-        for raw in h["keys"]:
-            tokens.add(_hide(h, raw.hex(), "hex").lower())
+        h["house_tokens"] = frozenset(_hide(h, raw.hex(), "hex").lower() for raw in h["keys"])
 
 
 def _is_admin(connection) -> bool:

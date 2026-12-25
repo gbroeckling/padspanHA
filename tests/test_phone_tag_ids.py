@@ -63,11 +63,37 @@ async def test_every_other_kind_keeps_its_tag_id():
         assert TI.room_change_tag_id(hass, key) == tag, key
 
 
-async def test_the_followed_list_and_the_room_change_agree():
+@pytest.mark.parametrize("which", [0, 4], ids=["saved phone", "unsaved phone"])
+async def test_the_card_lists_the_tag_id_room_changes_go_under_in_every_spelling(which):
+    """Room changes go under the object key's id; the card works it out from what Follow keeps while the phone is not
+    heard (upper case, and ESPresense's spelling): one normalisation of the key first, so one PadSpan ID."""
     hass = await _ready()
-    objs = {f"irk:{K[4]}": {"address": "5A:11:22:33:44:55", "kind": "private_ble"}}
-    assert TI.followed_tag_ids(hass, "5A:11:22:33:44:55", objs) == ["padspan_" + key_padspan_id(f"irk:{K[4]}")]
-    assert TI.followed_tag_ids(hass, f"IRK:{K[4].upper()}", {}) == ["padspan_" + key_padspan_id(f"IRK:{K[4].upper()}")]
+    sent = TI.room_change_tag_id(hass, f"irk:{K[which]}")
+    for followed in (f"IRK:{K[which].upper()}", f"irk:{K[which]}", f"BLE:IRK:{K[which].upper()}", f"ble:irk:{K[which]}"):
+        assert TI.followed_tag_ids(hass, followed, {}) == [sent], followed
+    assert TI.room_change_tag_id(hass, f"ble:IRK:{K[which].upper()}") == sent
+    objs = {f"irk:{K[which]}": {"address": "5A:11:22:33:44:55", "kind": "private_ble"}}
+    assert TI.followed_tag_ids(hass, "5A:11:22:33:44:55", objs) == [sent]
+
+
+async def test_any_key_the_rule_finds_in_a_tag_id_makes_it_go_by_the_padspan_id():
+    hass = await _ready()
+    tag = TI.room_change_tag_id(hass, f"entity:sensor.phone_{K[1]}_distance")
+    assert re.fullmatch(r"padspan_ps_[0-9a-f]{12}", tag) and not leaks([tag.encode()])
+
+
+async def test_a_phone_saved_after_its_unsaved_entry_left_the_cache_keeps_its_id():
+    """Its tag id and its entities go by it: saving it must not give it a new one (C6)."""
+    from custom_components.padspan_ha.device_registry import RANDOM_ID, DeviceRegistry
+    reg = DeviceRegistry(SimpleNamespace(data={}))
+    key = f"irk:{K[4]}"
+    assert reg.resolve_or_create(key) == key_padspan_id(key)          # unsaved: worked out from the key
+    reg._ephemeral.clear()                                            # pushed out of the cache
+    assert reg.resolve_or_create(key, persist=True) == key_padspan_id(key)
+    assert RANDOM_ID not in reg.get(key_padspan_id(key))              # as a promoted one, for Enhanced security
+    assert reg.resolve(f"BLE:IRK:{K[4].upper()}") == key_padspan_id(key)
+    other = reg.resolve_or_create("AA:BB:CC:DD:EE:01", persist=True)  # any other kind: random, as before
+    assert reg.get(other).get(RANDOM_ID) is True and other != key_padspan_id("AA:BB:CC:DD:EE:01")
 
 
 # ── the old tags: PadSpan's own key tags removed, nothing else ─────────────────

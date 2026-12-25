@@ -456,6 +456,8 @@ Die Raumwechsel eines Handys gehen jetzt unter seiner PadSpan-ID ([Kapitel 14](1
 und PadSpan hat die alten Tags entfernt, die allen Angemeldeten den Schlüssel zeigten. Der Hinweis nennt
 jede Automation und jedes Skript und die neue Tag-ID, die hineingehört. Er wird bei jedem Start und nach
 jedem Neuladen der Automationen neu ermittelt und verschwindet, sobald keine mehr auf eine alte ID wartet.
+Ein geändertes Skript wird beim nächsten Start oder Neuladen der Automationen geprüft: Home Assistant meldet
+nicht, wenn Skripte neu geladen werden.
 
 ## Andere Home-Assistant-Benachrichtigungen
 

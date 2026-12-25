@@ -56,15 +56,18 @@ def _followed_by(key: str, obj: dict[str, Any]) -> set[str]:
 
 
 def room_change_tag_id(hass: HomeAssistant, key: str) -> str:
-    """The tag id a thing's room changes are sent under (_emit_room_change): its key made a tag id; a phone known by
-    its key (entity_identity.moved: the kind no entity or device of PadSpan's is named after) by its PadSpan ID
-    instead, padspan_ps_<12 hex digits>: the one its entities are named after (entity_identity.padspan_id_of: its
-    saved device's, else the one worked out from the key, one way and the same at every start). So no tag id spells a
-    phone's key (Home Assistant keeps each tag scanned in its tag list, and its tag entity carries the id, which
-    everyone signed in reads), and none changes by itself. Every other kind as it always was."""
+    """The tag id a thing's room changes are sent under (_emit_room_change): its key made a tag id, unless that would
+    hold a phone's key: a phone known by its key (entity_identity.moved, in any spelling: irk:, IRK:, ESPresense's
+    ble:IRK:), or any key the phone-key rule finds in the tag id (ws_common.key_in). Those go by their PadSpan ID,
+    padspan_ps_<12 hex digits>: the one their entities are named after (entity_identity.padspan_id_of: the saved
+    device's, else the one worked out one way from the key, device_registry._normalize_key spelling it one way first),
+    so every spelling of one phone gives one tag id and none changes by itself. Home Assistant keeps each tag scanned in
+    its tag list, and its tag entity carries the id, which everyone signed in reads. Every other key as it always was."""
     from .entity_identity import moved, padspan_id_of  # noqa: PLC0415 - the one rule for which keys name nothing
-    if not moved(str(key)):
-        return _sanitize_tag_id(key)
+    from .ws_common import key_in  # noqa: PLC0415 - the phone-key rule
+    tag = _sanitize_tag_id(key)
+    if not moved(str(key)) and not key_in(hass, tag):
+        return tag
     return "padspan_" + padspan_id_of(hass.data.get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY), str(key))
 
 
@@ -146,12 +149,14 @@ def check_old_tag_ids(hass: HomeAssistant) -> list[tuple[str, str]]:
     notice (the change is in the owner's own automation), a warning, worked out again at every start and after
     automations reload."""
     from homeassistant.helpers import issue_registry as ir  # noqa: PLC0415
+    from .ws_common import keys_hidden_everywhere  # noqa: PLC0415 - Repairs is read by everyone signed in
     waiting = waiting_for_old_tags(hass)
     if waiting:
+        # An automation's id or name may itself spell the old tag id, and with it the key: the rule's stand-in there.
+        text = keys_hidden_everywhere(hass, "\n".join(f"- {who}: `{new}`" for who, new in waiting))
         ir.async_create_issue(
             hass, DOMAIN, OLD_TAG_ISSUE, is_fixable=False, is_persistent=False, severity=ir.IssueSeverity.WARNING,
-            translation_key=OLD_TAG_ISSUE,
-            translation_placeholders={"waiting": "\n".join(f"- {who}: `{new}`" for who, new in waiting)})
+            translation_key=OLD_TAG_ISSUE, translation_placeholders={"waiting": text})
     else:
         ir.async_delete_issue(hass, DOMAIN, OLD_TAG_ISSUE)
     return waiting

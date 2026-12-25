@@ -432,7 +432,8 @@ notice goes away by itself the next time a save is confirmed. It is kept over a 
 A phone's room changes now go under its PadSpan ID ([chapter 14](14-home-assistant-reference.md)), and
 PadSpan removed the old tags, which showed the key to everyone signed in. The notice names each
 automation and script and the new tag id to put in it. It is worked out again at every start and
-whenever automations are reloaded, and goes away once none waits for an old id.
+whenever automations are reloaded, and goes away once none waits for an old id. A script you change is
+checked at the next start or automation reload: Home Assistant says nothing when scripts reload.
 
 ## Other Home Assistant notifications
 

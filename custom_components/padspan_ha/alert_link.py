@@ -48,13 +48,19 @@ def atlas_page(hass: Any, **query: str) -> str:
 
 def follow_page(hass: Any, key: str, hide: Any = None) -> str:
     """Follow on one device (panel.js ?follow=), named by its PadSpan ID. Its key is its Bluetooth address, and a link
-    goes out through a push service or a mail server: the key only for a device with no ID, and never an IRK phone's,
-    whose key is its secret Bluetooth key. `hide` (ws_common.hider_for): for someone Enhanced security trims, the
+    goes out through a push service or a mail server: the key only for a device with no ID, and never a phone's,
+    whose key is its secret Bluetooth key (a phone has an ID always: padspan_id_of). `hide` (ws_common.hider_for): for someone Enhanced security trims, the
     name as their screen has it, never the address or an ID worked out from it. "" on an error."""
     try:
+        from .entity_identity import moved, padspan_id_of  # noqa: PLC0415 - the one rule for which keys name nothing
+        from .ws_common import key_in  # noqa: PLC0415 - and the phone-key rule
         reg = (hass.data.get(DOMAIN) or {}).get(DATA_DEVICE_REGISTRY)
         name = reg.resolve(key) if key and reg is not None else None
-        name = name or ("" if key.lower().startswith("irk:") else key)
+        if not name and key and (moved(key) or key_in(hass, key)):
+            # A phone, in any spelling (irk:, ESPresense's ble:IRK:), or any text the phone-key rule finds a key in:
+            # its PadSpan ID, the one its entities and tag id go by, never the key.
+            name = padspan_id_of(reg, key)
+        name = name or key
         if name and hide is not None:
             name = hide(name)
         return f"/padspan-ha?follow={quote(name, safe='')}" if name else "/padspan-ha?view=follow"

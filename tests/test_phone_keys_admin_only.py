@@ -492,11 +492,14 @@ async def walk(on: bool, monkeypatch, admin: bool = False) -> tuple[dict, list, 
 def _forget_the_houses():
     from custom_components.padspan_ha.private_ble_resolver import _resolvers
     held, log = set(_resolvers), C._ensure_log_handler()
-    kept = list(log.records)
+    kept, counts = list(log.records), dict(log.counts)
     yield
     for k in set(_resolvers) - held:
         _resolvers.pop(k, None)
+    # The log's lines and its warnings' counts as they were: the usage report reads the counts (telemetry), and a
+    # walk's commands that fail in a made-up house must not swell another test's report.
     log.records[:] = kept
+    log.counts = counts
 
 
 @pytest.mark.parametrize("on", [False, True], ids=["enhanced security off", "enhanced security on"])
