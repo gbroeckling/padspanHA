@@ -35,7 +35,7 @@ const { ensureLightsRegistry, gatherLights, buildLightsMapCard, buildLightsTable
         sunAmbient, spreadInRoom, createUndoStack, toggleEntity,
         wireUseSurface, openControlCard, controlApiFor, openBarrierCard, openRoomSheet, openFloorSheet, openActivityCalendar, setManyStates, doorInvertOf,
         isOutdoorFloorId, wireHoverHud, pressRing, HOLD_MS, PRESS_RING_MS,
-        captureWholeHouse, applyWholeHouse, layoutTierFor, ensureExactDevices, isExactEntity,
+        applyWholeHouse, layoutTierFor, ensureExactDevices, isExactEntity,
         vacationOptionsOf, vacationEndsText, la3dCannotHere, la3dPlansList, la3dCarryOpenings, peopleShownOn,
         withoutZigbeeDuplicates, releaseCard } =
   await import(`./lights_map.js${new URL(import.meta.url).search}`);
@@ -11773,29 +11773,20 @@ function _lightsTab(ctx, maps, active) {
     // Whole House Presets — Set remembers real device state (on/off,
     // brightness, colour, fan speed) for every light and fan; Apply is one
     // scene.apply call, done from THIS frontend under the calling user's own
-    // HA permissions, not a new server-side service-calling command.
+    // HA permissions, not a new server-side service-calling command. The bar
+    // captures Set from the lights this map drew (lightsByEid) as they are at
+    // the press (liveStates), changes one preset or look in the list as the
+    // server holds it (presetCall only sends preset_save / preset_delete:
+    // the answer returned, a refusal thrown) and says what it answered. An
+    // answer carrying the settings is this page's from then on, and only that
+    // draws the tab again (presetsStored): after a refusal the bar, the typed
+    // name and its "Yes, replace it" stay as they are.
     wholeHousePresets: Array.isArray(ctx.state.settings?.whole_house_presets)
       ? ctx.state.settings.whole_house_presets : [],
-    onWholeHouseSet: async (name) => {
-      const cap = captureWholeHouse(lights, ctx.hass?.states || {});
-      const rest = (ctx.state.settings?.whole_house_presets || []).filter((p) => p.name !== name);
-      const preset = { name, created_at: Date.now() / 1000, entities: cap.entities };
-      try { await ctx.actions.settingsSet({ whole_house_presets: [...rest, preset] }); }
-      catch (e) { ctx.toast("Could not set the whole house preset: " + ctx.helpers.errorText(e), true); return null; }
-      ctx.actions.renderRooms();
-      return cap;
-    },
-    onWholeHouseApply: async (preset) => {
-      if (!ctx.hass) return null;
-      try { return await applyWholeHouse(ctx.hass, preset); }
-      catch (e) { ctx.toast("Could not apply the whole house preset: " + ctx.helpers.errorText(e), true); return null; }
-    },
-    onWholeHouseDelete: async (name) => {
-      const rest = (ctx.state.settings?.whole_house_presets || []).filter((p) => p.name !== name);
-      try { await ctx.actions.settingsSet({ whole_house_presets: rest }); ctx.toast(`Deleted "${name}"`); }
-      catch (e) { ctx.toast("Could not delete the whole house preset: " + ctx.helpers.errorText(e), true); }
-      ctx.actions.renderRooms();
-    },
+    liveStates: ctx.liveStates || (() => ctx.hass?.states || {}),
+    presetCall: (msg) => { const { type, ...rest } = msg; return ctx.actions.wsCall(type, rest); },
+    presetsStored: (s) => { ctx.state.settings = s; ctx.actions.renderRooms(); },
+    onWholeHouseApply: async (preset) => (ctx.hass ? applyWholeHouse(ctx.hass, preset) : null),
     // Vacation Mode (2026-09-21) — the "permanent option" in the
     // Whole House Presets list. Admin-only server-side (vacation_mode_
     // enabled requires admin — see ws_settings.py); a non-admin picking
@@ -11805,9 +11796,9 @@ function _lightsTab(ctx, maps, active) {
     // on this tab and the sidebar Atlas panel — not panel.js's global
     // chrome ("I wanted the banner to show in the two atlas
     // screens").
+    // A refusal is thrown to the bar, which says it.
     onVacationModeEnable: async () => {
-      try { await ctx.actions.settingsSet({ vacation_mode_enabled: true }); }
-      catch (e) { ctx.toast("Could not turn on Vacation Mode: " + ctx.helpers.errorText(e), true); return false; }
+      await ctx.actions.settingsSet({ vacation_mode_enabled: true });
       ctx.actions.renderRooms();
       return true;
     },
@@ -11861,11 +11852,12 @@ function _lightsTab(ctx, maps, active) {
       if (values.overview_iso_horiz_gap !== undefined) view.horizGap = values.overview_iso_horiz_gap;
       if (values.overview_iso_focus !== undefined) view.focusIdx = values.overview_iso_focus ?? 0;
       if (values.overview_iso_zoom !== undefined) view.zoom = values.overview_iso_zoom;
-      try { await ctx.actions.settingsSet(values); }
-      catch (e) { ctx.toast("Could not apply the preset: " + ctx.helpers.errorText(e), true); }
-      ctx.actions.renderRooms();
+      // The bar says what the server answered: its answer returned, a refusal thrown.
+      try { return await ctx.actions.settingsSet(values); }
+      finally { ctx.actions.renderRooms(); }
     },
-    onSavePreset: async (name) => {
+    // The look as this screen has it, for the bar's Save current (preset_save).
+    lookValues: () => {
       // Read the SAME mapState override every sibling handler above treats
       // as the true current value (falling back to ctx.state.settings only
       // when no override is set yet) — never ctx.state.settings alone. That
@@ -11873,7 +11865,7 @@ function _lightsTab(ctx, maps, active) {
       // reading it directly could capture a stale pre-change value if Save
       // is clicked right after changing a control, before that trip lands
       // (found in review).
-      const values = {
+      return {
         lights_showcase: !!(mapState._lightsShowcase === undefined ? ctx.state.settings?.lights_showcase : mapState._lightsShowcase),
         lights_showcase_theme: (mapState._lightsShowcaseTheme === undefined ? ctx.state.settings?.lights_showcase_theme : mapState._lightsShowcaseTheme) || "classic",
         lights_fit_rooms: !!(mapState._lightsFitRooms === undefined ? ctx.state.settings?.lights_fit_rooms : mapState._lightsFitRooms),
@@ -11894,20 +11886,6 @@ function _lightsTab(ctx, maps, active) {
         overview_iso_focus:     view.focusIdx,
         overview_iso_zoom:      view.zoom,
       };
-      const rest = (ctx.state.settings?.lights_showcase_presets || []).filter((p) => p.name !== name);
-      try {
-        await ctx.actions.settingsSet({ lights_showcase_presets: [...rest, { name, values }] });
-        ctx.toast(`Saved "${name}"`);
-      } catch (e) { ctx.toast("Could not save the preset: " + ctx.helpers.errorText(e), true); }
-      ctx.actions.renderRooms();
-    },
-    onDeletePreset: async (name) => {
-      const rest = (ctx.state.settings?.lights_showcase_presets || []).filter((p) => p.name !== name);
-      try {
-        await ctx.actions.settingsSet({ lights_showcase_presets: rest });
-        ctx.toast(`Deleted "${name}"`);
-      } catch (e) { ctx.toast("Could not delete the preset: " + ctx.helpers.errorText(e), true); }
-      ctx.actions.renderRooms();
     },
     // Scene preview state is a view mode, deliberately NOT a setting: a
     // preview left armed in storage would repaint the map on every open.

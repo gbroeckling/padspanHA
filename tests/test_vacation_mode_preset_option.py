@@ -137,8 +137,7 @@ def test_delete_is_disabled_while_vacation_mode_is_selected(tmp_path):
     out = _run(_base_host(
         "  onVacationModeEnable: async () => true,\n"
         "  wholeHousePresets: [{ name: 'Evening', entities: { 'light.a': { state: 'on' } } }],\n"
-        "  onWholeHouseSet: async () => ({ count: 0, skipped: 0 }),\n"
-        "  onWholeHouseDelete: async () => {},\n"
+        "  presetCall: async () => ({ settings: {} }),\n"
     ) + (
         f"const sel = {_whole_house_select()};\n"
         "const delBtn = [...card.querySelectorAll('button')].find(b => b.textContent === 'Delete');\n"
