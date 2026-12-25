@@ -82,6 +82,10 @@
     "save_not_written": {
       "title": "PadSpan could not confirm a save ({store})",
       "description": "PadSpan saved its data ({store}), but the file on disk does not hold what was saved, or could not be read back. The latest changes may only be in memory, and would be lost when Home Assistant restarts. Check that the disk Home Assistant runs on is not full or read-only, and look for the error in the Home Assistant log. This notice goes away by itself the next time a save is confirmed."
+    },
+    "old_tag_ids": {
+      "title": "Automations wait for old PadSpan tag ids",
+      "description": "PadSpan now sends a phone's room changes under its PadSpan ID, no longer under a tag id that held the phone's key, and it removed those old tags from Home Assistant's tag list, where everyone signed in could read the key. These automations and scripts still wait for an old tag id. Put the new tag id in each one:\n\n{waiting}\n\nThis notice goes away by itself once none of them waits for an old id."
     }
   }
 }

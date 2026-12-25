@@ -182,7 +182,8 @@ Also left in Home Assistant, outside PadSpan's files:
 
 - **Tags**: with **Room-change tag events** switched on (Settings → Tracking → Home Assistant and
   integrations → HA Tags Integration), Home Assistant's Tags list has a tag named `padspan_…` for each
-  followed device that changed room. Delete them in **Settings → Tags** if you like.
+  followed device that changed room (a phone's is `padspan_` and its PadSpan ID). Delete them in **Settings →
+  Tags** if you like.
 - **History**: Home Assistant's database keeps the past states of PadSpan's entities until its own
   history setting purges them (10 days unless you changed it).
 - **Anything you added to another integration** from PadSpan's buttons, as above.

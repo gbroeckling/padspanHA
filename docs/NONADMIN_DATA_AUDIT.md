@@ -47,7 +47,9 @@ page saving what it was shown keeps every key, and no label, name or message can
 stand-in, and a key a non-admin typed there is refused. A stand-in this house never made is refused whatever its
 prefix. With the switch on, the trim's own way back turns them back, by the same rule for keys. Every command on a
 connection meets the same guard, so a command that knows its caller by the connection (a screen's own entry) finds it. Entity attributes and `padspan_ha.dump_devices`
-(for a non-admin caller) carry no key either, and a room change's tag id spells a phone's key as its stand-in.
+(for a non-admin caller) carry no key either, and a phone's room-change tag id is `padspan_` and its PadSpan ID
+(`tag_integration.room_change_tag_id`); PadSpan removes its old `padspan_irk_<key>` tags at start, and Repairs
+names any automation or script still waiting for one.
 `tests/test_phone_keys_admin_only.py` calls every registered command as a non-admin, switch off and on, and
 `tests_ha/test_phone_keys.py` does it in a real Home Assistant.
 

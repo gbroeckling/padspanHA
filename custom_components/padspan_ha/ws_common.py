@@ -1446,6 +1446,15 @@ def guard_every_command(hass: HomeAssistant) -> None:
             websocket_api.async_register_command(hass, command, keys_guarded(handler), schema)
 
 
+def key_in(hass: HomeAssistant, text: str) -> bool:
+    """Whether the phone-key rule finds a key in `text` (this house's, or one written as a key): nothing is made or
+    remembered."""
+    dom = hass.data.get(DOMAIN, {}) if isinstance(getattr(hass, "data", None), dict) else {}
+    h = dom.get(_DATA_HIDDEN) or _EARLY_HIDDEN
+    _refresh_keys(hass, h)
+    return _keys_in(h, str(text))
+
+
 def keys_hidden_everywhere(hass: HomeAssistant, value: Any) -> Any:
     """`value` with every phone key in it as its stand-in, for what everyone signed in can read whoever they are: an
     entity's attributes (entity_attributes.shown_to_everyone). Before this install's secret is read (it is read

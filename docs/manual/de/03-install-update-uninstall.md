@@ -182,8 +182,8 @@ Außerdem bleibt in Home Assistant, außerhalb von PadSpans Dateien:
 
 - **Tags**: Ist **Tag-Ereignisse bei Raumwechsel** eingeschaltet (Einstellungen → Ortung → Home
   Assistant und Integrationen → HA-Tags-Integration), hat die Tag-Liste von Home Assistant einen Tag
-  namens `padspan_…` für jedes Gerät, dem du folgst und das den Raum gewechselt hat. Lösch sie unter
-  **Einstellungen → Tags**, wenn du willst.
+  namens `padspan_…` für jedes Gerät, dem du folgst und das den Raum gewechselt hat (bei einem Handy
+  `padspan_` und seine PadSpan-ID). Lösch sie unter **Einstellungen → Tags**, wenn du willst.
 - **Verlauf**: Die Datenbank von Home Assistant behält die früheren Zustände von PadSpans Entitäten,
   bis ihre eigene Verlaufseinstellung sie löscht (10 Tage, wenn du das nicht geändert hast).
 - **Alles, was du über PadSpans Knöpfe zu einer anderen Integration hinzugefügt hast**, wie oben.

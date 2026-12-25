@@ -16,6 +16,7 @@ wie du es ein- oder ausschaltest.
 | Gestern zu Hause: wer kam und ging, Gäste, die am längsten leeren Räume, brennende Lichter | Dein Handy oder eine Home-Assistant-Benachrichtigung, jeden Morgen | **Einstellungen → Ortung → Handys und Gast-Tags → Gestern zu Hause** (aus, bis du es einschaltest) |
 | Eine Nachricht für eine einzelne Person, auf der Karte geschrieben (Nachricht an eine Person) | Ein Lautsprecher in dem Raum, in dem sie ist, sonst ihr Handy | **Einstellungen → Ortung → Handys und Gast-Tags → Nachricht an eine Person** (aus, bis du es einschaltest; PadSpan Pro) |
 | PadSpan konnte ein Speichern nicht bestätigen | **Einstellungen → Reparaturen** von Home Assistant | Immer an |
+| Eine Automation oder ein Skript wartet noch auf die alte Tag-ID eines Handys | **Einstellungen → Reparaturen** von Home Assistant | Immer an |
 | Eine neue stabile Version | Eine Home-Assistant-Benachrichtigung | Ab Werk an; siehe [Kapitel 3](03-install-update-uninstall.md) |
 | Claudes Lesevorgänge überschreiten dein Monatslimit | Eine Home-Assistant-Benachrichtigung | **Einstellungen → KI** (aus, solange du es nicht einstellst) |
 
@@ -437,7 +438,7 @@ gestartet, und einmal **Zulassen**, wenn er nach dem Mikrofon fragt.
 
 ## Reparaturen
 
-PadSpan meldet eine Art von Reparatur in Home Assistant, unter **Einstellungen → Reparaturen**:
+PadSpan meldet zwei Arten von Reparatur in Home Assistant, unter **Einstellungen → Reparaturen**:
 
 > **PadSpan konnte ein Speichern nicht bestätigen (…)**: PadSpan hat seine Daten gespeichert, aber
 > die Datei auf dem Datenträger enthält nicht das Gespeicherte oder ließ sich nicht wieder lesen.
@@ -446,6 +447,15 @@ Die letzten Änderungen sind dann vielleicht nur im Arbeitsspeicher und gehen be
 verloren. Prüf, ob der Datenträger, auf dem Home Assistant läuft, voll oder schreibgeschützt ist, und
 such im Protokoll von Home Assistant nach dem Fehler. Der Hinweis verschwindet von selbst, sobald ein
 Speichern das nächste Mal bestätigt wird. Er bleibt über einen Neustart erhalten.
+
+> **Automationen warten auf alte Tag-IDs von PadSpan**: Eine Automation oder ein Skript wartet noch
+> auf die Tag-ID, unter der eine frühere Version die Raumwechsel eines Handys schickte (`padspan_irk_` und
+> der Schlüssel des Handys).
+
+Die Raumwechsel eines Handys gehen jetzt unter seiner PadSpan-ID ([Kapitel 14](14-home-assistant-reference.md)),
+und PadSpan hat die alten Tags entfernt, die allen Angemeldeten den Schlüssel zeigten. Der Hinweis nennt
+jede Automation und jedes Skript und die neue Tag-ID, die hineingehört. Er wird bei jedem Start und nach
+jedem Neuladen der Automationen neu ermittelt und verschwindet, sobald keine mehr auf eine alte ID wartet.
 
 ## Andere Home-Assistant-Benachrichtigungen
 

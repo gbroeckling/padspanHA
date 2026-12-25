@@ -748,6 +748,8 @@ tag_integration:emit_room_change
 tag_integration:get_phone_room
 tag_integration:ha_tag_name_registry
 tag_integration:ha_tag_name_store
+tag_integration:old_tags
+tag_integration:remove_key_tag
 tag_integration:try_autolink_phone
 tasmota_ble:maybe_request
 tasmota_ble:on_message

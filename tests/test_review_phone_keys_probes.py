@@ -15,8 +15,6 @@ import sys
 import time
 from types import SimpleNamespace
 
-import pytest
-
 from custom_components.padspan_ha import ws_common as C
 from custom_components.padspan_ha.const import DATA_OBJECTS, DATA_SETTINGS, DOMAIN
 from tests.test_phone_keys_admin_only import (  # noqa: F401 — the two autouse fixtures apply here too
@@ -83,11 +81,11 @@ async def test_probe_a_stand_in_without_its_prefix_is_not_a_key(monkeypatch):
 
 # ── A: existing houses' tag ids ───────────────────────────────────────────────
 
-@pytest.mark.skip(reason="held: the owner decides how existing houses' room-change tag ids go (review A2)")
-async def test_probe_a_followed_phones_tag_id_is_what_existing_automations_wait_for(monkeypatch):
-    """An existing house with Room-change tag events on and a phone followed: its automations wait for
-    padspan_irk_<key> (the id every earlier version sent). After the update nothing is sent under it (and no code
-    removes the old tag, whose entity tag.padspan_irk_<key> keeps the key readable by every user)."""
+async def test_probe_a_followed_phones_tag_id_goes_by_its_padspan_id(monkeypatch):
+    """The owner's choice (review A2, "Notice with new names"): a phone's room changes go under padspan_<its PadSpan
+    ID>, never under padspan_irk_<key>; the old tags are removed at start and Repairs names any automation still
+    waiting for one (tests/test_phone_tag_ids.py)."""
+    from custom_components.padspan_ha.device_registry import key_padspan_id
     from custom_components.padspan_ha.tag_integration import TagIntegration, _sanitize_tag_id
     hass = _house(False)
     await C._hidden_ready(hass)
@@ -96,10 +94,14 @@ async def test_probe_a_followed_phones_tag_id_is_what_existing_automations_wait_
     async def _scan(_hass, tag_id, device_id=None, context=None):
         scanned.append(tag_id)
     monkeypatch.setitem(sys.modules, "homeassistant.components.tag", SimpleNamespace(async_scan_tag=_scan))
-    old_id = _sanitize_tag_id(f"irk:{K[0]}")
     ti = TagIntegration(hass)
+    for key in (f"irk:{K[3]}", f"ble:IRK:{K[3].upper()}"):          # not saved: the ID worked out from the key
+        assert await ti._emit_room_change(key, "Hall", "Kitchen", {}, time.time())
+        assert scanned[-1] == "padspan_" + key_padspan_id(key) != _sanitize_tag_id(key)
+    saved = hass.data[DOMAIN]["device_registry"].resolve(f"irk:{K[0]}")      # saved: its saved ID
     assert await ti._emit_room_change(f"irk:{K[0]}", "Hall", "Kitchen", {}, time.time())
-    assert scanned == [old_id], "the room change no longer goes under the tag id existing automations use"
+    assert scanned[-1] == f"padspan_{saved}"
+    assert not leaks([json.dumps(scanned).encode()]), "a tag id holds a phone's key"
 
 
 # ── B: a member's wall ────────────────────────────────────────────────────────

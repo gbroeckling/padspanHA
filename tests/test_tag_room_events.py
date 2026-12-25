@@ -156,8 +156,9 @@ async def test_the_card_lists_every_id_a_follow_is_sent_under_and_none_it_cannot
     two = {"irk:" + "ab" * 16: {"address": ADDR, "kind": "private_ble"}, f"ble:{ADDR}": {"address": ADDR}}
     _tags_, hass = _tags([ADDR, "11:22:33:44:55:66"])
     phone = followed_tag_ids(hass, "irk:" + "ab" * 16, {})
-    # A phone's key is in no tag id (Home Assistant's tag list and tag entity are everyone's): its stand-in is.
-    assert len(phone) == 1 and re.fullmatch(r"padspan_irk_hidden_[0-9a-f]{12}", phone[0]), phone
+    # A phone's key is in no tag id (Home Assistant's tag list and tag entity are everyone's): its PadSpan ID is.
+    from custom_components.padspan_ha.device_registry import key_padspan_id
+    assert phone == ["padspan_" + key_padspan_id("irk:" + "ab" * 16)] and re.fullmatch(r"padspan_ps_[0-9a-f]{12}", phone[0])
     assert followed_tag_ids(hass, ADDR, two) == [*phone, "padspan_ble_aa_bb_cc_dd_ee_ff"]
     assert followed_tag_ids(hass, ADDR, {}) == []
     assert followed_tag_ids(hass, "IBEACON:U:1:2", {}) == ["padspan_ibeacon_u_1_2"]
