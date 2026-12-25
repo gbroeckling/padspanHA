@@ -166,14 +166,21 @@ ADAPTIVE_MOVE_GAP_S: float = 600.0
 ADAPTIVE_MOVE_ASK_S: float = 30.0
 
 
+# A minute or two in another room is somebody's errand: two minutes there make a stay (ADAPTIVE_DWELL_S), and a stay
+# shown from half of that up is as likely somebody fetching something as two rooms mixed up (_adaptive_move).
+ADAPTIVE_ERRAND_S: float = ADAPTIVE_DWELL_S / 2
+
+
 def adaptive_flicker_s(vote_window: int, poll_s: float) -> float:
     """Shown in another room for less than this and straight back: flicker. Longer, and somebody may really have gone
-    there. From the house's own Room Change Delay, as the vote applies it (vote_size: the delay over the poll, in
-    polls): a room shown on a passing swing is turned back by the vote within one window of polls, since a move back
-    from a room just reached asks every vote in the window (votes_needed: a dwell under 30 s), plus one poll for where
-    in a poll the swing began and ended. 45 s at the default 40 s delay and 5 s poll, the fixed number it was before;
-    a house that lengthened its delay to calm a flicker still has its flicker counted."""
-    return (vote_window + 1) * poll_s
+    there. A flicker is a swing the vote turns back itself, so it is shown no longer than the vote takes to do that:
+    one window of polls (vote_size: the house's Room Change Delay over the poll), since a move back from a room just
+    reached asks every vote in the window (votes_needed: a dwell under 30 s), and one poll for where in a poll the swing
+    began and ended. 45 s at the default 40 s delay and 5 s poll, the fixed number it was before; a house that
+    lengthened its delay a little to calm a flicker still has its flicker counted. And it is shorter than anybody's
+    errand (ADAPTIVE_ERRAND_S): with a long delay the vote's window outlasts a short errand, and a stay shown that long
+    is as likely somebody fetching something, so it is not counted as rooms mixed up, at any delay."""
+    return min((vote_window + 1) * poll_s, ADAPTIVE_ERRAND_S)
 
 
 # What can hold a device's move back once its vote is won, a word each (_hold_move): the vote's own gate (a move just
