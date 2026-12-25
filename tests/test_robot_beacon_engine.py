@@ -1363,14 +1363,33 @@ async def test_nothing_writes_calibration(rig):
         for word in ("async_add_point", "async_delete_points", "async_set_weights", "take_pending", '["pending"]',
                      'get("pending")'):
             assert word not in src, (p.name, word)
-        for word, home in (("vu.async_add_stop(", "async def _points_in("), ("vu.async_add_stop(", "async def _points_in("),
-                           ("self._points_in(", "async def _add_points(")):
-            sites = [m.start() for m in re.finditer(re.escape(word), src)]
-            assert all(src.rfind("async def ", 0, i) == src.index(home) for i in sites), (p.name, word)
-            assert p.name == "robot_beacon.py" or not sites
-        # Out again: by the owner's Undo, or what went in as a clean went and turned out not good (2026-12-15).
-        outs = [src.rfind("async def ", 0, m.start()) for m in re.finditer(re.escape("vu.async_take_out("), src)]
-        assert {src[i:i + 28] for i in outs} <= {"async def _undo_points(self,", "async def _take_back(self, ou"[:28]}
+        # Each from one method: the method whose body holds the call, a function nested in it being part of it (the
+        # take-back's backup callback, 2026-12-24); read from the code's tree, not from the nearest "async def" above.
+        callers = _methods_calling(src)
+        for callee, homes in (("vu.async_add_stop", {"_points_in"}), ("self._points_in", {"_add_points"}),
+                              # Out again: by the owner's Undo, or what went in as a clean went and turned out not good
+                              # (2026-12-15).
+                              ("vu.async_take_out", {"_undo_points", "_take_back"})):
+            assert callers.get(callee, set()) <= homes, (p.name, callee, callers.get(callee))
+            assert p.name == "robot_beacon.py" or callee not in callers, (p.name, callee)
+
+
+def _methods_calling(src: str) -> dict[str, set[str]]:
+    """Each callee (as written, e.g. "vu.async_take_out") and the names of the outermost functions (a module's
+    functions, a class's methods) whose bodies call it; "<module>" for a call outside any function."""
+    import ast  # noqa: PLC0415
+    out: dict[str, set[str]] = {}
+
+    def visit(node, owner):
+        for child in ast.iter_child_nodes(node):
+            here = owner
+            if owner is None and isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                here = child.name
+            if isinstance(child, ast.Call):
+                out.setdefault(ast.unparse(child.func), set()).add(here or "<module>")
+            visit(child, here)
+    visit(ast.parse(src), None)
+    return out
 
 
 def test_one_path_per_job_every_command_through_the_driver():

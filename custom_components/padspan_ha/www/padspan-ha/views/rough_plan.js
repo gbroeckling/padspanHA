@@ -522,11 +522,14 @@ function storeyAsked(ctx, opts, big = false) {
 export function storeyWords(ctx, r) {
   const others = (r && r.storeys && Array.isArray(r.storeys.others) ? r.storeys.others : []);
   if (!others.length) return "";
-  const go = others.filter(o => o.floor_id), none = others.filter(o => !o.floor_id);
+  // clash: two of its storeys landed on one floor (scan_history.storey_floors): the nearer kept it, this one is asked.
+  const go = others.filter(o => o.floor_id), clash = others.filter(o => !o.floor_id && o.clash), none = others.filter(o => !o.floor_id && !o.clash);
   let out = go.length ? " " + t("The scan also holds {storeys}: choose {floors} and pick the same file again to draw them there.",
     { storeys: go.map(o => storeyName(ctx, o)).join(", "), floors: [...new Set(go.map(o => o.floor))].join(", ") }) : "";
   if (go.some(o => o.height_differs)) out += " " + t("Its storeys' heights don't match the floors' heights here: check Floor Heights in Mapping → Line up floors.");
   if (none.length) out += " " + t("It also holds {storeys}, with no floor of the house to go on.", { storeys: none.map(o => storeyName(ctx, o)).join(", ") });
+  if (clash.length) out += " " + t("It also holds {storeys}, at the height of {floors} like another of its storeys: choose the floor it belongs on and pick the same file again to draw it there.",
+    { storeys: clash.map(o => storeyName(ctx, o)).join(", "), floors: [...new Set(clash.map(o => o.clash))].join(", ") });
   return out;
 }
 

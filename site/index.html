@@ -775,6 +775,36 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 
     <div class="relitem">
       <div class="relhead">
+        <span class="relver">v0.38.374</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">25 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>The backup before a map is deleted says what it brings back.</b> It holds calibration with that map's points. It does not hold the map, so a restore brings those points back with no plan to show them on. Its note in Backup &amp; Restore says so.</li>
+          <li><b>Calibration's backups: the 3 newest are kept.</b> Every press that changes calibration points takes one first, all in one list: Clear on a map, Clear all, a receiver swapped, relearned or reset, a room walk or a LiDAR walk, removing beacons' automatic points, a Radio verifier change, deleting a map with calibration points on it, and the Undo of a robovac clean or run. PadSpan keeps the 3 newest of these, and also each one that an Undo still on offer needs. So three such presses later, an older one is gone. To keep it longer, choose Create Backup in Manage → Data → Backup &amp; Restore before you go on. The manual's backup chapter says the same.</li>
+          <li><b>A clean's points that turn out not good keep their backups apart.</b> The backup made before they come out now has a place of its own, keeping 3. It shared the clean's place, so the backups from before each of the last three cleans lasted only one and a half cleans. The backup file can hold up to 3 more copies of calibration, only in a house where this happened.</li>
+          <li><b>A double-clicked Delete on a map made two backups.</b> The dialog's delete buttons are off while one runs, and two deletes of one map never run at the same time.</li>
+          <li><b>A map could be deleted while PadSpan was still loading calibration.</b> Its points then stayed on a map that is gone. Now the panel says PadSpan hasn't finished loading and to try again in a minute.</li>
+          <li><b>The report counted a clean's points as taken out without a backup when none went.</b> It counts them only when points really went.</li>
+          <li><b>A backup made while Home Assistant shuts down was called failed.</b> Home Assistant writes it as its last step, so PadSpan could not read it back yet. It said the backup failed and counted a clean's points as taken out without one. Now it sees the backup waiting to be written. Two backups made during one shutdown are both kept; the second used to replace the first.</li>
+          <li><b>A robovac clean whose beacon fell off no longer teaches the signal map.</b> The signal map (off unless you turned it on) took every moment of every kept clean, even one where PadSpan had shown the beacon had fallen off. Now it uses a clean only up to the last reading known to be taken with the beacon on. A clean begun while the "beacon fell off" alarm still stood counts only from the moment the beacon was shown or said to be back on. Such a clean recorded before this version did not keep that moment, so it counts from the end of its first reading taken once the beacon was back on. The dock reading after such a clean is left out too. The calibration points made from cleans already worked this way. Nothing else is kept from the map: the robovac's test spots and the drive near them still teach it, as before. The robovac's scoreboard grades each clean only by what was learned before that clean: the map is never made again while the robovac cleans. Its test spots are visited at every clean, though, so with the signal map on the scoreboard says how well PadSpan places the robovac at spots it has been at before, not at spots it has never seen.</li>
+          <li><b>A Radio verifier check is tested by distance, as a phone is.</b> Calibration Results' held-out test used a check's reading taken right at its receiver, so the spatial method found that spot almost exactly. Checking receivers could then tip "Pick the better method" for no real reason. A check is now tested on what it heard from the other receivers, in the held-out test and in the Calibration score alike.</li>
+          <li><b>A reading taken right at a receiver now reaches no model.</b> The random forest (and its accuracy score), the indoor coverage limit, the room walk's summary and the Cleanup card's list of suspect points now leave it out, as the other methods already did. A house without Radio verifier checks sees no change.</li>
+          <li><b>The robovac's spots in the Cleanup card and the receiver check leave out a clean whose map check failed.</b> Their places could be wrong.</li>
+          <li><b>A dock reading after a clean the robovac's beacon fell off in is left out everywhere.</b> The location checks still counted one after a clean you had answered No for (you were asked before December 15). The robovac card's dock count counted those, and ones taken while the "beacon fell off" alarm stood. Both now follow the one rule the signal map uses.</li>
+          <li><b>A room scan whose plan you deleted no longer decides anything.</b> Its record is kept, and the place's card lists it as history. But it is no longer part of the place, Floors stacked no longer reads it, and a later scan is no longer lined up on where it once stood. Delete a wrong scan and it is gone from every decision. Restore a backup with its plan and it counts again.</li>
+          <li><b>Adding the same scan file again asks which storey to draw.</b> After you delete a scan's plan, the storey you picked for it is no longer reused without asking. When two scans of one file still on the house disagree, you are asked too.</li>
+          <li><b>A scan's storeys go on the right floors.</b> A storey with nothing to draw, such as a chair the phone caught on the stairs, no longer counts. A scan of the kitchen and the bedroom puts the bedroom on the floor above, not two floors up. Where the scan measured how high each storey is, that height decides the floor, and where it didn't, the order of the storeys does. Two storeys of one scan never go on the same floor: the one nearer in height gets it, and you are asked where the other goes.</li>
+          <li><b>Floors stacked weighs every scan of both storeys.</b> It used to go by the oldest scan alone. Scans that agree give the newest one's move. Scans that disagree move nothing, and the card asks you to check first.</li>
+          <li><b>Move, Undo and Take do only what their card showed.</b> If the house changed after the card was shown, for example a scan was lined up again, the press changes nothing. The card says so and shows what it says now. A page left open from before the update says to reload the page, not Home Assistant's error.</li>
+          <li><b>Floors stacked updates when the house changes.</b> It now checks again whenever Mapping reloads the house, for example after you line up a scan.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
         <span class="relver">v0.38.373</span>
         <span class="pill soon">Beta channel</span>
         <span class="reldate">25 December 2026</span>

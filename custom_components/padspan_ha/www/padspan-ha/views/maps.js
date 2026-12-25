@@ -988,6 +988,19 @@ function _deleteMapModal(ctx, srcMap, allMaps){
     try { await ctx.actions.mapsDelete(srcMap.id); return true; }
     catch(e){ ctx.toast(ctx.helpers.errorText(e), true); return false; }
   };
+  // One press at a time (review, 2026-12-24: a double-clicked Delete made two calibration backups): while a press's
+  // call runs, every button here that deletes is off, as a robovac card's button is while its call runs
+  // (robovac_card.js button); back on when the server refused and the dialog stays open.
+  const presses = [];
+  const press = (attrs, label, run) => {
+    const b = el("button", {...attrs, onclick: async () => {
+      if(presses.some(x => x.disabled)) return;
+      presses.forEach(x => { x.disabled = true; });
+      try { await run(); } finally { presses.forEach(x => { x.disabled = false; }); }
+    }}, label);
+    presses.push(b);
+    return b;
+  };
 
   const srcRx = srcMap.receivers || [];
   const srcBk = srcMap.beacons || [];
@@ -1004,11 +1017,11 @@ function _deleteMapModal(ctx, srcMap, allMaps){
       el("div",{}, `This map has no receivers, beacons, or room outlines.`),
       el("div",{style:"display:flex;gap:8px;justify-content:flex-end"},[
         el("button",{class:"btn inline", onclick:()=>ctx.actions.closeModal()}, "Cancel"),
-        el("button",{class:"btn danger", onclick:async ()=>{
+        press({class:"btn danger"}, "Delete", async ()=>{
           if(!(await deleted())) return;
           ctx.actions.closeModal();
           ctx.toast(`Deleted "${srcMap.name||srcMap.id}"`);
-        }}, "Delete"),
+        }),
       ]),
     ]);
     ctx.actions.openModal(`Delete "${srcMap.name||srcMap.id}"?`, body);
@@ -1035,11 +1048,11 @@ function _deleteMapModal(ctx, srcMap, allMaps){
       el("div",{class:"muted"}, "No other maps on this floor to migrate data to."),
       el("div",{style:"display:flex;gap:8px;justify-content:flex-end"},[
         el("button",{class:"btn inline", onclick:()=>ctx.actions.closeModal()}, "Cancel"),
-        el("button",{class:"btn danger", onclick:async ()=>{
+        press({class:"btn danger"}, "Delete anyway", async ()=>{
           if(!(await deleted())) return;
           ctx.actions.closeModal();
           ctx.toast(`Deleted "${srcMap.name||srcMap.id}" and all its data`);
-        }}, "Delete anyway"),
+        }),
       ]),
     ]);
     ctx.actions.openModal(`Delete "${srcMap.name||srcMap.id}"?`, body);
@@ -1195,12 +1208,12 @@ function _deleteMapModal(ctx, srcMap, allMaps){
     statusDiv,
     el("div",{style:"display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"},[
       el("button",{class:"btn inline", onclick:()=>ctx.actions.closeModal()}, "Cancel"),
-      el("button",{class:"btn danger", onclick:async ()=>{
+      press({class:"btn danger"}, "Delete without migrating", async ()=>{
         if(!(await deleted())) return;
         ctx.actions.closeModal();
         ctx.toast(`Deleted "${srcMap.name||srcMap.id}" — data was NOT migrated`);
-      }}, "Delete without migrating"),
-      el("button",{class:"btn", style:"background:#1a3a2a;border-color:#52b788;color:#52b788", onclick:async ()=>{
+      }),
+      press({class:"btn", style:"background:#1a3a2a;border-color:#52b788;color:#52b788"}, "Migrate & Delete", async ()=>{
         const tgtId = targetSel.value;
         statusDiv.textContent = "Migrating...";
         try {
@@ -1238,7 +1251,7 @@ function _deleteMapModal(ctx, srcMap, allMaps){
           statusDiv.textContent = ctx.helpers.errorText(e);
           statusDiv.style.color = "#f87171";
         }
-      }}, "Migrate & Delete"),
+      }),
     ]),
   ]);
   ctx.actions.openModal(`Delete "${srcMap.name||srcMap.id}"?`, body, "This map has data — migrate it to another map first?");

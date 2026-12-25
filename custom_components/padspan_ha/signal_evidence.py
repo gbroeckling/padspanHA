@@ -8,6 +8,9 @@
   WINDOW_S of it is a reading, taken where the robot was in the middle of it: the drive itself, not only its stops.
 - The Beacon improvement program's stands (robot_beacon_store's "pause" and "still" records), from before cleans were kept
   whole; and its readings at the dock, where the robot is most of the day and its base changes what is heard.
+  Of both, only what the one rule for a clean's readings lets through (robot_beacon_score.refused and drive_rule): not
+  what its tag was shown off for, not its map check failed. The robovac's survey spots teach it as the rest does: its
+  scoreboard grades a clean by a map made before it (robot_beacon_score: held out).
 - The owner's calibration points. A reading that is one number repeated (stale: the last one remembered, not heard, as
   points from before 2026-07-16 often hold) is left out, and an old point is believed less than a fresh one; none is ever
   changed or removed. Where nothing newer speaks for a place, it still does."""
@@ -19,7 +22,7 @@ import math
 from collections.abc import Callable, Iterable
 
 from .calibration_store import contact, is_beacon_auto_point, is_robot_point, receiver_at
-from .robot_beacon_score import dock_ok
+from .robot_beacon_score import dock_kept, refused
 from .signal_map import Evidence
 
 WINDOW_S = 6.0
@@ -50,10 +53,12 @@ def place_at(track: list, t: float) -> tuple[float, float] | None:
     return a[1] + f * (b[1] - a[1]), a[2] + f * (b[2] - a[2])
 
 
-def from_clean(rec: dict, floor: int, dock: tuple[float, float] | None) -> list[Evidence]:
-    """One clean's file as evidence, or [] where its map check failed (its places would be wrong)."""
+def windows(rec: dict, floor: int, dock: tuple[float, float] | None) -> list[tuple[float, float, Evidence]]:
+    """Every WINDOW_S of one clean's file with a place: (from, to (epoch s), its evidence), none left out yet: what
+    from_clean keeps of it is the clean's rule's (cached per file by the caller, the rule asked at each build)."""
     track, rows, rx = rec.get("track") or [], rec.get("rows") or [], rec.get("rx") or []
-    if rec.get("frame") != "ok" or len(track) < 2 or not rows:
+    t0 = rec.get("t0")
+    if len(track) < 2 or not rows or not isinstance(t0, (int, float)):
         return []
     bin_s, out, win = float(rec.get("bin_s") or 2.0), [], {}
     for b, got in rows:
@@ -67,20 +72,32 @@ def from_clean(rec: dict, floor: int, dock: tuple[float, float] | None) -> list[
         at = place_at(track, (k + 0.5) * WINDOW_S)
         if at is None or len(w) < MIN_RX or (dock and math.dist(at, dock) < DOCK_M):
             continue
-        out.append((at[0], at[1], floor, TAG_HEIGHT_M, {r: s / n for r, (n, s) in w.items()}, DRIVE_SD, str(rec.get("outing") or "")))
+        out.append((float(t0) + k * WINDOW_S, float(t0) + (k + 1) * WINDOW_S,
+                    (at[0], at[1], floor, TAG_HEIGHT_M, {r: s / n for r, (n, s) in w.items()}, DRIVE_SD, str(rec.get("outing") or ""))))
     return out
 
 
-def from_stands(records: Iterable[dict], outings: dict, floors: dict[str, int], whole: set[str]) -> list[Evidence]:
-    """The program's stands. whole: the cleans kept whole, whose stands are in them already. A room reading
-    (robot_beacon.ROOM_READ_M2) is a drive round a small room, no stand: its clean's file has it as the drive it was."""
+def from_clean(wins: list[tuple[float, float, Evidence]], ok: Callable[[float, float], bool] | None) -> list[Evidence]:
+    """One clean's windows (windows) as evidence, each where its clean's rule allows it (robot_beacon_score.drive_rule:
+    None, nothing of it: its map check failed, or no record of the clean)."""
+    if ok is None:
+        return []
+    return [e for a, b, e in wins if ok(a, b)]
+
+
+def from_stands(records: Iterable[dict], outings: dict, answers: dict, floors: dict[str, int], whole: set[str]) -> list[Evidence]:
+    """The program's stands, and its dock readings. whole: the cleans kept whole, whose stands are in them already. A room
+    reading (robot_beacon.ROOM_READ_M2) is a drive round a small room, no stand: its clean's file has it as the drive it
+    was. A reading of a clean only where its rule allows it (robot_beacon_score.refused), a dock reading only by the
+    dock readings' (dock_kept)."""
     out: list[Evidence] = []
     for r in records:
         tr, oid = r.get("truth") or {}, str(r.get("outing") or "")
-        o = outings.get(oid) or {}
-        dock = r.get("kind") == "dock" and dock_ok(r) and not r.get("tag_off")
-        if not dock and (r.get("kind") not in ("pause", "still") or r.get("room_read") or oid in whole or o.get("frame") != "ok"
-                         or o.get("came_off") or float(tr.get("dock_m") or 9.0) < DOCK_M):
+        dock = r.get("kind") == "dock"
+        if dock and not dock_kept(r, outings, answers):
+            continue
+        if not dock and (refused(r, outings, answers) or r.get("kind") not in ("pause", "still") or r.get("room_read")
+                         or oid in whole or float(tr.get("dock_m") or 9.0) < DOCK_M):
             continue
         if tr.get("floor_id") not in floors or not all(isinstance(tr.get(k), (int, float)) for k in ("x_m", "y_m")):
             continue
