@@ -51,7 +51,7 @@ def run():
     return _node("atlas_homes.mjs", _WWW)
 
 
-@pytest.mark.parametrize("case", ["layout", "rail", "layers", "edge", "screen", "scenes", "press", "tip", "homes", "everything", "perm", "fit"])
+@pytest.mark.parametrize("case", ["layout", "rail", "layers", "edge", "screen", "scenes", "press", "tip", "homes", "everything", "perm", "fit", "idle"])
 def test_the_atlas_regrouped(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1, ensure_ascii=False)[:4000]
 
@@ -347,6 +347,17 @@ def test_no_second_copy_of_what_the_old_layouts_already_do():
     # Scenes' Vacation Mode: the Whole house bar's own Turn on, the banner's own Turn off question.
     assert "wh.vacationOn(ask)" in homes and "_vacAskOff(host," in homes and "host.onVacationModeEnable()" not in homes
     assert "await vacationOn(whApplyAsk); return;" in lm and 'onclick: () => _vacAskOff(host, node) }, t("Disable"))' in lm
+
+
+def test_live_aboard_going_home_by_itself_puts_the_panel_away():
+    """The review's D-4, its second half: Live Aboard going back home by itself (nobody there) closes the regrouped
+    Atlas's open panel and menu through the card's own way, the one a touch on the view takes (onTouch: the rail's
+    drawers' la3dCloseDrawer); only for the regrouped Atlas (p.homes), so the rail layout is as it was."""
+    la = _src("views/live_aboard.js")
+    assert 'if (bars === "aside" && homesOn && typeof touchCb === "function") { try { touchCb(); }' in la
+    lm = _src("views/lights_map.js")
+    homes = _between(lm, "  if (HOMES && _HOMES) {", "  cornersMount();")
+    assert "la3dCloseDrawer = () => { if (homes && homes.isOpen) homes.close(); };" in homes
 
 
 def test_each_home_word_has_one_translation_wherever_the_atlas_loads_it():

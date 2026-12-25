@@ -398,6 +398,33 @@ await tryCase("fit", async () => {
   check("fit", JSON.stringify(vbOf(kr.c)) === JSON.stringify(vbOf(kr0.c)), [vbOf(kr.c), vbOf(kr0.c)]);
 });
 
+await tryCase("idle", async () => {
+  // A wall's idle fade puts an open panel and menu away (review D-4), watched only while one is open; off a wall the
+  // fade does not exist. Live Aboard going home by itself closes them through the drawer path (onTouch).
+  const seen = [];
+  const MO = globalThis.MutationObserver;
+  globalThis.MutationObserver = class { constructor(fn) { this.fn = fn; this.on = false; seen.push(this); } observe() { this.on = true; } disconnect() { this.on = false; } };
+  try {
+    const hostEl = document.createElement("div");
+    hostEl.setAttribute("data-wall", ""); hostEl.setAttribute("data-wall-active", "");
+    const k = card(newView(), { wall: true });
+    await settle();
+    k.c.getRootNode = () => ({ host: hostEl, querySelector: () => null });
+    click(byAttr(k.c, "data-home", "layers")[0]);
+    check("idle", !!byAttr(k.c, "data-homes-panel", "layers")[0] && seen.some(m => m.on), "watched while open");
+    hostEl.removeAttribute("data-wall-active");
+    for (const m of seen.filter(x => x.on)) m.fn([]);
+    check("idle", !byAttr(k.c, "data-homes-panel")[0] && !seen.some(m => m.on), "the fade put it away, and the watch went with it");
+    // The same for Go to ▾'s menu.
+    hostEl.setAttribute("data-wall-active", "");
+    click(byAttr(byAttr(k.c, "data-homes-edge")[0], "data-homes-goto")[0]);
+    check("idle", !!k.c._all().find(n => n.className === "lv-homes-menu"), "a menu open");
+    hostEl.removeAttribute("data-wall-active");
+    for (const m of seen.filter(x => x.on)) m.fn([]);
+    check("idle", !k.c._all().find(n => n.className === "lv-homes-menu"), "the fade put the menu away");
+  } finally { globalThis.MutationObserver = MO; }
+});
+
 await tryCase("everything", async () => {
   // Every control the rail layout offers (its rail and every drawer, run here, never a list typed out) has a control in
   // the regrouped arrangement; every line the panels are handed is drawn (none without a home); ⇕ Explode among them.

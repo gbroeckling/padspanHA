@@ -7157,7 +7157,10 @@ function createSlot(slotKey){
       // bars: true the bars back; "aside" the screen's own resting state (going back by itself: nobody
       // is there): restBars; false as they are. Where your house is and the needle's pill close too,
       // an unsaved north put back (cancelNorth); How it works closes with them (closeHint).
-      closeAll: (bars) => { closeMenu(); cancelNorth(); closeHint(false); if (use) use.clear(); if (bars === "aside") restBars(); else if (bars && bare) setBare(false, false); },
+      // Going back by itself in the regrouped Atlas (p.homes): its open panel and menu go too, by the card's own way
+      // (onTouch, as a touch on the view puts them away; review D-4).
+      closeAll: (bars) => { closeMenu(); cancelNorth(); closeHint(false); if (use) use.clear(); if (bars === "aside") restBars(); else if (bars && bare) setBare(false, false);
+        if (bars === "aside" && homesOn && typeof touchCb === "function") { try { touchCb(); } catch (_) { /* the card's, not ours */ } } },
       tracked: () => tracked,
       toPerson: (key) => flyToPerson(key),
       showCard: (key) => { const T = tracked && tracked.pickable().find(x => x.key === key); if (T && use) use.show({ kind: T.kind, key: T.key, anchor: T.at, live: T.live, label: T.label, card: panel ? panel.cardOf(T.key, T.card) : T.card }); },

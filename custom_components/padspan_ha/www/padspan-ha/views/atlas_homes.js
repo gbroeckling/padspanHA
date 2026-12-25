@@ -392,7 +392,13 @@ export function mountHomes(card, h0){
     const esc = (e) => { if (e.key !== "Escape") return; if (menu) { closeMenu(); return; } if (panel) close(); };
     win.addEventListener("pointerdown", away, true);
     win.addEventListener("keydown", esc);
-    off = () => { win.removeEventListener("pointerdown", away, true); win.removeEventListener("keydown", esc); };
+    // A wall's idle fade (wall_mode.js takes data-wall-active off the page) puts the open panel and menu away, as Live
+    // Aboard's own cards go (review D-4: a panel left open covered 37 % of the house). Watched only while one is open.
+    const rn = card.getRootNode ? card.getRootNode() : null, host = rn && rn.host;
+    const mo = h.wall && host && host.hasAttribute && typeof MutationObserver === "function"
+      ? new MutationObserver(() => { if (!host.hasAttribute("data-wall-active")) closeAll(); }) : null;
+    if (mo) mo.observe(host, { attributes: true, attributeFilter: ["data-wall-active"] });
+    off = () => { win.removeEventListener("pointerdown", away, true); win.removeEventListener("keydown", esc); if (mo) mo.disconnect(); };
   }
   function drawPanel(){
     const was = panel ? panel.querySelector(".lv-homes-body") : null, top = was ? was.scrollTop : 0;

@@ -7356,8 +7356,10 @@ export function buildLightsMapCard(hostIn){
     // The scene row's ✎ on a preset tile: Scenes, that preset chosen (whFocus).
     openDrawer = (name) => (homes ? homes.open(name === "presets" ? "scenes" : name) : false);
     la3dPaints.push(() => { if (homes) homes.paint(homesHost()); });
-    // A tap on the map puts the open panel away (as a drawer was).
+    // A tap on the map puts the open panel away (as a drawer was); and on the 3D map, and when Live Aboard goes home by
+    // itself (nobody there: review D-4), the path the rail's drawers close by (la3dCloseDrawer, Live Aboard's onTouch).
     isoDiv.addEventListener("pointerdown", () => { if (homes && homes.panel) homes.close(); });
+    la3dCloseDrawer = () => { if (homes && homes.isOpen) homes.close(); };
     keepHomes = () => (homes ? homes.paint(homesHost()) : null);
   }
   cornersMount();
