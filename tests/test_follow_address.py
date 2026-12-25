@@ -937,6 +937,18 @@ async def test_c4_the_stand_in_cannot_be_emptied_before_the_house_is_saved(monke
     assert conn.send_error.call_args.args[1] == "remove_only" and h.settings["notice_fallback"] is None
 
 
+async def test_c6_a_place_not_reached_is_logged_without_its_address(monkeypatch, caplog):
+    """Logs get pasted into issues: an address nothing could mail is logged as "an address", for an alert and a notice."""
+    h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}},
+                                  {TAG: AR.with_recipients({"on_arrive": True}, [("", ME)])})
+    await _settle(monkeypatch, h)
+    h.settings["notice_targets"] = [["", ME]]
+    caplog.set_level("WARNING")
+    await _arrive(h, store.data[TAG])
+    await NOTICES["leak"](h)
+    assert caplog.text.count("not sent via an address") == 2 and ME not in caplog.text, caplog.text
+
+
 def test_c9_every_sender_to_a_notify_target_is_one_of_these():
     """Walk the code for who calls the dispatcher (async_send_follow_notify) or a notify service itself: the chosen-target
     sender, v0.38.374's copy, and the senders that send to the one target their own setting names (a guest's stay,
