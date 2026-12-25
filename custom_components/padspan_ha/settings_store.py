@@ -234,6 +234,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # 2026-12-16, off by default: devices followed on a map of what each receiver hears where, where enough was measured
     # (signal_locator.py); elsewhere, and off, everything is what it was.
     "positioning_signal_map": False,
+    # 2026-12-25, off by default: the signal map takes the readings the rest of positioning holds, a receiver gone quiet
+    # about every device holds its own longer, to one bound, and a hold ends once the device is clearly heard elsewhere
+    # (presence_coordinator._held_longer, _held_after).
+    "positioning_held_readings": False,
     # 2026-12-21 (House mapping hard cases), three choices of their own, each used only where this house's own test
     # finds it better (house_shape.py). floor_loss: a floor is charged only where the path crosses one, not through a
     # stairwell or the space over a room that rises, at this house's own value (floor_loss.py). heights: rooms' raises
@@ -316,6 +320,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "lights_showcase_presets": [],  # named snapshots of the whole Showcase "look" bundle (theme + automorph + fit/isolux/beacons/codes, plus the optional overview_iso_* layout trio); see the Presets picker in Mapping -> Lights and its sanitizer in ws_settings.py
     "whole_house_presets": [],  # named snapshots of real light/fan DEVICE state, stored in scene.apply shape; see _sanitize_whole_house_presets in ws_settings.py
     "atlas_layout_v2": True,  # 2026-09-21: shipped as the default Atlas layout after the trial (still a toggle — "▦ Classic layout" reverts it) — see layoutTierFor in views/lights_map.js
+    "atlas_layout_homes": False,  # 2026-12-25: the Atlas's regrouped arrangement ("five homes", views/atlas_homes.js), off for every house until the owner says; on, atlas_layout_v2 stays true so an older version shows the rail layout
     "vacation_mode_enabled": False,       # 2026-09-21: acts like an average day from real light history until disabled — see vacation_mode.py
     "vacation_mode_intensity": 100,       # 5-100 — scales every light's on-probability, doubling as an energy-saving mode at low settings
     "vacation_mode_pattern": {},          # backend-only: {entity_id: {"weekday:HHMM": on_probability}} built from HA's own recorder history

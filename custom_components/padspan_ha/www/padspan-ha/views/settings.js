@@ -19,7 +19,7 @@
 const { buyUrl, buyLink, PRO_ITEMS, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proLifetimeOpen, PRO_LIFETIME_BOXING_PRICE, boxingDayOpen, boxingDayAhead, withAbout,
         tierAtLeast, currentTier, house3dTier, wallTier, freeBasics, IDEAS_URL, IDEAS_NEW_URL, IDEAS_MAIL, surfacesForEdition,
         ADDONS, ADDONS_URL, addonAllowed, addonKey, addonPrice, addonOfferSeen, addonOnSale, addonPriceFor,
-        addonBuyUrl, vacuumAllowed, HOME_STOPS } =
+        addonBuyUrl, vacuumAllowed, HOME_STOPS, atlasLayoutOf, atlasLayoutSave, atlasLayoutOffered } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
 // The usage report's add-on funnel (telemetry.py ADDON_EVENTS): sent only while the report is on (panel.js _telemetryEvent).
 const _addonTel = (ctx) => (n) => { if (ctx && ctx.actions && ctx.actions.telemetryEvent) ctx.actions.telemetryEvent(n); };
@@ -1338,6 +1338,9 @@ function _settingsPresence(ctx, el){
       ["positioning_signal_map", t("Follow devices on a map of the signal"),
         t("PadSpan learns what each receiver hears at each place of your home, from the cleans of a robovac that carries a beacon and from your calibration points. With this on, it follows each of your devices along its way on that map, instead of guessing its place anew every few seconds. It does so only where enough was measured; everywhere else nothing changes. A robovac fills the map by itself, clean by clean; without one, calibrate one spot in each room to begin with; three or four make it closer.")],
       ...(SHAPE ? SHAPE.choiceRows() : []),
+      // i18n part: tracking3   (the next row's words: tracking.json and tracking2.json are at their budget)
+      ["positioning_held_readings", t("Held readings count in all of positioning"),
+        t("When a receiver misses a device for a moment, PadSpan holds that receiver's last reading of it for a while, up to two minutes by how often the receiver usually reports it, so one missed report does not move the device. The map of the signal held nothing: it used only what each receiver heard in its last 10 seconds, so a receiver that reports every half minute, or in bursts, was missing from most of its readings, and a device lying beside it was placed from receivers farther away, even on another floor. With this on, the map of the signal uses the same held readings as the rest of positioning, for as long as they are held. A receiver that has heard nothing at all, from any device, for longer than it usually goes without hearing anything has gone quiet: that silence says nothing about a device, so it no longer ages the receiver's readings, up to five minutes after the receiver last heard the device. Every held reading ends as soon as the device is seen to move, and the one of the receiver it was loudest at as soon as another receiver hears it 3 dB louder. A held reading is never learned from, saved as calibration or shown as heard now. The cost: a device carried out of a room whose receiver reports in bursts can be shown there a little longer. On one house's recorded receivers (moves made by joining two devices' recordings, not real carried moves), half of such moves were shown within 34 s instead of 28, nine in ten within 65 s instead of 47, the slowest after 197 s instead of 87. Off, everything works as before.")],
       // i18n part: tracking2   (the next row's words: tracking.json is at its budget)
       ["positioning_room_connections", t("Use the rooms' connections"),
         t("PadSpan works out which rooms you can walk between from the doors, doorways, open edges and stairs you drew, and the ways your robovac drove (Mapping → Layout → Room connections, where you can correct them). With this on, a move between two rooms with no way between them needs every vote (two rooms drawn wall to wall keep the usual rule), a move from a loft to the room it looks down into needs every vote too, and a change across an open-plan divider waits for the vote. It is used only where your house's own test, on your calibration spots, finds it better than the usual 8 m rule; until then nothing changes. Off by default.")],
@@ -5116,8 +5119,12 @@ function _atlas3dSection(ctx, el, settings){
   // switch is here then (the only place it can be reached).
   const _LA_SWITCHED = { atlas_3d_people: "Show people", atlas_3d_tags: "Show tags & scanners" };
   const laOn = settings.atlas_3d_enabled === true;
+  // The regrouped Atlas (views/atlas_homes.js) has no Views ▾: there these two are switched here, as ticks, whether Live
+  // Aboard is on or not; its Layers shows their state and leads here. The house's layout, or this browser's own.
+  let homesHere = atlasLayoutOf(settings) === "homes";
+  try { homesHere = homesHere || localStorage.getItem("padspan_atlas_layout") === "homes"; } catch (_) { /* the house's */ }
   const tick = (key, label, checked, hint, into = more) => {
-    if (laOn && _LA_SWITCHED[key]) {
+    if (laOn && _LA_SWITCHED[key] && !homesHere) {
       const go = el("button",{class:"btn inline","data-goto":"live-aboard-views"},t("Open Live Aboard"));
       go.addEventListener("click", ()=>{
         try { localStorage.setItem("padspan_lv_3d_builder", "1"); } catch (_) { /* private mode */ }
@@ -5709,6 +5716,38 @@ function _settingsAtlas(ctx, el){
       ctx.toast(t("Could not save: {why}", { why: ctx.helpers.errorText(e) }), true);
     }
   });
+  // The Atlas's layout for every screen of the house (2026-12-25): Classic (the bars above the map), Icon rail
+  // (atlas_layout_v2) or Regrouped (views/atlas_homes.js: atlas_layout_homes, off for every house until chosen here or in
+  // Mapping → Atlas builder, which offers the same three). One rule for the two keys (editions.js atlasLayoutOf and
+  // atlasLayoutSave: review D-7), so an older version shows the rail layout. One screen can try another with ?layout= in
+  // its address (lights_map.js layoutAsked). Offered on Pro, the rail layout's tier (review D-8: below Pro, off a wall,
+  // every screen is classic whatever is chosen). Saved at once, an administrator's under Enhanced security (ws_settings
+  // refuses anyone else, as for atlas_layout_v2).
+  if (atlasLayoutOffered(settings)) {
+    const layNow = atlasLayoutOf(settings);
+    const laySel = el("select",{class:"select","data-settings":"atlas-layout",style:"width:auto;max-width:100%"});
+    for (const [v, words] of [["classic", t("Classic")], ["rail", t("Icon rail")], ["homes", t("Regrouped (try it)")]]) laySel.appendChild(el("option",{value:v}, words));
+    laySel.value = layNow;
+    const layRow = el("label",{"data-focus-part":"atlas_layout",style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:44px;margin-top:14px;padding-top:12px;border-top:1px solid #1e3a2a"},
+      [el("span",{style:"color:#e2e8f0;font-size:14px"}, t("Atlas layout")), laySel]);
+    lightsCard.appendChild(layRow);
+    const layNote = el("div",{style:"font-size:12px;color:#94a3b8;margin:2px 0 0 0;line-height:1.5"},
+      t("For every screen of the house. Icon rail: the rail of icons down the map's left side. Regrouped: Layers, Scenes, Announce and This screen down the left, the floors and zoom on the map's right edge. One screen can try a layout alone with ?layout=homes (or rail, classic) in its address. Saves as soon as you pick."));
+    lightsCard.appendChild(layNote);
+    let layLast = layNow;
+    laySel.addEventListener("change", async ()=>{
+      const want = laySel.value;
+      try {
+        const r = await ctx.actions.wsCall("padspan_ha/settings_set", atlasLayoutSave(want));
+        if (r && r.settings && ctx.state) ctx.state.settings = r.settings;
+        layLast = want;
+        layNote.textContent = t("Saved \u2014 the Atlas changes at its next refresh.");
+      } catch (e) {
+        laySel.value = layLast;
+        ctx.toast(t("Could not save: {why}", { why: ctx.helpers.errorText(e) }), true);
+      }
+    });
+  }
   // Lights in their own colours on the working Atlas (Showcase always does).
   // Off by default: the map everyone knows stays amber until asked.
   const colRow = el("label",{style:"display:flex;align-items:center;gap:8px;cursor:pointer;min-height:36px;margin-top:10px"});

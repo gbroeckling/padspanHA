@@ -140,7 +140,9 @@ def test_the_floors_work_as_the_atlas_floor_chips_do() -> None:
     assert "floorAggregate(Object.values(host.lightsByEid || {}), host.model, floorIdsOnSlab(_frame, host.model, floors, lv))" in mount
     assert "return { on: a ? a.lightsOn + a.fansOn : 0, motion: a ? a.motionActive : 0 };" in mount
     chips = lm[lm.index("const switchTo = (idx) => {"):lm.index("// Find active")]
-    assert "{ on: agg.lightsOn + agg.fansOn, motion: agg.motionActive }" in chips, "the same numbers as the chips"
+    floor_list = lm[lm.index("const floorList = () =>"):lm.index("const layerBar = () => {")]
+    assert "on: agg.lightsOn + agg.fansOn, motion: agg.motionActive" in floor_list, "the same numbers as the chips"
+    assert "for (const F of floorList()) bar.appendChild(mk(F.name, F.idx, { on: F.on, motion: F.motion }));" in chips
     la = _js(_VIEWS / "live_aboard.js")
     assert ("topCb = typeof p.setTopFloor === \"function\" ? (fid) => { keepCam = true; try { p.setTopFloor(fid); } "
             "finally { keepCam = false; } } : null;") in la

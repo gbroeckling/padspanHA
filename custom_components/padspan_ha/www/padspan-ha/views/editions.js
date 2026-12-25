@@ -577,6 +577,20 @@ export function currentTier(settings) {
   return TIERS.includes(t) ? t : "free";
 }
 
+// ── The Atlas's layout (2026-12-25) ─────────────────────────────────────────
+// One choice with three values wherever it is offered (Settings → Atlas, Mapping → Atlas builder; review D-7: Mapping's
+// "▦ Classic layout" left the house regrouped): classic (the bars above the map), rail (the icon rail: atlas_layout_v2)
+// and homes (the regrouped Atlas: atlas_layout_homes, off for every house). Offered on Pro, the rail layout's tier
+// (below Pro, off a wall, every screen is classic whatever is chosen).
+export const ATLAS_LAYOUTS = Object.freeze(["classic", "rail", "homes"]);
+/** The house's layout, from its two keys by one rule: homes only while the rail layout's own switch is on (so an older
+ *  version, which reads atlas_layout_v2 alone, shows the rail layout). */
+export function atlasLayoutOf(s) { return s && s.atlas_layout_v2 ? (s.atlas_layout_homes === true ? "homes" : "rail") : "classic"; }
+/** What choosing one saves: both keys, always, so the house then really has that one. */
+export function atlasLayoutSave(want) { return { atlas_layout_v2: want !== "classic", atlas_layout_homes: want === "homes" }; }
+/** Whether the choice is offered: Pro, as the rail layout (lights_panel.js _layoutInUse). */
+export function atlasLayoutOffered(settings) { return currentTier(settings) === "pro"; }
+
 // ── Features that move down the ladder (licence.py FREE_BASICS) ─────────────
 // Exact placement of lights and devices, the plain wall mode and the 3D
 // house's basics move to the free tier together. The backend sends

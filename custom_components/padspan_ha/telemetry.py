@@ -173,6 +173,11 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         chose as parked things (env.parked_things), and how often one was
         moved to the house's Outside area, or to no room in a house with none
         (PARKED_OUTSIDE_EVENTS); never a device, a name or a room
+    held readings count in all of positioning, only while it is on: how
+        often a held reading decided a device's floor or room, and how the
+        hold of the receiver it was loudest at ended: heard there again, the
+        device heard elsewhere, or its time ran out (HELD_READINGS_EVENTS);
+        never a device, a receiver or a room
     the week's location changes: moves learned, flickers and days learning
         was held back; receivers the check named by two tests or one strong
         one, and those only one test doubted; the location line, the
@@ -868,6 +873,7 @@ TAB_EVENTS: frozenset[str] = frozenset(
 # tests/test_telemetry.py holds UI_ERROR_HELPERS to the files in views/.
 UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "device_name",
+    "atlas_homes",                                  # the Atlas regrouped: its rail, panels and map edge (2026-12-25)
     "placed",                                       # how a spot was found, in words (the maps and lists, 2026-12-14)
     "house_shape",                                  # the drawn house's shape in positioning: choices, Height (2026-12-21)
     "parked_things",                                # the things chosen as parked things, under Parked things outside (2026-12-22)
@@ -1189,7 +1195,7 @@ HOUSE3D_SHOW_ITEMS: tuple[str, ...] = (
     "lights", "glow", "strips", "fans", "scenes", "light_taps", "light_buttons", "emergency_button", "room_switch", "motion_sensors", "motion_rooms", "motion_reach", "ripple_links", "readouts",
     "room_climate", "doors", "windows", "covers", "locks", "room_shades", "railings", "radios", "tags", "people", "trails", "codes",
     "furniture", "devices", "scan_furniture", "stairs", "room_names", "room_outlines", "room_row", "floor_outlines", "other_floors", "edgecut", "puzzle", "energy", "room_controls", "robot_vacuum", "robot_button", "glass_walls", "roof",
-    "rain", "theme", "forest",
+    "rain", "theme", "forest", "visitors",
 )
 HOUSE3D_SHOW_EVENTS: frozenset[str] = frozenset(
     {"house3d_show:opened", "house3d_show:opened:flat", "house3d_show:reset", "house3d_show:permission:people", "house3d_show:permission:tags"}
@@ -1250,7 +1256,7 @@ HOUSE3D_COMPASS_EVENTS: frozenset[str] = frozenset(f"house3d_compass:{w}" for w 
 # Never a room, a floor's name or a time.
 HOUSE3D_BAR_WORDS: tuple[str, ...] = ("cut", "up", "down", "glass", "roof", "floor_up", "floor", "floor_down", "all", "explode",
                                       "walk", "iso", "top", "turn", "fit", "views", "walls_menu", "view_menu", "full", "plan_3d", "plan")
-HOUSE3D_HELP_FROM: tuple[str, ...] = ("views", "show")
+HOUSE3D_HELP_FROM: tuple[str, ...] = ("views", "show", "homes")
 HOUSE3D_HELP_SCREENS: tuple[str, ...] = ("wall", "touch", "mouse")
 HOUSE3D_BAR_EVENTS: frozenset[str] = frozenset(
     {f"house3d_bar:{w}" for w in HOUSE3D_BAR_WORDS}
@@ -2133,6 +2139,13 @@ RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({"radar_distance:placed", "rad
 # env.parked_things, read from the settings when the report is built. Counts only, never a device, a name or a room.
 PARKED_OUTSIDE_WORDS: tuple[str, ...] = ("area", "no_room")
 PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in PARKED_OUTSIDE_WORDS)
+# Held readings count in all of positioning (presence_coordinator._held_after, positioning_held_readings, 2026-12-25),
+# only while it is on, of the house's own devices, a poll each: a held reading decided the floor (floor) or, on the same
+# floor, the room (room): without it this poll's answer would have been another; and how the hold of the receiver a
+# device was loudest at ended: heard there again (back), the device moved or was clearly heard elsewhere (elsewhere: a
+# move seen), or its time ran out (bound: a move maybe shown late). Counts only, never a device, a receiver or a room.
+HELD_READINGS_WORDS: tuple[str, ...] = ("floor", "room", "back", "elsewhere", "bound")
+HELD_READINGS_EVENTS: frozenset[str] = frozenset(f"held_readings:{w}" for w in HELD_READINGS_WORDS)
 # What the week's changes to location do in real houses (2026-12-15, the owner: "think about what needs to be added to
 # review all these changes in opt in"). Beside health's pos_room_changes and env.location_truth, which say whether it got
 # better. adaptive: a move between rooms learned, a flicker told from one, a day on which learning was held back in a room
@@ -2613,9 +2626,22 @@ SCREEN_EVENTS: frozenset[str] = frozenset(
 # (atlas_filter:dimmed_tap), lights_map.js; ctrl or ⌘ + the wheel (or a trackpad's pinch) zooming the flat map, once a
 # page load (atlas_zoom:wheel; the plain wheel scrolls the page and is not counted).
 ATLAS_RAIL_DRAWERS: tuple[str, ...] = ("layers", "presets", "view")
+# The Atlas regrouped (2026-12-25, views/atlas_homes.js HOME_NAMES and SET_NAMES, the same words): the layout a page
+# drew, once a page load (atlas_layout:classic|rail|homes, lights_panel.js _layoutSay, every house's); each time, a home
+# opened by its rail button (atlas_home:layers|scenes|announce|screen) and a Layers set picked (atlas_set:<set>).
+# Its file (views/atlas_homes.js) that did not arrive, once a page load (the rail layout's controls shown meanwhile), and
+# each try at it by itself after that, worked or failed (lights_map.js homesModule, as house3d_fallback/retry:load).
+ATLAS_LAYOUTS: tuple[str, ...] = ("classic", "rail", "homes")
+ATLAS_HOMES: tuple[str, ...] = ("layers", "scenes", "announce", "screen")
+ATLAS_SETS: tuple[str, ...] = ("everyday", "lights", "comfort", "security", "cleaning", "everything")
 ATLAS_RAIL_EVENTS: frozenset[str] = frozenset(
     {f"atlas_rail:{d}" for d in ATLAS_RAIL_DRAWERS}
     | {"atlas_filter:clear", "atlas_filter:dimmed_tap", "atlas_zoom:wheel"}
+)
+ATLAS_HOMES_EVENTS: frozenset[str] = frozenset(
+    {f"atlas_layout:{w}" for w in ATLAS_LAYOUTS} | {f"atlas_home:{w}" for w in ATLAS_HOMES} | {f"atlas_set:{w}" for w in ATLAS_SETS}
+    | {"atlas_homes_fallback:load", "atlas_homes_retry:load:ok", "atlas_homes_retry:load:fail"}
+    | {"atlas_set:own"}                              # Layers' "My own": this screen's own lines brought back (atlas_homes.js OWN)
 )
 
 # What the Overview tab actually drew (views/overview.js OVERVIEW_SHOWN, held
@@ -2721,6 +2747,8 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "closed_doors_are_walls": "closed_doors",
     # Parked things outside show as Outside (2026-12-21, off by default): on only.
     "positioning_parked_outside": "parked_outside",
+    # Held readings count in all of positioning (presence_coordinator._held_longer, 2026-12-25, off by default): on only.
+    "positioning_held_readings": "held_readings",
     # 0.38.167: Calibration's Walk a room tab (on by default since 2026-11-22).
     "calibration_room_walk": "room_walk",
     # Themes (0.38.157): Light for everyone, Day on Pro; the stored switch,
@@ -3054,7 +3082,7 @@ def event_allowed(name: str) -> bool:
             or name in WEATHER_EVENTS or name in HOUSE3D_EVENTS or name in PHOTO_EVENTS or name in STAIR_EVENTS or name in READING_EVENTS
             or name in PLAN_AI_EVENTS or name in AI_USAGE_EVENTS or name in PLAN_BUILD_EVENTS
             or name in CLIENT_EVENTS or name in GFX_FIX_EVENTS or name in SCREEN_EVENTS or name in OVERVIEW_EVENTS or name in TIP_EVENTS
-            or name in ATLAS_RAIL_EVENTS
+            or name in ATLAS_RAIL_EVENTS or name in ATLAS_HOMES_EVENTS
             or name in CAL_RESULTS_EVENTS or name in RADIO_VERIFY_EVENTS or name in SETUP_EVENTS or name in OPEN_EDGE_EVENTS or name in PLANS_TOOL_EVENTS
             or name in AI_WIZARD_EVENTS or name in SCALE_NUDGE_EVENTS or name in PLAN_UPLOAD_EVENTS
             or name in WIZARD_DRAW_EVENTS or name in ROUGH_PLAN_EVENTS or name in PLAN_CARRY_EVENTS or name in FIT_SUGGEST_EVENTS
@@ -3076,6 +3104,7 @@ def event_allowed(name: str) -> bool:
             or name in ROOM_CONNECTIONS_EVENTS
             or name in RADAR_DISTANCE_EVENTS
             or name in PARKED_OUTSIDE_EVENTS
+            or name in HELD_READINGS_EVENTS
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS
             or name in ROBOT_FOUND_EVENTS

@@ -689,6 +689,32 @@ def room_change_delay_s(settings: dict[str, Any]) -> float:
     return max(0.0, min(300.0, d))
 
 
+def vote_size(delay_s: float, poll_s: float) -> tuple[int, int]:
+    """The room vote as Room Change Delay sets it: (window, majority). The window is the polls the delay spans (at
+    least one), the majority more than half of them: 40 s at a 5 s poll is 8 polls, 5 of them to agree."""
+    window = max(1, round(delay_s / poll_s))
+    return window, window // 2 + 1
+
+
+def room_confidence(counts: dict[str, int], window: int, shown: str | None = None, top: str | None = None, *,
+                    still_on: bool = False, door_held: bool = False) -> float:
+    """A device's room confidence, the one place it is worked out (presence_coordinator._smooth_room asks nothing
+    else): the vote's top room's share of the window (counts: votes per room; window: its size, not how full it is,
+    so a single poll after a reset never reads 1.0). Where the room shown is not the vote's top room (top: the room
+    the vote is for this poll), the shown room's share instead where Still things stay is on for the device
+    (still_on) or a shut door holds the move (door_held). So 6 of 8 votes for the Pantry with the Kitchen shown
+    reads 0.75 on the other paths (the vote's own gate, the stairs, the room connections) and 0.25 on these two."""
+    if not counts:
+        return 0.0
+    # Two meanings, as they have always been. One meaning (the shown room's share wherever the room shown is not the
+    # vote's top room) is the owner's decision, since it changes a number every house sees (the voice answer's "is in"
+    # or "is probably in", the device tracker's accuracy, the records): it would be this one line, with the test
+    # `shown and top != shown` alone, and the goldens and a release note with it.
+    if shown and top != shown and (still_on or door_held):
+        return round(counts.get(shown, 0) / window, 2)
+    return round(max(counts.values()) / window, 2)
+
+
 FLOOR_LONE_DB = 3.0         # a floor only one receiver speaks for
 FLOOR_SILENT_DBM = -100.0   # one no receiver on it hears the device from: as faint as one can
 

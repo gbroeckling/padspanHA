@@ -47,6 +47,8 @@ SITE_STATE: frozenset[str] = frozenset({
     "_corr_cache",                      # motion/occupancy per area for sensor fusion (by room)
     "_last_source_to_area",             # the last poll's scanner -> area map (by scanner)
     "_shape_abs_z",                     # each receiver's height with its room's raise (house_shape.py; by scanner)
+    "_rx_quiet", "_rx_bits", "_rx_rate", "_rx_last",    # positioning_held_readings: each receiver's silence and its habit
+    "_rx_seen", "_rx_at",               # ...each address heard by each receiver, when; the last poll's time
 })
 
 # Keyed by an object key or by a resolved address. These belong to one object
@@ -80,8 +82,10 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_floor_unsure",                    # ...and that Floor unsure, held (presence_coordinator._floor_unsure_hold)
     "_stairs_state",                    # positioning_stairs: when it was last at the stairs, a floor change waited on
     "_link_held",                       # positioning_room_connections: the room a move was last held back from
+    "_move_held",                       # which rule held its move back at its last vote (presence_coordinator._hold_move)
     "_door_turned",                     # closed_doors_are_walls: the closing a door last turned its move far for
     "_parked_out",                      # positioning_parked_outside: "Outside", the room a parked thing left for
+    "_held_for_map", "_held_next",      # positioning_held_readings: by address, the readings held for the map
 })
 
 # The subset of OBJECT_STATE that says WHERE the object was. An absence breaks
@@ -95,6 +99,7 @@ LOCATION_STATE: frozenset[str] = frozenset({
     "_adaptive_last_vec", "_room_unsure", "_unsure_run", "_clear_run",
     "_room_floor_state", "_solve_floor", "_still", "_floor_lead", "_stairs_state",
     "_link_held",                       # positioning_room_connections: the room a move was last held back from
+    "_move_held",                       # which rule held its move back at its last vote
     "_floor_unsure",                    # Floor unsure where the map never measured: which floor's receivers heard it
 })
 

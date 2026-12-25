@@ -29,6 +29,7 @@ OBJ = {
     "user_label": "Keys", "rssi": -61.0, "tx_power": -59, "age_s": 3.2,
     "sources": [{"source": "kitchen_proxy", "rssi": -61.0, "age_s": 3.2}],
     "_source_rssi": {"kitchen_proxy": -61.0},
+    "_source_rssi_age_s": {"kitchen_proxy": 42.0},   # a held reading's age (positioning_held_readings on)
     "room": "Kitchen", "room_confidence": 0.8, "rssi_margin_confidence": 0.6,
     "room_unsure": "few_scanners", "ibeacon_uuid": "u", "ibeacon_major": 1, "ibeacon_minor": 2,
     "all_addresses": ["AA:BB:CC:DD:EE:01"], "room_scores": {"Kitchen": 0.7, "Hall": 0.3},
@@ -82,7 +83,7 @@ EXPECTED = {
          "ibeacon_minor", "num_addresses", "all_addresses"},
     ),
     sensor.PadSpanDistanceSensor: ({"rssi", "age_s"}, {"tx_power", "room"}),
-    sensor.PadSpanScannerDistanceSensor: ({"rssi", "age_s"}, {"scanner", "room"}),
+    sensor.PadSpanScannerDistanceSensor: ({"rssi", "age_s", "rssi_age_s"}, {"scanner", "room"}),
     sensor.PadSpanOccupancySensor: ({"confidence", "rooms"}, {"minimum", "maximum", "known", "unknown", "people"}),
     device_tracker.PadSpanDeviceTracker: (
         {"rssi", "age_s"},

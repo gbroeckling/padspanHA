@@ -20,6 +20,7 @@ Everywhere else PadSpan's other methods answer exactly as they did."""
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import time
@@ -133,6 +134,8 @@ class SignalLocator:
         self._turn = 0                                   # counts fresh starts: a step begun before one is not kept
         self._ears: dict[str, tuple[Ears, float]] = {}
         self._gives: set[str] = set()                    # the receivers that give every packet
+        self.held_decided: dict[str, tuple[bool, bool]] = {}   # positioning_held_readings: held readings changed the
+                                                         # floor, the room of this poll's step (_run)
         self._key: tuple | None = None
         self._looked = self._remade = -math.inf
         self._building = self._stepping = self._over = False
@@ -302,9 +305,10 @@ class SignalLocator:
             self._paths = {k: v for k, v in self._paths.items() if v[0].onto(self.map)}
 
     async def async_poll(self, devices: dict[str, tuple[set[str], dict[str, float]]]) -> None:
-        """Before the poll's own loop: each own device's step. devices: {key: (its addresses now, this poll's reading)}.
-        Leaves the answers that stand in `now`. Never raises."""
-        self.now = {}
+        """Before the poll's own loop: each own device's step. devices: {key: (its addresses now, this poll's reading)},
+        or (..., {receiver: (the reading the smoothing holds, its age in seconds)}) with positioning_held_readings on.
+        Leaves the answers that stand in `now`, and where held readings changed one, held_decided. Never raises."""
+        self.now, self.held_decided = {}, {}
         if self._over or self._stepping:                 # a poll that overtook one still at it: that one's answers go
             return
         if not self.on():
@@ -316,21 +320,25 @@ class SignalLocator:
             self._take()
             self.look()
             t = time.monotonic()
-            self._listen({a for adrs, _q in devices.values() for a in adrs}, t)
+            self._listen({a for adrs, *_q in devices.values() for a in adrs}, t)
             m, floors, turn = self.map, self.floors, self._turn
             if m is None or not devices:
                 return
             jobs = []
-            for key, (adrs, one) in list(devices.items())[:DEVICES_MAX]:
-                q = self._reading(adrs, t, one)
+            for key, (adrs, one, *held) in list(devices.items())[:DEVICES_MAX]:
+                q = self._reading(adrs, t, one, held[0] if held else None)
                 if len(q) >= 2:
                     path = self._paths.get(key)
-                    jobs.append((key, path[0] if path else Path(m), q))
+                    bare = self._reading(adrs, t, one) if held else q
+                    jobs.append((key, path[0] if path else Path(m), q, None if bare == q else bare))
             got = await self.hass.async_add_executor_job(self._run, jobs, t)
             if self._over or self._turn != turn:
                 return
             stepped = {}
-            for key, path, w in got:
+            for key, path, w, *bare in got:
+                if bare and w is not None:
+                    self.held_decided[key] = (bare[0] is None or bare[0]["floor"] != w["floor"],
+                                              bare[0] is not None and bare[0]["room"] != w["room"])
                 if path is None:
                     self._paths.pop(key, None)
                     self._voices.pop(key, None)
@@ -355,13 +363,17 @@ class SignalLocator:
 
     @staticmethod
     def _run(jobs: list, t: float) -> list:
-        """Executor: one step a device. A device whose step fails starts afresh; the others have theirs."""
+        """Executor: one step a device. A device whose step fails starts afresh; the others have theirs. Where held
+        readings went into a reading (positioning_held_readings), the same step from the same path without them too:
+        the place it would have given (or None), to tell whether a held reading decided the answer."""
         out = []
-        for key, path, q in jobs:
+        for key, path, q, bare in jobs:
             try:
                 # Two polls 5 s apart share half their packets: together they say what one of 10 s says.
                 since = t - path.t if path.p is not None else WINDOW_S
-                out.append((key, path, path.step(t, q, min(1.0, max(0.1, since / WINDOW_S)))))
+                weight = min(1.0, max(0.1, since / WINDOW_S))
+                other = copy.copy(path).step(t, bare, weight) if bare is not None else None
+                out.append((key, path, path.step(t, q, weight), *((other,) if bare is not None else ())))
             except Exception:  # noqa: BLE001
                 _quiet_error("signal_locator:step")
                 out.append((key, None, None))
@@ -382,9 +394,15 @@ class SignalLocator:
             ears.start()
             self._ears[a] = (ears, t)
 
-    def _reading(self, addresses: set[str], t: float, one: dict[str, float]) -> dict[str, float]:
+    def _reading(self, addresses: set[str], t: float, one: dict[str, float],
+                 held: dict[str, tuple[float, float]] | None = None) -> dict[str, float]:
         """Each receiver's mean over the last WINDOW_S, all the device's addresses together, with `one`, the poll's own
-        reading, for the receivers that give no packets; `one` alone where too few were heard."""
+        reading, for the receivers that give no packets; `one` alone where too few were heard. held (positioning_held_
+        readings): {receiver: (the reading the rest of positioning still holds, its age in seconds)}, taken for a
+        receiver this reading has nothing of (no packet in the window, and no reading of its own where it gives none:
+        one that gives packets and was heard only before the window has nothing else). Without them a receiver that reports
+        every half minute, or in bursts, was missing from most readings, and the far receivers alone placed the device
+        beside it, even on another floor."""
         acc: dict[str, list[float]] = {}
         for a in addresses:
             for src, dq in (self._ears[a][0].heard if a in self._ears else {}).items():
@@ -396,6 +414,8 @@ class SignalLocator:
                     s[0] += 1
                     s[1] += v
         got = {**{s: v for s, v in one.items() if s not in self._gives}, **{s: tot / n for s, (n, tot) in acc.items()}}
+        if held:
+            got = {**{s: v for s, (v, _age) in held.items() if s not in got}, **got}
         return got if len(got) >= 2 else one
 
 

@@ -11,7 +11,8 @@ const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).
 const KEYS = await import(`./dialog_keys.js${new URL(import.meta.url).search}`).catch(() => null);
 const { buyUrl: _licBuyUrl, proPrice: _licPrice, withAbout: _licAbout, LICENCE_PATH: _LIC_PATH, tierAtLeast: _tierAtLeast,
         surfacesForEdition: _surfacesForEdition, addonAllowed: _addonAllowed, addonPrice: _addonPrice, addonGate: _addonGate, vacuumAllowed: _vacuumAllowed,
-        placementTier: _placementTier, freeBasics: _freeBasics, addonOfferSeen: _addonOfferSeen } =
+        placementTier: _placementTier, freeBasics: _freeBasics, addonOfferSeen: _addonOfferSeen,
+        atlasLayoutOf: _atlasLayoutOf, atlasLayoutSave: _atlasLayoutSave } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
 // Shared pan/zoom viewport (gap #11, best-in-class roadmap) — extracted
 // from this file's own former _attachPanZoom, see pan_zoom.js's header.
@@ -11312,6 +11313,15 @@ function _lightsTab(ctx, maps, active) {
     layoutV2: proTier && !!ctx.state.settings?.atlas_layout_v2,
     onLayoutV2: proTier ? async (on) => {
       try { await ctx.actions.settingsSet({ atlas_layout_v2: on }); }
+      catch (e) { ctx.toast("Could not change the Atlas layout: " + ctx.helpers.errorText(e), true); }
+      ctx.actions.renderRooms();
+    } : null,
+    // The Atlas's layout for the house's screens, in place of the toggle above: one choice with three values, Classic,
+    // Icon rail and Regrouped, the same as Settings → Atlas → Atlas layout and saved by the same rule (editions.js
+    // atlasLayoutOf, atlasLayoutSave: review D-7). This builder follows the rail layout's switch as ever (layoutV2).
+    atlasLayout: proTier ? _atlasLayoutOf(ctx.state.settings) : null,
+    onAtlasLayout: proTier ? async (want) => {
+      try { await ctx.actions.settingsSet(_atlasLayoutSave(want)); }
       catch (e) { ctx.toast("Could not change the Atlas layout: " + ctx.helpers.errorText(e), true); }
       ctx.actions.renderRooms();
     } : null,

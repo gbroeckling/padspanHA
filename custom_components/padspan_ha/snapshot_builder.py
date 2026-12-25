@@ -5220,6 +5220,8 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
             if _pc3:
                 _ema_dict = getattr(_pc3, "_ema_rssi", {})
                 for _ek, _ev in list(_ema_dict.items())[:5]:
+                    if getattr(_pc3, "_held_on", False):    # positioning_held_readings: what was heard this poll only
+                        _ev = {s: v for s, v in _ev.items() if not (_pc3._silence_miss.get(_ek) or {}).get(s, 0)}
                     _ema_sources.update(_ev.keys())
                     _shared = set(_ev.keys()) & _cal_sources
                     _result = _cal.knn_locate(dict(_ev)) if _shared else None
