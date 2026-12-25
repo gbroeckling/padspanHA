@@ -9,6 +9,7 @@ Split out of websocket.py; registration stays there.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 import voluptuous as vol
@@ -585,9 +586,22 @@ async def _backed_up_for(cal: Any, map_id: str) -> bool:
     return True
 
 
+def _one_delete_at_a_time(handler):
+    """A map's delete, either way, waits for one going to finish (the review of 2026-12-24: two deletes of one map at
+    once both found its points and both took calibration's backup, so one press pushed out two older ones). The second
+    then finds the map as the first left it: its points gone, so no backup (_backed_up_for), or the map gone."""
+    async def one_at_a_time(hass: HomeAssistant, connection, msg) -> None:
+        async with hass.data.setdefault(f"{DOMAIN}_maps_delete_lock", asyncio.Lock()):
+            await handler(hass, connection, msg)
+    one_at_a_time.__name__, one_at_a_time.__qualname__ = handler.__name__, handler.__qualname__
+    one_at_a_time.__doc__ = handler.__doc__
+    return one_at_a_time
+
+
 @websocket_api.websocket_command({"type": "padspan_ha/maps_delete", "map_id": str})
 @websocket_api.require_admin
 @websocket_api.async_response
+@_one_delete_at_a_time
 async def ws_maps_delete(hass: HomeAssistant, connection, msg) -> None:
     """Delete a map and scrub every OTHER store's reference to it.
 
@@ -682,6 +696,7 @@ def _note_map_deleted(hass: HomeAssistant, ms: Any, migrated: bool) -> None:
 )
 @websocket_api.require_admin
 @websocket_api.async_response
+@_one_delete_at_a_time
 async def ws_maps_delete_migrate(hass: HomeAssistant, connection, msg) -> None:
     """Delete a map after migrating its data (receivers, beacons, room_bounds,
     calibration) to a target map on the same z-level.
