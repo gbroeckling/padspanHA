@@ -525,6 +525,58 @@ class _Fingerprints:
         return sorted(-nj for _d, nj in best)
 
 
+class HeldOutMatch:
+    """The fingerprint match as live asks it (CalibrationStore.knn_locate, over the points as the match keeps them:
+    a pinned beacon's copies of one spot as one), for spots it has not seen: held_out() the points left out for a spot
+    (every point within radius_m of it on its floor, and a beacon's own copies), locate() the match over the rest.
+    evaluate() scores it so; room_graph.judge asks it for the room live's vote would have had at a test spot."""
+
+    def __init__(self, points: list[dict[str, Any]], excluded: frozenset[str], site: SpatialSite | None,
+                 radius_m: float = HELDOUT_RADIUS_M, *, merged_already: bool = False) -> None:
+        from .radio_model import merged  # noqa: PLC0415
+        from .calibration_store import CalibrationStore  # noqa: PLC0415
+        pts = points if merged_already else merged(
+            [p for p in points if p.get("x_m") is not None and p.get("y_m") is not None], copies_only=True)
+        self.pts, self.excluded = pts, excluded
+        # Every point read once per run: its fingerprint, and where it sits.
+        self.fps = [CalibrationStore._readings_to_map(p, excluded) for p in pts]
+        self.ats = {src: a for src in site.positions if (a := site.at(src)) is not None} if site else {}  # knn_locate's contact mask
+        # The pre-filter of candidates masks contact readings as knn_locate over them does (_HeldIn._contact_kept).
+        mask = _contact_mask(pts, self.ats)
+        self.prints = _Fingerprints(self.fps, {j: mask[id(p)] for j, p in enumerate(pts) if id(p) in mask})
+        self.xy = [(float(p["x_m"]), float(p["y_m"])) for p in pts]
+        self.by_floor: dict[str, list[int]] = {}
+        self.by_dev: dict[str, list[int]] = {}
+        self.by_id: dict[str, int] = {}
+        for j, p in enumerate(pts):
+            self.by_floor.setdefault(str(p.get("floor_id") or ""), []).append(j)
+            if _is_auto(p):
+                self.by_dev.setdefault(str(p.get("device_id") or ""), []).append(j)
+            for pid in p.get("ids") or (p.get("id"),):
+                self.by_id[str(pid)] = j
+        self.r_sq = radius_m * radius_m
+
+    def held_out(self, x: float, y: float, floor_id: str, own: Any = (), ids: Any = ()) -> set[int]:
+        """The points left out for a spot at (x, y) on floor_id: own (their indexes) and the points holding any of ids,
+        a beacon's other copies with them, and every point within the radius on that floor."""
+        out_idx = set(own) | {self.by_id[str(i)] for i in ids if str(i) in self.by_id}
+        for j in list(out_idx):
+            if _is_auto(self.pts[j]):
+                out_idx.update(self.by_dev.get(str(self.pts[j].get("device_id") or ""), ()))
+        for j in self.by_floor.get(floor_id, ()):
+            dx, dy = self.xy[j][0] - x, self.xy[j][1] - y
+            if dx * dx + dy * dy <= self.r_sq:
+                out_idx.add(j)
+        return out_idx
+
+    def locate(self, query: dict[str, float], out_idx: set[int]) -> dict[str, Any] | None:
+        """knn_locate over the points not in out_idx, as live would answer for query."""
+        from .calibration_store import KNN_K, CalibrationStore  # noqa: PLC0415
+        cand = self.prints.nearest(query, out_idx, KNN_K + _KNN_SPARE)
+        return CalibrationStore.knn_locate(_HeldIn([self.pts[j] for j in cand], self.excluded, self.ats), query) \
+            if cand else None
+
+
 def evaluate(points: list[dict[str, Any]], *,
              excluded: frozenset[str] = frozenset(),
              room_at: Callable[[float, float, str], str] | None = None,
@@ -539,7 +591,7 @@ def evaluate(points: list[dict[str, Any]], *,
     `truth`: "drawn" (a spot's room is the room drawn where it stands) or
     "label" (its stored room): the gate scores candidate outlines, so their
     own drawing can't be the truth they are judged by."""
-    from .calibration_store import KNN_K, CalibrationStore  # noqa: PLC0415
+    from .calibration_store import KNN_K  # noqa: PLC0415
     # A pinned beacon's copies of one spot as one, as the live match has them (CalibrationStore.match_points).
     from .radio_model import merged  # noqa: PLC0415
     pts = merged([p for p in points if p.get("x_m") is not None and p.get("y_m") is not None], copies_only=True)
@@ -574,22 +626,8 @@ def evaluate(points: list[dict[str, Any]], *,
     source_area = source_area or {}
     terms = site.fit_terms(pts, excluded) if site else None
     seen_model = _VisitsWithout(pts, site, excluded) if site and site.kind in ("visits", "visits_robot") else None
-
-    # Every point read once per run: its fingerprint, and where it sits.
-    fps = [CalibrationStore._readings_to_map(p, excluded) for p in pts]
-    ats = {src: a for src in site.positions if (a := site.at(src)) is not None} if site else {}     # knn_locate's contact mask
-    # The pre-filter of candidates masks contact readings as knn_locate over them does (_HeldIn._contact_kept).
-    mask = _contact_mask(pts, ats)
-    prints = _Fingerprints(fps, {j: mask[id(p)] for j, p in enumerate(pts) if id(p) in mask})
-    xy = [(float(p["x_m"]), float(p["y_m"])) for p in pts]
-    by_floor: dict[str, list[int]] = {}
-    by_dev: dict[str, list[int]] = {}
-    for j, p in enumerate(pts):
-        by_floor.setdefault(str(p.get("floor_id") or ""), []).append(j)
-        if _is_auto(p):
-            by_dev.setdefault(str(p.get("device_id") or ""), []).append(j)
-
-    r_sq = radius_m * radius_m
+    match = HeldOutMatch(pts, excluded, site, radius_m, merged_already=True)
+    fps, xy = match.fps, match.xy
 
     def room_of(x: float, y: float, fl: str) -> str:
         try:
@@ -631,13 +669,7 @@ def evaluate(points: list[dict[str, Any]], *,
         fl = str(t.get("floor_id") or "")
         tx, ty = xy[i]
         # The points held_in() leaves out, by index.
-        out_idx = {i}
-        if _is_auto(t):
-            out_idx.update(by_dev.get(str(t.get("device_id") or ""), ()))
-        for j in by_floor.get(fl, ()):
-            dx, dy = xy[j][0] - tx, xy[j][1] - ty
-            if dx * dx + dy * dy <= r_sq:
-                out_idx.add(j)
+        out_idx = match.held_out(tx, ty, fl, own=(i,))
         # A room with nothing left to answer for it can't be tested here.
         if true_room and not any(j not in out_idx for j in by_room.get(true_room, ())):
             untestable.add(true_room)
@@ -646,9 +678,7 @@ def evaluate(points: list[dict[str, Any]], *,
             labelled += 1
             counted.add(true_room)
 
-        cand = prints.nearest(query, out_idx, KNN_K + _KNN_SPARE)
-        k = CalibrationStore.knn_locate(_HeldIn([pts[j] for j in cand], excluded, ats), query) \
-            if cand else None
+        k = match.locate(query, out_idx)
         if k and k.get("x_m") is not None:
             k_err.append(math.hypot(float(k["x_m"]) - tx, float(k["y_m"]) - ty))
             k_room = room_of(float(k["x_m"]), float(k["y_m"]), str(k.get("floor_id") or "")) \

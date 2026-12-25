@@ -128,6 +128,8 @@ from .ripple import KEPT_OUT as _RIPPLE_KEPT_OUT, kinds as _ripple_kinds
 from .telemetry import enabled as _telemetry_on
 from .presence_rules import (
     indoor_coverage_floor, is_outdoor_floor, modelled_coverage_floor, room_change_delay_s, vote_size, votes_needed,
+    SPATIAL_HYST_M, SPATIAL_HYST_SHARE, spatial_hyst_m, spatial_margin, room_scores as _room_scores, scoring_margin_db,
+    scored_room, KNN_LIVE_CONF, KNN_MIN_POINTS, KNN_SAYS, fingerprint_room, room_confidence,
     coverage_evidence, coverage_window_polls, loud_indoors, loudest_two, outdoor_attribution,
     outside_by_coverage, away_timeout_s, is_away, outside_area, room_or_outside, PARKED_ROOM,
 )
@@ -164,28 +166,34 @@ ADAPTIVE_MOVE_GAP_S: float = 600.0
 ADAPTIVE_MOVE_ASK_S: float = 30.0
 
 
+# A minute or two in another room is somebody's errand: two minutes there make a stay (ADAPTIVE_DWELL_S), and a stay
+# shown from half of that up is as likely somebody fetching something as two rooms mixed up (_adaptive_move).
+ADAPTIVE_ERRAND_S: float = ADAPTIVE_DWELL_S / 2
+
+
 def adaptive_flicker_s(vote_window: int, poll_s: float) -> float:
     """Shown in another room for less than this and straight back: flicker. Longer, and somebody may really have gone
-    there. From the house's own Room Change Delay, as the vote applies it (vote_size: the delay over the poll, in
-    polls): a room shown on a passing swing is turned back by the vote within one window of polls, since a move back
-    from a room just reached asks every vote in the window (votes_needed: a dwell under 30 s), plus one poll for where
-    in a poll the swing began and ended. 45 s at the default 40 s delay and 5 s poll, the fixed number it was before;
-    a house that lengthened its delay to calm a flicker still has its flicker counted."""
-    return (vote_window + 1) * poll_s
+    there. A flicker is a swing the vote turns back itself, so it is shown no longer than the vote takes to do that:
+    one window of polls (vote_size: the house's Room Change Delay over the poll), since a move back from a room just
+    reached asks every vote in the window (votes_needed: a dwell under 30 s), and one poll for where in a poll the swing
+    began and ended. 45 s at the default 40 s delay and 5 s poll, the fixed number it was before; a house that
+    lengthened its delay a little to calm a flicker still has its flicker counted. And it is shorter than anybody's
+    errand (ADAPTIVE_ERRAND_S): with a long delay the vote's window outlasts a short errand, and a stay shown that long
+    is as likely somebody fetching something, so it is not counted as rooms mixed up, at any delay."""
+    return min((vote_window + 1) * poll_s, ADAPTIVE_ERRAND_S)
 
 
 # What can hold a device's move back once its vote is won, a word each (_hold_move): the vote's own gate (a move just
 # after another, to a far room, outdoors or to another floor needs more votes: presence_rules.votes_needed), still
 # things stay where they are (positioning_stay_put), the room-connection graph (positioning_room_connections), a shut
 # door (closed_doors_are_walls) and the stairs (positioning_stairs). While any of them holds, nothing learns from the
-# room shown (_learns_here); while a choice holds, the confidence is the shown room's share. The vote's own gate is in
-# every house, and what its confidence reads stays as it always was.
+# room shown (_learns_here). What the confidence reads meanwhile is presence_rules.room_confidence's, as it was.
 MOVE_HOLDS = ("velocity", "stay_put", "room_link", "door", "stairs")
 _VOTE_GATE = "velocity"
 
 
 # The calibration points' match says something about a floor from here (it may overrule a room from here too).
-_KNN_SAYS: float = 0.30
+_KNN_SAYS: float = KNN_SAYS
 # "Floor unsure" where the signal map never measured (_placed), held (_floor_unsure_hold): shown once the other floor's
 # receivers have heard a device as well as its own floor's poll after poll for _ON_S, in one room, and gone at the first
 # poll without it _OFF_S or more after the last one with it, at any poll interval (1 to 60 s). Measured on one house's
@@ -378,7 +386,7 @@ _RELIABILITY_MIN_POLLS: int = 6       # min observations before the figure diffe
 
 # ── k-NN live fingerprint gating ─────────────────────────────────────────────
 # Minimum calibration points before k-NN is consulted for live room assignment.
-_KNN_MIN_POINTS: int = 5
+_KNN_MIN_POINTS: int = KNN_MIN_POINTS
 # Minimum LIVE scanners in the query vector before k-NN is consulted at all.
 # One reading against several hundred fingerprints has no discriminating
 # power: it matches whichever stored point happens to have that one scanner
@@ -392,7 +400,7 @@ _KNN_MIN_LIVE_SCANNERS: int = 2
 # Minimum k-NN confidence [0, 1] required to override the Gaussian candidate.
 # With the normalized confidence formula (mean-sq-error / REF_VARIANCE), a
 # per-scanner RMS error of ~8 dBm gives ~28% confidence, ~5 dBm gives ~50%.
-_KNN_LIVE_THRESHOLD: float = 0.15
+_KNN_LIVE_THRESHOLD: float = KNN_LIVE_CONF
 # positioning_unsure: the nearest fingerprint's RSSI-shape confidence below
 # which it is a poor match — 1/(1+mean_sq/25) at 8 dB RMS per scanner, the
 # per-scanner spread calibration_store flags as high (HIGH_STD_DBM).
@@ -543,30 +551,12 @@ def _range_weight(d_h: float, d_slant: float) -> float:
 # confident-looking point.
 _POSITION_MAX_SIGMA_M = 5.0
 
-# How far into the next room a solved position must be before it counts for
-# that room rather than the one the device is shown in (_smooth_room, Path A):
-# the metre twin of the strongest-scanner path's 3 dB.
-_SPATIAL_HYST_M: float = 0.75
-
-# ...or, for a room that reaches only a little way past the one shown, this
-# share of that reach. A 2 m bathroom along a bedroom wall cannot be entered
-# 0.75 m deep often enough: the solve scatters a metre or two, so a position
-# in its far 1.25 m was too rare for a real stay to win the vote. A quarter of
-# the way in counts there (0.5 m for 2 m); rooms reaching 3 m or more keep
-# 0.75 m. A corridor reaches its whole length past a room beside it, so it
-# keeps 0.75 m: in a corridor, a stay and a device just inside the next
-# room's doorway look alike to the solve and to the scanners, and only the
-# margin tells them apart.
-_SPATIAL_HYST_SHARE: float = 0.25
-
-
-def _spatial_hyst_m(new_geo: dict | None, shown_geo: dict | None) -> float:
-    """How far into new_geo a solved position must be to count for it while
-    the device is shown in shown_geo (_smooth_room, Path A)."""
-    reach = _fabric_truth.room_reach_m(new_geo, shown_geo)
-    if reach is None:
-        return _SPATIAL_HYST_M
-    return min(_SPATIAL_HYST_M, _SPATIAL_HYST_SHARE * reach)
+# How far into the next room a solved position must be before it counts for that room rather than the one the device
+# is shown in, and the share of a short room's reach that counts instead: presence_rules.spatial_hyst_m, which the
+# house's test of the room connections asks too (Path A's margin, presence_rules.spatial_margin).
+_SPATIAL_HYST_M: float = SPATIAL_HYST_M
+_SPATIAL_HYST_SHARE: float = SPATIAL_HYST_SHARE
+_spatial_hyst_m = spatial_hyst_m
 
 # The standard error of a single range, in metres, below which we do not
 # believe our own measurements.
@@ -4058,11 +4048,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             # one shown in the wrong room by a wall stayed there.)
                             if (_geo_room and _cur_confirmed and _geo_room != _cur_confirmed
                                     and not (_still is not None and _still_watch.settled(_still))):
-                                _fl_rooms = self._floor_rooms.get(str(_room_fl or "main")) or {}
-                                _d_cur = _fabric_truth.room_distance_m(
-                                    _fl_rooms.get(_cur_confirmed), _est_x, _est_y)
-                                if _d_cur is not None and _d_cur < _spatial_hyst_m(
-                                        _fl_rooms.get(_geo_room), _fl_rooms.get(_cur_confirmed)):
+                                _d_cur = spatial_margin(self._floor_rooms.get(str(_room_fl or "main")) or {},
+                                                        _geo_room, _cur_confirmed, _est_x, _est_y)
+                                if _d_cur is not None:
                                     self._spatial_debug[key] += f">{_geo_room}(held:{_d_cur:.1f}m)"
                                     _geo_room = _cur_confirmed
                             if _geo_room:
@@ -4121,12 +4109,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # discipline, softened to tolerate normal BLE advertisement loss:
             # a held-fresh value inside the grace still votes). One window,
             # the same one the RSSI stage holds through.
-            for _src, _rssi in ema.items():
-                if _miss.get(_src, 0) > _grace(_src):
-                    continue
-                _room = source_to_area.get(_src)
-                if not _room:
-                    continue
+            def _adjust(_src: str, _room: str, _rssi: float) -> float:
+                """A reading as room scoring takes it (presence_rules.room_scores)."""
                 _eff_rssi = _rssi
                 # Cross-floor attenuation
                 if _floor_on and source_to_floor:
@@ -4157,9 +4141,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if _cur_confirmed and not self._is_outdoor_room(_cur_confirmed, _cur_floor_id) \
                         and self._is_outdoor_room(_room, _room_to_floor.get(_room)):
                     _eff_rssi -= 15.0
-                # Keep best per room
-                if _room not in room_scores or _eff_rssi > room_scores[_room]:
-                    room_scores[_room] = _eff_rssi
+                return _eff_rssi
+            # Keep best per room
+            room_scores = _room_scores(((_s, _r) for _s, _r in ema.items() if _miss.get(_s, 0) <= _grace(_s)),
+                                       source_to_area, _adjust)
 
             # ── Merge spatial + RSSI scoring ─────────────────────────────
             # Spatial positioning (Path A) is preferred when available —
@@ -4172,43 +4157,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 # Goes through the vote window like everything else.
                 candidate = _spatial_candidate
             elif room_scores:
-                # RSSI-only fallback: strongest signal per room with hysteresis
-                _best_room = max(room_scores, key=lambda r: room_scores[r])
-                if _cur_confirmed and _cur_confirmed in room_scores and _best_room != _cur_confirmed:
-                    _hyst = 3.0  # base dBm hysteresis
-                    _best_fl = _room_to_floor.get(_best_room, "")
-                    _cur_fl = _room_to_floor.get(_cur_confirmed, "")
-                    if self._outdoor_rooms and _best_fl and _cur_fl and (
-                            self._is_outdoor_room(_best_room, _best_fl) != self._is_outdoor_room(_cur_confirmed, _cur_fl)):
-                        _hyst = 8.0  # indoor↔outdoor, a deck or patio of the house too (positioning_outdoor_rooms)
-                    elif _best_fl and _cur_fl and _best_fl != _cur_fl:
-                        if is_outdoor_floor(_best_fl) or is_outdoor_floor(_cur_fl):
-                            _hyst = 8.0  # indoor↔outdoor
-                        else:
-                            _hyst = 5.0  # cross-floor
-                    else:
-                        # Same floor — increase hysteresis for distant rooms
-                        _c_cur = self._room_centroids.get(_cur_confirmed)
-                        _c_best = self._room_centroids.get(_best_room)
-                        if _c_cur and _c_best and _c_cur[2] == _c_best[2]:
-                            _dx = _c_cur[0] - _c_best[0]
-                            _dy = _c_cur[1] - _c_best[1]
-                            _d = math.sqrt(_dx * _dx + _dy * _dy)
-                            if not self._use_metres:
-                                _d *= 20.0
-                            if _d > 6.0:
-                                _hyst = 5.0
-                    _best_rssi = room_scores.get(_best_room)
-                    _cur_rssi = room_scores.get(_cur_confirmed)
-                    if _best_rssi is not None and _cur_rssi is not None:
-                        if _best_rssi - _cur_rssi < _hyst:
-                            candidate = _cur_confirmed
-                        else:
-                            candidate = _best_room
-                    else:
-                        candidate = _cur_confirmed if _cur_confirmed else _best_room
-                else:
-                    candidate = _best_room
+                # RSSI-only fallback: strongest signal per room with hysteresis (presence_rules.scored_room)
+                candidate = scored_room(room_scores, _cur_confirmed,
+                                        lambda _b, _c: self._scoring_margin(_room_to_floor, _b, _c))
         if _outside_area:
             candidate = _outside_area
 
@@ -4368,13 +4319,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if _unsure_on and not (_algo == "rf" and _calib.rf_trained):
                     _unsure_knn = _knn
                 if _knn and _knn_conf >= _KNN_LIVE_THRESHOLD:
-                    _knn_room = _knn.get("nearest_room") or ""
-                    # Room boundary check using fabric geometry (metres)
-                    if _knn.get("x_m") is not None and _model:
-                        _knn_fl = _knn.get("floor_id", "")
-                        _geo_room = self._room_at(_model, float(_knn["x_m"]), float(_knn["y_m"]), _knn_fl)
-                        if _geo_room:
-                            _knn_room = _geo_room
+                    # Room boundary check using fabric geometry (metres): presence_rules.fingerprint_room
+                    _knn_room = fingerprint_room(
+                        _knn, lambda _x, _y, _f: self._room_at(_model, _x, _y, _f) if _model else "")
                     # EMA smooth in metre space (floor-based)
                     # Metres only. Smoothing a position in a photo's fraction
                     # space meant the filter's idea of "half a metre" changed
@@ -4672,7 +4619,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # room (0.0–1.0).  Divide by window size, not current fill — a
             # single poll after a state reset must not report 1.0 and satisfy
             # the adaptive-learning / scanner-reliability confidence gates.
-            confidence = round(top_count / vote_window, 2)
+            confidence = room_confidence(counts, vote_window)
             # A clear move is judged on its own room, even while the shown
             # room still holds as many votes.
             _clear_move = _clear_n >= _fast_n
@@ -4861,14 +4808,15 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # closed_doors_are_walls: a shut door holds a move back for as long as what is heard says the room beyond it,
         # also on the polls the vote does not reach the gate.
-        if self._move_held.get(key) in (None, _VOTE_GATE) and _said and confirmed and _said != confirmed \
-                and self._door_holds(confirmed, _said):
+        _door_held = self._move_held.get(key) == "door"
+        if not _door_held and _said and confirmed and _said != confirmed and self._door_holds(confirmed, _said):
+            _door_held = True
             self._hold_move(key, "door")
-        # positioning_stay_put, and a move a choice held back: while the votes say another room than the one shown, the
-        # confidence is the shown one's. The vote's own gate, in every house, keeps the number it always had...
-        if (_still is not None or self._move_held.get(key) not in (None, _VOTE_GATE)) and counts and confirmed \
-                and top_room != confirmed:
-            confidence = round(counts.get(confirmed, 0) / vote_window, 2)
+        # The confidence, one rule for every path (presence_rules.room_confidence): with positioning_stay_put, or a
+        # move a shut door held back, while the votes say another room than the one shown, it is the shown one's...
+        if counts:
+            confidence = room_confidence(counts, vote_window, confirmed, top_room, still_on=_still is not None,
+                                         door_held=_door_held)
         # ...and nothing is learned of a room while what is heard says another: whatever held the move (_learns_here).
         if (_still is not None and _said and _said != confirmed) or not self._learns_here(key):
             _adaptive_on = False
@@ -5521,6 +5469,19 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if inner != first:
             self._rules_did.add("innermost_decided")
         return inner
+
+    def _scoring_margin(self, room_to_floor: dict[str, str], best: str, shown: str) -> float:
+        """Room scoring's margin from the best room to the room shown (presence_rules.scoring_margin_db), with this
+        house's floors, outdoor rooms and room middles."""
+        best_fl, shown_fl = room_to_floor.get(best, ""), room_to_floor.get(shown, "")
+        apart = None
+        c_cur, c_best = self._room_centroids.get(shown), self._room_centroids.get(best)
+        if c_cur and c_best and c_cur[2] == c_best[2]:
+            dx, dy = c_cur[0] - c_best[0], c_cur[1] - c_best[1]
+            apart = math.sqrt(dx * dx + dy * dy) * (1.0 if self._use_metres else 20.0)
+        return scoring_margin_db(best_fl, shown_fl, outdoor_rooms_on=bool(self._outdoor_rooms),
+                                 outdoor_differs=self._is_outdoor_room(best, best_fl) != self._is_outdoor_room(shown, shown_fl),
+                                 apart_m=apart)
 
     def _is_outdoor_room(self, room: str | None, floor_id: str | None) -> bool:
         """Outdoors for the radio: a room on an Outside floor, or, with positioning_outdoor_rooms on, one of the
