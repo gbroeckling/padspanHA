@@ -181,7 +181,7 @@ def _without_pick(hass: Any, pairs: list[tuple[str, str]]) -> tuple[str, str] | 
 def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: Any = None, hass: Any = None) -> dict[str, Any]:
     """`cfg` saved by the owner to these places (`before`: the alert as stored; cfg["_places_state"]: what the page
     showed). Left as stored (left_as_stored): its places, marks and fields exactly as stored. Else the list; and the
-    fields an older PadSpan reads (notify_service, email), kept as close as they can be to this version's places:
+    fields an older PadSpan reads (notify_service, email):
       - the places as they were: the fields as they were (an alert saved at the update keeps its fields; the old pick
         written in them would join the alarms there, the second review's B-3);
       - other places: the first an older PadSpan sends to with nothing picked (_without_pick);
