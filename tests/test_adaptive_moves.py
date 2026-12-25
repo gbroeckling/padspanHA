@@ -21,7 +21,7 @@ POLL = 10.0
 class House:
     """A coordinator with just what a move needs, walked room by room on its own clock."""
 
-    def __init__(self, bad=(), empty=()) -> None:
+    def __init__(self, bad=(), empty=(), flicker_s=PC.adaptive_flicker_s(8, 5.0)) -> None:
         self.moves: list[tuple[str, str]] = []
         self.bounces: list[tuple[str, str]] = []
         self.saves = self.asked = 0
@@ -37,7 +37,7 @@ class House:
             return False if room in self.empty else None
         c._room_corroborated = sensor
         c._adaptive_saved = lambda ad: setattr(self, "saves", self.saves + 1)
-        self.t, self.room = 1000.0, None
+        self.t, self.room, self.flicker_s = 1000.0, None, flicker_s
 
     def stay(self, room: str, seconds: float) -> "House":
         if room != self.room:
@@ -46,7 +46,7 @@ class House:
             self.room = room
         end = self.t + seconds
         while self.t < end:
-            self.c._adaptive_move("k", room, self.t)
+            self.c._adaptive_move("k", room, self.t, self.flicker_s)
             self.t += POLL
         return self
 
@@ -115,6 +115,37 @@ def test_the_caller_never_counts_a_poll_that_did_not_hear_the_device():
     import inspect
     src = inspect.getsource(PC.PresenceCoordinator._smooth_room)
     assert "confidence >= 0.7 and _live_ema and _is_identified_device:\n            self._adaptive_move(" in src
+
+
+def test_the_flicker_limit_follows_the_houses_room_change_delay():
+    """A flicker shows for about as long as the vote takes to turn it back: one window of polls (the Room Change Delay
+    over the poll). A fixed 45 s, right for the default 40 s delay, counted no flicker in a house that lengthened its
+    delay to calm one. The limit is that window and one poll more, so it is 45 s at the default as before."""
+    from custom_components.padspan_ha.presence_rules import ROOM_CHANGE_DELAY_DEFAULT_S, vote_size
+    assert PC.adaptive_flicker_s(vote_size(ROOM_CHANGE_DELAY_DEFAULT_S, 5.0)[0], 5.0) == 45.0
+    for delay in (0.0, 10.0, 40.0, 90.0, 180.0, 300.0):
+        for poll in (1.0, 5.0, 10.0, 30.0):
+            window = vote_size(delay, poll)[0]
+            limit = PC.adaptive_flicker_s(window, poll)
+            assert window * poll < limit <= (window + 1) * poll, (delay, poll)
+            # Shown for the window and straight back: a flicker; a window and two polls: not.
+            for shown, flicker in ((window * poll, True), ((window + 2) * poll, False)):
+                h = House(flicker_s=limit).stay("Kitchen", 600.0)
+                for room, wait in (("Office", shown), ("Kitchen", 0.0)):     # one poll in each, as the vote shows them
+                    h.c._room_dwell_start["k"] = h.t
+                    h.c._adaptive_move("k", room, h.t, limit)
+                    h.t += wait
+                assert bool(h.bounces) is flicker, (delay, poll, shown)
+
+
+def test_a_house_with_a_long_delay_counts_its_flicker():
+    """Before: at a 90 s delay a flicker is shown about 90 s, over the fixed 45 s, and was never counted."""
+    from custom_components.padspan_ha.presence_rules import vote_size
+    window = vote_size(90.0, POLL)[0]
+    h = House(flicker_s=PC.adaptive_flicker_s(window, POLL)).stay("Kitchen", 600)
+    for _ in range(5):
+        h.stay("Office", window * POLL).stay("Kitchen", 600)
+    assert h.bounces == [("Kitchen", "Office")] * 5 and h.moves == []
 
 
 def test_the_two_limits_are_one_number():

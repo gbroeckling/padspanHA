@@ -14,6 +14,7 @@ from __future__ import annotations
 import copy
 import math
 import random
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -215,7 +216,7 @@ def _house(points):
     tasks: list = []
     hass.async_create_background_task = lambda coro, name: tasks.append(coro)
     coord = SimpleNamespace(hass=hass, spatial_site=lambda src, walls=None: _site(
-        **{s: (p["x_m"], p["y_m"]) for s, p in positions.items()}))
+        **{s: (p["x_m"], p["y_m"]) for s, p in positions.items()}), update_interval=timedelta(seconds=5))
     return SimpleNamespace(hass=hass, cal=cs, coord=coord, tasks=tasks, positions=positions, walls=walls)
 
 

@@ -689,7 +689,41 @@ def room_change_delay_s(settings: dict[str, Any]) -> float:
     return max(0.0, min(300.0, d))
 
 
-FLOOR_LONE_DB = 3.0         # a floor only one receiver speaks for
+def vote_size(delay_s: float, poll_s: float) -> tuple[int, int]:
+    """The room vote as Room Change Delay sets it: (window, majority). The window is the polls the delay spans (at
+    least one), the majority more than half of them: 40 s at a 5 s poll is 8 polls, 5 of them to agree."""
+    window = max(1, round(delay_s / poll_s))
+    return window, window // 2 + 1
+
+
+def votes_needed(window: int, majority: int, *, far: bool, outdoor: bool = False, floor_change: bool = False,
+                 dwell_s: float = 999.0, solved_agrees: bool = False) -> int:
+    """How many votes a move to another room needs: the one rule the live room vote (presence_coordinator._smooth_room)
+    and the house's test of the room connections (room_graph.replay) both call, so what is judged is what runs.
+
+      window, majority  the votes in the window now, and the usual majority (vote_size)
+      far               the rooms are far apart: the 8 m rule, or the room-connection graph's far or see where it is used
+      outdoor           into or out of the outdoors
+      floor_change      to another floor
+      dwell_s           how long since the room shown last changed (999: not known, longer than any rule asks about)
+      solved_agrees     the solved position is in the new room this poll
+
+    Every vote in the window where a move is unlikely (outdoors, far, or just arrived: under 30 s), but only the
+    majority where the solved position agrees, the geometry confirming what the votes say. A floor change in its first
+    minute needs every vote, or one more than the majority with an agreeing position (never more than the window
+    holds); in its second minute one more than the majority."""
+    if outdoor:
+        return majority if solved_agrees else window
+    if floor_change and dwell_s < 60.0:
+        return min(window, majority + 1) if solved_agrees else window
+    if dwell_s < 30.0 or far:
+        return majority if solved_agrees else window
+    if floor_change and dwell_s < 120.0:
+        return min(window, majority + 1)
+    return majority
+
+
+FLOOR_LONE_DB = 3.0        # a floor only one receiver speaks for
 FLOOR_SILENT_DBM = -100.0   # one no receiver on it hears the device from: as faint as one can
 
 
