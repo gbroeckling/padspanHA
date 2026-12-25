@@ -122,7 +122,6 @@ Jede kam aus einem echten Fehler; den vollen Text mit der Geschichte dazu findes
   `scripts/build_manual_reference.py`, und `tests/test_manual_reference.py` hält sie fest. Schlägt
   dieser Test fehl, führ das Skript aus und committe, was es geschrieben hat.
 
-<<<<<<< HEAD
 ## Die PadSpan-App fürs iPhone
 
 Die App (eine native SwiftUI-App, bei Home Assistant angemeldet) spricht über den WebSocket von Home Assistant mit
@@ -196,7 +195,7 @@ PadSpan. Ihre Befehle sind nur für Administratoren, wie ein Raumscan.
     Handys, für das ein neuer begonnen wird. Er zeichnet höchstens eine Stunde lang auf (`max_s`); danach wird
     jede Pose mit `too_long` abgelehnt, und der Gang wartet auf seinen Stopp. `ended` sagt bei einem beendeten
     Gang, warum.
-=======
+
 ## Der iPhone-Schlüsselleser
 
 Ein freies iPhone kann den Schlüssel des Telefons eines Besuchers lesen, wie es der IRK-Capture-ESP32
@@ -234,7 +233,6 @@ Der Schlüssel steht in keiner Antwort, keinem Ereignis und keiner Logzeile: Ein
 `offer_id`, und der Schlüssel bleibt im Speicher, bis er in PadSpans eigenem Schlüsselspeicher ist oder
 verworfen wird. Ein Neustart vergisst die Leser, die Angebote und das Warten. Ein Haus ohne Leser wartet
 nie und bekommt nichts angeboten.
->>>>>>> origin/feat/iphone-key-reader
 
 ## WebSocket-Befehle
 

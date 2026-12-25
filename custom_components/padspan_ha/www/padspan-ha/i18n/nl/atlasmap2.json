@@ -7,5 +7,18 @@
 "Live Aboard stopped with an error.": "Live Aboard is gestopt met een fout.",
 "Live Aboard's files didn't arrive.": "De bestanden van Live Aboard zijn niet aangekomen.",
 "Tap to try again.": "Tik om het opnieuw te proberen.",
-"Trying again by itself in {n} minutes. Tap to try now.": {"one": "Probeert het vanzelf opnieuw over 1 minuut. Tik om het nu te proberen.", "other": "Probeert het vanzelf opnieuw over {n} minuten. Tik om het nu te proberen."}
+"Trying again by itself in {n} minutes. Tap to try now.": {"one": "Probeert het vanzelf opnieuw over 1 minuut. Tik om het nu te proberen.", "other": "Probeert het vanzelf opnieuw over {n} minuten. Tik om het nu te proberen."},
+"No answer from Home Assistant yet": "Nog geen antwoord van Home Assistant",
+"the server did not take the change": "de server heeft de wijziging niet overgenomen",
+"Not applied: {why}": "Niet toegepast: {why}",
+"Yes, replace it": "Ja, vervangen",
+"Not saved: {why}": "Niet opgeslagen: {why}",
+"Yes, delete it": "Ja, verwijderen",
+"Not deleted: {why}": "Niet verwijderd: {why}",
+"Vacation Mode not turned on: {why}": "Vacation Mode niet aangezet: {why}",
+"Nothing saved: no light or fan could be read right now": "Niets opgeslagen: er kon nu geen lamp of ventilator worden gelezen",
+"Yes, reset it for every screen": "Ja, voor elk scherm terugzetten",
+"Saving…": "Opslaan…",
+"Yes, replace it ({n} unavailable)": "Ja, vervangen ({n} niet beschikbaar)",
+"Set ✓ — saved the first {n} of {of} devices": "Ingesteld ✓ — de eerste {n} van {of} apparaten opgeslagen"
 }

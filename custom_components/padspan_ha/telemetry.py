@@ -252,6 +252,10 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
     the alarm on the Atlas's emergency button: its controls shown, an arm,
         a disarm, one Home Assistant refused (ALARM_BUTTON_EVENTS); never a
         code, a mode or which alarm
+    the preset bars on the Atlas and in Mapping: a Whole house Set that
+        found no light or fan to remember, and a press the server or Home
+        Assistant refused, by which button (PRESET_BAR_EVENTS); never a
+        preset's name or a device
     the Overview's faults fixed (2026-12-24): the phone's alarm pill opened,
         the Flat map zoomed by wheel, pinch, keys or a button, a Flat-map
         device placed by its real position or by its room
@@ -2144,6 +2148,12 @@ LOCATION_EVENTS: frozenset[str] = frozenset({
 # refused (a wrong code, most often). Counts only, never a code, a mode or which alarm.
 ALARM_BUTTON_WORDS: tuple[str, ...] = ("shown", "arm", "disarm", "refused")
 ALARM_BUTTON_EVENTS: frozenset[str] = frozenset(f"alarm_button:{w}" for w in ALARM_BUTTON_WORDS)
+# The preset bars (views/lights_map.js barRefused, 2026-12-24), on the Atlas and in Mapping: a Whole house Set that found
+# no light or fan to remember (set_empty), and a press the server or Home Assistant refused or did not keep, by its
+# button: Whole house Set, Delete, Apply and Vacation Mode, the look's Apply, Save current and Delete. Whether the fix
+# of the empty Set holds on real houses. Counts only, never a preset's name or a device.
+PRESET_BAR_REFUSED: tuple[str, ...] = ("set", "delete", "apply", "vacation", "look_apply", "look_save", "look_delete")
+PRESET_BAR_EVENTS: frozenset[str] = frozenset({"preset_bar:set_empty"} | {f"preset_bar:refused:{w}" for w in PRESET_BAR_REFUSED})
 # The Overview's faults fixed (2026-12-24, the interface review): the phone's 🚨 pill opened (each tap, panel.js
 # _openAlarmList), and once per page load each the Flat map zoomed by the wheel, a pinch, keys or a button (− + Reset
 # zoom), and a Flat-map device placed by its real position or by its room (views/plan_viewer.js). Counts only, never a
@@ -3023,7 +3033,7 @@ def event_allowed(name: str) -> bool:
             or name in SCAN_CORRECT_EVENTS or name in SCAN_GUESS_EVENTS or name in SCAN_OUTLINE_EVENTS or name in SCAN_LOFTS_EVENTS
             or name in SCAN_STOREY_EVENTS or name in SCAN_STAIRS_EVENTS or name in SCAN_HISTORY_EVENTS or name in FLOOR_STACK_EVENTS
             or name in TEAM_CARD_EVENTS or name in TEAM_SWITCH_EVENTS
-            or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in OVERVIEW_UI_EVENTS or name in ROBOT_WIFI_EVENTS
+            or name in ROBOT_RUN_EVENTS or name in ALARM_BUTTON_EVENTS or name in PRESET_BAR_EVENTS or name in OVERVIEW_UI_EVENTS or name in ROBOT_WIFI_EVENTS
             or name in ROBOT_DRIVER_EVENTS
             or name in ROBOT_LINK_EVENTS
             or name in ROBOT_DWELL_EVENTS
