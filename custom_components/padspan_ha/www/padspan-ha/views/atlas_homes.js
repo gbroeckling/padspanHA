@@ -86,16 +86,17 @@ const CSS = `
 .lv-mapcard.lv-homes{--lv-rail-w:84px;--lv-rail-h:72px}
 :host([data-touch]) .lv-mapcard.lv-homes{--lv-rail-w:88px;--lv-rail-h:76px}
 .lv-mapcard.lv-homes.lv-homes-hidden > .lv-stage,.lv-mapcard.lv-homes.lv-homes-hidden > .la3d{width:100%;margin-left:0}
-.lv-mapcard.lv-homes .lv-alone-anchor > .lv-alone-full{display:none}
+.lv-mapcard.lv-homes .lv-alone-anchor > .lv-alone-full,.lv-mapcard.lv-homes .lv-alone-anchor > .lv-alone-solo{display:none!important}
 .lv-homes-rail{gap:8px;padding:10px 0}
 .lv-homes-rail > .lv-railbtn{width:calc(var(--lv-rail-w) - 12px);min-height:56px;gap:4px;padding:6px 2px}
-:host([data-touch]) .lv-homes-rail > .lv-railbtn{min-height:64px}
+:host([data-touch]) .lv-mapcard.lv-display.lv-homes .lv-homes-rail > .lv-railbtn.lv-railbtn,:host([data-wall]) .lv-mapcard.lv-display.lv-homes .lv-homes-rail > .lv-railbtn.lv-railbtn{min-height:64px}
 .lv-homes-rail .lv-railicon svg{display:block;width:22px;height:22px}
 .lv-homes-rail .lv-railword{font-size:12px;line-height:1.15}
 .lv-homes-rail:not(.hidden) > .lv-homes-show{display:none}
 .lv-homes-edge,.lv-homes-foot,.lv-homes-panel,.lv-homes-menu{font:13px/1.3 system-ui,"Segoe UI",Roboto,sans-serif;color:#e2e8f0;box-sizing:border-box}
 .lv-homes-edge{position:absolute;right:12px;top:100px;z-index:6;width:156px;display:flex;flex-direction:column;gap:8px}
-.lv-homes-edge button,.lv-homes-foot button,.lv-homes-panel button,.lv-homes-menu button{all:unset;box-sizing:border-box;cursor:pointer}
+/* The reset weighs nothing (:where), so each control's own class (its size, its look) wins over it. */
+:where(.lv-homes-edge,.lv-homes-foot,.lv-homes-panel,.lv-homes-menu) button{all:unset;box-sizing:border-box;cursor:pointer}
 .lv-homes-box{border-radius:14px;background:rgba(6,14,9,.9);border:1px solid rgba(120,190,155,.26);box-shadow:0 6px 18px rgba(0,0,0,.4);overflow:hidden}
 .lv-homes-floors{display:flex;flex-direction:column;padding:4px}
 .lv-homes-floor{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 8px;border-radius:10px;font-weight:600;font-size:14px}
@@ -104,7 +105,7 @@ const CSS = `
 .lv-homes-floor[aria-pressed="true"]:hover{background:rgba(45,106,79,.92)}
 .lv-homes-fb{flex:none;width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;color:#08110d}
 .lv-homes-fn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.lv-homes-floor .lv-dot{position:static;flex:none}
+.lv-homes-floor .lv-dot{position:static;flex:none;font-size:12px;min-width:20px;height:20px;line-height:20px;padding:0 5px;box-sizing:border-box;text-align:center;border-radius:10px}
 .lv-homes-all{justify-content:center;color:#b9d3c6}
 .lv-homes-seg{display:flex;gap:0;padding:3px}
 .lv-homes-seg > button{flex:1;min-height:44px;min-width:44px;display:flex;align-items:center;justify-content:center;border-radius:10px;font-weight:700;font-size:14px;color:#b9d3c6}
@@ -114,12 +115,12 @@ const CSS = `
 .lv-homes-seg > button + button{margin-left:8px}
 .lv-homes-zoom > button:first-child,.lv-homes-zoom > button:last-child{font-size:22px;font-weight:600;color:#e2e8f0}
 .lv-homes-why{padding:6px 10px 8px;font-size:12px;line-height:1.3;color:#cbd5e1}
-.lv-homes-btn{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 14px;font-weight:700;font-size:14px}
+.lv-homes-btn{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;width:100%;padding:0 14px;font-weight:700;font-size:14px}
 .lv-homes-btn:hover,.lv-homes-btn:focus-visible,.lv-homes-btn[aria-expanded="true"]{background:rgba(45,106,79,.6)}
 .lv-homes-foot{position:absolute;left:0;bottom:0;z-index:6;display:flex;gap:8px;align-items:stretch}
 .lv-homes-foot .lv-homes-seg > button{padding:0 12px;white-space:nowrap}
 .lv-homes-panel{position:absolute;left:var(--lv-rail-w);top:0;bottom:0;z-index:7;width:min(470px,calc(100% - var(--lv-rail-w) - 190px));
-  min-width:260px;display:flex;flex-direction:column;background:rgba(6,14,9,.97);border-right:1px solid rgba(120,190,155,.3);
+  min-width:260px;display:flex;flex-direction:column;background:#060e09;border-right:1px solid rgba(120,190,155,.3);
   box-shadow:12px 0 32px rgba(0,0,0,.5)}
 .lv-homes-head{display:flex;align-items:center;gap:10px;padding:10px 8px 8px 16px;border-bottom:1px solid rgba(120,190,155,.16)}
 .lv-homes-head b{font-size:20px;font-weight:700}
@@ -130,7 +131,7 @@ const CSS = `
 .lv-homes-sec{padding:10px 0 2px}
 .lv-homes-sec > i{display:flex;align-items:baseline;gap:8px;font-style:normal;padding:4px 4px 6px;font-size:12px;font-weight:700;letter-spacing:.06em;
   text-transform:uppercase;color:#8fb3a2}
-.lv-homes-sec > i > small{margin-left:auto;font-weight:600;letter-spacing:0;text-transform:none}
+.lv-homes-sec > i > small{margin-left:auto;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none}
 .lv-homes-chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 2px}
 .lv-homes-chip{min-height:44px;display:inline-flex;align-items:center;gap:6px;padding:0 14px;border-radius:22px;font-weight:600;font-size:14px;
   background:#13221c;border:1px solid #2a4038}
@@ -170,7 +171,9 @@ const CSS = `
 .lv-homes-note{padding:4px 6px;font-size:12px;color:#94a3b8;line-height:1.4}
 .lv-homes-foot2{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px 10px;border-top:1px solid rgba(120,190,155,.18)}
 .lv-homes-panel .lv-presetbar{margin:4px 0;padding:6px 0;border:none;background:none;flex-wrap:wrap}
+.lv-homes-panel :is(.lv-act,.lv-select,input.lv-preset-name){min-height:44px;font-size:13px;box-sizing:border-box}
 .lv-homes-panel .lv-ctrlgroup{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0}
+.lv-homes-panel :is(.lv-lbl,.lv-val,.lv-status){font-size:12px}
 .lv-homes-panel .psc-row,.lv-homes-panel .psc-tiles{position:static}
 .lv-homes-menu{position:absolute;z-index:8;min-width:200px;max-width:min(340px,calc(100% - 24px));overflow:auto;padding:6px;border-radius:12px;
   background:rgba(6,14,9,.97);border:1px solid rgba(120,190,155,.3);box-shadow:0 12px 32px rgba(0,0,0,.55)}
@@ -182,6 +185,12 @@ const CSS = `
 .lv-homes-mx{min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border-radius:9px;color:#94a3b8}
 .lv-homes-mhead{padding:8px 10px 2px;font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#8fb3a2}
 .lv-homes-mnote{padding:4px 10px;font-size:12px;color:#94a3b8}
+/* Full screen on the flat map (atlas_screen.js: the stage covers the panel, .lv-alone and its --lv-al-* box): the rail and
+   the edge come along over it, as the alarm dial and the sign do. */
+.lv-mapcard.lv-alone > .lv-homes-rail{position:fixed;left:var(--lv-al-l);top:var(--lv-al-t);bottom:auto;height:var(--lv-al-h);z-index:47}
+.lv-mapcard.lv-alone > .lv-homes-edge{position:fixed;right:auto;left:calc(var(--lv-al-l) + var(--lv-al-w) - 168px);top:calc(var(--lv-al-t) + 112px)!important;z-index:47}
+.lv-mapcard.lv-alone > .lv-homes-panel{position:fixed;left:calc(var(--lv-al-l) + var(--lv-rail-w));top:var(--lv-al-t)!important;height:var(--lv-al-h)!important;z-index:48}
+.lv-mapcard.lv-alone > .lv-homes-menu{z-index:49}
 :host([data-wall]) .lv-homes-edge,:host([data-wall]) .lv-homes-foot,:host([data-wall]) .lv-homes-panel,:host([data-wall]) .lv-homes-menu{zoom:var(--wall-ctl,var(--wall-ui,1))}
 @media(max-width:600px){
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-rail:not(.hidden){position:relative;inset:auto;width:auto;height:var(--lv-rail-h);flex-direction:row;
@@ -191,7 +200,15 @@ const CSS = `
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-stage,.lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .la3d{width:100%;margin-left:0}
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-panel{left:0;right:auto;top:auto;bottom:var(--lv-homes-sheet-b,0px);width:auto;min-width:0;
     max-height:var(--lv-homes-sheet-h,70%);border-right:none;border-top:1px solid rgba(120,190,155,.3);border-radius:16px 16px 0 0;box-shadow:0 -12px 32px rgba(0,0,0,.5)}
-  .lv-homes-edge{width:116px}
+  /* A phone: the right-hand side is the alarm dial's and the robovac button's (72 px each on a map about 420 px tall),
+     so the edge stands at the map's left in a narrow column: the floors folded into one button, Flat and 3D one above
+     the other, + Fit − top to bottom. */
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge{left:8px;right:auto;width:88px}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-seg{flex-direction:column}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-zoom{flex-direction:column-reverse}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-seg > button + button{margin:4px 0 0}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-zoom > button + button{margin:0 0 4px}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-btn{padding:0 4px}
   .lv-homes-floor{font-size:13px;gap:6px;padding:0 6px}
 }`;
 
@@ -276,7 +293,7 @@ export function mountHomes(card, h0){
   card.appendChild(edge);
   card.appendChild(foot);
 
-  let panel = null, panelName = null, menu = null, menuFrom = null, off = null, compact = false;
+  let panel = null, panelName = null, menu = null, menuFrom = null, off = null, compact = false, compactAt = false;
   const stop = (e) => { if (e && e.stopPropagation) e.stopPropagation(); };
   for (const n of [rail, edge, foot]) for (const ev of ["pointerdown", "pointerup", "wheel", "dblclick"]) n.addEventListener(ev, stop);
 
@@ -308,6 +325,7 @@ export function mountHomes(card, h0){
     h.view.homes = null;
     if (off) { off(); off = null; }
     paintRail();
+    place();
   }
   function closeAll(){ close(); }
   function listen(){
@@ -344,7 +362,7 @@ export function mountHomes(card, h0){
     if (panel && panel.parentNode) panel.parentNode.replaceChild(p, panel); else card.appendChild(p);
     panel = p;
     body.scrollTop = top;
-    placePanel();
+    place();
     paintRail();
   }
   const sec = (into, words, count) => {
@@ -440,7 +458,6 @@ export function mountHomes(card, h0){
   }
   function screenInto(body, footer){
     const T = h.screen();
-    linesInto(body, "screen", T);
     const acts = d("div", "lv-homes-acts");
     for (const a of T.actions) {
       const b = btn("lv-homes-act", a.words, () => { if (a.closes !== false) close(); a.act(); }, a.title || null);
@@ -448,7 +465,9 @@ export function mountHomes(card, h0){
       b.setAttribute("data-homes-act", a.id);
       acts.appendChild(b);
     }
+    // The presses first (Full screen, Hide the controls, How it works), above the lines: in reach without scrolling.
     if (acts.children.length) body.appendChild(acts);
+    linesInto(body, "screen", T);
     if (T.doors.length) {
       const s = sec(body, t("Elsewhere"));
       for (const door of T.doors) {
@@ -518,10 +537,19 @@ export function mountHomes(card, h0){
       m.style.bottom = `${Math.max(8, c.bottom - a.top + 8) / k}px`;
       m.style.maxHeight = `${Math.max(140, a.top - Math.max(c.top, 0) - 16) / k}px`;
     } else {
-      m.style.right = `${Math.max(8, c.right - a.left + 8) / k}px`;
-      const top = Math.max(8, a.top - c.top);
-      m.style.top = `${top / k}px`;
-      m.style.maxHeight = `${Math.max(160, vh - c.top - top - 12) / k}px`;
+      // Beside its button, toward the map (left of a column on the right edge, right of one on the left: a phone's);
+      // down from the button's top, or up from its foot where that leaves more room.
+      if (a.left - c.left > c.right - a.right) m.style.right = `${Math.max(8, c.right - a.left + 8) / k}px`;
+      else m.style.left = `${Math.max(8, a.right - c.left + 8) / k}px`;
+      const top0 = Math.max(c.top, 0) + 8, down = vh - a.top - 12, up = a.bottom - top0;
+      const mh = m.scrollHeight * k;
+      if (down >= mh || down >= up) {
+        m.style.top = `${Math.max(8, a.top - c.top) / k}px`;
+        m.style.maxHeight = `${Math.max(160, down) / k}px`;
+      } else {
+        m.style.bottom = `${Math.max(8, c.bottom - a.bottom) / k}px`;
+        m.style.maxHeight = `${Math.max(160, up) / k}px`;
+      }
     }
   }
 
@@ -547,7 +575,9 @@ export function mountHomes(card, h0){
       b.removeAttribute("aria-label");
       b.setAttribute("aria-haspopup", "menu");
       if (cur) b.appendChild(badge(cur));
-      b.append(d("span", "lv-homes-fn", cur ? cur.name : t("All floors")), d("span", null, "▾"));
+      // A phone's narrow column: the badge alone names the floor (its name is in the list); All says so.
+      if (!cur || !h.phone()) b.appendChild(d("span", "lv-homes-fn", cur ? cur.name : (h.phone() ? t("All") : t("All floors"))));
+      b.appendChild(d("span", null, "▾"));
       box.appendChild(b);
       return box;
     }
@@ -654,23 +684,33 @@ export function mountHomes(card, h0){
     const bottom = Math.min(shows.bottom, vh, c.bottom);
     const dial = rectOf(".lv-emerg-dial"), robo = rectOf('[data-robot-atlas="open-card"]');
     const top0 = Math.max(shows.top, c.top, 0) + 12;
-    const top = Math.max(top0, dial ? dial.bottom + 12 : top0);
+    // A phone's column stands at the map's left (the CSS): from the top of what shows, the floors always folded.
+    if (h.phone()) {
+      edge.style.top = `${(top0 - c.top) / k}px`;
+      if (!compact) { compact = true; paintEdge(); }
+    }
+    const top = h.phone() ? top0 : Math.max(top0, dial ? dial.bottom + 12 : top0);
     const floor = robo && robo.top > top ? robo.top - 12 : bottom - 12;
-    edge.style.top = `${(top - c.top) / k}px`;
-    // The floors folded into one button where the list does not fit between the dial and the robovac.
-    const need = edge.scrollHeight || 0;
-    const wantCompact = need > 0 && top + need * k > floor;
-    if (wantCompact !== compact && !(compact && top + (need + 44 * ((h.floors() || { items: [] }).items.length)) * k <= floor)) {
-      compact = wantCompact;
-      paintEdge();
+    if (!h.phone()) {
+      if (compact && !compactAt) compact = false;
+      edge.style.top = `${(top - c.top) / k}px`;
+      // The floors folded into one button where the list does not fit between the dial and the robovac.
+      const need = edge.scrollHeight || 0;
+      const wantCompact = need > 0 && top + need * k > floor;
+      if (wantCompact !== compact && !(compact && top + (need + 44 * ((h.floors() || { items: [] }).items.length)) * k <= floor)) {
+        compact = wantCompact;
+        compactAt = compact;
+        paintEdge();
+      }
     }
     // The foot row (3D): above Live Aboard's bar (its scene row), left of the robovac, clear of the visitors.
     if (foot.style.display !== "none" && L) {
       const bar = L.la.querySelector(".la3d-bar"), br = bar && bar.getBoundingClientRect ? bar.getBoundingClientRect() : null;
       const barTop = br && br.height > 0 ? br.top : L.r.bottom - 10;
       const fw = (foot.scrollWidth || 0) * k, fh = (foot.offsetHeight || 52) * k;
-      const railR = rectOf("[data-homes-rail]");
-      const left0 = Math.max(L.r.left, railR && !h.view.railHidden ? railR.right : L.r.left) + 12;
+      const railR = rectOf("[data-homes-rail]"), panR = panel && !h.phone() && panel.getBoundingClientRect ? panel.getBoundingClientRect() : null;
+      // Right of the rail, and of a panel open beside it.
+      const left0 = Math.max(L.r.left, railR && !h.view.railHidden ? railR.right : L.r.left, panR && panR.width > 0 ? panR.right : 0) + 12;
       const y = barTop - 8 - fh;
       const places = [];
       for (let x = left0; x + fw <= L.r.right - 12; x += 16) places.push([x, y]);
@@ -685,11 +725,21 @@ export function mountHomes(card, h0){
   function placePanel(){
     if (!panel || typeof card.getBoundingClientRect !== "function") return;
     const c = card.getBoundingClientRect();
-    if (!(c.width > 0) || !h.phone()) { panel.style.right = ""; return; }
+    if (!(c.width > 0)) return;
+    if (!h.phone()) {
+      // Beside the rail over the part of the card that is on the screen (a desk's card can be taller than the window).
+      panel.style.right = "";
+      const vh = (doc.defaultView && doc.defaultView.innerHeight) || c.bottom, k = kOf();
+      const top = Math.max(0, -c.top), height = Math.min(c.bottom, vh) - Math.max(c.top, 0);
+      if (height > 200 && (top > 0 || c.bottom > vh)) { panel.style.top = `${top / k}px`; panel.style.bottom = "auto"; panel.style.height = `${height / k}px`; }
+      else { panel.style.top = ""; panel.style.bottom = ""; panel.style.height = ""; }
+      return;
+    }
     // A phone: the sheet rises from the map's foot over its left part, clear of the right-hand column (the alarm dial,
     // the edge, the robovac button), above the rail's row.
-    const r = rectOf("[data-homes-rail]"), e = edge.getBoundingClientRect ? edge.getBoundingClientRect() : null;
-    const keep = Math.max(e && e.width > 0 ? c.right - e.left : 0, 96) + 8;
+    const r = rectOf("[data-homes-rail]");
+    const round = [rectOf(".lv-emerg-dial"), rectOf('[data-robot-atlas="open-card"]')].filter(Boolean).map(q => q.left);
+    const keep = Math.max(round.length ? c.right - Math.min(...round) : 0, 88) + 8;
     panel.style.right = `${Math.round(keep)}px`;
     const b = r ? c.bottom - r.top : 0;
     if (typeof card.style.setProperty === "function") {

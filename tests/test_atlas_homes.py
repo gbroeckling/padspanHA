@@ -188,3 +188,41 @@ def test_the_mapping_file_names_every_line_of_the_list():
     home_word = {"L": "layers", "T": "screen", "E": "edge"}
     for row in re.findall(r"^\| [^|]+ \| (\w+) \| ([LTE]) → ", table, re.M):
         assert lines.get(row[0]) == home_word[row[1]], row
+
+
+def test_live_aboard_hands_every_bar_and_views_control_to_the_edge():
+    """Every control of the 3D bar and Views ▾ has its place in the regrouped arrangement: Live Aboard's slot hands the
+    edge its walls (with the roof as one row), angles, Go to (whole house, home, Find active, Walk, saved views, Save this
+    view, rooms), its look list, Explode, How it works, Where your house is and full screen, the very functions its bar,
+    Views ▾ and the ⋯ list call."""
+    la = _src("views/live_aboard.js")
+    api = la[la.index("    homes(){"):la.index("    /** The feature is off")]
+    for part in ("rows: guard(() => showRows())", "toggle: guard((key) => toggleShow(key))", "applied: guard(() => applyShow())",
+                 "walls: () => ({ label: wallWordOf(wallMode), items: guard(() => wallItemsOf(true)) })", "angle: guard((n) => angle(n))",
+                 "goItems: guard((find) => homesGoItems(find))", "lookItems: LOOKPICK && !furnishOn ? guard(() => lookItems()) : null",
+                 "toggle: guard(() => toggleExplode())", "howto: guard(() => showHint(true, \"homes\"))", "where: guard(() => openWhere(false))",
+                 "full: guard(() => toggleFull())"):
+        assert part in api, part
+    start = la.index("  function homesGoItems(find){")
+    go = la[start:la.index("\n  }\n", start)]
+    for part in ('t("Whole house")', 'it.text === t("Home view") || it.text === t("Set as home")', 't("◎ Find active")', "startWalk()",
+                 'head: t("Saved views")', "goView(v)", "saveView()", "chipGroups()", "goRoom(c.fid, c.top, c.name)"):
+        assert part in go, part
+    # The narrow bar's Walls ▾ and the edge's are one list.
+    assert "() => openMenu(wbtn, wallItemsOf())" in la
+
+
+def test_each_home_word_has_one_translation_wherever_the_atlas_loads_it():
+    """i18n.js merges the lights panel's groups as they come: a word in two groups with two translations reads as either.
+    The rail's and the edge's words have one translation each."""
+    groups = json.loads(re.search(r"const I18N_GROUPS = (\[.*?\]);", _src("lights_panel.js")).group(1))
+    for lang in ("de", "nl", "fr"):
+        cats = {g: json.loads((_WWW / "i18n" / lang / f"{g}.json").read_text(encoding="utf-8")) for g in groups
+                if (_WWW / "i18n" / lang / f"{g}.json").exists()}
+        for word in ("Layers", "Scenes", "Announce", "This screen", "Controls", "Show the controls", "Flat", "3D", "Fit", "Go to ▾",
+                     "All floors", "Tilted", "Top", "Turn 90°", "Whole house", "Only this screen changes", "Back to house defaults"):
+            seen = {g: c[word] for g, c in cats.items() if word in c}
+            assert len(set(seen.values())) <= 1, (lang, word, seen)
+    de = json.loads((_WWW / "i18n" / "de" / "atlasmap.json").read_text(encoding="utf-8"))
+    for word in ("Layers", "Scenes", "This screen", "Everyday", "For cleaning", "Show only one kind", "Go to ▾"):
+        assert word in de, word
