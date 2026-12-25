@@ -2175,6 +2175,7 @@ function _buildNotifications(ctx, el){
     // Where it goes: the places chosen, one row each; nothing is picked when an alert is sent (alert_recipients.py).
     const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
       rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, unused: cfg.address_not_used, waiting: REC.waiting(cfg), now: cfg._places_now,
+      alarms: cfg.notice_places,
     roomNever: !!cfg.on_room_change && !String(cfg.notify_service || "").trim() && !String(cfg.email || "").trim(),
       onChange: (rows) => { REC.keepRows(cfg, rows); ctx.state.followAlertConfig[addr] = cfg; },
     });
@@ -2218,15 +2219,18 @@ function _buildNotifications(ctx, el){
 
     // Save + Test
     const saveStatus = el("span",{class:"muted",style:"font-size:11px;max-width:300px;line-height:1.3"});
+    if(REC.justSaved(ctx.state, addr)){ saveStatus.textContent = t("Saved!"); saveStatus.style.color = "#52b788"; }
     const saveBtn = el("button",{class:"btn"+(disabled?" disabled":""),style:"background:#1b4a2e;border-color:#52b788;font-weight:700"}, t("Save Alert"));
     if(disabled) saveBtn.disabled = true;
     saveBtn.addEventListener("click", async () => {
       if(disabled){ saveStatus.textContent = t("Live mode required."); saveStatus.style.color = "#fbbf24"; return; }
       saveStatus.textContent = t("Saving…"); saveStatus.style.color = "";
       try {
-        // Who it tells is the rows shown: the server refuses nobody, in its own words, with a suggestion.
-        await ctx.actions.followAlertSave({ addr, config: { ...cfg, recipients: places.rows() } });
+        // Who it tells is the rows shown: the server refuses nobody, in its own words, with a suggestion. The form
+        // sends what it showed (_places_state), and is drawn again from the alert as stored (REC.savedAs).
+        const r = await ctx.actions.followAlertSave({ addr, config: { ...cfg, recipients: places.rows() } });
         saveStatus.textContent = t("Saved!"); saveStatus.style.color = "#52b788";
+        REC.savedAs(ctx.state, addr, r);
         ctx.actions.renderRooms();
       } catch(e){
         saveStatus.textContent = t("Save failed: {why}", { why: ctx.helpers.errorText(e) }); saveStatus.style.color = "#f87171";
@@ -2241,7 +2245,7 @@ function _buildNotifications(ctx, el){
       testBtn.disabled = true;
       try {
         // To exactly the places shown, and to nobody else.
-        const payload = { recipients: places.rows(), key: obj.key || addr, addr };
+        const payload = { recipients: places.rows(), key: obj.key || addr, addr, ...REC.shownState(cfg) };
         const r = await ctx.actions.wsCall("padspan_ha/notify_test", payload);
         saveStatus.textContent = REC.testedWords(r);
         saveStatus.style.color = ((r && r.results) || []).every(x => x.sent) ? "#52b788" : "#fbbf24";

@@ -12,10 +12,13 @@
 //   waiting(cfg)                on Auto-detect and the house not saved yet: it goes where it went before until it is
 //   waitWords(list, where)      what a house not saved yet waits for, in words, and what ends it (an alert, the alarms)
 //   keepRows(cfg, rows)         the rows being edited, kept on the open form's alert until Save
+//   shownState(cfg)             what the form showed, for its Test (places_state)
+//   savedAs(state, addr, r)     after a Save, the alert as stored replaces the form's; justSaved(state, addr) once after
 //   recipientRows(el, ctx, opt) the editor: {node, rows()}. opt: {rows, picked (the rows PadSpan picked at the update,
 //                               or none), unused (an address typed before and never told), nobody (the words for no
-//                               row; "" for none), waiting, now (a waiting alert's _places_now: what the automatic pick
-//                               tells now and the update's save keeps), roomNever, onChange(rows)}. ctx: {state, ws} (state caches
+//                               row; "" for none), waiting, now (a waiting alert's _places_now: what the update's save
+//                               would keep if it ran now), alarms (notice_places: what the house's alarms take from an
+//                               alert while its rows are the ones PadSpan picked), roomNever, onChange(rows)}. ctx: {state, ws} (state caches
 //                               the notify targets). A row is a target, or an address alone (mailed by a mail service)
 //   noticePlaces(el, ctx, settings, save)   Settings' "Where alarms go": the house's notices' places, with Save
 //   testedWords(r)              the Test's answer (padspan_ha/notify_test with recipients) in words
@@ -71,6 +74,30 @@ export function keepRows(cfg, rows) {
   cfg.recipients_of = [String(cfg.notify_service || "").trim(), String(cfg.email || "").trim()];
 }
 
+/** What the form showed, sent with its Test as the save sends it in the config: its _places_state, which decides what
+ *  no rows means (alert_recipients.py left_as_stored). */
+export function shownState(cfg) {
+  return cfg && typeof cfg._places_state === "string" ? { places_state: cfg._places_state } : {};
+}
+
+/** After a Save: the alert as the server stored it (the save's answer, as follow_alert_get shows it) replaces the
+ *  form's, and the caller draws the form again from it (true). A form left as it was drawn would show places that are
+ *  no longer so, and send its old state with the next Save. */
+export function savedAs(state, addr, r) {
+  if (!r || !r.config || typeof r.config !== "object") return false;
+  if (!state.followAlertConfig) state.followAlertConfig = {};
+  state.followAlertConfig[addr] = r.config;
+  state._alertSaved = addr;
+  return true;
+}
+
+/** The form drawn again after its Save: true once, so it says it was saved. */
+export function justSaved(state, addr) {
+  if (!state || state._alertSaved !== addr) return false;
+  state._alertSaved = null;
+  return true;
+}
+
 // Names Home Assistant shows for targets (notify_services_list labels) and the targets that mail an address they are
 // told (mail_targets), when known; set by whoever read them last.
 let _labels = {}, _mailers = null;
@@ -123,12 +150,17 @@ export function recipientRows(el, ctx, opt) {
     node.appendChild(more);
     const now = filled();
     const note = (text, colour) => node.appendChild(el("div", { style: `font-size:11px;line-height:1.4;color:${colour}` }, text));
+    // What the house's alarms take from this alert beyond its own places, said in the words both forms use.
+    const alarmsToo = (alert, alarms) => {
+      const more = (alarms || []).filter((p) => !alert.some((a) => _same(a, p)));
+      if (more.length) note(t("Alarms go to {places} through this alert.", { places: more.map(placeName).join("; ") }), "#e2e8f0");
+    };
     if (opt.waiting && !now.length) {
-      // What it tells now, by the automatic pick, and is saved with: shown, not rows, so a Save with no rows changes
-      // nothing about its places (alert_recipients.keeps_waiting).
-      const auto = opt.now || {}, alert = auto.alert || [], alarms = (auto.alarms || []).filter((p) => !alert.some((a) => _same(a, p)));
-      if (alert.length) note(t("Now it goes to {places}: the automatic pick, saved as its places once PadSpan saves them.", { places: alert.map(placeName).join("; ") }), "#e2e8f0");
-      if (alarms.length) note(t("Alarms go to {places} through this alert.", { places: alarms.map(placeName).join("; ") }), "#e2e8f0");
+      // What the update's save would keep: shown, not rows, so a Save with no rows changes nothing about its places
+      // (alert_recipients.left_as_stored).
+      const auto = opt.now || {}, alert = auto.alert || [];
+      if (alert.length) note(t("PadSpan will save {places} as its places: the automatic pick.", { places: alert.map(placeName).join("; ") }), "#e2e8f0");
+      alarmsToo(alert, auto.alarms);
       note(t("Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it goes where Auto-detect sent it.")
         + " " + waitWords(state._notifyWaiting, "alert"), "#fbbf24");
     } else if (!now.length) {
@@ -147,6 +179,9 @@ export function recipientRows(el, ctx, opt) {
     if (opt.picked && opt.picked.length && _same(now, opt.picked)) {
       note(t("PadSpan picked this when it was updated: it is where these went until then. You can change it."), "#94a3b8");
     }
+    // Saved at the update and not changed since: the alarms still take what they took from it then (notice_places),
+    // also when it has no place of its own (alert_recipients._from_follow).
+    if (!(opt.waiting && !now.length) && Array.isArray(opt.picked) && _same(now, opt.picked)) alarmsToo(now, opt.alarms);
     if (opt.unused) {
       note(t("{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.", { address: opt.unused }), "#94a3b8");
     }

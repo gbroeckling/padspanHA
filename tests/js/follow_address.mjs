@@ -77,7 +77,44 @@ async function form(which, cfg, { refuse = null, use = false } = {}) {
   const save = sent.find(s => s[0] === "save"), test = sent.find(s => s[0] === "padspan_ha/notify_test");
   return { lines: got.lines, places: got.places, options: got.options, status: afterSave, test: status(),
            saved: save && save[1].config.recipients, used: use ? save && save[1].config.recipients : undefined,
-           tested: test && test[1].recipients };
+           tested: test && test[1].recipients, testedState: test ? (test[1].places_state ?? null) : undefined,
+           savedState: save ? (save[1].config._places_state ?? null) : undefined };
+}
+
+// The form after its own Save, with no reload: drawn waiting, a row picked and saved; the server's answer (the alert as
+// stored, as follow_alert_get shows it) is drawn; then the row removed and saved again. That second Save must say what
+// the form showed then (rows: none, so nobody), never the state it was first drawn in.
+async function resave(which) {
+  const saves = [];
+  const key = which === "manage" ? "AA:00" : "ble:x";
+  const tag = { key: "ble:x", address: "AA:00", user_label: "Keys", room: "Hall", kind: "ble" };
+  const stored = { on_arrive: true, email: ME, notify_service: "notify.pushover", recipients: [["notify.pushover", ""]],
+                   recipients_of: ["notify.pushover", ME] };
+  const state = { dataMode: "live", complexity: which === "follow-basic" ? "basic" : "advanced", followedAddrs: new Set(), settings: {},
+    model: { areas: [], floors: [] }, live: { snapshot: { objects: { list: [tag] }, ble: { radios: [], advertisements: [] } } },
+    followAddr: "ble:x", manageTab: "events", _objectLabelsLoaded: true,
+    followAlertConfig: { [key]: { on_arrive: true, email: ME, _places_state: "waiting", _places_now: { alert: FROZEN, alarms: FROZEN } } } };
+  let root;
+  const draw = () => { root = (which === "manage" ? MANAGE : FOLLOW).render(ctx); };
+  const wsCall = async (cmd) => (cmd === "padspan_ha/notify_services_list" ? SERVICES : {});
+  const followAlertSave = async (p) => { saves.push(p.config); return { ok: true, addr: key, config: { ...stored } }; };
+  const ctx = orAny({ state, toast() {}, hass: { states: {}, user: { is_admin: true } },
+    helpers: orAny({ el, esc: String, radioShortId: () => "", helpBtn: () => el("button"), errorText: (e) => e.message }),
+    actions: orAny({ wsCall, followAlertSave, renderRooms: draw, objectLabelList: async () => ({}), followAlertGet: async () => ({}) }) });
+  const save = async () => { root._all().find(n => n.localName === "button" && (n.textContent === "Save" || n.textContent === "Save Alert")).click(); await wait(); };
+  draw();
+  await wait();
+  const sel = shown(root).rec._all().find(n => n.localName === "select");
+  sel.value = "notify.pushover";
+  sel.dispatchEvent({ type: "change" });
+  await save();
+  const after = shown(root);
+  const status = root._all().map(n => (n.localName === "span" ? n.textContent : "")).find(x => /^Saved/.test(x)) || "";
+  after.rec._all().find(n => n.localName === "button" && n.textContent === "Remove").click();
+  await wait();
+  await save();
+  return { first: saves[0] && saves[0]._places_state, after: after.lines, status,
+           second: saves[1] && { state: saves[1]._places_state ?? null, recipients: saves[1].recipients } };
 }
 
 const out = {};
@@ -99,6 +136,9 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     // A phone chosen with an address typed beside it before the update (the owner's own alert): the phone ignores it.
     phone: await form(which, { on_arrive: true, notify_service: "notify.mobile_app_pixel", email: ME }),
     refused: await form(which, { on_arrive: true }, { refuse: "Pick where to send this alert. Nobody gets it until you do." }),
+    // Saved at the update with no place of its own, its address still given to the house's alarms (notice_places).
+    alarmsOnly: await form(which, { email: ME, recipients: [], recipients_of: ["", ME], picked_at_update: [], notice_places: [["", ME]] }),
+    resave: await resave(which),
   };
 }
 

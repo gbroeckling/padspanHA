@@ -152,13 +152,15 @@ async def ws_notify_services_list(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("service"): str,
         vol.Optional("key"): str,          # the device whose alerts are tested: the link to it goes along
         vol.Optional("addr"): str,         # the alert's own key: the places it is saved with are tested as Save keeps them
+        vol.Optional("places_state"): str, # what the form showed (follow_alert_get's _places_state): alert_recipients.left_as_stored
     }
 )
 @websocket_api.async_response
 async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     """Send a test notification exactly as a Follow alert is sent
     (presence_coordinator.async_send_follow_alert): to each recipient the form shows, (target, address), and to
-    nobody else. The answer says, for each, whether it went (results: target, address, sent, code), so a Test that
+    nobody else; with no rows that a Save would leave as stored, to where the alert goes as stored. The answer says,
+    for each, whether it went (results: target, address, sent, code), so a Test that
     passes is an alert that arrives, to exactly those. With nobody to send to, it is refused in the words a save is
     (alert_recipients.problem), a suggestion with them. A page from before 0.38.375 sends one target (service) and its
     address: tested as ever, its errors in their words; one that sends none was on Auto-detect, which no longer picks:
@@ -177,7 +179,7 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
         if pairs is None:
             connection.send_error(msg["id"], "not_readable", "These alert settings could not be read.")
             return
-        from .alert_recipients import _due, recipients  # noqa: PLC0415
+        from .alert_recipients import _due, alert_places, left_as_stored, recipients  # noqa: PLC0415
         from .const import DATA_ALERTS, DOMAIN  # noqa: PLC0415
         store, addr = hass.data.get(DOMAIN, {}).get(DATA_ALERTS), str(msg.get("addr") or "").strip()
         if store is None and addr:
@@ -187,9 +189,13 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
             return
         stored = store.get_config(addr) if store is not None and addr else None
         kept = recipients(stored)
-        # An alert still waiting for the update's save (the house not saved yet, or an alert from before the update
-        # restored since): it goes where v0.38.374 sends it, so its Test does too, by the senders' own test (_due).
-        automatic = not pairs and _due(hass, stored)
+        # No rows the Save would leave as stored (left_as_stored, the one judgment Save makes): tested where the alert
+        # goes as stored. Still waiting for the update's save (the house not saved yet, or an alert from before the
+        # update restored since): where v0.38.374 sends it, by the senders' own test (_due); else its saved places.
+        automatic = False
+        if left_as_stored(hass, stored, pairs, msg.get("places_state")):
+            automatic = _due(hass, stored)
+            pairs = [] if automatic else alert_places(hass, stored)
         why = None if automatic else problem(hass, pairs, kept=kept)   # the one check Save makes: a row Save keeps, Test sends
         if why is not None:
             send_problem(connection, msg["id"], why)

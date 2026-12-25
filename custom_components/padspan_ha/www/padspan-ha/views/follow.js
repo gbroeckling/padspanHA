@@ -592,6 +592,7 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
   // picked for an alert when it is sent (presence_coordinator.py async_send_follow_alert, alert_recipients.py).
   const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
     rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, unused: cfg.address_not_used, waiting: REC.waiting(cfg), now: cfg._places_now,
+    alarms: cfg.notice_places,
     roomNever: !!cfg.on_room_change && !String(cfg.notify_service || "").trim() && !String(cfg.email || "").trim(),
     onChange: (rows) => { REC.keepRows(cfg, rows); ctx.state.followAlertConfig[addr] = cfg; },
   });
@@ -623,15 +624,18 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
   });
 
   const saveStatus = el("span", { class: "muted", style: "font-size:11px" });
+  if (REC.justSaved(ctx.state, addr)) { saveStatus.textContent = t("Saved"); saveStatus.style.color = "#52b788"; }
   const saveBtn = el("button", { class: "btn", style: "margin-top:10px" }, t("Save"));
   saveBtn.addEventListener("click", async () => {
     if (dataMode !== "live") { saveStatus.textContent = t("Switch to Live mode first."); return; }
     saveStatus.textContent = t("Saving…"); saveStatus.style.color = "";
     try {
-      // Who it tells is the rows shown: the server refuses nobody, in its own words, with a suggestion.
-      await ctx.actions.followAlertSave({ addr, config: { ...cfg, recipients: places.rows() } });
+      // Who it tells is the rows shown: the server refuses nobody, in its own words, with a suggestion. The form
+      // sends what it showed (_places_state), which decides what no rows means (alert_recipients.left_as_stored).
+      const r = await ctx.actions.followAlertSave({ addr, config: { ...cfg, recipients: places.rows() } });
       saveStatus.textContent = t("Saved");
       saveStatus.style.color = "#52b788";
+      if (REC.savedAs(ctx.state, addr, r)) ctx.actions.renderRooms();
     } catch (e) {
       saveStatus.textContent = ctx.helpers.errorText(e);
       saveStatus.style.color = "#f87171";
@@ -645,7 +649,8 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
     testBtn.disabled = true;
     try {
       // To exactly the places shown, and to nobody else: a Test that passes is an alert that arrives there.
-      const r = await ctx.actions.wsCall("padspan_ha/notify_test", { recipients: places.rows(), key: chosen.key || addr, addr });
+      const r = await ctx.actions.wsCall("padspan_ha/notify_test", { recipients: places.rows(), key: chosen.key || addr, addr,
+        ...REC.shownState(cfg) });
       saveStatus.textContent = REC.testedWords(r);
       saveStatus.style.color = ((r && r.results) || []).every(x => x.sent) ? "#52b788" : "#fbbf24";
     } catch (e) {

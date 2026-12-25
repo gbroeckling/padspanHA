@@ -78,20 +78,22 @@ async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
     now and the save will keep (alert_recipients.places_now); "nobody", changed back to Auto-detect after it was saved:
     it goes to nobody until its places are picked. Never stored."""
     from .const import DATA_ALERTS
-    from .alert_recipients import house_saved, places_now, unseen, waiting  # noqa: PLC0415
     alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
     configs = alert_store.all() if alert_store else {}
-    saved = house_saved(hass)
-
-    def _shown(c: dict) -> dict:
-        if not waiting(c):
-            return c
-        if saved and not unseen(c):
-            return {**c, "_places_state": "nobody"}
-        now = places_now(hass, c)
-        return {**c, "_places_state": "waiting", **({"_places_now": now} if now is not None else {})}
-    configs = {k: _shown(c) for k, c in configs.items()}
+    configs = {k: _as_shown(hass, c) for k, c in configs.items()}
     connection.send_result(msg["id"], {"configs": configs})
+
+
+def _as_shown(hass: HomeAssistant, c: dict) -> dict:
+    """An alert as its form is drawn from (follow_alert_get, and the answer to its save): with _places_state for one
+    still on Auto-detect."""
+    from .alert_recipients import house_saved, places_now, unseen, waiting  # noqa: PLC0415
+    if not waiting(c):
+        return c
+    if house_saved(hass) and not unseen(c):
+        return {**c, "_places_state": "nobody"}
+    now = places_now(hass, c)
+    return {**c, "_places_state": "waiting", **({"_places_now": now} if now is not None else {})}
 
 
 @websocket_api.websocket_command(
@@ -108,12 +110,14 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
 
     Persists to AlertStore so configs survive HA restarts. Who it tells is its chosen recipients
     (alert_recipients): the form sends them as `recipients`, [[notify target, address]], saved with what an older
-    PadSpan may read in notify_service and email (alert_recipients.with_recipients: nobody it would tell that this
-    one does not). An alert with something ticked and nobody to tell is refused
+    PadSpan may read in notify_service and email (alert_recipients.with_recipients). No rows of an alert the page
+    showed waiting, or still waiting, leave its places as stored (alert_recipients.left_as_stored); else no rows is
+    nobody. An alert with something ticked and nobody to tell is refused
     in plain words, with what Auto-detect used as a suggestion. A place it was saved with is kept as it is, whatever it
     is; a new one is refused only when it cannot work (alert_recipients.problem). A page from before 0.38.375 sends
     notify_service and email alone, and is asked to reload: it would save Auto-detect again, or one target over a list
-    of places.
+    of places. The answer carries the alert as stored, as follow_alert_get shows it, so the form is drawn again from
+    it: a form left as it was drawn would send its old state with the next Save.
     """
     addr = str(msg.get("addr") or "").strip()
     config = msg.get("config") or {}
@@ -121,7 +125,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "config_too_large", "These alert settings are too large to save.")
         return
     from .alert_recipients import (  # noqa: PLC0415
-        OLD_PAGE, clean, keeps_waiting, problem, recipients, send_problem, with_recipients)
+        OLD_PAGE, clean, left_as_stored, problem, recipients, send_problem, stored_tells, with_recipients)
     ticked = any(config.get(k) for k in ("on_room_change", "on_arrive", "on_depart"))
     alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
     if alert_store is None:
@@ -135,8 +139,10 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
         if pairs is None:
             connection.send_error(msg["id"], "not_readable", "These alert settings could not be read.")
             return
-        # No rows for an alert still waiting for the update's save keeps it waiting (keeps_waiting): nobody to judge.
-        why = problem(hass, pairs, needed=ticked and not keeps_waiting(hass, stored, pairs), kept=kept)
+        # Left as stored (left_as_stored, which with_recipients asks too): refused for nobody only if what is stored
+        # tells nobody.
+        keep = left_as_stored(hass, stored, pairs, config.get("_places_state"))
+        why = problem(hass, pairs, needed=ticked and not (keep and stored_tells(hass, stored)), kept=kept)
         if why is not None:
             send_problem(connection, msg["id"], why)
             return
@@ -166,7 +172,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
         # Fallback: session-only (shouldn't happen if stores loaded)
         hass.data.setdefault(DOMAIN, {}).setdefault("follow_alerts", {})[addr] = config
     _LOGGER.debug("PadSpan HA follow_alert_save: addr=%s keys=%s", addr, list(config.keys()) if isinstance(config, dict) else "?")
-    connection.send_result(msg["id"], {"ok": True, "addr": addr})
+    connection.send_result(msg["id"], {"ok": True, "addr": addr, "config": _as_shown(hass, config)})
 
 
 @websocket_api.websocket_command(

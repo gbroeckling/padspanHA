@@ -21,8 +21,8 @@ A RECIPIENT is a place the owner can name, kept as a pair (notify target, addres
                              (house_saved), and for one from before the update that arrives later (unseen), until it
                              is saved too. One changed back to Auto-detect after it was saved (an edit in 0.38.360) goes
                              to nobody: the form says "nobody to tell: pick where to send". An alert whose places the
-                             owner picks is his at once; a save with no rows of one still waiting changes nothing
-                             about its places (keeps_waiting).
+                             owner picks is his at once; a save with no rows of one the page showed waiting, or
+                             still waiting, changes nothing about its places (left_as_stored).
   async_send_notice          a notice of the house (alarms and the robovac's beacon: kind "alarm"; Vacation Mode turned
                              off: "vacation"). Saved house (notice_places): the places the Follow alerts are saved to
                              send to, read now (an owner's choice, so a phone changed in Follow changes them, as
@@ -49,7 +49,8 @@ A RECIPIENT is a place the owner can name, kept as a pair (notify target, addres
 Nothing the update writes changes the fields an older PadSpan, or the update itself, reads: notify_service and email
 stay as they were, so working anything out again (a restore of the settings alone, a save that half failed, a trip to
 0.38.360 and back) gives the same answer, never "the saved ones plus the old pick". Only the owner's save writes them
-(with_recipients), and only so that an older PadSpan tells nobody this one does not.
+(with_recipients): to one of his places an older PadSpan can send to, or as they were. An older PadSpan still sends
+by its own rules (the note and the manual say what it does with what it does not know).
 """
 from __future__ import annotations
 
@@ -178,23 +179,25 @@ def _without_pick(hass: Any, pairs: list[tuple[str, str]]) -> tuple[str, str] | 
 
 
 def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: Any = None, hass: Any = None) -> dict[str, Any]:
-    """`cfg` saved by the owner to these places (`before`: the alert as stored). The list; and the fields an older
-    PadSpan reads (notify_service, email), so that after a downgrade it tells nobody this one does not:
+    """`cfg` saved by the owner to these places (`before`: the alert as stored; cfg["_places_state"]: what the page
+    showed). Left as stored (left_as_stored): its places, marks and fields exactly as stored. Else the list; and the
+    fields an older PadSpan reads (notify_service, email), kept as close as they can be to this version's places:
       - the places as they were: the fields as they were (an alert saved at the update keeps its fields; the old pick
         written in them would join the alarms there, the second review's B-3);
-      - other places: the first an older PadSpan sends to with nothing picked (_without_pick), all it can send to;
+      - other places: the first an older PadSpan sends to with nothing picked (_without_pick);
         none such: as they were, so it sends where it sent before this save; no place at all (nothing ticked): none.
     What the update's save wrote (picked_at_update, notice_places, address_not_used) is the server's, never the page's:
     kept from the stored alert while the places are its places, and picked_at_update and notice_places dropped once the
     owner changes them (they are his then, and the house's alarms take his rows). Changes and returns `cfg`."""
-    was = before if isinstance(before, dict) else {}
-    if keeps_waiting(hass, was, pairs):
-        # No rows for an alert still waiting for the update's save: not a choice of nobody. It stays as it was for its
-        # places (its fields, no list, no mark), so the update's save gives it its places as if Save was not pressed.
+    if left_as_stored(hass, before, pairs, cfg.get("_places_state")):
+        # The owner said nothing about its places: as the server has them now, whatever the page sent for them.
         for key in ("recipients", "recipients_of", *_UPDATE_MARKS, "address_not_used"):
             cfg.pop(key, None)
-        cfg["notify_service"], cfg["email"] = _old_fields(was)
+            if key in before:
+                cfg[key] = before[key]
+        cfg["notify_service"], cfg["email"] = _old_fields(before)
         return cfg
+    was = before if isinstance(before, dict) else {}
     same = bool(was) and recipients(was) == list(pairs)
     cfg["recipients"] = [list(p) for p in pairs]
     first = None if same or not pairs else _without_pick(hass, list(pairs))
@@ -207,17 +210,38 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
     return cfg
 
 
-def keeps_waiting(hass: Any, before: Any, pairs: list[tuple[str, str]]) -> bool:
-    """An owner's save with no rows of an alert still waiting for the update's save (_due): it tells people now, by
-    v0.38.374's rule, and the form shows them as the automatic pick, not as rows; so no rows says nothing about its
-    places. Only rows the owner picks make the alert his (the third review's A-new-1)."""
-    return not pairs and hass is not None and _due(hass, before)
+def left_as_stored(hass: Any, before: Any, pairs: list[tuple[str, str]], shown: Any) -> bool:
+    """Whether a save (or a Send Test) with these rows leaves the alert's places as they are stored now. The one place
+    that decides what "no rows" means; the save (ws_follow_alert_save, with_recipients) and the Test (ws_notify) ask it.
+
+    Only rows change an alert's places, and only rows the owner was shown a place for can mean nobody. With no rows, a
+    STORED alert is left as stored when
+      - the page showed it waiting (`shown`, the _places_state follow_alert_get gave it: "waiting"): it showed no rows
+        of its own, only the automatic pick, so the owner said nothing about its places. Read from the page, not from
+        the server at Save time: the update's save can come between the page's drawing and the Save (the third
+        re-check's N-2), and its places and marks are kept then, never read as "nobody";
+      - or it is still waiting now (_due): a page that showed it otherwise (drawn before the alerts had loaded, or
+        before a restore) showed no place to take away, and its alarm share is not lost to it (the third review's
+        A-new-1).
+    A missing record (None, {}) is a new alert: never left as stored, so it can never wait for the old pick; its rows
+    are its places, none is nobody (N-1). `shown` is the page's claim: believed only to keep what is stored, it can add
+    no place and bring back no pick, for an alert decided or new, whoever sends it."""
+    if pairs or not isinstance(before, dict) or not before:
+        return False
+    return shown == "waiting" or (hass is not None and _due(hass, before))
+
+
+def stored_tells(hass: Any, before: Any) -> bool:
+    """An alert left as stored still tells someone, or still goes by v0.38.374's rule (_due): a save of it with
+    something ticked and no rows is not refused for "nobody to tell"."""
+    return _due(hass, before) or bool(alert_places(hass, before))
 
 
 def places_now(hass: Any, cfg: Any) -> dict[str, list[list[str]]] | None:
-    """For an alert still waiting for the update's save (_due): what it tells now and will be saved with, worked out as
-    the save does (work_out): {"alert": its places, "alarms": what the house's alarms take from it}. None for any other
-    alert, or when it can't be worked out. For the form: shown, never sent to by itself."""
+    """For an alert still waiting for the update's save (_due): what the save would write if it ran now, worked out as
+    it does (work_out: from what the house has, a target whose integration is still loading included):
+    {"alert": its places, "alarms": what the house's alarms take from it}. None for any other alert, or when it can't
+    be worked out. For the form: shown, never sent to by itself."""
     try:
         if not _due(hass, cfg):
             return None

@@ -21,7 +21,7 @@
 "Nobody got the test.": "Niemand hat den Test bekommen.",
 "{address} by mail": "{address} per Mail",
 "or an email address": "oder eine E-Mail-Adresse",
-"Now it goes to {places}: the automatic pick, saved as its places once PadSpan saves them.": "Jetzt geht er an {places}: die automatische Wahl, die als seine Ziele gespeichert wird, sobald PadSpan sie speichert.",
+"PadSpan will save {places} as its places: the automatic pick.": "PadSpan speichert {places} als seine Ziele: die automatische Wahl.",
 "Alarms go to {places} through this alert.": "Alarme gehen über diesen Hinweis an {places}.",
 "Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it goes where Auto-detect sent it.": "Bis PadSpan speichert, wohin dieser Hinweis geht (sobald Home Assistant fertig eingerichtet ist), geht er dorthin, wohin „Automatisch“ ihn geschickt hat.",
 "Its room changes were never sent: nobody to tell for them. Save to send them to these places too.": "Seine Raumwechsel wurden nie gesendet: Dafür ist niemand gewählt. Speichere, um sie auch an diese Ziele zu senden.",

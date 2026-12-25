@@ -914,6 +914,178 @@ async def test_b3_what_the_update_saved_is_the_servers_never_the_pages(monkeypat
         k: stored.get(k) for k in ("notice_places", "picked_at_update", "recipients")}
 
 
+# ── the third re-check: N-1 and N-2. What a save with no rows means (left_as_stored) ──
+
+_PLACES = ("recipients", "recipients_of", "picked_at_update", "notice_places", "address_not_used", "notify_service", "email")
+
+
+def _places_of(cfg):
+    """Its places, marks and fields (the fields as an older PadSpan reads them: absent is "")."""
+    return {**{k: cfg.get(k) for k in _PLACES[:5]}, "fields": AR._old_fields(cfg)}
+
+
+async def _try_save(h, store, addr, cfg, admin=True):
+    """A Save through the real command: (its answer, None) or (None, the refusal's code)."""
+    async def _keep(key, config, padspan_id=None):
+        store.data[key] = config
+    h.hass.data[DOMAIN][DATA_ALERTS].async_save_config = _keep
+    conn = MagicMock()
+    conn.user = NS(is_admin=admin)
+    await ws_follow.ws_follow_alert_save(h.hass, conn, {"id": 1, "type": "padspan_ha/follow_alert_save", "addr": addr, "config": cfg})
+    if conn.send_error.called:
+        return None, conn.send_error.call_args.args[1]
+    return conn.send_result.call_args.args[1], None
+
+
+async def _page(h, addr):
+    """The alert as its form is drawn (follow_alert_get); {} for a new one."""
+    conn = MagicMock()
+    await ws_follow.ws_follow_alert_get(h.hass, conn, {"id": 1})
+    return conn.send_result.call_args.args[1]["configs"].get(addr, {})
+
+
+async def _test_of(h, addr, shown=None):
+    """Send Test with no rows, from a form that showed `shown`: (its answer, None) or (None, the refusal's code)."""
+    conn = MagicMock()
+    await ws_notify.ws_notify_test(h.hass, conn, {"id": 2, "recipients": [], "addr": addr,
+                                                   **({"places_state": shown} if shown is not None else {})})
+    if conn.send_error.called:
+        return None, conn.send_error.call_args.args[1]
+    return conn.send_result.call_args.args[1], None
+
+
+@pytest.mark.parametrize("saved", [False, True], ids=["house waiting", "house saved"])
+async def test_n_1_a_new_alert_first_saved_with_nothing_ticked_still_must_pick(monkeypatch, saved):
+    """A new alert first saved with nothing ticked and no rows (a new tag's form starts so) is saved to nobody, with the
+    mark: never one from before the update. Ticked later and saved with no rows it is refused, whatever the page says
+    it showed; its Test and its arrival tell nobody; the update's save gives it no place. In a house that waits and in
+    one saved."""
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}},
+                                  {"a": {"on_arrive": True, "notify_service": "notify.mobile_app_pixel"}})
+    if saved:
+        await _settle(monkeypatch, h)
+    assert AR.house_saved(h.hass) is saved
+    page = await _page(h, TAG)
+    assert page == {}, "a new tag's form"
+    answer, err = await _try_save(h, store, TAG, {**page, "watch_rooms": ["Hall"], "recipients": []})
+    first = store.data[TAG]
+    assert err is None and first["recipients"] == [] and AR.decided(first) and not AR._due(h.hass, first), first
+    assert answer["config"] == await _page(h, TAG) and "_places_state" not in answer["config"], "drawn again: no automatic pick"
+    h.calls.clear()
+    for shown in (None, "waiting", "nobody", "made up"):
+        cfg = {**answer["config"], "on_arrive": True, "recipients": [], **({"_places_state": shown} if shown else {})}
+        _answer, err = await _try_save(h, store, TAG, cfg)
+        assert err == "no_target" and store.data[TAG] is first, shown
+        _answer, err = await _test_of(h, TAG, shown)
+        assert err == "no_target" and h.calls == [], shown
+    await _arrive(h, {**first, "on_arrive": True})
+    assert h.calls == [], "nobody, never the old pick"
+    await _settle(monkeypatch, h)
+    assert AR.house_saved(h.hass) and _places_of(store.data[TAG]) == _places_of(first), "the update's save gives it no place"
+
+
+@pytest.mark.parametrize("ticked", [False, True], ids=["unticked", "a tick kept"])
+@pytest.mark.parametrize("when", ["after the Save", "between the drawing and the Save"])
+async def test_n_2_a_form_drawn_waiting_keeps_its_places_whenever_the_house_is_saved(monkeypatch, when, ticked):
+    """C: Auto-detect, an address (sam@), arrivals ticked; its form drawn while the house waits ("Alarms go to ...
+    through this alert"). The owner saves it as shown, with no rows, unticked or with a tick kept. Whether the update's
+    save runs after the Save or between the form's drawing and the Save, C ends with the places and marks of the twin
+    house where nobody pressed Save (its ticks changed by hand before the update's save, if they were changed before
+    it): the address keeps its leak alarms, the alert its places, its Test goes there; and the answer is the alert as
+    stored, which the form is drawn again from."""
+    made = {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}}
+    sam = "sam@example.com"
+    configs = {TAG: {"on_arrive": True, "email": sam}, "a": {"on_arrive": True, "notify_service": "notify.mobile_app_pixel"}}
+    change = {"on_depart": True} if ticked else {"on_arrive": False}
+    twins = json.loads(json.dumps(configs))
+    if when == "after the Save":
+        twins[TAG].update(change)
+    twin, twin_store = await _saved_house(monkeypatch, made, twins)
+    await _settle(monkeypatch, twin)
+    h, store = await _saved_house(monkeypatch, made, json.loads(json.dumps(configs)))
+    page = await _page(h, TAG)
+    assert page["_places_state"] == "waiting" and page["_places_now"]["alarms"]
+    if when != "after the Save":
+        await _settle(monkeypatch, h)
+    answer, err = await _try_save(h, store, TAG, {**page, **change, "watch_rooms": ["Hall"], "recipients": []})
+    assert err is None, err
+    assert answer["config"] == await _page(h, TAG), "the answer is the alert as stored, as its form is drawn"
+    if when == "after the Save":
+        await _settle(monkeypatch, h)
+    assert _places_of(store.data[TAG]) == _places_of(twin_store.data[TAG]) and store.data[TAG]["watch_rooms"] == ["Hall"]
+    alarm = await _alarm_here(h)
+    assert alarm == await _alarm_here(twin) and alarm[json.dumps(["smtp_home", {"target": sam}])], "sam@ keeps the leak alarms"
+    h.calls.clear()
+    twin.calls.clear()
+    await _arrive(h, {**store.data[TAG], "on_arrive": True})
+    await _arrive(twin, {**twin_store.data[TAG], "on_arrive": True})
+    assert _sent(h) == _sent(twin), "the alert its places"
+    result, err = await _test_of(h, TAG, page["_places_state"])
+    if store.data[TAG]["recipients"]:
+        assert err is None and result["automatic"] is False
+        assert [[r["target"], r["address"]] for r in result["results"]] == store.data[TAG]["recipients"], "its Test goes there"
+    else:
+        assert err == "no_target", "saved to nobody by the update (nothing ticked then): its Test says pick"
+
+
+async def test_n_2_a_made_up_page_state_only_ever_keeps_what_is_stored(monkeypatch):
+    """`_places_state` is the page's claim. "waiting" with no rows keeps what is stored, and only that: an alert the
+    owner gave a place keeps it (never nobody, never another place); one changed back to Auto-detect after the save
+    stays with nobody, refused when ticked, its Test refused, its arrival telling nobody; a new one is the N-1 test.
+    Any other claim is no claim. A member (Enhanced security off) gets exactly what an administrator gets."""
+    for admin in (True, False):
+        h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}}, {
+            "mine": AR.with_recipients({"on_arrive": True}, [("notify.mobile_app_pixel", "")])})
+        await _settle(monkeypatch, h)
+        store.data["back"] = {"on_arrive": True, "notify_service": "", "email": ME, "recipients": [["notify.smtp_home", ""]],
+                              "recipients_of": ["notify.smtp_home", ""]}   # set back to Auto-detect in 0.38.360 after the save
+        assert AR.house_saved(h.hass) and not AR.pending(h.hass)
+        mine = json.loads(json.dumps(store.data["mine"]))
+        _a, err = await _try_save(h, store, "mine", {**await _page(h, "mine"), "watch_rooms": ["Hall"], "recipients": [],
+                                                     "_places_state": "waiting"}, admin)
+        assert err is None and _places_of(store.data["mine"]) == _places_of(mine) and store.data["mine"]["watch_rooms"] == ["Hall"]
+        page = await _page(h, "back")
+        assert page["_places_state"] == "nobody"
+        for shown in ("waiting", "nobody"):
+            _a, err = await _try_save(h, store, "back", {**page, "recipients": [], "_places_state": shown}, admin)
+            assert err == "no_target", (admin, shown)
+            _a, err = await _test_of(h, "back", shown)
+            assert err == "no_target", (admin, shown)
+        h.calls.clear()
+        await _arrive(h, store.data["back"])
+        assert h.calls == []
+        _a, err = await _try_save(h, store, "mine", {**await _page(h, "mine"), "recipients": [], "_places_state": "Waiting"}, admin)
+        assert err == "no_target" and _places_of(store.data["mine"]) == _places_of(mine), admin
+
+
+async def test_n_2_a_form_drawn_with_rows_and_all_removed_means_nobody(monkeypatch):
+    """The form showed rows (the alert saved at the update): removing them all is nobody: refused while something is
+    ticked, and its Test too; unticked, written [] and its alarm share dropped (the owner changed its places)."""
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX)}}, {TAG: {"on_arrive": True, "email": ME}})
+    await _settle(monkeypatch, h)
+    page = await _page(h, TAG)
+    assert "_places_state" not in page and AR.recipients(store.data[TAG]) and store.data[TAG]["notice_places"]
+    _a, err = await _try_save(h, store, TAG, {**page, "recipients": []})
+    assert err == "no_target" and AR.recipients(store.data[TAG])
+    _a, err = await _test_of(h, TAG)
+    assert err == "no_target"
+    _a, err = await _try_save(h, store, TAG, {**page, "on_arrive": False, "recipients": []})
+    assert err is None and store.data[TAG]["recipients"] == [] and "notice_places" not in store.data[TAG]
+
+
+def test_n_1_one_function_decides_what_no_rows_means():
+    """left_as_stored is the one judgment: the save, the writer and the Test ask it, and nothing else asks whether an
+    alert is still waiting to decide a save (the third re-check's N-1: two judgments that disagreed)."""
+    import inspect
+    for fn in (ws_follow.ws_follow_alert_save, AR.with_recipients, ws_notify.ws_notify_test):
+        src = inspect.getsource(fn)
+        assert "left_as_stored(" in src, fn.__name__
+    assert "_due(" not in inspect.getsource(ws_follow.ws_follow_alert_save)
+    assert "_due(" not in inspect.getsource(AR.with_recipients)
+    assert not hasattr(AR, "keeps_waiting")
+    assert not AR.left_as_stored(None, {}, [], "waiting") and not AR.left_as_stored(None, None, [], "waiting"), "missing: new"
+
+
 _FIELDS = ("notify_service", "email")
 
 
@@ -938,9 +1110,10 @@ def test_b3_only_the_owners_save_writes_an_alerts_old_fields():
     above). And every writer of an alert record whole, each with why it writes no field of its own choosing: the
     owner's save (through with_recipients, or refused), a beacon's alert moved to its new address (the same alert,
     copied), and the restore of a backup, which writes the alerts the backup had (one from before the update then
-    goes by 0.38.374's rule until it is saved: B-1); its generic store loop is held by its source, below. The store's
-    own saves of the data it holds (the update's save, the padspan_id backfill, a room renamed, a factory reset) write
-    no alert whole: they save the records in place, whose field writes the walk above sees."""
+    goes by 0.38.374's rule until it is saved: B-1); its generic store loop is held by its source, below. A factory
+    reset writes the alerts whole, as nothing ({}: no alert, so no field). The store's own saves of the data it holds
+    (the update's save, the padspan_id backfill, a room renamed) write no alert whole: they save the records in place,
+    whose field writes the walk above sees."""
     found = set()
     for path in _PKG.glob("*.py"):
         for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -1373,7 +1546,9 @@ async def test_a_saved_alert_keeps_its_places_and_the_first_for_an_older_padspan
     assert conn.send_result.called and saved["recipients"] == [["notify.mobile_app_pixel", ""], ["", ME]]
     assert (saved["notify_service"], saved["email"]) == ("notify.mobile_app_pixel", "")
     conn, saved = await _save_alert(h, {"recipients": []}, monkeypatch)
-    assert conn.send_result.called and AR.recipients(saved) == []
+    # A new alert with nothing ticked and no rows: saved to nobody, with the mark, so it is never one from before the
+    # update waiting for the old pick (N-1); recipients() alone is [] for a waiting alert too.
+    assert conn.send_result.called and saved["recipients"] == [] and AR.decided(saved) and not AR.waiting(saved)
     # R-6: a page from before, with a target too, is asked to reload: it would put one target over a list of places.
     conn, saved = await _save_alert(h, {"on_arrive": True, "notify_service": "notify.mobile_app_pixel"}, monkeypatch,
                                     {TAG: AR.with_recipients({}, [("notify.mobile_app_pixel", ""), ("", ME)])})
@@ -1521,9 +1696,11 @@ def test_the_form_shows_the_places_by_name_and_says_padspan_picked_them(run, for
     assert got["nobody"]["lines"][0] == "Nobody gets these alerts until you pick where to send them.", "R-6: never the old rule"
     assert got["phone"]["places"] == "Goes to: notify.mobile_app_pixel (the address beside it is not used).", "what is really used"
     now = got["waitingNow"]
-    assert now["lines"][:2] == ["Now it goes to jordan@example.com by mail; notify.pushover: the automatic pick, saved as its places "
-                                "once PadSpan saves them.", "Alarms go to notify.smtp_home through this alert."], "A-new-1: what it tells now"
+    assert now["lines"][:2] == ["PadSpan will save jordan@example.com by mail; notify.pushover as its places: the automatic pick.",
+                                "Alarms go to notify.smtp_home through this alert."], "A-new-1, C-4: what the update's save keeps"
     assert now["saved"] == [], "shown, not rows: a Save with no rows, which changes nothing about its places"
+    assert now["savedState"] == now["testedState"] == "waiting", "N-2: Save and Test say what the form showed"
+    assert got["frozen"]["savedState"] is None and got["frozen"]["testedState"] is None, "a form with rows claims nothing"
     assert ("Its room changes were never sent: nobody to tell for them. Save to send them to these places too."
             in got["roomNever"]["lines"]), "left ticked, and said"
 
@@ -1539,6 +1716,27 @@ def test_a_new_alert_offers_a_suggestion_and_saves_and_tests_the_rows_shown(run,
     assert got["frozen"]["test"] == ("Test sent to jordan@example.com by mail. notify.pushover is unavailable now, so it did not get "
                                      "the test.")
     assert "Pick where to send this alert. Nobody gets it until you do." in got["refused"]["status"], "the server's words"
+
+
+@pytest.mark.parametrize("form", ["follow-basic", "follow-advanced", "manage"])
+def test_c5_a_saved_alert_with_no_place_says_the_alarms_it_still_gives(run, form):
+    """Saved at the update with no place of its own, its address still given to the house's alarms (notice_places, as
+    _from_follow reads it): the form says so in the waiting form's words, beside "nobody gets these alerts"."""
+    lines = run[form]["alarmsOnly"]["lines"]
+    assert "Nobody gets these alerts until you pick where to send them." in lines
+    assert "Alarms go to jordan@example.com by mail through this alert." in lines, lines
+    assert not any(l.startswith("Alarms go to") for l in run[form]["frozen"]["lines"]), "nothing beyond its own places: not said"
+
+
+@pytest.mark.parametrize("form", ["follow-basic", "follow-advanced", "manage"])
+def test_n_2_after_its_own_save_the_form_is_drawn_from_the_alert_as_stored(run, form):
+    """A form drawn waiting, saved with a row: drawn again from the save's answer (the alert as stored), so its next
+    Save says what it then shows: the row removed is nobody, never "left as it was" from the state it was first drawn
+    in."""
+    got = run[form]["resave"]
+    assert got["first"] == "waiting"
+    assert "Goes to: notify.pushover." in got["after"] and got["status"].startswith("Saved"), got
+    assert got["second"] == {"state": None, "recipients": []}, got
 
 
 def test_settings_shows_where_alarms_go_and_that_they_follow_the_follow_alerts(run):
