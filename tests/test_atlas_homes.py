@@ -51,7 +51,7 @@ def run():
     return _node("atlas_homes.mjs", _WWW)
 
 
-@pytest.mark.parametrize("case", ["layout", "rail", "layers", "edge", "screen", "scenes", "press", "tip", "homes"])
+@pytest.mark.parametrize("case", ["layout", "rail", "layers", "edge", "screen", "scenes", "press", "tip", "homes", "everything"])
 def test_the_atlas_regrouped(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1, ensure_ascii=False)[:4000]
 
@@ -243,6 +243,68 @@ def test_live_aboard_hands_every_bar_and_views_control_to_the_edge():
         assert part in go, part
     # The narrow bar's Walls ▾ and the edge's are one list.
     assert "() => openMenu(wbtn, wallItemsOf())" in la
+
+
+# Where each of Live Aboard's own controls went in the regrouped arrangement (homes-mapping.md L23-L61): the bar's
+# buttons by their report word (live_aboard_house.js BAR_WORDS), Views ▾'s rows by their words. The controls themselves
+# are read off the code below, never typed out: a button or a row added there without a home here fails.
+_LA_HOMES = {
+    "bar:cut": "walls", "bar:up": "walls", "bar:down": "walls", "bar:glass": "walls", "bar:roof": "walls",
+    "bar:walls_menu": "walls", "bar:floor_up": "floors", "bar:floor_down": "floors", "bar:all": "floors",
+    "bar:floor": "badge", "bar:explode": "line:explode", "bar:walk": "goto:startWalk()", "bar:iso": "camera",
+    "bar:top": "camera", "bar:turn": "camera", "bar:fit": "zoom", "bar:views": "split", "bar:view_menu": "split",
+    "bar:full": "full", "bar:plan_3d": "mapping", "bar:plan": "mapping",
+    "views:Whole house": "goto:wholeHouse()", "views:How it works": "howto", "views:Save this view": "goto:saveView()",
+    "views:Trails, last 30 min: On": "line:trails", "views:Trails, last 30 min: Off": "line:trails",
+    "views:Look: {look} ›": "look", "views:Show on this screen ⋯": "lines", "views:All floors": "floors",
+    "views:⇕ Explode": "line:explode", "views:Home view": "goto:Home view", "views:Set as home": "goto:Set as home",
+    "views:atlas_3d_people": "settings", "views:atlas_3d_tags": "settings", "views:edgecut": "line:edgecut",
+}
+
+
+def _fn_body(src: str, head: str) -> str:
+    start = src.index(head)
+    return src[start:src.index("\n  }\n", start)]
+
+
+def test_every_bar_button_and_views_row_of_live_aboard_has_a_home():
+    """The review's B-1 (⇕ Explode built and never drawn), by its kind: every button of the 3D bar (its report words,
+    BAR_WORDS) and every row of Views ▾ (viewItems, floorItems, edgeItems and the panel's menuItems, read here) has a
+    control in the regrouped arrangement, and the slot or the panels really hand it there."""
+    house = _src("views/live_aboard_house.js")
+    words = re.findall(r'"(\w+)"', re.search(r"export const BAR_WORDS = \[([^\]]+)\]", house).group(1))
+    la = _src("views/live_aboard.js")
+    rows = set()
+    for head in ("  function viewItems(){", "  function floorItems(){"):
+        rows |= set(re.findall(r'text: (?:prefGet\(PREF_TRAILS\) === "1" \? )?t\("([^"]+)"\)', _fn_body(la, head)))
+        rows |= set(re.findall(r'\? t\("(Trails, last 30 min: Off)"\)', _fn_body(la, head)))
+    if 'SHOW.SHOW_ITEMS.find(x => x.key === "edgecut")' in _fn_body(la, "  function edgeItems(){"):
+        rows.add("edgecut")
+    panel = _fn_body(_src("views/live_aboard_panel.js"), "  function menuItems(){")
+    rows |= set(re.findall(r'text: t\("([^"]+)"\)', panel)) | set(re.findall(r'\["(atlas_3d_\w+)", t\(', panel))
+    assert {"Whole house", "How it works", "Save this view", "All floors", "⇕ Explode", "Home view", "edgecut"} <= rows, rows
+    found = [f"bar:{w}" for w in words] + [f"views:{r}" for r in sorted(rows)]
+    missing = [k for k in found if k not in _LA_HOMES]
+    assert missing == [], f"no home in the regrouped Atlas for {missing}"
+    api = la[la.index("    homes(){"):la.index("    /** The feature is off")]
+    go = _fn_body(la, "  function homesGoItems(find){")
+    hm = _src("views/atlas_homes.js")
+    lines = dict(re.findall(r'(\w+): \["(layers|screen|edge)", "\w+"\]', hm))
+    provider = {"walls": "walls: ()" in api and "data-homes-walls" in hm, "camera": "angle: guard" in api and "data-homes-camera" in hm,
+                "floors": "data-homes-floors" in hm and "la3dFocus(idx)" in _src("views/lights_map.js"),
+                "zoom": "data-homes-zoom" in hm, "full": "full: guard" in api, "howto": "howto: guard" in api,
+                "look": "lookItems: LOOKPICK" in api, "lines": "rows: guard(() => showRows())" in api,
+                "settings": "homesHere" in _src("views/settings.js"), "badge": True, "mapping": True, "split": True}
+    for key in found:
+        home = _LA_HOMES[key]
+        if home.startswith("line:"):
+            assert home[5:] in lines, (key, home)
+            if home == "line:explode":
+                assert "explode: floorSteps" in api
+        elif home.startswith("goto:"):
+            assert "goItems: guard" in api and home[5:] in go, (key, home)
+        else:
+            assert provider[home], (key, home)
 
 
 def test_each_home_word_has_one_translation_wherever_the_atlas_loads_it():

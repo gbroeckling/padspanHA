@@ -309,13 +309,104 @@ await tryCase("homes", async () => {
   for (const key of SHOW.SHOW_KEYS) check("homes", !!HM.LINE_HOMES[key], { key });
   for (const it of SHOW.SHOW_ITEMS) check("homes", !!HM.LINE_HOMES[it.key], { key: it.key });
   for (const [key, [home, group]] of Object.entries(HM.LINE_HOMES)) {
-    check("homes", SHOW.SHOW_ITEMS.some(it => it.key === key), { unknown: key });
+    check("homes", SHOW.SHOW_ITEMS.some(it => it.key === key) || HM.OWN_LINES.includes(key), { unknown: key });
     check("homes", home === "edge" || HM.GROUPS[home].some(([g]) => g === group), { key, home, group });
   }
   for (const k of HM.SET_KEYS) check("homes", HM.LINE_HOMES[k] && HM.LINE_HOMES[k][0] === "layers", { setKey: k });
   // The visitors' line is never in either ⋯ list (rowsOf leaves it out), and the 3D list's lines stay as they were.
   const rows = SHOW.rowsOf(SHOW.resolveShown({}, {}), {}).flatMap(g => g.rows.map(r => r.key));
   check("homes", !rows.includes("visitors") && rows.length === SHOW.SHOW_ITEMS.length - 1, rows.length);
+});
+
+await tryCase("everything", async () => {
+  // Every control the rail layout offers (its rail and every drawer, run here, never a list typed out) has a control in
+  // the regrouped arrangement; every line the panels are handed is drawn (none without a home); ⇕ Explode among them.
+  const FULL = { showcase: true, showcasePresets: [{ name: "Cozy" }], onApplyPreset() {}, addons: ["vacation"],
+    wholeHousePresets: [{ name: "Evening", entities: { "light.kitchen": { state: "on" } } }], onWholeHouseApply: async () => ({}),
+    onVacationModeEnable: async () => true, onVacationOptions: async () => true, presetCall: async () => ({}),
+    roomLines: ["robot_vacuum", "robot_button", "emergency_button", "room_shades", "room_climate", "energy"], robotCard: { node: () => null },
+    house3d: { slot: "homes", settings: { atlas_3d_enabled: true }, telemetry() {}, admin: true, load: async () => null } };
+  localStorage.removeItem("padspan_la3d_show_homes");
+  const rail = card(newView(), { ...FULL, layoutHomes: false, screen: { slot: "railwalk", shownAt: 1 } });
+  await settle();
+  const railEl = rail.c._all().find(n => typeof n.className === "string" && /^lv-rail\b/.test(n.className));
+  const drawers = rail.c._all().filter(n => typeof n.className === "string" && /\blv-drawer\b/.test(n.className));
+  const old = [];
+  for (const b of railEl ? railEl.children : []) old.push({ where: "rail", n: b });
+  for (const d of drawers) for (const n of d._all()) if (["button", "select", "input"].includes(n.localName)) old.push({ where: "drawer", n });
+  const cls = (n) => (typeof n.className === "string" ? n.className : "");
+  const inBar = (n) => { for (let p = n; p; p = p.parentNode) if (/\blv-presetbar\b/.test(cls(p))) return p; return null; };
+  const label = (bar) => { const l = bar.children.find(c => /\blv-lbl\b/.test(cls(c))); return l ? l.textContent : ""; };
+  // What each old control is, by its own markers (data attributes, classes, the drawer it sits in); a control none of
+  // these know has no known home, and fails.
+  const kindOf = ({ where, n }) => {
+    const a = n.attributes || {};
+    if (where === "rail") {
+      if (n._drawer) return null;                                    // a drawer's button: its contents are walked
+      if ("data-la3d-switch" in a) return "look";
+      if (/\bla3d-flatmore\b/.test(cls(n))) return "lines";
+      const icon = n.querySelector(".lv-railicon");
+      if (icon && /^[‹›]$/.test(icon.textContent)) return "hide";
+      if ((rail.host.railActions || []).some(x => x.title === a.title)) return "announce";
+      return "?rail";
+    }
+    const bar = inBar(n);
+    if (bar) return label(bar) === "Whole house" ? "house_bar" : "look_bar";
+    if ("data-lv-furniture" in a) return "furniture";
+    if (/\bfloor\b/.test(cls(n)) && /\blv-chipbtn\b/.test(cls(n))) return `floor:${n._floorIdx}`;
+    if (/\blv-chipbtn\b/.test(cls(n)) && /Heatmap|♨/.test(n.textContent + (a.title || ""))) return "heat";
+    if (/\blv-chipbtn\b/.test(cls(n))) return "kind";
+    if (/Find active/.test(n.textContent)) return "find";
+    if (n.localName === "input" && a.type === "range") return "layout";
+    if (n.localName === "input" && n.type === "range") return "layout";
+    for (let p = n.parentNode; p; p = p.parentNode) if (/\blv-zoomseg\b/.test(cls(p))) {
+      if ("data-la3d-pick" in a || /Live Aboard|Map/.test(n.textContent)) return "look";
+      return "zoom";
+    }
+    return `?${n.localName}:${n.textContent || a.title || ""}`;
+  };
+  const kinds = old.map(o => ({ k: kindOf(o), text: (o.n.textContent || "").slice(0, 40) })).filter(x => x.k);
+  check("everything", kinds.length > 15, kinds.length);
+  // The walk is not passing because it found nothing: every kind of control the rail layout has here was met.
+  const met = new Set(kinds.map(x => x.k.replace(/:.*/, "")));
+  for (const want of ["look", "lines", "hide", "announce", "house_bar", "look_bar", "floor", "heat", "kind", "find", "zoom"]) check("everything", met.has(want), { notMet: want, met: [...met] });
+  for (const x of kinds) check("everything", !x.k.startsWith("?"), { noHomeKnown: x });
+  // The regrouped card, every panel opened: each kind has its control.
+  localStorage.removeItem("padspan_la3d_show_homes");
+  const k = card(newView(), { ...FULL, screen: { slot: "homeswalk", shownAt: 1 } });
+  await settle();
+  const H = k.c._psHomes;
+  const panelOf = (name) => { H.open(name); return byAttr(k.c, "data-homes-panel", name)[0]; };
+  const L = panelOf("layers"), Ls = L ? byAttr(L, "data-line").map(r => r.getAttribute("data-line")) : [];
+  const heatOk = L && byAttr(L, "data-homes-heat").length === 1, kindsOk = L ? byAttr(L, "data-kind").map(b => b.getAttribute("data-kind")) : [];
+  const T = panelOf("screen"), Ts = T ? byAttr(T, "data-line").map(r => r.getAttribute("data-line")) : [];
+  const tBars = T ? T._all().filter(n => /\blv-presetbar\b/.test(cls(n))).map(label) : [];
+  const tRange = T ? T._all().some(n => n.localName === "input" && (n.type === "range" || (n.attributes || {}).type === "range")) : false;
+  const tHide = T ? byAttr(T, "data-homes-act", "hide").length === 1 : false;
+  const S = panelOf("scenes"), sBars = S ? S._all().filter(n => /\blv-presetbar\b/.test(cls(n))).map(label) : [];
+  H.close();
+  const edge = byAttr(k.c, "data-homes-edge")[0];
+  click(byAttr(edge, "data-homes-goto")[0]);
+  const menu = k.c._all().find(n => n.className === "lv-homes-menu");
+  const goWords = menu ? menu._all().filter(n => n.localName === "button").map(b => b.textContent) : [];
+  const has = {
+    look: byAttr(edge, "data-homes-look").length === 1, lines: Ls.length > 10 && Ts.length > 5, hide: tHide,
+    announce: byAttr(k.c, "data-home", "announce").length === 1, house_bar: sBars.includes("Whole house"), look_bar: tBars.includes("Presets"),
+    furniture: Ls.includes("furniture"), heat: heatOk, find: goWords.some(w => w.includes("Find active")), layout: tRange,
+    zoom: byAttr(edge, "data-homes-zoom").length === 1 && byAttr(edge, "data-homes-zoom")[0].children.length === 3,
+  };
+  for (const x of kinds) {
+    if (x.k.startsWith("floor:")) { const i = x.k.slice(6); check("everything", byAttr(edge, "data-floor", i).length === 1, { floor: i }); continue; }
+    if (x.k === "kind") { check("everything", kindsOk.length > 1, { kinds: kindsOk }); continue; }
+    if (!x.k.startsWith("?")) check("everything", has[x.k] === true, { missing: x });
+  }
+  // The ⋯ lists' lines (live_aboard_show.js SHOW_ITEMS): each has its home in the ONE list, and every line the panels
+  // are handed is drawn (none without a home); Explode (a line of the host's own) among them.
+  const HM = await import(pathToFileURL(join(WWW, "views", "atlas_homes.js")).href);
+  for (const it of SHOW.SHOW_ITEMS) if (!it.later) check("everything", !!HM.LINE_HOMES[it.key], { lineWithoutHome: it.key });
+  check("everything", Ls.concat(Ts).includes("explode"), { explode: [Ls, Ts] });
+  check("everything", H._state().unhomed.length === 0, H._state().unhomed);
+  for (const key of [...Ls, ...Ts]) check("everything", !!HM.LINE_HOMES[key], { drawnWithoutHome: key });
 });
 
 console.log(JSON.stringify({ cases, failures }));

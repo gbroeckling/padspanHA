@@ -36,8 +36,10 @@ export const HOMES = [
 export const HOME_NAMES = HOMES.map(h => h[0]);
 export const SET_NAMES = ["everyday", "lights", "comfort", "security", "cleaning", "everything"];
 
-/** Each line of the per-screen list (its SHOW_ITEMS, the key unchanged) in its home: [home, group].
- *  Glass walls and the roof are Walls ▾ on the map's edge (3D). */
+/** Each line the panels draw, in its home: [home, group]. The ONE list (the panels draw from it, homes-mapping.md's
+ *  table of lines is held to it, and tests/test_atlas_homes.py walks the old layouts' lines and buttons against it):
+ *  every line of the per-screen list (its SHOW_ITEMS, the key unchanged) and the lines the host adds beside it
+ *  (OWN_LINES). Glass walls and the roof are Walls ▾ on the map's edge (3D). */
 export const LINE_HOMES = {
   lights: ["layers", "lights"], glow: ["layers", "lights"], strips: ["layers", "lights"], fans: ["layers", "lights"],
   motion_sensors: ["layers", "sensors"], motion_rooms: ["layers", "sensors"], motion_reach: ["layers", "sensors"],
@@ -54,9 +56,11 @@ export const LINE_HOMES = {
   room_shades: ["screen", "cards"], robot_vacuum: ["screen", "cards"], robot_button: ["screen", "cards"],
   emergency_button: ["screen", "cards"], visitors: ["screen", "cards"], room_row: ["screen", "cards"],
   theme: ["screen", "look"], forest: ["screen", "look"], floor_outlines: ["screen", "look"],
-  edgecut: ["screen", "layout"], puzzle: ["screen", "layout"], other_floors: ["screen", "layout"],
+  edgecut: ["screen", "layout"], puzzle: ["screen", "layout"], other_floors: ["screen", "layout"], explode: ["screen", "layout"],
   glass_walls: ["edge", "walls"], roof: ["edge", "walls"],
 };
+/** The lines the host adds beside the per-screen list's: Live Aboard's ⇕ Explode (its own pref, padspan_la3d_explode). */
+export const OWN_LINES = ["explode"];
 /** The groups of each panel, in order. */
 export const GROUPS = {
   layers: [["lights", () => t("Lights")], ["sensors", () => t("Motion and sensors")], ["openings", () => t("Doors, windows and locks")],
@@ -457,7 +461,15 @@ export function mountHomes(card, h0){
       into.appendChild(s);
     }
   };
+  // A line the host offers that has no home in LINE_HOMES is never dropped without a word: kept here (and said once in
+  // the console), the test holds it at none.
+  const unhomed = new Set();
   const linesInto = (into, home, L) => {
+    for (const r of L.rows) {
+      if (LINE_HOMES[r.key] || unhomed.has(r.key)) continue;
+      unhomed.add(r.key);
+      console.warn("PadSpan: the regrouped Atlas has no home for the line", r.key);
+    }
     for (const [g, words] of GROUPS[home]) {
       const rows = L.rows.filter(r => LINE_HOMES[r.key] && LINE_HOMES[r.key][0] === home && LINE_HOMES[r.key][1] === g);
       const extra = L.extra && L.extra[g] ? L.extra[g] : null;
@@ -878,6 +890,6 @@ export function mountHomes(card, h0){
     get panel(){ return panelName; },
     /** This card leaves the page (a new one comes): its listeners go, the open panel is kept for the next (view.homes). */
     dispose(){ const was = h.view.homes; close(); h.view.homes = was; },
-    _state(){ return { panel: panelName, menu: !!menu, compact, hidden: !!h.view.railHidden }; },
+    _state(){ return { panel: panelName, menu: !!menu, compact, hidden: !!h.view.railHidden, unhomed: [...unhomed] }; },
   };
 }
