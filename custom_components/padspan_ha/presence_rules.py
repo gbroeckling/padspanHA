@@ -723,7 +723,108 @@ def votes_needed(window: int, majority: int, *, far: bool, outdoor: bool = False
     return majority
 
 
-FLOOR_LONE_DB = 3.0        # a floor only one receiver speaks for
+# ── One poll's room, as the room vote names it from one reading ───────────────────────────────────────────────────
+# The live vote (presence_coordinator._smooth_room) and the house's test of the room connections (room_graph.judge,
+# which works out each test spot's poll from its own reading) both call these, so the room a spot votes for, and
+# whether its solved position agrees, are what live would have had.
+
+# How far into the next room a solved position must be before it counts for
+# that room rather than the one the device is shown in (_smooth_room, Path A):
+# the metre twin of the strongest-scanner path's 3 dB.
+SPATIAL_HYST_M: float = 0.75
+
+# ...or, for a room that reaches only a little way past the one shown, this
+# share of that reach. A 2 m bathroom along a bedroom wall cannot be entered
+# 0.75 m deep often enough: the solve scatters a metre or two, so a position
+# in its far 1.25 m was too rare for a real stay to win the vote. A quarter of
+# the way in counts there (0.5 m for 2 m); rooms reaching 3 m or more keep
+# 0.75 m. A corridor reaches its whole length past a room beside it, so it
+# keeps 0.75 m: in a corridor, a stay and a device just inside the next
+# room's doorway look alike to the solve and to the scanners, and only the
+# margin tells them apart.
+SPATIAL_HYST_SHARE: float = 0.25
+
+
+def spatial_hyst_m(new_geo: dict | None, shown_geo: dict | None) -> float:
+    """How far into new_geo a solved position must be to count for it while
+    the device is shown in shown_geo (_smooth_room, Path A)."""
+    from . import fabric_truth  # noqa: PLC0415
+    reach = fabric_truth.room_reach_m(new_geo, shown_geo)
+    if reach is None:
+        return SPATIAL_HYST_M
+    return min(SPATIAL_HYST_M, SPATIAL_HYST_SHARE * reach)
+
+
+def spatial_margin(floor_rooms: dict, room: str | None, shown: str | None, x_m: float, y_m: float) -> float | None:
+    """Path A's margin: a solved position in `room`, while the device is shown in `shown`, that is still under the
+    margin (spatial_hyst_m) from the room shown counts for the room shown. Its distance from the room shown where so;
+    None where it counts for its own room. floor_rooms: the rooms' outlines on the position's floor."""
+    if not room or not shown or room == shown:
+        return None
+    from . import fabric_truth  # noqa: PLC0415
+    d = fabric_truth.room_distance_m(floor_rooms.get(shown), x_m, y_m)
+    return d if d is not None and d < spatial_hyst_m(floor_rooms.get(room), floor_rooms.get(shown)) else None
+
+
+def room_scores(readings: Any, source_to_area: dict[str, str], adjust: Any = None) -> dict[str, float]:
+    """Path B, each room's score: the best of its receivers' readings, each as adjust(source, room, dBm) makes it
+    (another floor's loss, the outdoors' handicap; None: as heard). readings: (source, dBm) pairs, the ones that count."""
+    out: dict[str, float] = {}
+    for src, rssi in readings:
+        room = source_to_area.get(src)
+        if not room:
+            continue
+        eff = adjust(src, room, rssi) if adjust is not None else rssi
+        if room not in out or eff > out[room]:
+            out[room] = eff
+    return out
+
+
+def scoring_margin_db(best_fl: str, shown_fl: str, *, outdoor_rooms_on: bool, outdoor_differs: bool,
+                      apart_m: float | None) -> float:
+    """Path B's margin: how many dB the best room must lead the room shown by. 3 dB; 8 into or out of the outdoors
+    (a deck or patio of the house too, with positioning_outdoor_rooms); 5 to another floor; 5 to a room on the same
+    map more than 6 m off (apart_m: between their middles, None not known)."""
+    if outdoor_rooms_on and best_fl and shown_fl and outdoor_differs:
+        return 8.0
+    if best_fl and shown_fl and best_fl != shown_fl:
+        return 8.0 if is_outdoor_floor(best_fl) or is_outdoor_floor(shown_fl) else 5.0
+    return 5.0 if apart_m is not None and apart_m > 6.0 else 3.0
+
+
+def scored_room(scores: dict[str, float], shown: str | None, margin_db: Any) -> str | None:
+    """Path B's room: the best score, unless the room shown is heard too and the best leads it by less than
+    margin_db(best, shown) (scoring_margin_db). None: no room scored."""
+    if not scores:
+        return None
+    best = max(scores, key=lambda r: scores[r])
+    if shown and shown in scores and best != shown:
+        return shown if scores[best] - scores[shown] < margin_db(best, shown) else best
+    return best
+
+
+# The fingerprint match (CalibrationStore.knn_locate) is asked once calibration has KNN_MIN_POINTS points, and names a
+# room for the vote from KNN_SAYS of confidence (its place is kept from KNN_LIVE_CONF), and only where the solved
+# position is in no room (or the owner's test preferred it).
+KNN_MIN_POINTS: int = 5
+KNN_LIVE_CONF: float = 0.15
+KNN_SAYS: float = 0.30
+
+
+def fingerprint_room(knn: dict | None, room_at: Any) -> str:
+    """The room the fingerprint match names: the room drawn at its place (room_at(x, y, floor)), else its nearest
+    point's room; "" below KNN_LIVE_CONF or with none."""
+    if not knn or float(knn.get("confidence") or 0.0) < KNN_LIVE_CONF:
+        return ""
+    room = knn.get("nearest_room") or ""
+    if knn.get("x_m") is not None:
+        geo = room_at(float(knn["x_m"]), float(knn["y_m"]), knn.get("floor_id", ""))
+        if geo:
+            room = geo
+    return room
+
+
+FLOOR_LONE_DB = 3.0         # a floor only one receiver speaks for
 FLOOR_SILENT_DBM = -100.0   # one no receiver on it hears the device from: as faint as one can
 
 
