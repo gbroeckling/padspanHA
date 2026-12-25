@@ -333,14 +333,13 @@ def test_every_place_that_changes_points_is_in_the_table_and_says_how_it_is_kept
     """Walked from the code, not typed by hand: every caller of the store's writers, every direct write and every
     caller of a place that leaves its backup to its caller is in CalibrationStore.CHANGERS, as the one way, a backup
     first by a route it names, by its caller (each caller then a line of its own), the owner's single delete, all of
-    calibration replaced or erased, no backup needed (with why), or no backup by the owner's decision pending. A new
-    one in neither fails here."""
+    calibration replaced or erased, or no backup needed (with why). A new one in neither fails here."""
     sites = _changers()
     assert len(sites) > 40 and {"async_delete_points", "async_move_points", "async_clear_map"} <= _store_writers()
     assert set(sites) - set(CS.CHANGERS) == set(), "a new place changes calibration points: say in CS.CHANGERS how"
     assert set(CS.CHANGERS) - set(sites) == set(), "listed in CS.CHANGERS but no longer in the code"
     for key, (kind, why) in CS.CHANGERS.items():
-        assert kind in (CS.ONE_WAY, CS.BACKUP, CS.CALLER, CS.SINGLE, CS.WHOLE, CS.NONE, CS.PENDING) and why.strip(), key
+        assert kind in (CS.ONE_WAY, CS.BACKUP, CS.CALLER, CS.SINGLE, CS.WHOLE, CS.NONE) and why.strip(), key
         what = key.rsplit(":", 1)[1]
         assert (kind == CS.ONE_WAY) == (what in ("async_change_points", "async_undo_change")), key
         if kind == CS.BACKUP:
@@ -355,13 +354,16 @@ def test_every_place_that_changes_points_is_in_the_table_and_says_how_it_is_kept
     # The review of 2026-12-23 (C2): a restore and a factory reset change every point with no backup, as before.
     assert {k for k, (kind, _) in CS.CHANGERS.items() if kind == CS.WHOLE} == {
         "ws_backup.py:ws_store_backup_restore:direct", "ws_factory_reset.py:ws_factory_reset:direct"}
-    # The owner's to decide (the reviews of 2026-12-22 and 12-23): deleting a map, and a robovac clean's Undo with
-    # the clean's points found bad that go out its way as it cleans. No more, silently.
-    assert {k for k, (kind, _) in CS.CHANGERS.items() if kind == CS.PENDING} == {
-        "ws_maps.py:ws_maps_delete:async_clear_map",
-        "robot_beacon.py:BeaconEngine._undo_points:vacuum_use.async_take_out",
-        "vacuum_run.py:RunEngine.async_undo:vacuum_use.async_take_out",
-        "robot_beacon.py:BeaconEngine._take_back:vacuum_use.async_take_out"}
+    # The owner decided (2026-12-24): deleting a map, either way, and a robovac's Undo take calibration's backup by the
+    # store's one route; a clean's points found bad, PadSpan's own take-back, one in the clean's own slot. None is left
+    # waiting on a decision.
+    assert not hasattr(CS, "PENDING")
+    for key in ("ws_maps.py:ws_maps_delete:async_clear_map", "ws_maps.py:ws_maps_delete_migrate:direct",
+                "robot_beacon.py:BeaconEngine._undo_points:vacuum_use.async_take_out",
+                "vacuum_run.py:RunEngine.async_undo:vacuum_use.async_take_out"):
+        assert CS.CHANGERS[key][0] == CS.BACKUP and "async_backup_first" in CS.CHANGERS[key][1], key
+    take_back = CS.CHANGERS["robot_beacon.py:BeaconEngine._take_back:vacuum_use.async_take_out"]
+    assert take_back[0] == CS.BACKUP and "slot robot_beacon" in take_back[1]
 
 
 # ── The writers that changed points by a press with no backup at all (found while listing every writer) ────────────
@@ -487,3 +489,103 @@ def test_no_backup_of_calibration_alone_goes_into_the_shared_pool():
                 found.append(path.name)
                 assert any(k.arg == "slot" for k in node.keywords), f"{path.name}:{node.lineno}"
     assert "calibration_store.py" in found
+
+
+# ── Deleting a map and a robovac's Undo: calibration's backup first, or refused (the owner's decision, 2026-12-24) ──
+
+class _Maps:
+    def __init__(self) -> None:
+        self.maps = {"m": {"id": "m", "receivers": [], "beacons": [], "room_bounds": {}},
+                     "t": {"id": "t", "receivers": [], "beacons": [], "room_bounds": {}}}
+        self.data = {"maps": list(self.maps.values())}
+
+    def get_map(self, mid):
+        return self.maps.get(mid)
+
+    async def async_update_map(self, mid, **kw):
+        self.maps[mid].update(kw)
+
+    async def async_delete_map(self, mid):
+        self.maps.pop(mid, None)
+
+
+@pytest.mark.parametrize("way", ["delete", "migrate"])
+@pytest.mark.parametrize("on_map", [True, False])
+async def test_a_map_deleted_either_way_takes_calibrations_backup_first_only_when_points_are_on_it(backups, way, on_map):
+    """A map with calibration points on it is deleted (its points without metres go, the rest are detached or taken to
+    the plan that stays) only after calibration's own backup; none could be made: refused, the map and every point as
+    they were. A map with no point on it changes nothing of calibration: no backup, and never refused for want of one."""
+    from custom_components.padspan_ha import ws_maps as WM
+    from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_MAPS
+    pts = [_pt("cp_metres", 1.0, map_id="m" if on_map else "other"),
+           _pt("cp_frac", 2.0, map_id="m" if on_map else "other", x_m=None, y_m=None), _pt("cp_else", 3.0, map_id="t")]
+    handler, m = ((WM.ws_maps_delete, {"map_id": "m"}) if way == "delete"
+                  else (WM.ws_maps_delete_migrate, {"map_id": "m", "target_map_id": "t", "extend_canvas": False}))
+    for ok in (False, True):
+        backups.ok, backups.calls[:] = ok, []
+        s, ms = _store(pts), _Maps()
+        hass = MagicMock()
+        hass.data = {DOMAIN: {DATA_CALIBRATION: s, DATA_MAPS: ms}}
+        s.hass = hass
+        conn = MagicMock()
+        await _bare(handler)(hass, conn, {"id": 1, **m})
+        if on_map and not ok:
+            assert conn.send_error.call_args.args[1] == "backup_failed", (way, conn.mock_calls)
+            assert "nothing was changed" in conn.send_error.call_args.args[2]
+            assert "m" in ms.maps and s.data["points"] == pts, way                # nothing at all changed
+            s.store.async_save.assert_not_awaited()
+            continue
+        assert conn.send_result.called and "m" not in ms.maps, (way, ok, conn.mock_calls)
+        if on_map:
+            ((_note, keys, kw),) = backups.calls
+            assert keys == [CALIBRATION_STORE_KEY] and kw["slot"] == CS.BACKUP_SLOT, way
+            assert all(p.get("map_id") != "m" for p in s.data["points"]), way
+        else:
+            assert not backups.calls and s.data["points"] == pts, way
+
+
+async def test_a_map_is_never_deleted_with_its_points_left_behind(backups):
+    """The calibration step failing stops the delete: the map stays (the backup just made holds the points)."""
+    from custom_components.padspan_ha import ws_maps as WM
+    from custom_components.padspan_ha.const import DATA_CALIBRATION, DATA_MAPS
+    s, ms = _store([_pt("cp_a", 1.0)]), _Maps()
+    s.async_clear_map = AsyncMock(side_effect=OSError("disk"))
+    hass = MagicMock()
+    hass.data = {DOMAIN: {DATA_CALIBRATION: s, DATA_MAPS: ms}}
+    with pytest.raises(OSError):
+        await _bare(WM.ws_maps_delete)(hass, MagicMock(), {"id": 1, "map_id": "m"})
+    assert "m" in ms.maps and backups.calls
+
+
+def _robot_pt(pid: str, owner: str, spot: str | None = None) -> dict:
+    from custom_components.padspan_ha.calibration_store import ROBOT_LABEL
+    return {**_pt(pid, 1.0), "label": f"{ROBOT_LABEL} {owner} Kitchen", **({"robot_spot": spot} if spot else {})}
+
+
+async def test_a_robovac_take_out_backs_up_first_only_when_it_has_a_point_to_take_out(backups):
+    """vacuum_use.async_take_out, the one write of a robovac's Undo and of a clean's points found bad: the caller's
+    backup first, and only when a point of that run is there; the backup refusing (raising) takes nothing out."""
+    from custom_components.padspan_ha import vacuum_use as vu
+    run, other = {"id": "rr_1"}, {"id": "rr_2"}
+    pts = [_robot_pt("cp_1", "rr_1", "s#1"), _robot_pt("cp_2", "rr_2", "s#1"), _pt("cp_hand", 3.0)]
+
+    def backup_of(s):
+        return lambda: s.async_backup_first("Before a robovac run's calibration points were taken out by its Undo")
+    for ok in (False, True):
+        backups.ok, backups.calls[:] = ok, []
+        s = _store(pts)
+        if not ok:
+            with pytest.raises(PointsChangeRefused):
+                await vu.async_take_out(s, [run, other], run, backup=backup_of(s))
+            assert s.data["points"] == pts and backups.calls
+            s.store.async_save.assert_not_awaited()
+            continue
+        assert await vu.async_take_out(s, [run, other], run, backup=backup_of(s)) == 1
+        assert [p["id"] for p in s.data["points"]] == ["cp_2", "cp_hand"]
+        assert backups.calls[0][1] == [CALIBRATION_STORE_KEY] and backups.calls[0][2]["slot"] == CS.BACKUP_SLOT
+    # Nothing of that run there (taken out already, or only other points asked for): no backup, nothing refused.
+    backups.ok, backups.calls[:] = False, []
+    s = _store(pts)
+    assert await vu.async_take_out(s, [run, other], {"id": "rr_9"}, backup=backup_of(s)) == 0
+    assert await vu.async_take_out(s, [run, other], run, only={"cp_hand"}, backup=backup_of(s)) == 0
+    assert not backups.calls and s.data["points"] == pts

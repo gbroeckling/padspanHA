@@ -8,6 +8,6 @@
            "no_pause", "off", "no_pause_resume", "learning"],
  "stuck": ["no_resume", "restart"],
  "results_cell": ["right", "wrong_room", "wrong_floor", "unscored", "none"],
- "beacon_refused": ["not_found", "undone", "no_backup"],
- "undo": ["not_found", "undone", "not_ready"],
+ "beacon_refused": ["not_found", "undone", "no_backup", "undo_no_backup"],
+ "undo": ["not_found", "undone", "not_ready", "undo_no_backup"],
  "earlier": ["addon_required", "not_ready", "not_found", "no_backup"]}

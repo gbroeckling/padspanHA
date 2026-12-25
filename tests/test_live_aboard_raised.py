@@ -5,7 +5,8 @@
 
 tests/js/live_aboard_raised.mjs runs it for real, inside the view, under the
 DOM shim with a stub GL. tools/live_aboard_harness/pw_raised.py counts the
-overlaps before and after in a real browser, at several orbits.
+overlaps before and after in a real browser, at several orbits. The names of
+what is tracked go by the panel's one placer (tests/test_live_aboard_names.py).
 
 Held here: it is drawing only and asks nothing of Home Assistant, the view alone
 imports it, and editing shows every real height.
@@ -14,6 +15,7 @@ imports it, and editing shows every real height.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -52,8 +54,11 @@ def test_every_raised_case_passes(raised) -> None:
 def test_it_is_drawing_only_and_the_view_alone_imports_it() -> None:
     src = (_VIEWS / "live_aboard_raised.js").read_text(encoding="utf-8")
     code = "\n".join(ln for ln in src.splitlines() if not ln.lstrip().startswith(("//", "*", "/*")))
-    for word in ("callWS", "callService", "hass", "sendMessage", "localStorage", "fetch(", "import(", "requestAnimationFrame", "setInterval"):
+    for word in ("callWS", "callService", "hass", "sendMessage", "localStorage", "fetch(", "requestAnimationFrame", "setInterval"):
         assert word not in code, word
+    # It imports one thing: the panel's placer every map's names go by (marker_groups.js), under the page's stamp.
+    imports = re.findall(r"import\(`\./([\w.]+)\$\{", code)
+    assert imports == ["marker_groups.js", "marker_groups.js"], imports
     users = [p.name for p in _WWW.rglob("*.js") if "vendor" not in p.parts and "import(`./live_aboard_raised.js" in p.read_text(encoding="utf-8")]
     assert users == ["live_aboard.js"], users
     # The stored height is never what moves: only where the marker is drawn.

@@ -23,11 +23,14 @@
 "The floors fitted together to fill the screen": "De verdiepingen in elkaar gepast om het scherm te vullen",
 "The rooms fill the screen edge to edge": "De kamers vullen het scherm van rand tot rand",
 "The small code chips beside devices": "De kleine codelabels naast apparaten",
+"{n} too close to show apart: {names}. Tap to show each one, or zoom in.": "{n} te dicht bij elkaar om apart te tonen: {names}. Tik om elk te tonen, of zoom in.",
+"Tap to put them back together": "Tik om ze weer samen te voegen",
 "Save": "Opslaan",
 "Discard": "Verwerpen",
 "Save them, then go on": "Opslaan en dan verder",
 "Throw them away, then go on": "Weggooien en dan verder",
 "Keep editing": "Verder bewerken",
 "Stay here": "Hier blijven",
-"Your changes to this figure are not saved yet.": "Je wijzigingen aan deze figuur zijn nog niet opgeslagen."
+"Your changes to this figure are not saved yet.": "Je wijzigingen aan deze figuur zijn nog niet opgeslagen.",
+"The safety backup couldn't be made, so no calibration point was removed.": "De veiligheidsback-up kon niet worden gemaakt, dus er is geen kalibratiepunt verwijderd."
 }

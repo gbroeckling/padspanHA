@@ -23,11 +23,14 @@
 "The floors fitted together to fill the screen": "Les étages assemblés pour remplir l’écran",
 "The rooms fill the screen edge to edge": "Les pièces remplissent l’écran d’un bord à l’autre",
 "The small code chips beside devices": "Les petites étiquettes de code à côté des appareils",
+"{n} too close to show apart: {names}. Tap to show each one, or zoom in.": "{n} trop proches pour être montrés séparément : {names}. Touchez pour voir chacun, ou zoomez.",
+"Tap to put them back together": "Touchez pour les regrouper",
 "Save": "Enregistrer",
 "Discard": "Abandonner",
 "Save them, then go on": "Les enregistrer, puis continuer",
 "Throw them away, then go on": "Les abandonner, puis continuer",
 "Keep editing": "Continuer à modifier",
 "Stay here": "Rester ici",
-"Your changes to this figure are not saved yet.": "Vos modifications de cette figure ne sont pas encore enregistrées."
+"Your changes to this figure are not saved yet.": "Vos modifications de cette figure ne sont pas encore enregistrées.",
+"The safety backup couldn't be made, so no calibration point was removed.": "La sauvegarde de sécurité n’a pas pu être faite : aucun point d’étalonnage n’a été supprimé."
 }

@@ -289,7 +289,6 @@ CALLER = "by its caller"            # takes none itself: every caller of it is w
 SINGLE = "single delete"            # the owner's delete of one point on the Calibration page, as it always was
 WHOLE = "no backup: all of it"      # the owner replaces all of calibration (a restore) or erases it (factory reset)
 NONE = "none needed"                # changes no point a person took, or puts back exactly what a press changed
-PENDING = "no backup: the owner's decision pending"
 CHANGERS: dict[str, tuple[str, str]] = {
     # The Radio verifier: the one way.
     "ws_calibration.py:ws_calibration_move_points:async_change_points": (ONE_WAY, "the verifier moves its checks"),
@@ -312,6 +311,17 @@ CHANGERS: dict[str, tuple[str, str]] = {
                                                                                  "store's async_remove_room_walk"),
     "lidar_walk.py:ws_walk_stop:async_add_lidar_walk": (BACKUP, "async_backup_first, in the store's async_add_lidar_walk, "
                                                         "before a LiDAR walk's points are added"),
+    # Deleting a map with calibration points on it, and a robovac's Undo (the owner's decision, 2026-12-24).
+    "ws_maps.py:ws_maps_delete:async_clear_map": (BACKUP, "async_backup_first (_backed_up_for) when the map has "
+                                                  "calibration points, refused without one: the map stays"),
+    "ws_maps.py:ws_maps_delete_migrate:direct": (BACKUP, "async_backup_first (_backed_up_for) before the map's points "
+                                                 "are taken to the plan that stays, refused without one"),
+    "robot_beacon.py:BeaconEngine._undo_points:vacuum_use.async_take_out": (BACKUP, "async_backup_first, given to "
+                                                                            "async_take_out: a robovac clean's Undo, "
+                                                                            "refused without one"),
+    "vacuum_run.py:RunEngine.async_undo:vacuum_use.async_take_out": (BACKUP, "async_backup_first, given to "
+                                                                     "async_take_out: a robovac run's Undo, refused "
+                                                                     "without one"),
     # Other routes, each a backup of its own before the change.
     "cleanup.py:async_act:async_set_weights": (BACKUP, "Cleanup's slot (cleanup._backup), its Undo in Cleanup's list"),
     "cleanup.py:async_act:async_move_points": (BACKUP, "Cleanup's slot (cleanup._backup), its Undo in Cleanup's list"),
@@ -340,8 +350,10 @@ CHANGERS: dict[str, tuple[str, str]] = {
                                                     "after their _auto_backup"),
     "floor_stack.py:_put_back:scan_correct._put_back": (CALLER, "a floor move's put-back, or its Undo's, after their "
                                                         "_auto_backup"),
-    "vacuum_use.py:async_take_out:async_delete_points": (CALLER, "takes a clean's own points out: the robovac's Undo, "
-                                                         "and a clean's points found bad (robot_beacon _take_back)"),
+    "vacuum_use.py:async_take_out:async_delete_points": (CALLER, "takes a clean's own points out after the backup its "
+                                                         "caller gives (backup=), made there only when it has a point "
+                                                         "to take out: the robovac's Undo, and a clean's points found "
+                                                         "bad (robot_beacon _take_back)"),
     # The callers of the lines above that take the backup.
     "floor_stack.py:move_floor:plan_carry.write_moves": (BACKUP, "the floor move's backup (_auto_backup)"),
     "plan_carry.py:carry_apply:plan_carry.write_moves": (BACKUP, "carry_apply's _auto_backup, refused without one"),
@@ -360,6 +372,13 @@ CHANGERS: dict[str, tuple[str, str]] = {
                                                                   "(robot_run_held)"),
     "ws_vacuum.py:ws_vacuum_robot_use_apply:vacuum_use.async_apply": (BACKUP, "_auto_backup slot robot_run, refused "
                                                                       "without one"),
+    # PadSpan's own act, not a press: the backup from before the clean's first point holds none of the points going out.
+    "robot_beacon.py:BeaconEngine._take_back:vacuum_use.async_take_out": (BACKUP, "_auto_backup slot robot_beacon, given "
+                                                                          "to async_take_out, before a clean's points "
+                                                                          "found not good come out; none could be made: "
+                                                                          "they come out all the same, counted "
+                                                                          "(take_back_not_backed_up), so known-wrong "
+                                                                          "readings never steer positions"),
     # The owner's single delete.
     "ws_calibration.py:ws_calibration_delete_point:async_delete_point": (SINGLE, "one point, on the Calibration page"),
     # No backup: the owner replaces or erases all of calibration.
@@ -367,18 +386,6 @@ CHANGERS: dict[str, tuple[str, str]] = {
                                                     "points there are now, with no backup of those"),
     "ws_factory_reset.py:ws_factory_reset:direct": (WHOLE, "a factory reset (typed FACTORY RESET) erases every point, "
                                                     "and every backup with them"),
-    # No backup, and the owner's decision.
-    "ws_maps.py:ws_maps_delete:async_clear_map": (PENDING, "deleting a map deletes its points that have no metres; "
-                                                  "whether it takes a backup first is put to the owner"),
-    "robot_beacon.py:BeaconEngine._undo_points:vacuum_use.async_take_out": (PENDING, "a robovac clean's Undo takes "
-                                                                            "the clean's own points out; whether it "
-                                                                            "takes a backup first is put to the owner"),
-    "vacuum_run.py:RunEngine.async_undo:vacuum_use.async_take_out": (PENDING, "a robovac run's Undo takes the run's own "
-                                                                     "points out; the same question to the owner"),
-    "robot_beacon.py:BeaconEngine._take_back:vacuum_use.async_take_out": (PENDING, "a clean's own points whose "
-                                                                          "readings are not good after all go out as "
-                                                                          "it cleans, by the Undo's way; the same "
-                                                                          "question to the owner"),
     # No backup needed.
     "vacuum_use.py:async_plan_change:vacuum_use.async_apply": (NONE, "a dry run on copies (_Sim): no stored point "
                                                                "changes"),
@@ -417,8 +424,6 @@ CHANGERS: dict[str, tuple[str, str]] = {
                                                                  "metres"),
     "ws_maps.py:ws_maps_replace_image:direct": (NONE, "saves the maps store; calibration only drawn again"),
     "ws_maps.py:ws_maps_scan_create:direct": (NONE, "saves the maps store; calibration only read"),
-    "ws_maps.py:ws_maps_delete_migrate:direct": (NONE, "a map deleted with its things taken to another plan: each "
-                                                 "point keeps its place, drawn on the plan that stays"),
     "ws_fabric.py:ws_fabric_scanner_remove:async_remove_scanner": (NONE, "the model store's method of that name: a "
                                                                    "receiver's place, no calibration point"),
     "fabric_refresh.py:async_make:direct": (NONE, "the radio model made from the points, not the points"),
@@ -1144,9 +1149,11 @@ class CalibrationStore:
     # back (the same ids, every reading, the weight), from the server, so it survives the tab that asked being closed.
     # Today only the Radio verifier's moves and removals go this way (the review of 2026-12-22: two of its buttons had
     # no backup). Every other place that changes points is in CHANGERS with how it is kept safe: most take a backup by
-    # a route of their own (async_backup_first at the press, Cleanup's slot, a floor move's or a room scan's backup);
-    # deleting a map and a robovac clean's Undo take none, the owner's decision pending. The owner's single delete of
-    # one point on the Calibration page stays as it was.
+    # a route of their own (async_backup_first at the press, Cleanup's slot, a floor move's or a room scan's backup).
+    # Deleting a map with calibration points on it and a robovac's Undo take async_backup_first too, and are refused
+    # without one (the owner's decision, 2026-12-24); they keep their own write, as a map's delete also rewrites map ids
+    # and the robovac's Undo has its own records. The owner's single delete of one point on the Calibration page stays
+    # as it was.
 
     async def async_backup_first(self, note: str) -> str:
         """The calibration backup a change of points is made after: its id. Always in calibration's own slot, kept as

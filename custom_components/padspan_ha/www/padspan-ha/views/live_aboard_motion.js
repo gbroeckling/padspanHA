@@ -844,6 +844,8 @@ export function createMotionLayer(ctx){
         if (!S.stem) continue;
         const L = S.look || markerLook(null);
         out.push({ id: S.eid, shown: S.shownNow, hold: false, home: S.home, lift: S.lift, parts: [{ ox: 0, oy: 0, w: L.size, h: L.size, text: false }],
+                   // Where its drop line ends on the floor, while it shows (names keep off the line too).
+                   foot: S.stem.line.visible ? new THREE.Vector3(S.home.x, S.F.fl.elev + 0.012, S.home.z) : null,
                    minY: S.F.fl.elev + STEM.lowest,
                    // Under the floor above while that shows; else free to rise.
                    maxY: ctx.floorAbove && ctx.floorAbove(S.F) ? S.F.fl.elev + S.F.fl.h - HOUSE.SLAB_T - MARK_UNDER : Infinity,

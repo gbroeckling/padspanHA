@@ -300,5 +300,6 @@
 "That name is kept for Vacation Mode; choose another": "Die naam is gereserveerd voor Vacation Mode; kies een andere",
 "There is nothing in this preset that can be saved": "Er staat niets in deze preset dat kan worden opgeslagen",
 "A preset with this name is saved already": "Er is al een preset met deze naam opgeslagen",
-"{n} presets are saved; delete one first": "Er zijn {n} presets opgeslagen; verwijder er eerst een"
+"{n} presets are saved; delete one first": "Er zijn {n} presets opgeslagen; verwijder er eerst een",
+"The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.": "De veiligheidsback-up kon niet worden gemaakt, dus er is niets veranderd. Controleer de opslag van Home Assistant en probeer het opnieuw."
 }

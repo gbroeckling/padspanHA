@@ -1117,6 +1117,18 @@ def la3d_bar_section(reports: list[dict]) -> list[str]:
                               reports, _HOW_IT_WORKS, 12))
 
 
+# Live Aboard's names of what is tracked (telemetry.HOUSE3D_NAME_EVENTS, 2026-12-24), once per page load each: names laid
+# out, a chip for dots on each other, one opened by a tap, and a layout that could not keep every name apart.
+_NAME_LAYOUT = tuple(f"house3d_names:{w}" for w in ("laid", "grouped", "opened", "crowded"))
+
+
+def name_layout_section(reports: list[dict]) -> list[str]:
+    """Live Aboard's names over the window: page loads with names laid out, a chip, one opened, and names it could not
+    keep apart (crowded), each with its installs; the words not seen left out."""
+    return _events_section("Live Aboard's names of tags and people: laid out, chips, opened, crowded (page loads; installs)",
+                           reports, _NAME_LAYOUT, 10)
+
+
 # The Overview's faults fixed (telemetry.OVERVIEW_UI_EVENTS, 2026-12-24): the phone's alarm pill opened (each tap), and
 # once per page load each the Flat map zoomed by wheel, pinch, keys or a button, a Flat-map device placed by its real
 # position or by its room.
@@ -1138,6 +1150,19 @@ _SMALL_ROOMS = ("robot_dwell:room_read", "robot_dwell:room_short")
 def small_rooms_section(reports: list[dict]) -> list[str]:
     """Small rooms read as the robovac cleans over the window: readings made and visits too short, events and installs."""
     return _events_section("Small rooms read as the robovac cleans (events; installs)", reports, _SMALL_ROOMS, 14)
+
+
+# A robovac clean's backups that could not be made (telemetry.ROBOT_DWELL_EVENTS): points_not_backed_up a clean's points
+# left out because the backup before its first point failed; take_back_not_backed_up (2026-12-24) points PadSpan took
+# back out as not good though no backup of them could be made first. Both should stay at nothing: a count here is a
+# house whose storage could not be written.
+_CLEAN_NO_BACKUP = ("robot_dwell:points_not_backed_up", "robot_dwell:take_back_not_backed_up")
+
+
+def clean_no_backup_section(reports: list[dict]) -> list[str]:
+    """A robovac clean's backups that could not be made, over the window: each word, events and installs."""
+    return _events_section("Robovac clean: a backup that could not be made (events; installs)", reports,
+                           _CLEAN_NO_BACKUP, 26)
 
 
 # Ripple's radio links on the Atlas (ripple.report, env.ripple links_*, 2026-12-22; atlas_ripple_enabled, the feature
@@ -2076,10 +2101,16 @@ def main() -> int:
     for line in la3d_bar_section(reports):
         print(line)
     print()
+    for line in name_layout_section(reports):
+        print(line)
+    print()
     for line in overview_ui_section(reports):
         print(line)
     print()
     for line in small_rooms_section(reports):
+        print(line)
+    print()
+    for line in clean_no_backup_section(reports):
         print(line)
     print()
     for line in ripple_links_section(latest):

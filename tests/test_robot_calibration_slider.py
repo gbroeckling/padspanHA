@@ -146,6 +146,15 @@ def test_too_few_samples_or_a_doubtful_window_says_nothing_and_starts_again():
 class _Cal:
     def __init__(self):
         self.points, self.made, self.weights_set = [], 0, []
+        self.hass = None
+
+    async def async_backup_first(self, note):
+        """calibration_store's own: its slot, through ws_backup._auto_backup (each test's), refused without one."""
+        from custom_components.padspan_ha.calibration_store import CalibrationStore
+        return await CalibrationStore.async_backup_first(self, note)
+
+    def _undo_backups(self):
+        return set()
 
     def list_points(self):
         return list(self.points)
@@ -235,10 +244,31 @@ async def test_a_pause_becomes_one_new_point_and_its_clean_undoes_exactly_it(hou
     assert block["level"] == "medium" and block["cleans"][0]["outing"] == out["id"] and block["cleans"][0]["n"] == 1
     done = await rig.eng.async_undo_points(out["id"])
     assert done["removed"] == 1 and cal.points == [] and cal.weights_set == []
+    assert backups == ["robot_beacon", "calibration"]                       # the Undo: calibration's own backup first
     assert "robot_dwell:points_undone" in rig.counted
     with pytest.raises(rb.vr.RunRefused) as e:
         await rig.eng.async_undo_points(out["id"])
-    assert e.value.code == "undone"
+    assert e.value.code == "undone" and backups == ["robot_beacon", "calibration"]
+
+
+async def test_a_cleans_undo_with_no_backup_takes_nothing_out_and_stays_offered(house, monkeypatch):
+    """The owner's decision (2026-12-24): a robovac clean's Undo takes calibration's backup first; none could be made:
+    refused in words, every point still in and the clean still undoable."""
+    rig, cal, backups, _told = house
+    rig.vs.data["robot"]["level"] = "medium"
+    out = await _one_clean(rig)
+    kept = [dict(p) for p in cal.points]
+    real = ws_backup._auto_backup
+
+    async def _fail(hass, note, keys, **kw):
+        return None
+    monkeypatch.setattr(ws_backup, "_auto_backup", _fail)
+    with pytest.raises(rb.vr.RunRefused) as e:
+        await rig.eng.async_undo_points(out["id"])
+    assert e.value.code == "undo_no_backup" and str(e.value) == vu.UNDO_NO_BACKUP
+    assert cal.points == kept and not rig.store.data["added"][out["id"]].get("undone")
+    monkeypatch.setattr(ws_backup, "_auto_backup", real)
+    assert (await rig.eng.async_undo_points(out["id"]))["removed"] == len(kept) > 0 and cal.points == []
 
 
 async def test_no_backup_no_point(house, monkeypatch):

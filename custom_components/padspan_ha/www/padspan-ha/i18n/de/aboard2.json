@@ -531,10 +531,13 @@
 "People are off for the whole house: an administrator turns them on (Views ▾, or View ▾ on a phone → Show people).": "Personen sind fürs ganze Haus aus: Ein Administrator schaltet sie ein (Ansichten ▾, auf dem Handy Ansicht ▾ → Personen zeigen).",
 "The floors fitted together to fill the screen": "Die Etagen ineinandergefügt, damit sie den Bildschirm füllen",
 "The rooms fill the screen edge to edge": "Die Räume füllen den Bildschirm von Rand zu Rand",
+"{n} too close to show apart: {names}. Tap to show each one, or zoom in.": "{n} zu nah beieinander, um sie getrennt zu zeigen: {names}. Tippen, um jedes zu zeigen, oder hineinzoomen.",
+"Tap to put them back together": "Tippen, um sie wieder zusammenzufassen",
 "Discard": "Verwerfen",
 "Save them, then go on": "Speichern und dann weiter",
 "Throw them away, then go on": "Verwerfen und dann weiter",
 "Keep editing": "Weiter bearbeiten",
 "Stay here": "Hier bleiben",
-"Your changes to this figure are not saved yet.": "Deine Änderungen an dieser Figur sind noch nicht gespeichert."
+"Your changes to this figure are not saved yet.": "Deine Änderungen an dieser Figur sind noch nicht gespeichert.",
+"The safety backup couldn't be made, so no calibration point was removed.": "Die Sicherheitskopie ließ sich nicht anlegen, daher wurde kein Kalibrierpunkt entfernt."
 }

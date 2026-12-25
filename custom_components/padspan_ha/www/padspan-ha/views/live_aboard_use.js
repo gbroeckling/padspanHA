@@ -434,6 +434,8 @@ export function createUseSurface(o){
     // A person (2026-12-12, the owner: "a card that shows on a long click that allows changes to that sim character"):
     // a hold opens their figure's card where the view has one (o.person), a tap their small card as ever.
     if (tgt.kind === "person" && r === "open" && typeof o.person === "function" && o.person(tgt)) return;
+    // A group's chip (dots on each other, live_aboard_raised.js layoutNames): a tap or a hold opens it round itself, or closes it.
+    if (tgt.kind === "group") { if (typeof tgt.toggle === "function") tgt.toggle(); return; }
     if (tgt.kind === "tag" || tgt.kind === "scanner" || tgt.kind === "person") { showCard(tgt); return; }
     // A button standing for several lights: each with its switch, on the Atlas's own sheet.
     if (tgt.kind === "lights") { if (typeof api.openLights === "function") api.openLights(tgt.eids); return; }

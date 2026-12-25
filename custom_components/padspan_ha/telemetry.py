@@ -1256,6 +1256,12 @@ HOUSE3D_BAR_EVENTS: frozenset[str] = frozenset(
     {f"house3d_bar:{w}" for w in HOUSE3D_BAR_WORDS}
     | {f"house3d_help:{f}:{k}" for f in HOUSE3D_HELP_FROM for k in HOUSE3D_HELP_SCREENS}
 )
+# The names of what is tracked in the 3D house (2026-12-24, views/live_aboard_raised.js layoutNames; views/
+# live_aboard_house.js NAME_WORDS, the same words), once per page load each: names laid out (two or more), a chip shown
+# for dots on each other, a chip opened by a tap, and a layout that could not keep every name apart (on another, on a
+# word or a control, or cut off). How often real houses get names they cannot read; never a name, a room or how many.
+HOUSE3D_NAME_WORDS: tuple[str, ...] = ("laid", "grouped", "opened", "crowded")
+HOUSE3D_NAME_EVENTS: frozenset[str] = frozenset(f"house3d_names:{w}" for w in HOUSE3D_NAME_WORDS)
 # Going home by itself (2026-12-24, views/live_aboard_house.js REST_WORDS, the same words), once per page load: a wall's
 # bars, hidden by a pinch, shown again as the view flew back to its home view (bars_back). Never where.
 HOUSE3D_REST_WORDS: tuple[str, ...] = ("bars_back",)
@@ -1277,6 +1283,7 @@ HOUSE3D_EVENTS: frozenset[str] = frozenset(
     | HOUSE3D_ROBOT_EVENTS
     | HOUSE3D_COMPASS_EVENTS
     | HOUSE3D_BAR_EVENTS
+    | HOUSE3D_NAME_EVENTS
     | {f"house3d_rest:{w}" for w in HOUSE3D_REST_WORDS}
 )
 # A placed temperature or humidity reading shown only because its sensor reported though its number held
@@ -2345,7 +2352,8 @@ ROBOT_LINK_EVENTS: frozenset[str] = frozenset(f"robot_link:{w}" for w in ROBOT_L
 # 2026-12-22: link_refused a clean's end found a reading not yet decided recorded through another link than the robovac's
 # now (a floor moved, or its move undone, since), which stays out of calibration; at most once a clean. 2026-12-22:
 # room_read a small room's whole visit recorded as one reading (robot.beacon.small_rooms, off by default), room_short
-# a visit to one given up as too short (under 30 s or 4 places inside).
+# a visit to one given up as too short (under 30 s or 4 places inside). 2026-12-24: take_back_not_backed_up a clean's
+# points found not good taken out with no backup, none could be made (robot_beacon._take_back: they go out all the same).
 # Counts only, never a room, a place, a cell, a heading, an entity, a network name or address.
 ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "on", "outing_padspan", "outing_outside",
@@ -2359,7 +2367,7 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "seeded",
     "pct_0_9", "pct_10_19", "pct_20_30", "secs_0_119", "secs_120_299", "secs_300_plus",
     # The calibration slider's points and the fell-off alarm (2026-12-11).
-    "point_added", "points_not_backed_up", "points_undone",
+    "point_added", "points_not_backed_up", "points_undone", "take_back_not_backed_up",
     "tag_off_live", "tag_off_dock", "tag_back_on", "tag_back_owner", "tag_off_notified", "tag_off_wrong",
     # One clean's stops and the calibration points they became (2026-12-15: the 30 % alone decides how many, and a clean
     # with a level picked that adds nothing is the fault to look for), one of each a clean; clean_no_level: nobody has

@@ -300,5 +300,6 @@
 "That name is kept for Vacation Mode; choose another": "Dieser Name ist für Vacation Mode reserviert; wähle einen anderen",
 "There is nothing in this preset that can be saved": "In diesem Preset gibt es nichts, was sich speichern lässt",
 "A preset with this name is saved already": "Ein Preset mit diesem Namen ist schon gespeichert",
-"{n} presets are saved; delete one first": "{n} Presets sind gespeichert; lösche zuerst eins"
+"{n} presets are saved; delete one first": "{n} Presets sind gespeichert; lösche zuerst eins",
+"The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.": "Die Sicherheitskopie konnte nicht angelegt werden, also wurde nichts geändert. Prüfe den Speicher von Home Assistant und versuch es noch einmal."
 }
