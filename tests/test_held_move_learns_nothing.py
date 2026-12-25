@@ -18,7 +18,6 @@ import ast
 import functools
 import inspect
 import random
-import textwrap
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -267,15 +266,254 @@ def _store_writers() -> set[str]:
         writers |= more
 
 
-def _guarded(stack) -> bool:
-    """A learner's call is asked inside a test that says nothing is held: _learns_here itself, adaptive learning's
-    switch (which _learns_here turns off for the poll), or the vote's own "not held back" (a move that went through)."""
-    for node in stack:
-        if isinstance(node, ast.If):
-            test = ast.unparse(node.test)
-            if "_learns_here(" in test or "_adaptive_on" in test or test == "not _vg_block":
-                return True
-    return False
+# ── where the poll knows that no move is held, read from the code's tree ─────────────────────────────────────────
+
+def _self_attr(node) -> str | None:
+    """X for self.X, or for a part of it (self.X[k], self.X.get(k), self.X.setdefault(k, v)); None for anything else."""
+    while True:
+        if isinstance(node, ast.Subscript):
+            node = node.value
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("get", "setdefault"):
+            node = node.func.value
+        else:
+            break
+    return node.attr if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) \
+        and node.value.id == "self" else None
+
+
+def _writes_holds(node) -> bool:
+    """Whether a node changes self._move_held, where every hold of a poll is kept (_hold_move, the vote's reset)."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _CHANGES:
+        return _self_attr(node.func.value) == "_move_held"
+    targets = (node.targets if isinstance(node, (ast.Assign, ast.Delete))
+               else [node.target] if isinstance(node, (ast.AugAssign, ast.AnnAssign)) else [])
+    return any(_self_attr(t) == "_move_held" for t in targets)
+
+
+def _hold_writers(funcs) -> set[str]:
+    """The coordinator's functions that change a poll's holds: directly, or through another of them."""
+    out = {name for name, f in funcs.items() if any(_writes_holds(n) for n in ast.walk(f))}
+    while True:
+        more = {name for name, f in funcs.items() if name not in out and any(
+            isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in out
+            and isinstance(n.func.value, ast.Name) and n.func.value.id == "self" for n in ast.walk(f))}
+        if not more:
+            return out
+        out |= more
+
+
+_UNKNOWN = (False, frozenset())     # nothing known: the question not asked, no name standing for its answer
+_KNOWN = (True, None)               # the question asked and answered "not held" (every name then stands for it)
+
+
+class _Flow:
+    """Which points of a function come where this poll has asked whether a move is held and the answer was no.
+
+    The question is self._learns_here(<the function's device>). A point counts where, on every way to it, the
+    question was answered true (the true branch of a test that says so, or after an exit on its false branch) and no
+    hold was written since (a hold written after the question makes the answer old); or where a name is read true
+    that is assigned only where that holds (ok = self._learns_here(key), or `on = False` under `if ... or not
+    self._learns_here(key)`). Tests are read from the tree with their polarity (not, and, or, an if's else): a test
+    that says nothing of the question counts nothing. And a point counts only after every place in the function that
+    writes a hold (no hold can follow it in the poll), outside any loop that writes one.
+
+    A state is (the question known true, the names known to stand for its answer); _KNOWN stands for every name."""
+
+    def __init__(self, fn, holds: set[str]):
+        self.keys = {a.arg for a in fn.args.args + fn.args.kwonlyargs}
+        local_holds: set[str] = set()
+        while True:          # a function defined inside that writes a hold, called by name, writes one too
+            more = {d.name for d in ast.walk(fn) if isinstance(d, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and d is not fn and d.name not in local_holds
+                    and any(self._writes(n, holds, local_holds) for n in ast.walk(d))}
+            if not more:
+                break
+            local_holds |= more
+        self.sites = [n for n in ast.walk(fn) if self._writes(n, holds, local_holds)]
+        self._site_ids = {id(n) for n in self.sites}
+        self.parent = {c: p for p in ast.walk(fn) for c in ast.iter_child_nodes(p)}
+        self.known: dict[int, bool] = {}
+        self._body(fn.body, _UNKNOWN)
+
+    @staticmethod
+    def _writes(node, holds, local_holds) -> bool:
+        if _writes_holds(node):
+            return True
+        if not isinstance(node, ast.Call):
+            return False
+        f = node.func
+        return (isinstance(f, ast.Attribute) and f.attr in holds and isinstance(f.value, ast.Name)
+                and f.value.id == "self") or (isinstance(f, ast.Name) and f.id in local_holds)
+
+    def guarded(self, node) -> bool:
+        """The point of `node` knows no move is held, and no hold of the poll comes after it."""
+        if not self.known.get(id(node)) or not hasattr(node, "lineno"):
+            return False
+        at = (node.lineno, node.col_offset)
+        loops = self._loops(node)
+        return all((h.lineno, h.col_offset) < at and not (loops & self._loops(h)) for h in self.sites)
+
+    def _loops(self, node) -> set[int]:
+        out = set()
+        while node in self.parent:
+            node = self.parent[node]
+            if isinstance(node, (ast.For, ast.AsyncFor, ast.While)):
+                out.add(id(node))
+        return out
+
+    def _question(self, node) -> bool:
+        return (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "_learns_here"
+                and isinstance(node.func.value, ast.Name) and node.func.value.id == "self" and len(node.args) == 1
+                and not node.keywords and isinstance(node.args[0], ast.Name) and node.args[0].id in self.keys)
+
+    @staticmethod
+    def _meet(*states):
+        q = all(s[0] for s in states)
+        if q:
+            return _KNOWN
+        names = None
+        for s in states:
+            if not s[0]:
+                names = s[1] if names is None else names & s[1]
+        return (False, names)
+
+    def _facts(self, test, true: bool, s):
+        """The state where `test` is known to have come out `true`."""
+        if self._question(test):
+            return _KNOWN if true else s
+        if isinstance(test, ast.Name):
+            return _KNOWN if true and (s[0] or test.id in s[1]) else s
+        if isinstance(test, ast.Constant):
+            return _KNOWN if bool(test.value) != true else s       # a way that cannot be taken knows anything
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return self._facts(test.operand, not true, s)
+        if isinstance(test, ast.BoolOp):
+            every = isinstance(test.op, ast.And) == true            # and-true, or-false: each part came out so
+            if every:
+                for v in test.values:
+                    s = self._facts(v, true, s)
+                return s
+            ways, before = [], s                                    # one part decided it, the ones before it not
+            for v in test.values:
+                ways.append(self._facts(v, true, before))
+                before = self._facts(v, not true, before)
+            return self._meet(*ways)
+        return s
+
+    def _set(self, s, name, stands: bool):
+        if s[0]:
+            return s
+        return (False, s[1] | {name}) if stands else (False, s[1] - {name})
+
+    def _bound(self, node) -> set[str]:
+        return {n.id for n in ast.walk(node) if isinstance(n, ast.Name) and isinstance(n.ctx, (ast.Store, ast.Del))}
+
+    def _has_site(self, node) -> bool:
+        return any(id(n) in self._site_ids for n in ast.walk(node))
+
+    def _weaken(self, s, node):
+        """A loop's or a handler's entry: whatever its body may undo on the way."""
+        if self._has_site(node):
+            return _UNKNOWN
+        return s if s[0] else (False, s[1] - self._bound(node))
+
+    def _expr(self, node, s):
+        self.known[id(node)] = s[0]
+        if isinstance(node, ast.BoolOp):
+            for v in node.values:
+                self._expr(v, s)
+                s = self._facts(v, isinstance(node.op, ast.And), s)
+            return
+        if isinstance(node, ast.IfExp):
+            self._expr(node.test, s)
+            self._expr(node.body, self._facts(node.test, True, s))
+            self._expr(node.orelse, self._facts(node.test, False, s))
+            return
+        if isinstance(node, ast.Lambda):
+            self._expr(node.body, _UNKNOWN)             # run whenever it is called
+            return
+        for c in ast.iter_child_nodes(node):
+            self._expr(c, s)
+
+    def _body(self, body, s):
+        for st in body:
+            s, out = self._stmt(st, s)
+            if out:
+                return s, True
+        return s, False
+
+    def _stmt(self, st, s):
+        self.known[id(st)] = s[0]
+        if isinstance(st, ast.If):
+            self._expr(st.test, s)
+            if self._has_site(st.test):
+                s = _UNKNOWN
+            (bo, be), (oo, oe) = self._body(st.body, self._facts(st.test, True, s)), \
+                self._body(st.orelse, self._facts(st.test, False, s))
+            if be and oe:
+                return s, True
+            return (oo if be else bo if oe else self._meet(bo, oo)), False
+        if isinstance(st, (ast.For, ast.AsyncFor, ast.While)):
+            entry = self._weaken(s, st)
+            for part in ([st.test] if isinstance(st, ast.While) else [st.iter, st.target]):
+                self._expr(part, entry)
+            inside = self._facts(st.test, True, entry) if isinstance(st, ast.While) else entry
+            self._body(st.body, inside)
+            self._body(st.orelse, entry)
+            return entry, False
+        if isinstance(st, (ast.Try, getattr(ast, "TryStar", ast.Try))):
+            bo, be = self._body(st.body, s)
+            oo, oe = self._body(st.orelse, bo) if not be else (bo, True)
+            entry = self._weaken(s, st)
+            ends = [] if oe else [oo]
+            for h in st.handlers:
+                self.known[id(h)] = entry[0]
+                ho, he = self._body(h.body, (False, entry[1] - {h.name}) if h.name and not entry[0] else entry)
+                if not he:
+                    ends.append(ho)
+            if st.finalbody:
+                fo, fe = self._body(st.finalbody, self._meet(entry, *ends))
+                return fo, fe or not ends
+            return (self._meet(*ends) if ends else s), not ends
+        if isinstance(st, (ast.With, ast.AsyncWith)):
+            for item in st.items:
+                self._expr(item, s)
+            if any(self._has_site(i) for i in st.items):
+                s = _UNKNOWN
+            if not s[0]:
+                s = (False, s[1] - set().union(*(self._bound(i) for i in st.items)))
+            return self._body(st.body, s)
+        if isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            self._body(st.body, _UNKNOWN)               # run whenever it is called
+            return self._set(s, st.name, False), False
+        if isinstance(st, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+            for c in ast.iter_child_nodes(st):
+                self._expr(c, s)
+            return s, True
+        if isinstance(st, ast.Match):
+            self._expr(st.subject, s)
+            ends = [s]
+            for case in st.cases:
+                co, ce = self._body(case.body, self._weaken(s, case.pattern))
+                if not ce:
+                    ends.append(co)
+            return self._meet(*ends), False
+        before = s
+        for c in ast.iter_child_nodes(st):
+            self._expr(c, s)
+        if self._has_site(st):
+            s = _UNKNOWN
+        if isinstance(st, (ast.Assign, ast.AnnAssign)) and st.value is not None:
+            stands = self._facts(st.value, True, before)[0] and not self._has_site(st)
+            for name in self._bound(st.value):          # a name bound inside the value (:=) stands for nothing
+                s = self._set(s, name, False)
+            for t in (st.targets if isinstance(st, ast.Assign) else [st.target]):
+                for name in self._bound(t):
+                    s = self._set(s, name, stands and isinstance(t, ast.Name))
+            return s, False
+        for name in self._bound(st):
+            s = self._set(s, name, False)
+        return s, False
 
 
 def _reaches(node, names, attrs) -> bool:
@@ -370,62 +608,176 @@ def _learns(node, names, attrs, writers, learners) -> str | None:
     return None
 
 
+# What a learner keeps on the coordinator: a container's in-place changes that add or replace (forgetting, a pop or a
+# clear, learns nothing, as putting the store back whole does not).
+_FORGETS = frozenset({"pop", "popitem", "popleft", "remove", "discard", "clear", "difference_update",
+                      "intersection_update"})
+_ADDS = _CHANGES - _FORGETS
+
+
+def _attr_of(node, aliases, own=False) -> set[str]:
+    """The attributes an expression is, or is a part of: X for any.X, any.X[k], any.X.get(k), any.X.setdefault(..)
+    (own: self.X only), or a local name taken from one such (aliases)."""
+    while True:
+        if isinstance(node, ast.Subscript):
+            node = node.value
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in ("get", "setdefault"):
+            node = node.func.value
+        else:
+            break
+    if isinstance(node, ast.Name):
+        return set(aliases.get(node.id, ()))
+    if isinstance(node, ast.Attribute) and (not own or isinstance(node.value, ast.Name) and node.value.id == "self"):
+        return {node.attr}
+    return set()
+
+
+def _aliases(fn, keep, own=False) -> dict[str, set[str]]:
+    """The local names in a function taken from an attribute in `keep` (None: any; own: of self), as in
+    n = x.X.get(k), and what they were taken from."""
+    out: dict[str, set[str]] = {}
+    for n in ast.walk(fn):
+        if isinstance(n, ast.Assign):
+            got = {a for a in _attr_of(n.value, {}, own) if keep is None or a in keep}
+            for t in n.targets:
+                if isinstance(t, ast.Name) and got:
+                    out.setdefault(t.id, set()).update(got)
+    return out
+
+
+def _empty(node) -> bool:
+    """An empty container: {}, [], set(), deque(maxlen=n), ..."""
+    if isinstance(node, ast.Dict):
+        return not node.keys
+    if isinstance(node, (ast.List, ast.Set, ast.Tuple)):
+        return not node.elts
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.args
+            and node.func.id in ("dict", "list", "set", "deque", "defaultdict", "OrderedDict"))
+
+
+def _adds_to(node, aliases, own=False) -> set[str]:
+    """The attributes a node adds to or replaces a part of (what is kept in them grows or changes): an assignment or
+    augmented assignment into one, or a container's adding change of it (append, update, setdefault, ...). An
+    attribute put back whole and empty (self.X = {}) is a reset, not learning; put back whole with anything else is."""
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _ADDS:
+        return _attr_of(node.func.value, aliases, own)
+    if isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        reset = not isinstance(node, ast.AugAssign) and (node.value is None or _empty(node.value))
+        out: set[str] = set()
+        for t in targets:
+            for e in (t.elts if isinstance(t, ast.Tuple) else [t]):
+                if isinstance(e, ast.Subscript):
+                    out |= _attr_of(e, aliases, own)
+                elif isinstance(e, ast.Attribute) and not (reset and e is t):
+                    out |= _attr_of(e, {}, own)
+        return out
+    return set()
+
+
+def _reads(fn) -> set[str]:
+    """The attributes of self a function reads what is in (not only adds to)."""
+    parent = {c: p for p in ast.walk(fn) for c in ast.iter_child_nodes(p)}
+    out = set()
+    for n in ast.walk(fn):
+        if not (isinstance(n, ast.Attribute) and isinstance(n.ctx, ast.Load) and _self_attr(n) == n.attr):
+            continue
+        up = parent.get(n)
+        if isinstance(up, ast.Attribute) and up.attr in _ADDS - {"setdefault"}:
+            continue                                    # self.X.append(...): adds, reads nothing
+        if isinstance(up, ast.Subscript) and not isinstance(up.ctx, ast.Load):
+            continue                                    # self.X[k] = ...
+        out.add(n.attr)
+    return out
+
+
+def _kept(funcs, vote_flow, learners) -> set[str]:
+    """What a learner keeps on the coordinator, read from the code: every attribute of it the vote adds to where it
+    knows no move is held (the receivers' agreement and reliability, adaptive learning's last look at a device), and
+    what a learner function adds to and reads back later (its memory of the device's moves). An event a learner only
+    hands on (a word for the report it never reads again) is not kept by it."""
+    vote = funcs["_smooth_room"]
+    own = _aliases(vote, None, own=True)
+    kept = {a for n in ast.walk(vote) if vote_flow.guarded(n) for a in _adds_to(n, own, own=True)}
+    for name in learners:
+        f = funcs[name]
+        kept |= {a for n in ast.walk(f) for a in _adds_to(n, _aliases(f, None, own=True), own=True)} & _reads(f)
+    return kept
+
+
+@functools.lru_cache(maxsize=64)
+def _parse(text: str):
+    return ast.parse(text)
+
+
 def _walk(sources: dict[str, str]):
     """Every place in the integration that learns from the room shown: the adaptive store's writers called on the store
-    (however it is named or kept where it is used), writes straight into its data, and every function of the
-    coordinator that does either, found again until none is new. From outside the store itself. sources: file name to
-    text, the coordinator's among them. Returns (writers, learners, finds, refs): finds (file, function, what, line,
-    guarded); refs, every mention in the coordinator of a learner (function, learner, line, guarded).
+    (however it is named or kept where it is used), writes straight into its data, writes into what a learner keeps on
+    the coordinator (_kept), wherever they are, and every function of the coordinator that does any of these, found
+    again until none is new. From outside the store itself. sources: file name to text, the coordinator's among them.
+    Returns (writers, learners, kept, finds, refs): finds (file, function, what, line, guarded); refs, every mention in
+    the coordinator of a learner (function, learner, line, guarded). Guarded: in the vote, at a point _Flow says knows
+    no move is held.
 
     Not followed: a store reached through a table of stores rather than by DATA_ADAPTIVE (area_rename's rename,
-    ws_common's restore: both an owner's press that renames a room or puts a backup back, never a poll), and the
-    store's data handed to a function as an argument."""
+    ws_common's restore: both an owner's press that renames a room or puts a backup back, never a poll), the store's
+    data handed to a function as an argument, and an attribute reached by a name built at run time (getattr)."""
     writers = _store_writers()
     mine = Path(PC.__file__).name
-    tree = ast.parse(sources[mine])
+    tree = _parse(sources[mine])
     attrs = _store_attrs(tree)
     funcs = {f.name: f for f in ast.walk(tree) if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef))}
     stores = {name: _store_names(f, attrs) for name, f in funcs.items()}
-    learners: set[str] = set()
-    while True:
-        more = {name for name, f in funcs.items() if name != "_smooth_room" and name not in learners
-                and any(_learns(n, stores[name], attrs, writers, learners) for n in ast.walk(f))}
-        if not more:
-            break
-        learners |= more
+    flow = _Flow(funcs["_smooth_room"], _hold_writers(funcs))
+
+    def grow(learners, kept):
+        al = {name: _aliases(f, kept) for name, f in funcs.items()}
+        while True:
+            more = {name for name, f in funcs.items() if name != "_smooth_room" and name not in learners and any(
+                _learns(n, stores[name], attrs, writers, learners) or _adds_to(n, al[name]) & kept
+                for n in ast.walk(f))}
+            if not more:
+                return learners
+            learners |= more
+    kept = _kept(funcs, flow, grow(set(), set()))
+    learners = grow(set(), kept)
     finds, refs = [], []
     for name, text in sorted(sources.items()):
-        # The store is reached only through hass.data's DATA_ADAPTIVE (_store_names): a file that never names it
-        # cannot reach it.
-        if "DATA_ADAPTIVE" not in text:
+        # The store is reached only through hass.data's DATA_ADAPTIVE (_store_names), what a learner keeps only by its
+        # attribute's name: a file that names neither cannot reach either.
+        if "DATA_ADAPTIVE" not in text and not any(a in text for a in kept):
             continue
-        t = tree if name == mine else ast.parse(text)
+        t = tree if name == mine else _parse(text)
         at = attrs if name == mine else _store_attrs(t)
         known = learners if name == mine else set()
 
-        def visit(node, stack, fn, st):
+        def visit(node, fn, st, al, vote):
             for child in ast.iter_child_nodes(node):
-                f, s = fn, st
+                f, s, a = fn, st, al
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    f, s = child.name, _store_names(child, at)
+                    f, s, a = child.name, _store_names(child, at), _aliases(child, kept)
+                inside = vote and not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+                guarded = inside and flow.guarded(child)
                 what = _learns(child, st, at, writers, set())
                 if what:
-                    finds.append((name, fn, what, child.lineno, _guarded(stack + [node])))
+                    finds.append((name, fn, what, child.lineno, guarded))
+                for k in sorted(_adds_to(child, al) & kept):
+                    finds.append((name, fn, f"{k} added to", child.lineno, guarded))
                 if name == mine:
                     said = (child.attr if isinstance(child, ast.Attribute) and isinstance(child.value, ast.Name)
                             and child.value.id == "self" else child.id if isinstance(child, ast.Name) else None)
                     if said in known:
-                        refs.append((fn, said, child.lineno, _guarded(stack + [node])))
-                visit(child, stack + [node], f, s)
-        visit(t, [], "", set())
-    return writers, learners, finds, refs
+                        refs.append((fn, said, child.lineno, guarded))
+                visit(child, f, s, a, inside or (name == mine and child is funcs["_smooth_room"]))
+        visit(t, "", set(), {}, False)
+    return writers, learners, kept, finds, refs
 
 
 def _problems(sources: dict[str, str]) -> list[str]:
     """What breaks the rule in these sources: learning anywhere but the vote; in the vote, learning not asked whether a
     move is held back; a coordinator function that learns mentioned anywhere but the vote (there under the question) or
     another such function; one the vote never reaches under the question."""
-    _writers, learners, finds, refs = _walk(sources)
+    _writers, learners, _kept, finds, refs = _walk(sources)
     mine = Path(PC.__file__).name
     out = []
     for file, fn, what, line, guarded in finds:
@@ -459,31 +811,33 @@ def _sources() -> tuple[tuple[str, str], ...]:
 
 @functools.lru_cache(maxsize=1)
 def _learner_calls():
-    writers, learners, finds, _refs = _walk(dict(_sources()))
-    return writers, learners, finds
+    writers, learners, kept, finds, _refs = _walk(dict(_sources()))
+    return writers, learners, kept, finds
 
 
 def test_everything_that_learns_from_the_room_shown_asks_the_one_place():
-    """Found by walking the code, not by name: whatever writes what is later read as a room's readings or a device's
-    usual moves (the adaptive store's writers, a write straight into its data, and the coordinator's functions that do
-    either) is reached only from the vote, and there only under a test that says no move is held back (_learns_here,
-    or adaptive learning's switch, which _learns_here turns off). A learner added anywhere else, or unguarded, fails
-    here (the planted cases below show it does)."""
-    writers, learners, calls = _learner_calls()
+    """Found by walking the code, not by name: whatever writes what is later read as a room's readings, a device's
+    usual moves or how well a receiver agrees (the adaptive store's writers, a write straight into its data, a write
+    into what a learner keeps on the coordinator, and the coordinator's functions that do any of these) is reached
+    only from the vote, and there only where the poll has asked _learns_here, after its last hold, and the answer was
+    "not held" (_Flow). A learner added anywhere else, before the hold is known, or under a test that does not say
+    that, fails here (the planted cases below show it does)."""
+    writers, learners, kept, calls = _learner_calls()
     assert {"observe", "record_transition", "record_bounce", "record_floor_transition"} <= writers, writers
     assert "_adaptive_move" in learners
-    assert calls
+    # The receivers' agreement and reliability, and adaptive learning's memory of a device, are found as kept.
+    assert {"_scanner_agree", "_scanner_reliability", "_adaptive_settled", "_adaptive_last_vec"} <= kept, kept
+    assert {w for _f, _fn, w, _l, _g in calls} >= {"record_floor_transition", "observe",
+                                                     "_scanner_reliability added to", "_scanner_agree added to"}
     assert _problems(dict(_sources())) == []
-    src = inspect.getsource(PC.PresenceCoordinator._smooth_room).replace("\r\n", "\n")
-    assert "or not self._learns_here(key):\n            _adaptive_on = False" in src
-    # The receivers' reliability is graded under the same question.
-    tree = ast.parse(textwrap.dedent(inspect.getsource(PC.PresenceCoordinator._smooth_room)))
-    graded = [n for n in ast.walk(tree) if isinstance(n, ast.If) and "_scanner_agree" in ast.unparse(n)
-              and "_learns_here(" in ast.unparse(n.test)]
-    assert graded
 
 
 _SHOWN_SET = "        self._confirmed_room[key] = confirmed\n"     # in the vote, after the question, outside it
+_TIE_BREAK = "                if _ad_store and _ad_store.maturity() > 0.20:\n"   # adaptive learning's tie-break
+_LATE_DOOR = "        _door_held = self._move_held.get(key) == \"door\"\n"       # before the poll's last hold
+_MOVED = "                    if not _vg_block:\n"                            # the vote let the move through
+_RETURN = "        return confirmed\n\n    # \u2500\u2500 Position smoothing"      # the vote's end
+_STORE = "self.hass.data[DOMAIN][DATA_ADAPTIVE]"
 _PLANTED = {
     "a writer called unguarded in the vote":
         ("vote", "        self.hass.data[DOMAIN][DATA_ADAPTIVE].record_bounce(confirmed, 'x')\n"),
@@ -510,24 +864,70 @@ _PLANTED = {
     "another file's learner":
         ("file", "from .const import DATA_ADAPTIVE, DOMAIN\n\n\ndef learn(hass, room):\n"
                  "    ad = hass.data[DOMAIN][DATA_ADAPTIVE]\n    ad.data['transition_counts'][room] = 1\n"),
+    # The review of Dec 25 (C2): each of these had passed.
+    "a writer in adaptive learning's tie-break, under its switch but before this poll's hold is known":
+        ((_TIE_BREAK, "after"), f"                    {_STORE}.observe(_cur_confirmed, None, {{}}, {{}}, {{}})\n"),
+    "a writer under the question the wrong way round":
+        ("vote", f"        if not self._learns_here(key):\n            {_STORE}.observe(confirmed, None, {{}}, {{}}, {{}})\n"),
+    "a writer under adaptive learning's switch the wrong way round":
+        ("vote", f"        if not _adaptive_on:\n            {_STORE}.record_transition('x', confirmed)\n"),
+    "the receivers' reliability written outside its block":
+        ("vote", "        self._scanner_reliability['x'] = 0.5\n"),
+    # Other kinds.
+    "a writer under the question asked before the poll's last hold":
+        ((_LATE_DOOR, "before"), f"        if self._learns_here(key):\n            {_STORE}.record_floor_transition('g', 'u', 0.0)\n"),
+    "a writer where the vote let the move through, before the poll's last hold (the floor change until Dec 25)":
+        ((_MOVED, "after"), f"                        {_STORE}.record_floor_transition('g', 'u', 0.0)\n"),
+    "adaptive learning's switch turned back on after the question":
+        ("vote", "        _adaptive_on = bool(_live_ema)\n"),
+    "a learner's memory of a device's moves written unguarded in the vote":
+        ("vote", "        self._adaptive_settled[key] = (confirmed, _t_now)\n"),
+    "the receivers' agreement added to from another file, through a name taken from it":
+        ("file", "def grade(pc, src, agreed):\n    q = pc._scanner_agree.setdefault(src, [])\n    q.append(agreed)\n"),
 }
+
+
+def _planted(where, text) -> dict[str, str]:
+    """Today's sources with `text` planted in memory (the files are never changed): in the vote just after the question
+    ("vote"), at the coordinator's end ("end"), as another file ("file"), or before or after an anchor."""
+    sources = {k: v.replace("\r\n", "\n") for k, v in _sources()}
+    mine = Path(PC.__file__).name
+    if where == "end":
+        sources[mine] += text
+    elif where == "file":
+        sources["ws_planted.py"] = text
+    else:
+        anchor, side = (_SHOWN_SET, "before") if where == "vote" else where
+        assert sources[mine].count(anchor) == 1, anchor
+        sources[mine] = sources[mine].replace(anchor, text + anchor if side == "before" else anchor + text)
+    return sources
 
 
 @pytest.mark.parametrize("case", sorted(_PLANTED))
 def test_the_walk_finds_a_planted_learner(case):
     """Each kind of learner the walk is meant to find, planted in today's code, is found; and the code as it is passes
     (the test above). A walk that missed one of these would pass a learner added that way."""
-    where, text = _PLANTED[case]
-    sources = {k: v.replace("\r\n", "\n") for k, v in _sources()}
-    mine = Path(PC.__file__).name
-    if where == "vote":
-        assert sources[mine].count(_SHOWN_SET) == 1
-        sources[mine] = sources[mine].replace(_SHOWN_SET, text + _SHOWN_SET)
-    elif where == "end":
-        sources[mine] += text
-    else:
-        sources["ws_planted.py"] = text
-    assert _problems(sources), case
+    assert _problems(_planted(*_PLANTED[case])), case
+
+
+_ACCEPTED = {
+    "after an exit on the question's false answer":
+        f"        if not self._learns_here(key):\n            return confirmed\n"
+        f"        {_STORE}.observe(confirmed, None, {{}}, {{}}, {{}})\n",
+    "under a name assigned the question's answer":
+        "        _may = self._learns_here(key)\n        if _may and confirmed:\n"
+        "            self._scanner_reliability['x'] = 1.0\n",
+    "in the else of the question the wrong way round":
+        "        if not self._learns_here(key):\n            pass\n        else:\n"
+        "            self._adaptive_settled[key] = (confirmed, _t_now)\n",
+}
+
+
+@pytest.mark.parametrize("case", sorted(_ACCEPTED))
+def test_the_walk_reads_the_question_s_answer_whichever_way_it_is_written(case):
+    """The walk reads the question from the tree, not its text: a learner at the vote's end where the answer is
+    "not held", however the code says so, passes."""
+    assert _problems(_planted((_RETURN, "before"), _ACCEPTED[case])) == [], case
 
 
 def test_putting_the_store_back_whole_is_no_learning():
@@ -544,12 +944,16 @@ def test_putting_the_store_back_whole_is_no_learning():
 @pytest.mark.parametrize("name", PC.MOVE_HOLDS)
 def test_no_learner_found_in_the_code_runs_while_a_move_is_held(name, monkeypatch):
     """The same learners, from the other side: a store whose every writer found above records its call, and nothing
-    recorded on a poll that held the move back, whatever held it."""
+    recorded on a poll that held the move back, whatever held it. The store is mature and scores the room shown, so
+    adaptive learning's tie-break runs as well; it runs where this poll's room is the room shown, so the walk is heard
+    in the room shown now and then while the move is held."""
     c, to = _scenario(name, monkeypatch)
-    writers, _learners, _calls = _learner_calls()
+    writers, _learners, _kept, _calls = _learner_calls()
     got: list[str] = []
+    asked: list[int] = []
     c.hass.data[DOMAIN][DATA_SETTINGS].data["adaptive_learning_enabled"] = True
-    store = SimpleNamespace(maturity=lambda: 0.0, transition_prior=lambda a, b: {}, score_rooms=lambda *a: {},
+    store = SimpleNamespace(maturity=lambda: asked.append(1) or 1.0, score_rooms=lambda *a: {"Kitchen": 1.0},
+                            transition_prior=lambda a, b: {},
                             learned_floor_attenuation=lambda *a: None, async_save_periodic=lambda: None,
                             floor_transition_prior=lambda *a: {}, lately=lambda *a: {"bounces": {}, "moves": {}})
     for w in writers:
@@ -564,12 +968,13 @@ def test_no_learner_found_in_the_code_runs_while_a_move_is_held(name, monkeypatc
     for _ in range(40):
         w.poll(V.AT_KITCHEN)
     assert got, "the learners are reached while nothing is held"
-    held = 0
-    for _ in range(12):
-        mark = len(got)
+    held = tie_breaks = 0
+    for n in range(12):
+        mark, asks = len(got), len(asked)
         c._adaptive_last_obs.clear()
-        w.poll(WHERE[to])
+        w.poll(V.AT_KITCHEN if n % 4 == 3 else WHERE[to])
         if c._move_held.get("dev"):
             held += 1
+            tie_breaks += len(asked) > asks
             assert got[mark:] == [], (c._move_held["dev"], got[mark:])
-    assert held
+    assert held and tie_breaks, (held, tie_breaks)
