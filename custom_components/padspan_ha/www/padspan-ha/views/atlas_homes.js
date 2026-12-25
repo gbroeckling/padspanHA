@@ -785,6 +785,20 @@ export function mountHomes(card, h0){
       foot.style.bottom = "auto";
     }
     placePanel();
+    freeNow();
+  }
+  /** What the edge column covers of the flat map's stage (its right, px; 0 on a phone, whose edge is a row under the
+   *  map, and while the controls are hidden), told to the host, whose fits leave it free (review C-1). */
+  function freeNow(){
+    if (typeof h.free !== "function") return;
+    const st = rectOf(".lv-stage");
+    if (!st) return;
+    let r = 0;
+    if (!h.phone() && !h.view.railHidden && edge.style.display !== "none" && typeof edge.getBoundingClientRect === "function") {
+      const e = edge.getBoundingClientRect();
+      if (e.width > 0 && e.height > 0 && e.left < st.right) r = st.right - e.left + 12;
+    }
+    h.free({ r, w: st.width, h: st.height });
   }
   function placePanel(){
     if (!panel || typeof card.getBoundingClientRect !== "function") return;

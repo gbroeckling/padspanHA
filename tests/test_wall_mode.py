@@ -424,7 +424,7 @@ def test_a_wall_draws_every_pixel_and_fills_its_screen():
     assert "turnBy(-2 * Math.PI * dx / h);" in src and "turnBy(Math.PI / 2);" in src, "a wall framed whole turns about the house's middle"
     assert src.count("turnBy(HOUSE.northUpTheta(bearingNow()) - cam.theta);") == 1, "the compass too (its one northUp)"
     assert "wallPivot.top !== topElev" in src, "worked out when it turns: a saved home never ran a fit"
-    assert "if (!side && banded(pad)) {" in src, "(a room's panel beside the house frames its room in what is left: flyToRoom)"
+    assert "band = !side && banded(pad);" in src and "    if (band) {" in src, "(a room's panel beside the house frames its room in what is left: flyToRoom)"
     # Off a wall, only a short screen with the scene row on the bar is framed in the band (the
     # house's front ran under the row, 2026-11-07): every other screen frames the house as before.
     assert ("const banded = (pad) => !!pad.H && (onWallPage(root)\n"

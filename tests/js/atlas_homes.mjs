@@ -369,6 +369,35 @@ await tryCase("perm", async () => {
   }
 });
 
+await tryCase("fit", async () => {
+  // The edge column's room (review C-1): the drawing's frame widened on the right by what the column covers, so the
+  // house fitted as ever ends that far short of the stage's edge; nothing of the stage's own styles changes.
+  const vbOf = (c) => { const st = c._all().find(n => n.className === "lv-stage"); const m = /viewBox="([^"]+)"/.exec((st && (st._html || st.innerHTML)) || ""); return m ? m[1].split(" ").map(Number) : null; };
+  const k0 = card(newView());
+  await settle();
+  const v = newView();
+  v.homesFree = { r: 180, w: 1176, h: 621 };
+  const k1 = card(v);
+  await settle();
+  const a = vbOf(k0.c), b = vbOf(k1.c);
+  check("fit", a && b && a[0] === b[0] && a[1] === b[1] && a[3] === b[3], { a, b });
+  // Desk (drawn as wide as the stage): the house keeps (1176 - 180) / 1176 of the drawing's width.
+  check("fit", a && b && Math.abs(a[2] / b[2] - (1176 - 180) / 1176) < 0.002, { a, b, share: a && b && a[2] / b[2] });
+  const st = k1.c._all().find(n => n.className === "lv-stage");
+  check("fit", st && !st.style.width && !st.style.marginLeft && !st.style.paddingRight, st && st.style.cssText);
+  // A wall drawn as tall as its stage with room beside it: px of the drawing's own width is kept free.
+  const svg = `<svg viewBox="-30 10 600 400" width="100%"><rect x="-30" y="10" width="600" height="400"/></svg>`;
+  const wall = LM.padRight(svg, 180, 1176, 621, true), wvb = /viewBox="([^"]+)"/.exec(wall)[1].split(" ").map(Number);
+  check("fit", Math.abs(wvb[2] - 600 / (1 - 180 / (621 * 1.5 + 180))) < 0.02 && wall.includes(`width="${wvb[2]}"`), wall);
+  check("fit", LM.padRight(svg, 0, 1176, 621, true) === svg && LM.padRight("<svg>", 180, 1176, 621, false) === "<svg>", "nothing to keep: as it was");
+  // Off (the rail layout), a measure on the view changes nothing.
+  const vr = newView();
+  vr.homesFree = { r: 180, w: 1176, h: 621 };
+  const kr = card(vr, { layoutHomes: false }), kr0 = card(newView(), { layoutHomes: false });
+  await settle();
+  check("fit", JSON.stringify(vbOf(kr.c)) === JSON.stringify(vbOf(kr0.c)), [vbOf(kr.c), vbOf(kr0.c)]);
+});
+
 await tryCase("everything", async () => {
   // Every control the rail layout offers (its rail and every drawer, run here, never a list typed out) has a control in
   // the regrouped arrangement; every line the panels are handed is drawn (none without a home); ⇕ Explode among them.

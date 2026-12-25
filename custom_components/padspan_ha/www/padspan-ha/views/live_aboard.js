@@ -5236,7 +5236,10 @@ function createSlot(slotKey){
     // A wall's bars fade when nobody is there: they don't get to shrink the house.
     const wall = onWallPage(root), rot = wall ? root.getRootNode().host.getAttribute("data-wall-rotate") : null;
     // The map alone: the bar, the tip and the chips are stepping aside (their fade may not have ended): only the rain line stays.
-    for (const el of root.querySelectorAll(wall ? ".la3d-tip, .la3d-mchip, .la3d-wet, .la3d-pchip, .psc-row" : bare ? ".la3d-wet" : ".la3d-tip, .la3d-mchip, .la3d-wet, .la3d-bar, .la3d-rchips:not(.la3d-rcompact)")) {
+    const els = [...root.querySelectorAll(wall ? ".la3d-tip, .la3d-mchip, .la3d-wet, .la3d-pchip, .psc-row" : bare ? ".la3d-wet" : ".la3d-tip, .la3d-mchip, .la3d-wet, .la3d-bar, .la3d-rchips:not(.la3d-rcompact)")];
+    // The regrouped Atlas's foot row (Walls ▾, the angles) over the view's foot: it never fades, so its room is kept.
+    if (homesOn) { const rn = root.getRootNode ? root.getRootNode() : null, ft = rn && rn.querySelector ? rn.querySelector(".lv-homes-foot") : null; if (ft) els.push(ft); }
+    for (const el of els) {
       const r = el.getBoundingClientRect && el.getBoundingClientRect();
       if (!r || !(r.height > 0) || !(r.width > 0) || getComputedStyle(el).visibility === "hidden") continue;
       // A wall turned by its link: these are the turned boxes, the page's top along a side of the screen.
@@ -5260,7 +5263,29 @@ function createSlot(slotKey){
    *  row). Else it stays in the middle of the view, as ever. */
   const banded = (pad) => !!pad.H && (onWallPage(root)
     || (!!bar && bar.classList.contains("psc-has") && 1 - 2 * Math.max(pad.top, pad.bottom) / pad.H < 0.6));
-  /** side: {right, bottom} px a room's panel covers: the room fits what is left (flyToRoom moves it there). */
+  /** The regrouped Atlas's edge column over this view's right (p.homes; a phone's edge is a row under the view, not
+   *  over it): {right, bottom} px of the view it covers, or null. The house's frame leaves it free (frameFor, review
+   *  C-1), as a room fits beside its panel. */
+  function homesSide(){
+    if (!homesOn || !root || typeof root.getBoundingClientRect !== "function") return null;
+    const rn = root.getRootNode ? root.getRootNode() : null, scope = rn && rn.querySelector ? rn : document;
+    const e = scope.querySelector(".lv-homes-edge"), er = e && e.getBoundingClientRect ? e.getBoundingClientRect() : null;
+    if (!er || !(er.width > 0) || !(er.height > er.width)) return null;
+    const rr = root.getBoundingClientRect(), right = Math.max(0, rr.right - er.left + 8);
+    return right > 0 ? { right, bottom: 0 } : null;
+  }
+  /** A frame's middle moved so what it frames sits in the middle of what `side` leaves clear: right of it (something
+   *  at the side) or under it (a sheet at the bottom), by half of what is covered, at the frame's distance. */
+  function beside(g, side){
+    const H = (canvas && canvas.clientHeight) || 0;
+    if (!side || !H) return g;
+    const perPx = 2 * Math.tan(FOV / 2 * D2R) * g.radius / H, th = g.theta, ph = g.phi;
+    g.target.add(new THREE.Vector3(Math.cos(th), 0, -Math.sin(th)).multiplyScalar(side.right / 2 * perPx))
+      .add(new THREE.Vector3(-Math.cos(ph) * Math.sin(th), Math.sin(ph), -Math.cos(ph) * Math.cos(th)).multiplyScalar(-side.bottom / 2 * perPx));
+    return g;
+  }
+  /** side: {right, bottom} px a room's panel covers: the room fits what is left (flyToRoom moves it there). With none,
+   *  the regrouped Atlas's edge column (homesSide): the house fits what it leaves and is moved there. */
   function frameFor(theta, phi, pts, side = null){
     const keep = { p: camera.position.clone(), q: camera.quaternion.clone() };
     const dir = new THREE.Vector3(Math.sin(phi) * Math.sin(theta), Math.cos(phi), Math.sin(phi) * Math.cos(theta));
@@ -5269,7 +5294,8 @@ function createSlot(slotKey){
     camera.lookAt(c);
     camera.updateMatrixWorld();
     const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-    const W = (canvas && canvas.clientWidth) || 0, kx = side && W ? Math.max(0.35, 1 - side.right / W) : 1;
+    const W = (canvas && canvas.clientWidth) || 0, hs = side ? null : homesSide(), pad = uiPad(), band = !side && banded(pad);
+    const cover = side || (hs && !band ? hs : null), kx = cover && W ? Math.max(0.35, 1 - cover.right / W) : 1;
     const tv = Math.tan(FOV / 2 * D2R), th = tv * camera.aspect * kx;
     // Centre on the projected extent, then back off until every corner fits.
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -5278,7 +5304,7 @@ function createSlot(slotKey){
     // Clear of what covers the top and the bottom: the house fits the band
     // the larger of the two leaves on both sides (6% clear), so it stays
     // in the middle of the view and the camera still turns about it.
-    const pad = uiPad(), ky = side && pad.H ? Math.max(0.35, 1 - side.bottom / pad.H) : 1;
+    const ky = side && pad.H ? Math.max(0.35, 1 - side.bottom / pad.H) : 1;
     const fr = (pad.H ? Math.max(0.6, 1 - 2 * Math.max(pad.top, pad.bottom) / pad.H) : 1) * ky, vk = pad.H ? 1.06 : 1.12;
     let need = 2;
     for (const q of pts) {
@@ -5286,10 +5312,12 @@ function createSlot(slotKey){
       need = Math.max(need, z + Math.abs(o.dot(right)) / th * 1.08, z + Math.abs(o.dot(up)) / (tv * fr) * vk);   // sides: 8% clear (4% ran a narrow screen's house to its edge)
     }
     // A wall, or a short screen: the house as large as the screen lets it be, in the band what stays on show leaves.
-    if (!side && banded(pad)) {
+    if (band) {
+      // Sides as above, off a wall; the right edge clear of the regrouped Atlas's edge column (hs) where it stands.
+      const sideK = onWallPage(root) ? 1 - WALL_CLEAR : 1 / 1.08;
       const f = HOUSE.fillBand(pts.map((q) => { const o = q.clone().sub(c); return [o.dot(right), o.dot(up), o.dot(dir)]; }), th, tv,
                                1 - 2 * pad.top / pad.H - WALL_CLEAR, -1 + 2 * pad.bottom / pad.H + WALL_CLEAR,
-                               onWallPage(root) ? 1 - WALL_CLEAR : 1 / 1.08);   // sides as above, off a wall
+                               sideK, ...(hs && W ? [Math.max(-0.5, sideK - 2 * hs.right / W)] : []));
       if (Number.isFinite(f.x + f.y + f.r)) {
         c.addScaledVector(right, f.x).addScaledVector(up, f.y);
         need = Math.max(2, f.r);
@@ -5297,7 +5325,9 @@ function createSlot(slotKey){
     }
     camera.position.copy(keep.p); camera.quaternion.copy(keep.q);
     camera.updateMatrixWorld();
-    return { target: c, theta, phi: Math.max(MIN_PHI, Math.min(MAX_PHI, phi)), radius: Math.max(MIN_R, Math.min(MAX_R, need)) };
+    const g = { target: c, theta, phi: Math.max(MIN_PHI, Math.min(MAX_PHI, phi)), radius: Math.max(MIN_R, Math.min(MAX_R, need)) };
+    // The house in the middle of what the edge column leaves (a band's own fit has already put it there).
+    return hs && !band ? beside(g, hs) : g;
   }
   /** The Atlas's angle (plan x down-right, plan y down-left). A portrait
    *  screen turns it so the long side of the house runs up the screen. */
@@ -5861,14 +5891,9 @@ function createSlot(slotKey){
     for (const p of r.pts) pts.push(new THREE.Vector3(p[0], F.fl.elev, p[1]), new THREE.Vector3(p[0], F.fl.elev + Math.min(1.2, F.fl.h), p[1]));
     const g = frameFor(cam.theta, Math.max(0.35, Math.min(cam.phi, 1.05)), pts, side);
     g.radius = Math.max(MIN_R, g.radius * 1.12);
-    const H = (canvas && canvas.clientHeight) || 0;
-    if (side && H) {
-      // The room in the middle of what is left: the camera's middle moved right of it (a panel at the
-      // side) or under it (a sheet at the bottom), by half of what is covered, at the room's distance.
-      const perPx = 2 * Math.tan(FOV / 2 * D2R) * g.radius / H, th = g.theta, ph = g.phi;
-      g.target.add(new THREE.Vector3(Math.cos(th), 0, -Math.sin(th)).multiplyScalar(side.right / 2 * perPx))
-        .add(new THREE.Vector3(-Math.cos(ph) * Math.sin(th), Math.sin(ph), -Math.cos(ph) * Math.cos(th)).multiplyScalar(-side.bottom / 2 * perPx));
-    }
+    // The room in the middle of what is left (beside): the camera's middle moved right of it (a panel at the side) or
+    // under it (a sheet at the bottom), by half of what is covered, at the room's distance.
+    if (side) beside(g, side);
     flyTo(g, false);
     openRoomOf(at, g.radius);
   }

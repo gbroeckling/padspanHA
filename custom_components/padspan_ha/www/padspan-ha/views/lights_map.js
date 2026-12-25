@@ -154,6 +154,24 @@ function _puzzleLayout(host, floors, w, h, redraw, keepOut = null){
   }
   return null;
 }
+/** The drawing with room kept at its right for what stands over the map there (the regrouped Atlas's edge column,
+ *  review C-1: on the owner's wall it lay over a puzzle piece and 4 of 73 lights): its frame (the viewBox, and its
+ *  ground) widened on the right, so the house, fitted as ever (applyZoom), ends `px` short of the stage's right edge.
+ *  The stage and the drawing's own styles stay as they are. w, h: the stage (px); wall: drawn as wide or as tall as
+ *  the stage lets it (applyZoom's wallW), else as wide. A drawing with no viewBox comes back as it was. */
+export function padRight(svgStr, px, w, h, wall){
+  const m = /viewBox="(-?[\d.]+(?:e-?\d+)?) (-?[\d.]+(?:e-?\d+)?) ([\d.]+(?:e-?\d+)?) ([\d.]+(?:e-?\d+)?)"/.exec(svgStr);
+  if (!m || !(px > 0) || !(w > px)) return svgStr;
+  const vw = Number(m[3]), vh = Number(m[4]);
+  if (!(vw > 0) || !(vh > 0)) return svgStr;
+  const a = vw / vh;
+  // The share of the drawing's width kept free: px of the stage's width, or, where a wall draws it as tall as the stage
+  // with room to spare beside it, px of the drawing's own (centred, the house then ends px short of the edge).
+  const f = wall && h > 0 && h * a + px <= w ? px / (h * a + px) : px / w;
+  const vw2 = String(Math.round((vw / (1 - f)) * 100) / 100);
+  return svgStr.replace(m[0], `viewBox="${m[1]} ${m[2]} ${vw2} ${m[4]}"`)
+    .replace(`<rect x="${m[1]}" y="${m[2]}" width="${m[3]}"`, `<rect x="${m[1]}" y="${m[2]}" width="${vw2}"`);
+}
 /** A wall's floors arranged for its own shape, written into the card's view: true when that changed the view. ONLY where
  *  the screen asks for it (host.wallArrange === true: the wall's link carries ?arrange=1). The owner, 2026-11-19, an
  *  hour after it shipped as every wall's default: the floors belong one on top of the other, as saved; stepped
@@ -4647,6 +4665,11 @@ export function buildLightsMapCard(hostIn){
   // nothing more (homesModule): the card the first render after the file builds anew (sigOf) has the arrangement.
   const HOMES_ASKED = DISPLAY && !!host.layoutHomes;
   const HOMES = HOMES_ASKED && !!_HOMES;
+  // What the arrangement's edge column covers of the stage's right ({r, w, h} px, measured by it: atlas_homes.js free),
+  // or null: the flat map's fits (the drawing's frame, Puzzle pieces, Edgecut, a wall's frame) take it out of the area
+  // they fill, as the stage's own box leaves the rail out (review C-1). Plain numbers on the view: a card drawn anew
+  // fits at once to what the last one measured.
+  const homesFree = () => (HOMES && view.homesFree && view.homesFree.r > 0 ? view.homesFree : null);
 
   // Alert pulse (host.alertPulse: Settings → Atlas → Atlas — Mapped Light Control, off by
   // default; safetyAlerts above). Off, nothing here is read or drawn. On, a
@@ -4714,6 +4737,8 @@ export function buildLightsMapCard(hostIn){
       const r = stage && stage.isConnected ? stage.getBoundingClientRect() : null;
       const st = r && r.width > 0 && r.height > 0 ? [r.width, Math.min(r.height, window.innerHeight || r.height)]
         : (typeof host.wallStage === "function" ? host.wallStage() : [window.innerWidth || 0, window.innerHeight || 0]);
+      // The regrouped arrangement's edge column: the pieces fill what it leaves (the drawing keeps its room: padRight).
+      if (homesFree()) st[0] = Math.max(0, st[0] - homesFree().r);
       // The round buttons standing over the map (the alarm's dial, the robot's): no piece is fitted under them. Asked
       // when the pieces are packed, a few seconds on, so a button that comes a moment after the map counts too.
       _puzzleStage = stage;
@@ -5525,8 +5550,8 @@ export function buildLightsMapCard(hostIn){
     return Number.isFinite(x0) ? { x0, y0, x1, y1 } : null;
   };
   const stageOnScreen = () => {
-    const r = isoDiv.getBoundingClientRect();
-    return { x0: r.left, y0: r.top, x1: r.right, y1: Math.min(r.bottom, window.innerHeight || r.bottom) };
+    const r = isoDiv.getBoundingClientRect(), fr = homesFree();
+    return { x0: r.left, y0: r.top, x1: r.right - (fr ? fr.r : 0), y1: Math.min(r.bottom, window.innerHeight || r.bottom) };
   };
   let fillBest = null;   // {frame, key, best}: checkFill's last search
   const checkFill = () => {
@@ -5796,8 +5821,10 @@ export function buildLightsMapCard(hostIn){
         ...(roomControlsOn() ? { roomAudio: host.roomControls.looks() } : {}),
         // Energy on: {room: "120 W"} by those rooms' names, {entity id: "45 W"} by placed devices (nothing passed: none).
         ...(energyOn() ? { roomEnergy: host.energy.chips(), deviceWatts: host.energy.deviceWatts() } : {}) };
-    const svgStr = buildIsoSVG(host.model, abDrawn ? abDrawn.byRoom : host.byRoom, host.hiddenEidsMap || host.hiddenEids, getFocusZ(view.focusIdx),
+    let svgStr = buildIsoSVG(host.model, abDrawn ? abDrawn.byRoom : host.byRoom, host.hiddenEidsMap || host.hiddenEids, getFocusZ(view.focusIdx),
       view.floorGap, view.horizGap, abDrawn ? abDrawn.lightsByEid : host.lightsByEid, host.lightsLoading, floors, isoOpts);
+    // The regrouped arrangement's edge column over the stage's right: the drawing keeps that room (padRight).
+    if (homesFree()) { const fr = homesFree(); svgStr = padRight(svgStr, fr.r, fr.w, fr.h, WALL); }
     abNames = isoOpts.labelSpots;
     // The sidebar's poll patches the last drawing (drawStageSvg above); the
     // key is what makes it a different drawing: the floor shown, the gaps,
@@ -7314,6 +7341,14 @@ export function buildLightsMapCard(hostIn){
       walls: () => { const h = H3(); return h ? h.walls() : null; },
       camera: () => { const h = H3(); return h ? { tilted: () => h.angle("iso"), top: () => h.angle("top"), turn: () => h.angle("turn") } : null; },
       layers, scenes, screen, menuRows,
+      // What the edge column covers of the stage, measured where it is placed: the flat map fitted again when it changed.
+      free: (f) => {
+        const next = { r: Math.max(0, Math.round(Number(f && f.r) || 0)), w: Math.round(Number(f && f.w) || 0), h: Math.round(Number(f && f.h) || 0) };
+        const was = view.homesFree;
+        if (was && was.r === next.r && Math.abs(was.w - next.w) < 2 && Math.abs(was.h - next.h) < 2) return;
+        view.homesFree = next;
+        if (isoDiv.isConnected) rebuildISO();
+      },
       freePlace: (self, w, hh, area, places) => _freePlace(mapCard, self, w, hh, area, places),
     });
     homes = HM.mountHomes(mapCard, homesHost());

@@ -1247,17 +1247,18 @@ export function frameMs(intervals, skip = 3){
  * Fill a band of the screen with a shape, as the perspective really draws it.
  * pts: [right, up, toward the camera] about the view's middle; tanH, tanV: the
  * lens's half-width and half-height at distance 1; top, bottom, side: the
- * band's edges (-1 to 1 of the screen; top > 0 > bottom). Returns {x, y, r}:
+ * band's edges (-1 to 1 of the screen; top > 0 > bottom); right: the band's right edge where something covers the
+ * screen's right (the regrouped Atlas's edge column; side there too unless given). Returns {x, y, r}:
  * how far to move the camera's middle along right and up, and how far back to
  * stand: the nearest r at which a middle exists that keeps every point inside,
  * and the middle of those that do.
  */
-export function fillBand(pts, tanH, tanV, top, bottom, side){
+export function fillBand(pts, tanH, tanV, top, bottom, side, right = side){
   const spans = (r) => {
     let x0 = -Infinity, x1 = Infinity, y0 = -Infinity, y1 = Infinity;
     for (const p of pts) {
       const d = r - p[2];
-      x0 = Math.max(x0, p[0] - side * tanH * d); x1 = Math.min(x1, p[0] + side * tanH * d);
+      x0 = Math.max(x0, p[0] - right * tanH * d); x1 = Math.min(x1, p[0] + side * tanH * d);
       y0 = Math.max(y0, p[1] - top * tanV * d); y1 = Math.min(y1, p[1] - bottom * tanV * d);
     }
     return { x0, x1, y0, y1 };
