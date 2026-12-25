@@ -327,17 +327,19 @@ export function closeButton(close){
  *  wall's scale, turn and full screen), else document.body. `from`: a node or shadow root of the page that opens it;
  *  none, what has the focus or was pressed just now; none of them on the page any more (a button of a card that
  *  closed as it opened this one), the layer the last card went to while it is on the page. */
+// Held weakly: a page left (its layer with it) is never kept in memory by this module.
 let lastLayer = null;
+const lastLayerNow = () => { const l = lastLayer && (typeof lastLayer.deref === "function" ? lastLayer.deref() : lastLayer); return l && l.isConnected ? l : null; };
 export function cardHome(from){
   const doc = globalThis.document;
   const on = (n) => !!n && (n.nodeType === 11 ? !!(n.host && n.host.isConnected) : n.isConnected !== false);
   let n = [from, deepActive(), pressed && Date.now() - pressed.at < 2000 ? pressed.t : null].find(on) || null;
-  if (!n && lastLayer && lastLayer.isConnected) return lastLayer.shadowRoot || lastLayer;
+  if (!n && lastLayerNow()) return lastLayerNow().shadowRoot || lastLayerNow();
   for (let i = 0; n && i < 8; i++) {
     const root = n.nodeType === 11 ? n : (typeof n.getRootNode === "function" ? n.getRootNode() : null);
     if (!root || root === doc || typeof root.querySelector !== "function") break;
     const layer = root.querySelector("[data-ps-cards]");
-    if (layer && layer.isConnected) { lastLayer = layer; return layer.shadowRoot || layer; }
+    if (layer && layer.isConnected) { lastLayer = typeof WeakRef === "function" ? new WeakRef(layer) : layer; return layer.shadowRoot || layer; }
     n = root.host;
   }
   return doc.body || doc.documentElement;
