@@ -620,9 +620,8 @@ async def ws_maps_delete(hass: HomeAssistant, connection, msg) -> None:
     calibration points go first, after calibration's backup (_refused_for):
     no backup, or calibration not loaded, and nothing at all changes; their
     change failing stops the delete too, so a map is never gone with its
-    points left behind. The
-    other cleanups are best-effort (a failure there must never block the
-    delete the user actually asked for).
+    points left behind. The other cleanups are best-effort (a failure there
+    must never block the delete the user actually asked for).
     """
     ms = hass.data.get(DOMAIN, {}).get(DATA_MAPS)
     if not ms:
