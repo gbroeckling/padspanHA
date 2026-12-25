@@ -71,6 +71,20 @@ def _line_ts(line: str) -> float | None:
     return None
 
 
+def best_source(sources: Any) -> str:
+    """The receiver that hears an object best: the loudest of those heard within a minute of its freshest reading, as
+    the object's own rssi is picked (snapshot_builder). The snapshot lists an object's receivers by name, so the first
+    one is only the first in the alphabet. Plain names (no readings): the first."""
+    rows = [s for s in (sources or ()) if isinstance(s, dict) and s.get("source")]
+    if not rows:
+        return next((str(s) for s in (sources or ()) if isinstance(s, str) and s), "")
+    ages = [float(s["age_s"]) for s in rows if isinstance(s.get("age_s"), (int, float))]
+    cutoff = min(ages) + 60.0 if ages else None
+    heard = [s for s in rows if isinstance(s.get("rssi"), (int, float))
+             and (cutoff is None or not isinstance(s.get("age_s"), (int, float)) or s["age_s"] <= cutoff)]
+    return str(max(heard, key=lambda s: s["rssi"])["source"] if heard else rows[0]["source"])
+
+
 def _dump(frame: dict[str, Any]) -> str:
     # "ts" first, so _line_ts can read it from the line's start.
     out = {"ts": frame.get("ts"), **{k: v for k, v in frame.items() if k != "ts"}}
@@ -352,11 +366,9 @@ class TracebackStore:
             if kind:
                 entry["t"] = kind  # type/kind
             # Best source scanner
-            sources = o.get("sources") or []
-            if sources:
-                src = sources[0] if isinstance(sources[0], str) else (sources[0].get("source") if isinstance(sources[0], dict) else "")
-                if src:
-                    entry["src"] = src
+            src = best_source(o.get("sources"))
+            if src:
+                entry["src"] = src
             compact.append(entry)
 
         if not compact:

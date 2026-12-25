@@ -56,6 +56,18 @@ function _rollingStale(readAt, lengthS) {
   return Date.now() / 1000 - readAt > Math.max(60, lengthS / 10);
 }
 
+/** The receiver that hears an object best: the loudest of those heard within a minute of its freshest reading, as the
+ *  server picks it (traceback_store.best_source). The snapshot lists receivers by name: the first is only the first in
+ *  the alphabet. Plain names (no readings): the first. */
+export function bestSource(sources) {
+  const rows = (sources || []).filter(s => s && typeof s === "object" && s.source);
+  if (!rows.length) return (sources || []).find(s => typeof s === "string" && s) || "";
+  const ages = rows.map(s => s.age_s).filter(a => typeof a === "number");
+  const cutoff = ages.length ? Math.min(...ages) + 60 : null;
+  const heard = rows.filter(s => typeof s.rssi === "number" && (cutoff == null || typeof s.age_s !== "number" || s.age_s <= cutoff));
+  return (heard.length ? heard.reduce((a, b) => (b.rssi > a.rssi ? b : a)) : rows[0]).source;
+}
+
 /** Another view was drawn (panel.js _viewDrawn), however Traceback was left: its playback stops and it no longer
  *  holds the screen against the poll. What the visit read is the visit's own: the Distance Traveled card's read
  *  (up to 4000 frames) is let go, and the poll stops asking (_tracebackPolled). */
@@ -1011,11 +1023,8 @@ export function render(ctx) {
       // 1. Direct room field
       if (obj.room && obj.room !== "unknown" && obj.room !== "not_home") return obj.room;
       // 2. Try to get room from strongest source scanner
-      const sources = obj.sources || [];
-      for (const src of sources) {
-        const srcName = typeof src === "string" ? src : (src.source || "");
-        if (srcName && _radioAreaMap[srcName]) return _radioAreaMap[srcName];
-      }
+      const srcName = bestSource(obj.sources);
+      if (srcName && _radioAreaMap[srcName]) return _radioAreaMap[srcName];
       if (obj.source && _radioAreaMap[obj.source]) return _radioAreaMap[obj.source];
       return null;
     };
@@ -2328,7 +2337,7 @@ export function render(ctx) {
       srcTd.style.cssText = "font-size:11px;max-width:120px;overflow:hidden;text-overflow:ellipsis";
       const sources = obj.sources || [];
       if (sources.length) {
-        const srcName = typeof sources[0] === "string" ? sources[0] : (sources[0].source || "");
+        const srcName = bestSource(sources);
         // Try to find friendly name from radios
         const radio = radios.find(r => r.source === srcName);
         srcTd.textContent = radio?.name || srcName || "—";

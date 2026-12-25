@@ -305,3 +305,46 @@ def test_a_device_followed_by_its_key_is_recorded(tmp_path) -> None:
     tb = _make_store(tmp_path)
     tb.record_frame([{"key": "irk:abc", "room": "Office"}], followed_set={"IRK:ABC"})
     assert tb.frames and tb.frames[-1]["o"][0]["k"] == "irk:abc"
+
+
+# The snapshot lists an object's receivers by name. "Best source" took the first of them: the receiver first in the
+# alphabet, not the one hearing it best, which misread a phone's history (12-24): its closet receiver at -55 was never
+# the one shown. The best is the loudest of those heard within a minute of the freshest, as the object's rssi is picked.
+_SOURCE_CASES = [
+    ([{"source": "AA:01", "rssi": -90, "age_s": 2.0}, {"source": "BB:02", "rssi": -55, "age_s": 20.0},
+      {"source": "CC:03", "rssi": -40, "age_s": 500.0}], "BB:02"),      # the loudest; one gone quiet for minutes is not
+    ([{"source": "AA:01", "rssi": -70, "age_s": None}, {"source": "BB:02", "rssi": -60, "age_s": None}], "BB:02"),
+    ([{"source": "AA:01", "rssi": None, "age_s": 1.0}, {"source": "BB:02", "rssi": None, "age_s": 3.0}], "AA:01"),
+    (["AA:01", "BB:02"], "AA:01"),                                     # names only: nothing to go by
+    ([], ""),
+]
+
+
+def test_the_best_source_is_the_loudest_receiver_not_the_first_by_name(tmp_path) -> None:
+    for sources, want in _SOURCE_CASES:
+        assert tb_mod.best_source(sources) == want, sources
+    tb = _make_store(tmp_path)
+    tb.record_frame([{**_obj(), "sources": _SOURCE_CASES[0][0]}])
+    assert tb.frames[-1]["o"][0]["src"] == "BB:02"
+
+
+def test_the_panel_picks_the_same_best_source(tmp_path) -> None:
+    """views/traceback.js shows the best receiver of a live object, and guesses a room from it, by the same rule."""
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    node = shutil.which("node")
+    if node is None:
+        import pytest
+        pytest.skip("node is not installed")
+    src = (Path(__file__).resolve().parent.parent / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views"
+           / "traceback.js").read_text(encoding="utf-8")
+    i = src.index("export function bestSource(sources) {")
+    body = src[i:src.index("\n}\n", i) + 2].replace("export ", "")
+    (tmp_path / "run.mjs").write_text(
+        f"{body}\nconst CASES = {json.dumps(_SOURCE_CASES)};\n"
+        "console.log(JSON.stringify(CASES.map(([s]) => bestSource(s))));\n", encoding="utf-8")
+    res = subprocess.run([node, str(tmp_path / "run.mjs")], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert res.returncode == 0, res.stderr
+    assert json.loads(res.stdout.strip().splitlines()[-1]) == [w for _s, w in _SOURCE_CASES]
