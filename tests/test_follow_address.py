@@ -616,6 +616,101 @@ async def test_r12_an_alarm_only_shown_while_the_alerts_loaded_is_said_once_they
     assert "await async_alerts_loaded(hass)" in src.split("await _ensure_deferred_stores(hass)", 1)[1].split("async def ", 1)[0]
 
 
+# ── R-14: where a notice goes is NOT KNOWN while the alerts load ────────────
+
+def _saved_with_a_phone(monkeypatch, *, saved=True, added=()):
+    """The reviewer's house: a Follow alert to a phone, the old pick (smtp_home) saved as the stand-in for a house whose
+    Follow alerts give no place, places an administrator added; and then PadSpan's alerts not loaded yet."""
+    h = house(monkeypatch, {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE, "pushover": OTHER})
+    _entries(h)
+    store = _saved(h, {TAG: AR.with_recipients({"on_arrive": True}, [("notify.mobile_app_pixel", "")])},
+                   [["notify.smtp_home", ""]] if saved else None)
+    h.settings["notice_targets"] = [list(a) for a in added]
+    alerts = h.hass.data[DOMAIN].pop(DATA_ALERTS)
+    return h, store, alerts
+
+
+async def _loaded(h, alerts):
+    h.hass.data[DOMAIN][DATA_ALERTS] = alerts
+    await AR.async_alerts_loaded(h.hass)
+
+
+@pytest.mark.parametrize("kind", ["beacon", "vacation", "alarm cleared"])
+async def test_r14_a_notice_asked_before_the_alerts_load_goes_to_nobody_then_once_to_its_places(monkeypatch, kind):
+    send = {"beacon": NOTICES["beacon"], "vacation": NOTICES["vacation"],
+            "alarm cleared": lambda h: FL._async_say(h.hass, "binary_sensor.sink", "reset", 1_791_938_025.0, {"device_class": "moisture"})}[kind]
+    h, _store, alerts = _saved_with_a_phone(monkeypatch)
+    await send(h)
+    assert h.calls == [], "not to the stand-in, not to anyone: where it goes is not known"
+    assert len(set(h.note_ids)) == 1, "shown in Home Assistant's own notification"
+    await _loaded(h, alerts)
+    assert _sent(h) == [("mobile_app_pixel", {})], "the Follow alert's phone, once"
+    await AR.async_alerts_loaded(h.hass)
+    assert _sent(h) == [("mobile_app_pixel", {})], "never twice"
+
+
+async def test_r14_the_reviewers_case_an_alarm_pending_at_the_start_never_goes_to_the_stand_in(monkeypatch):
+    """The first notice of a leak alarm: nobody is sent it and it is only shown (so its latch, said = "shown", says it
+    again), and the latch is asked to say it once the alerts are in, to the phone."""
+    from custom_components.padspan_ha import flood_latch
+    said = []
+    monkeypatch.setattr(flood_latch, "_say_first_notices", lambda _h, only_shown=False: said.append(only_shown))
+    h, _store, alerts = _saved_with_a_phone(monkeypatch)
+    assert await NOTICES["leak"](h) == "shown" and h.calls == []
+    assert not (h.hass.data[DOMAIN].get(AR._DATA_HELD)), "an alarm's first notice is its latch's to say again"
+    await _loaded(h, alerts)
+    assert said == [True]
+    assert await NOTICES["leak"](h) == "sent" and _sent(h) == [("mobile_app_pixel", {})], "to the phone, never smtp_home"
+
+
+async def test_r14_a_place_an_administrator_added_is_told_once_with_the_others_after_the_load(monkeypatch):
+    h, _store, alerts = _saved_with_a_phone(monkeypatch, added=[("notify.pushover", "")])
+    await NOTICES["beacon"](h)
+    assert h.calls == [], "not to the added place alone: counted as sent, the phone would never get it"
+    await _loaded(h, alerts)
+    assert _sent(h) == [("mobile_app_pixel", {}), ("pushover", {})]
+
+
+async def test_r14_the_house_not_saved_yet_is_the_same(monkeypatch):
+    h, _store, alerts = _saved_with_a_phone(monkeypatch, saved=False, added=[("notify.pushover", "")])
+    _entries(h, "google_mail")                                          # and it waits
+    await NOTICES["vacation"](h)
+    assert h.calls == []
+    await _loaded(h, alerts)
+    assert _sent(h) == [("mobile_app_pixel", {}), ("pushover", {})], "v0.38.374's loop over the Follow alert, then the added place"
+
+
+def test_r14_not_known_can_never_be_read_as_nobody():
+    """NOT_KNOWN has no truth value, so `or []` on it raises; and every function that asks follow_places or
+    notice_places looks for NOT_KNOWN itself, and none of them passes the answer through `or`."""
+    import re
+    with pytest.raises(TypeError):
+        bool(AR.NOT_KNOWN)
+    with pytest.raises(TypeError):
+        AR.NOT_KNOWN or []  # noqa: B018
+    for path in _PKG.glob("*.py"):
+        src = path.read_text(encoding="utf-8")
+        assert not re.search(r"(follow_places|notice_places)\([^)]*\)\s*or\b", src), path.name
+        for fn in ast.walk(ast.parse(src)):
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                calls = {getattr(n.func, "id", None) or getattr(n.func, "attr", None) for n in ast.walk(fn) if isinstance(n, ast.Call)}
+                if calls & {"follow_places", "notice_places"} and fn.name not in ("follow_places", "notice_places"):
+                    seg = ast.get_source_segment(src, fn) or ""
+                    assert "NOT_KNOWN" in seg or "_configs(hass) is None" in seg, f"{path.name}:{fn.name} must say what not known does"
+
+
+async def test_r14_save_and_test_wait_for_the_alerts_instead_of_judging_them_empty(monkeypatch):
+    h = house(monkeypatch, {"mobile_app_pixel": PHONE})
+    conn = MagicMock()
+    conn.user = NS(is_admin=True)
+    await ws_follow.ws_follow_alert_save(h.hass, conn, {"id": 1, "type": "padspan_ha/follow_alert_save", "addr": TAG,
+                                                         "config": {"on_arrive": True, "recipients": [["notify.mobile_app_pixel", ME]]}})
+    assert conn.send_error.call_args.args[1] == "not_ready"
+    conn = MagicMock()
+    await ws_notify.ws_notify_test(h.hass, conn, {"id": 1, "recipients": [], "addr": TAG})
+    assert conn.send_error.call_args.args[1] == "not_ready" and h.calls == []
+
+
 def test_the_report_counts_houses_waiting_by_a_word_only():
     from custom_components.padspan_ha import telemetry as T
     src = (_ROOT / "server" / "telemetry_summary.py").read_text(encoding="utf-8")

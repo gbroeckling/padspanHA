@@ -206,6 +206,7 @@ alert_recipients:may_give_notify
 alert_recipients:notice_places
 alert_recipients:on_stop
 alert_recipients:on_stop_listen
+alert_recipients:say_held
 alert_recipients:say_loaded
 alert_recipients:say_shown
 alert_recipients:settled

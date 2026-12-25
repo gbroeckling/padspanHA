@@ -1001,7 +1001,7 @@ def ha_started(hass: HomeAssistant) -> bool:
 
 async def async_send_follow_notice(
     hass: HomeAssistant, title: str, message: str, what: str, link: str = "", *, notification_id: str,
-    kind: str = "alarm",
+    kind: str = "alarm", held: bool = True,
 ) -> str:
     """A notice that isn't about one device (an alarm, the robovac's beacon,
     Vacation Mode) to where the house's notices go (alert_recipients.async_send_notice: the Follow alerts' places, read
@@ -1017,20 +1017,27 @@ async def async_send_follow_notice(
     alert, a guest's, Yesterday at home, Tell a person) reaches that target or
     nobody, and its sender says which.
     Never judged while Home Assistant starts (ha_started): asked then, the
-    notice is sent as here once it has started, and the answer is "later"."""
+    notice is sent as here once it has started, and the answer is "later".
+    Nor while PadSpan's alerts have not loaded (alert_recipients.NOT_KNOWN): nobody is sent it, Home Assistant's
+    notification shows it ("shown"), and it is said once to all its places when they have loaded: kept for that
+    (`held`, alert_recipients.hold_notice), but for an alarm's first notice, which its latch says again."""
     if not ha_started(hass):
         from homeassistant.core import callback  # noqa: PLC0415
         from homeassistant.helpers import start as ha_start  # noqa: PLC0415
         ha_start.async_at_started(hass, callback(lambda _hass: hass.async_create_task(async_send_follow_notice(
-            hass, title, message, what, link, notification_id=notification_id, kind=kind))))
+            hass, title, message, what, link, notification_id=notification_id, kind=kind, held=held))))
         return "later"
-    from .alert_recipients import async_send_notice  # noqa: PLC0415
+    from .alert_recipients import NOT_KNOWN, async_send_notice, hold_notice  # noqa: PLC0415
     try:
         sent = await async_send_notice(hass, title, message, what, link, kind)
-    except Exception:  # noqa: BLE001 — nobody took it: Home Assistant's own notification shows it
+    except Exception:  # noqa: BLE001 — where it goes not known: shown now, said once it is
         _quiet_error("presence:notice_send")
-        sent = False
-    if sent:
+        sent = NOT_KNOWN
+    if sent is NOT_KNOWN:
+        if held:
+            hold_notice(hass, {"title": title, "message": message, "what": what, "link": link,
+                               "notification_id": notification_id, "kind": kind, "held": held})
+    elif sent:
         return "sent"
     try:
         from homeassistant.components.persistent_notification import async_create  # noqa: PLC0415

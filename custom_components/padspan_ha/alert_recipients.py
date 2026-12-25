@@ -70,6 +70,25 @@ _DATA_SEEN = "_alert_recipients_seen"     # (the last reading, when): two readin
 _DATA_TIMER = "_alert_recipients_timer"
 
 
+class _NotKnown:
+    """Where a notice goes is NOT KNOWN: PadSpan's alerts have not loaded, so the places the Follow alerts give cannot
+    be read. Never "nobody", never an empty list: it has no truth value, so `x or []` on it raises instead of passing
+    it off as "no Follow place" (which sent an alarm to the stand-in in a saved house: R-14). Test it with
+    `is NOT_KNOWN`. A notice then goes to nobody, shows in Home Assistant's own notification, and is said once to all
+    its places when the alerts have loaded (async_alerts_loaded). If they never load, it stays only shown: an alarm
+    is said again at the next start by its latch."""
+
+    def __bool__(self) -> bool:
+        raise TypeError("NOT_KNOWN is not nobody: test it with `is NOT_KNOWN`")
+
+    def __repr__(self) -> str:
+        return "NOT_KNOWN"
+
+
+NOT_KNOWN = _NotKnown()
+_DATA_HELD = "_alert_recipients_held"       # notices asked while it was not known, said once the alerts are in
+
+
 def _pair(value: Any) -> tuple[str, str] | None:
     """(target, address) from a saved or sent pair; None when it is none."""
     if isinstance(value, dict):
@@ -166,25 +185,30 @@ async def async_send_alert(hass: Any, cfg: Any, title: str, message: str, *, lin
         return [("", email, "", err)]
 
 
-async def async_send_notice(hass: Any, title: str, message: str, what: str, link: str, kind: str) -> bool:
-    """A notice of the house (see the module's words): whether a place took it."""
+async def async_send_notice(hass: Any, title: str, message: str, what: str, link: str, kind: str) -> Any:
+    """A notice of the house (see the module's words): True a place took it, False none did, NOT_KNOWN the alerts are
+    not loaded, so where it goes cannot be known: then it is sent to nobody, not even to the places an administrator
+    added (a notice counted as sent would never reach the Follow alerts' places)."""
     from .presence_coordinator import async_send_to  # noqa: PLC0415
     data = _settings(hass)
     added = clean(data.get("notice_targets")) or []
     sent = False
     if house_saved(hass):
         places = notice_places(hass, kind)
+        if places is NOT_KNOWN:
+            return NOT_KNOWN
     else:
+        if _configs(hass) is None:
+            return NOT_KNOWN
         places = added
-        if _configs(hass) is not None:
-            from . import alert_rule_374  # noqa: PLC0415
-            from .alert_store import follow_alert_targets  # noqa: PLC0415
-            targets = follow_alert_targets(hass, FOLLOW_TARGETS_MAX) or ([] if kind == "vacation" else [("", "")])
-            if targets:
-                sent = await alert_rule_374.async_send_follow_notice(hass, targets, title, message, what, link)
-                # The places an administrator added, at once, but not to someone v0.38.374's loop told already.
-                planned = todays_notice_pick(hass, targets) or []
-                places = [p for p in distinct(hass, planned + added) if p in added and p not in planned]
+        from . import alert_rule_374  # noqa: PLC0415
+        from .alert_store import follow_alert_targets  # noqa: PLC0415
+        targets = follow_alert_targets(hass, FOLLOW_TARGETS_MAX) or ([] if kind == "vacation" else [("", "")])
+        if targets:
+            sent = await alert_rule_374.async_send_follow_notice(hass, targets, title, message, what, link)
+            # The places an administrator added, at once, but not to someone v0.38.374's loop told already.
+            planned = todays_notice_pick(hass, targets) or []
+            places = [p for p in distinct(hass, planned + added) if p in added and p not in planned]
     for place in places:
         try:
             await async_send_to(hass, place, title, message, link=link)
@@ -192,6 +216,12 @@ async def async_send_notice(hass: Any, title: str, message: str, what: str, link
         except Exception as err:  # noqa: BLE001 — FollowNotifyNotSent or the call's own
             _LOGGER.warning("%s not sent via %s: %s", what, place[0] or place[1], err)
     return sent
+
+
+def hold_notice(hass: Any, notice: dict[str, Any]) -> None:
+    """A notice asked while where it goes was NOT_KNOWN: kept (in memory) to be said once the alerts have loaded. An
+    alarm's first notice is not kept here: its latch says it again (flood_latch._say_first_notices)."""
+    hass.data.setdefault(DOMAIN, {}).setdefault(_DATA_HELD, []).append(dict(notice))
 
 
 def distinct(hass: Any, places: list[tuple[str, str]]) -> list[tuple[str, str]]:
@@ -251,11 +281,11 @@ def _from_follow(hass: Any, cfg: dict[str, Any]) -> tuple[list[tuple[str, str]],
     return [], None                     # still on Auto-detect after the house was saved: nobody, until the owner picks
 
 
-def follow_places(hass: Any) -> list[tuple[str, str]] | None:
-    """The places the Follow alerts give the house's notices now; None when the alerts are not loaded."""
+def follow_places(hass: Any) -> Any:
+    """The places the Follow alerts give the house's notices now; NOT_KNOWN when the alerts are not loaded."""
     configs = _configs(hass)
     if configs is None:
-        return None
+        return NOT_KNOWN
     places: list[tuple[str, str]] = []
     counted: list[Any] = []
     for cfg in configs.values():
@@ -271,17 +301,21 @@ def follow_places(hass: Any) -> list[tuple[str, str]] | None:
     return _once(places)
 
 
-def notice_places(hass: Any, kind: str = "alarm") -> list[tuple[str, str]]:
-    """Where a notice of the saved house goes now (see the module's words), each person once (distinct)."""
+def notice_places(hass: Any, kind: str = "alarm") -> Any:
+    """Where a notice of the saved house goes now (see the module's words), each person once (distinct); NOT_KNOWN
+    while the alerts are not loaded (the stand-in is for a house whose Follow alerts give no place, which is not known
+    then), or when it can't be worked out."""
     data = _settings(hass)
     try:
-        places = follow_places(hass) or []
+        places = follow_places(hass)
+        if places is NOT_KNOWN:
+            return NOT_KNOWN
         if not places and kind != "vacation":
             places = clean(data.get("notice_fallback")) or []
         return distinct(hass, places + (clean(data.get("notice_targets")) or []))
-    except Exception:  # noqa: BLE001 — nobody: Home Assistant's own notification shows it
+    except Exception:  # noqa: BLE001 — not known: nobody now, said once it is
         _quiet_error("alert_recipients:notice_places")
-        return []
+        return NOT_KNOWN
 
 
 # ── v0.38.374's rule, worked out (not sent: alert_rule_374 sends) ──────────
@@ -584,11 +618,18 @@ async def async_freeze(hass: Any) -> None:
 
 
 async def async_alerts_loaded(hass: Any) -> None:
-    """PadSpan's alerts have loaded (its background start): the house is looked at, and every alarm that only Home
-    Assistant's own notification showed meanwhile (it could not read the Follow alerts) is said to its places now, by
-    the rule that applies now: v0.38.374's while the house waits. The latch says each first notice once
-    (flood_latch._async_first_notice), so it is never said twice."""
+    """PadSpan's alerts have loaded (its background start): the house is looked at, and every notice asked while where
+    it goes was NOT_KNOWN is said to all its places now, by the rule that applies now (v0.38.374's while the house
+    waits), once: the held ones (hold_notice) taken off the list before they are said, an alarm's first notice by its
+    latch (flood_latch._async_first_notice, which says each once)."""
     await async_freeze(hass)
+    from .presence_coordinator import async_send_follow_notice  # noqa: PLC0415
+    held = (hass.data.get(DOMAIN) or {}).pop(_DATA_HELD, None) or []        # taken first: each said once
+    for notice in held:
+        try:
+            await async_send_follow_notice(hass, **notice)
+        except Exception:  # noqa: BLE001 — it was shown
+            _quiet_error("alert_recipients:say_held")
     try:
         from .flood_latch import _say_first_notices  # noqa: PLC0415
         _say_first_notices(hass, only_shown=True)
@@ -745,18 +786,21 @@ def send_problem(connection: Any, msg_id: Any, why: tuple[str, dict[str, Any]]) 
 
 
 def notices_view(hass: Any) -> dict[str, Any]:
-    """Settings' "Where alarms go": {"follow": where the Follow alerts send them now, "fallback": the one saved for a
+    """Settings' "Where alarms go": {"follow": where the Follow alerts send them now (None: not known, the alerts
+    not loaded), "fallback": the one saved for a
     house whose Follow alerts give no place (None: the house is not saved yet), "added": an administrator's,
     "waiting": [[WAIT_WORDS word, what]] while it is not saved}."""
     data = _settings(hass)
     fb = data.get("notice_fallback")
-    if fb is None:
+    if _configs(hass) is None:
+        follow: Any = None                                  # not known yet: Settings says it is reading them
+    elif fb is None:
         from .alert_store import follow_alert_targets  # noqa: PLC0415
-        targets = follow_alert_targets(hass, FOLLOW_TARGETS_MAX) if _configs(hass) is not None else []
-        follow = todays_notice_pick(hass, targets) or [] if targets else []
+        targets = follow_alert_targets(hass, FOLLOW_TARGETS_MAX)
+        follow = [list(p) for p in todays_notice_pick(hass, targets) or []] if targets else []
     else:
-        follow = follow_places(hass) or []
-    return {"follow": [list(p) for p in follow], "fallback": None if fb is None else [list(p) for p in clean(fb) or []],
+        follow = [list(p) for p in follow_places(hass)]
+    return {"follow": follow, "fallback": None if fb is None else [list(p) for p in clean(fb) or []],
             "added": [list(p) for p in clean(data.get("notice_targets")) or []],
             "waiting": [list(w) for w in waiting_for(hass)]}
 

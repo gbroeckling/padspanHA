@@ -329,8 +329,11 @@ async def _async_say(hass: HomeAssistant, entity_id: str, what: str, ts: float, 
         title, message = notice(hass, entity_id, what, ts, rec)
         from .alert_link import atlas_page  # noqa: PLC0415
         from .presence_coordinator import async_send_follow_notice  # noqa: PLC0415
+        # The first notice, when where it goes is not known yet, is said again by this latch (_say_first_notices);
+        # every other notice is kept by the sender to be said once it is.
         return str(await async_send_follow_notice(hass, title, message, "Emergency alarm notice", atlas_page(hass),
-                                                  notification_id=f"padspan_ha_alarm_{entity_id}") or "")
+                                                  notification_id=f"padspan_ha_alarm_{entity_id}",
+                                                  held=what != "latched") or "")
     except Exception:  # noqa: BLE001 — a notice must never stop the latch
         _quiet_error("flood_latch:notify")
         return ""

@@ -15,6 +15,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry, entity_registry
 from .const import (
+    NOT_LOADED_MESSAGE,
     refusal,
     DOMAIN,
     DATA_SETTINGS,
@@ -111,7 +112,11 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     from .alert_recipients import OLD_PAGE, clean, problem, recipients, send_problem, with_recipients  # noqa: PLC0415
     ticked = any(config.get(k) for k in ("on_room_change", "on_arrive", "on_depart"))
     alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
-    kept = recipients(alert_store.get_config(addr) if alert_store else None) if addr else []
+    if alert_store is None:
+        # Not loaded: the places it was saved with can't be read, and nothing must be judged as if it had none.
+        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        return
+    kept = recipients(alert_store.get_config(addr)) if addr else []
     if "recipients" in config:
         pairs = clean(config.get("recipients"))
         if pairs is None:

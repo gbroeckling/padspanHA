@@ -174,6 +174,11 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
         from .alert_recipients import house_saved, recipients, waiting  # noqa: PLC0415
         from .const import DATA_ALERTS, DOMAIN  # noqa: PLC0415
         store, addr = hass.data.get(DOMAIN, {}).get(DATA_ALERTS), str(msg.get("addr") or "").strip()
+        if store is None and addr:
+            # Not loaded: what the alert was saved with can't be read, and is not taken to be nothing.
+            from .const import NOT_LOADED_MESSAGE  # noqa: PLC0415
+            connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+            return
         stored = store.get_config(addr) if store is not None and addr else None
         kept = recipients(stored)
         # An alert still on Auto-detect, the house not saved yet: it goes where v0.38.374 sends it, so its Test does too.

@@ -156,6 +156,8 @@ class House:
         settings notice_targets, in a house saved since the update (notice_fallback) with no Follow alert."""
         self.settings["notice_targets"] = [list(t) for t in targets]
         self.settings["notice_fallback"] = []
+        if DATA_ALERTS not in self.hass.data[DOMAIN]:                  # the alerts loaded, none saved
+            self.hass.data[DOMAIN][DATA_ALERTS] = SimpleNamespace(all=dict, data={})
 
     async def send(self, target, email="", link=GUESTS):
         return await PC.async_send_follow_notify(self.hass, target, email, "PadSpan", "Sam arrived", link=link)

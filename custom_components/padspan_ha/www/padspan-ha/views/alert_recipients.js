@@ -164,7 +164,7 @@ export function noticePlaces(el, ctx, settings, save) {
     box.replaceChildren();
     box.appendChild(el("div", { style: "font-weight:600;color:#e2e8f0;font-size:13px" }, t("Where alarms go")));
     line(t("Leak, smoke, gas and CO alarms and the robovac's beacon notice go to these places. Vacation Mode turned off goes to the same, but never to the one PadSpan picked."));
-    if (!view) { line(t("Reading where they go...")); return; }
+    if (!view || view.follow === null) { line(t("Reading where they go...")); return; }   // null: PadSpan's alerts not loaded yet
     const follow = view.follow || [], fallback = view.fallback, added = view.added || [];
     line(follow.length ? t("From your Follow alerts (they follow what you choose there): {places}.", { places: follow.map(placeName).join("; ") })
       : t("Your Follow alerts have no place to send to."));
