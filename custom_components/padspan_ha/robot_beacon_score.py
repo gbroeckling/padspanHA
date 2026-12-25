@@ -238,11 +238,11 @@ def why_not(rec: dict, outings: dict, answers: dict) -> str | None:
 
 def held_out(rec: dict, survey: list[dict] | None) -> bool:
     """A reading of the scoreboard's held-out set, which nothing may learn from (the scoreboard grades PadSpan's answer
-    there as unseen): a survey reading (_is_survey: what _cells scores; one read for the survey always, its cell set
-    aside or not), or, but for a pause (planned PROBE_CLEAR_M clear of every survey cell, robot_beacon_plan), one within
-    PROBE_CLEAR_M of a survey cell (near_survey). survey: the floor's cells as the program uses them
-    (robot_beacon.survey_kept)."""
-    if _is_survey(rec, _survey_ids(survey or [])):
+    there as unseen): a reading made for the survey (its cell set aside or not), or, but for a pause (planned
+    PROBE_CLEAR_M clear of every survey cell, robot_beacon_plan), one within PROBE_CLEAR_M of a survey cell
+    (near_survey). The points from cleans' own rule since they were first made, now everyone's. survey: the floor's
+    cells as the program uses them (robot_beacon.survey_kept)."""
+    if rec.get("stream") == "survey":
         return True
     tr = rec.get("truth") or {}
     x, y = _num(tr.get("x_m")), _num(tr.get("y_m"))

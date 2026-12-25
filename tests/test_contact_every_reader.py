@@ -47,7 +47,9 @@ async def test_what_a_contact_reading_says_changes_no_model_and_no_score():
     ways, the leave-one-out score, the held-out terms and score, the radio model, the receiver check), and the readers
     that read points raw until 2026-12-24."""
     a, b = SPOTS + [_checked(-35.0)], SPOTS + [_checked(-80.0)]
-    assert _every_consumer(a) == _every_consumer(b)
+    got_a, got_b = _every_consumer(a), _every_consumer(b)
+    assert list(got_a.pop("mask").values()) == list(got_b.pop("mask").values()) == [frozenset({"R"})]
+    assert got_a == got_b, "the leave-one-out score placed the check by its contact reading until 2026-12-24"
     # The random forest and its out-of-bag score, which picks the algorithm (calibration_store._async_train_rf).
     forests = []
     for pts in (a, b):

@@ -2386,15 +2386,21 @@ def _loo_knn(rows: list[tuple], fps: list[dict[str, float]], keysets: list[set[s
     """The k-NN leave-one-out over what CalibrationStore._loo_inputs copied:
     rows[i] = (x_m, y_m, room, weight) as stored, fps[i] its fingerprint,
     keysets[i] its scanners, held[i] its contact readings (left out of a
-    comparison with it on both sides, as knn_locate does). Reads nothing else,
+    comparison with it on both sides, as knn_locate does, and of its own query
+    when it is the point left out). Reads nothing else,
     so it can run in the executor."""
     errors_m: list[float] = []
     room_pairs: list[tuple[str, str]] = []
     for i, pt in enumerate(rows):
         query: dict[str, float] = fps[i]
+        qkeys = keysets[i]
+        if held and held[i]:
+            # The point left out is placed by distance, as a phone is: its own contact readings leave its query too
+            # (heldout's test spots the same; the week's review, 2026-12-22).
+            query = {s: v for s, v in query.items() if s not in held[i]}
+            qkeys = qkeys - held[i]
         if not query:
             continue
-        qkeys = keysets[i]
 
         scored: list[tuple[float, int]] = []
         for j in range(len(rows)):

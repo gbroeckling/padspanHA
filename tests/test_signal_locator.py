@@ -7,6 +7,7 @@ used, and nothing at all while the setting is off."""
 from __future__ import annotations
 
 import random
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -40,7 +41,7 @@ def _clean_file(heard, rng, oid="bo_1"):
 async def _keep(st, rec):
     """A clean ended: its file, and its record (the record decides what of the file may be used, S.drive_rule)."""
     RSIG.save_sync(st.dir, rec)
-    await st.async_append({"v": 1, "kind": "outing", "id": rec["outing"], "ts": rec["t0"], "frame": rec["frame"],
+    await st.async_append({"v": 1, "kind": "outing", "id": rec["outing"], "ts": time.time(), "frame": rec["frame"],
                            "came_off": False, "tag": {}, "judged": 3})
 
 

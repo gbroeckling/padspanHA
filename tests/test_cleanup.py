@@ -358,9 +358,9 @@ async def test_one_tests_doubt_is_shown_nowhere_and_only_spares_points(home, mon
     asked = []
     real = vf.cleanup_points
 
-    def _points(cal, robot, suspects, dismissed):
+    def _points(cal, robot, suspects, dismissed, **kw):
         asked.append(set(suspects))
-        return real(cal, robot, suspects, dismissed)
+        return real(cal, robot, suspects, dismissed, **kw)
     monkeypatch.setattr(vf, "cleanup_points", _points)
     monkeypatch.setattr(rc, "check", lambda *a, **k: {"radios": [], "doubted": ["c", "a"], "spots": {}})
     assert (await cu.async_check(home.hass, force=True))["radios"] == [] and asked[-1] == {"c", "a"}
