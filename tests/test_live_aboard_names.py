@@ -46,7 +46,7 @@ def names() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["scenes:", "steady:", "carried:", "crowd:", "apart:", "wobble:", "replay:", "cost:"])
+@pytest.mark.parametrize("prefix", ["scenes:", "steady:", "carried:", "crowd:", "apart:", "wobble:", "chipout:", "replay:", "cost:"])
 def test_the_names_harness_covers_each_part(names, prefix) -> None:
     got = {k: v for k, v in names["cases"].items() if k.startswith(prefix)}
     assert got, f"no {prefix} case ran: {sorted(names['cases'])}"

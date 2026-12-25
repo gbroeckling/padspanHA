@@ -491,8 +491,10 @@ export function layoutMarks(marks, opts = {}){
     const still = Number(opts.keep) > 0 ? Number(opts.keep) : px;
     const byKey = new Map(list.map(m => [m.key, m]));
     const moved = (k) => { const a = memo.dots.get(k), m = byKey.get(k); return !a || !m || Math.hypot(m.x - a[0], m.y - a[1]) > still; };
-    // (A name that stood nowhere last time, a chip's words new this time, is no one holding anything: it comes after.)
-    for (const N of want) { N.late = !Number.isInteger(N.prefer) || (N.kind === "chip" ? N.c.ms.map(m => m.key) : [N.key]).some(moved); N.hold = !N.late; }
+    // (A name not drawn last time, a chip's words new this time or a name back out of a chip, holds nothing: it comes
+    // after, where it stood before that only a wish.)
+    const drawn = memo.drawn instanceof Set ? memo.drawn : new Set();
+    for (const N of want) { N.late = !drawn.has(N.kind + "|" + N.key) || (N.kind === "chip" ? N.c.ms.map(m => m.key) : [N.key]).some(moved); N.hold = !N.late; }
     want.sort((a, b) => (a.late ? 1 : 0) - (b.late ? 1 : 0));
   }
   placed = placeNames(want, over, { bounds: B, keep: opts.keep, slack: opts.slack, lines: opts.lines, nearest: !!opts.still });
@@ -518,7 +520,10 @@ export function layoutMarks(marks, opts = {}){
     if (S.size > 4096) S.clear();
     for (const g of groups) { const id = groupKey(g.members.map(w => w.key)); for (const w of g.members) G.set(w.key, id); }
     want.forEach((N, n) => { if (placed[n].at) S.set(N.kind + "|" + N.key, placed[n].i); });
-    if (opts.still) memo.dots = new Map(list.slice(0, 4096).map(m => [m.key, [m.x, m.y]]));
+    if (opts.still) {
+      memo.dots = new Map(list.slice(0, 4096).map(m => [m.key, [m.x, m.y]]));
+      memo.drawn = new Set(want.filter((N, n) => placed[n].at).map(N => N.kind + "|" + N.key));
+    }
   }
   return { dots, chips, labels };
 }

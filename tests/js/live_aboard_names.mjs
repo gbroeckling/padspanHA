@@ -26,6 +26,8 @@
 //             only for things truly on one spot)
 //   wobble    phones read 30 to 80 cm off at every poll (the owner's house: 0.3 to 1.5 m) beside tags that stand still:
 //             no still name changes side
+//   chipout   a name back out of a chip (a phone's dot was on its own) holds nothing: a still name standing where it
+//             stood before keeps its place
 //   replay    the owner's own wall, its names' layout inputs recorded poll by poll (anonymous), laid out again: no name
 //             whose dot stood still changes side; every change is a dot that moved
 //   cost      the time a layout of the owner's size of scene takes
@@ -352,6 +354,27 @@ await tryCase("wobble: phones read 30 to 80 cm off at every poll, the tags besid
   stats.wobble = { layouts, stillNameSideChanges: stillMoves, stillNameIntoOrOutOfAChip: stillChips, phoneNameChanges: phoneMoves, namesOnSomethingWithAClearSpot: overlaps };
   check("wobble: phones read 30 to 80 cm off at every poll, the tags beside them still: no still name ever changes side (a chip only where a phone's dot comes truly onto one)",
     layouts === 900 && stillMoves === 0 && overlaps === 0, { layouts, stillMoves, phoneMoves, overlaps, where });
+});
+
+// ── back out of a chip ──────────────────────────────────────────────────────
+// The owner's wall: a phone's dot came onto a still tag's (one chip), left again, and the tag's name came back where it
+// had stood before the chip; a still name that had come to stand there meanwhile was pushed out.
+await tryCase("chipout: a name back out of a chip holds nothing: a still name standing where it stood before keeps its place", async () => {
+  const k = 1, h = LABEL_PX * 46 / 48, it = (key, x, y, text) => ({ key, x, y, r: 5, ink: 8, w: pillW(text, k), h, text });
+  const up = 8 + 1 + h / 2 + RA.NAMES.pad;                     // a name over its dot: its middle this far above
+  const roof = (d) => ({ x0: d.x - 70, y0: d.y - 2 * up - 6, x1: d.x + 70, y1: d.y - 9, id: "reading" });   // over B: its name goes under it
+  const memo = {}, lay = (items, over) => RA.layoutNames(items, { over, bounds: [0, 0, 1220, 621], memo, size: 1220, open: new Set(), k, widthOf: (t) => pillW(t, k) });
+  const sideOf = (L, key) => { const l = L.labels.find(x => x.key === key && x.kind === "name"), d = L.dots.find(x => x.key === key); return l && d ? [Math.round(l.x - d.x), Math.round(l.y - d.y)] : null; };
+  const A = it("a", 500, 300, "Garden Keys"), Bfar = it("b", 200, 300, "Blue Wallet"), Bnear = it("b", 500, 300 - 2 * up, "Blue Wallet");
+  // 1. Apart: A's name over A; B's under B (a reading over B). 2. A phone's dot on A: one chip; B moved under A's old name.
+  // 3. The phone gone, B still: A's name back.
+  const L1 = lay([Bfar, A, it("p", 900, 300, "Guest iPhone")], [roof(Bfar)]);
+  const L2 = lay([Bnear, A, it("p", 500, 300, "Guest iPhone")], [roof(Bnear)]);
+  const L3 = lay([Bnear, A, it("p", 900, 300, "Guest iPhone")], [roof(Bnear)]);
+  const b2 = sideOf(L2, "b"), b3 = sideOf(L3, "b"), a1 = sideOf(L1, "a"), a3 = sideOf(L3, "a");
+  check("chipout: a name back out of a chip holds nothing: a still name standing where it stood before keeps its place",
+    a1 && a1[1] < 0 && L2.chips.length === 1 && b2 && Math.abs(b2[1] - up) < 1 && b3 && b3[0] === b2[0] && b3[1] === b2[1] && a3 && (a3[0] !== a1[0] || a3[1] !== a1[1]),
+    { a1, b2, b3, a3, chips2: L2.chips.length });
 });
 
 // ── replay ──────────────────────────────────────────────────────────────────
