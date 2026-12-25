@@ -56,7 +56,7 @@ def test_moves_learned_and_flickers_are_handed_over_after_each_poll(monkeypatch)
 
     def at(t, room, since):
         coord._room_dwell_start["k"] = since
-        coord._adaptive_move("k", room, t)
+        coord._adaptive_move("k", room, t, 45.0)     # the flicker limit at the default delay and poll
     at(1000.0, "Den", 100.0)            # settled in the Den
     at(1010.0, "Loft", 1010.0)          # the Loft for a moment
     at(1020.0, "Den", 100.0)            # and back: a flicker
