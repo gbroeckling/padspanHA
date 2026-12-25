@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from custom_components.padspan_ha import robot_beacon_score as S
 from custom_components.padspan_ha import signal_evidence as se
 
 FL = {"main": 0, "upper": 1}
@@ -21,15 +22,24 @@ def when(s):
         return None
 
 
+T0 = 1.8e9
+
+
 def clean(**kw):
     """Two minutes east at 0.25 m/s, four receivers heard every two seconds."""
-    return {"v": 1, "outing": "bo_1", "bin_s": 2.0, "frame": "ok", "rx": ["a", "b", "c", "d"],
+    return {"v": 1, "outing": "bo_1", "t0": T0, "bin_s": 2.0, "frame": "ok", "rx": ["a", "b", "c", "d"],
             "track": [[2.0 * k, 0.5 * k, 1.0, 0.0] for k in range(61)],
             "rows": [[b, [[0, 2, -60.0 - b], [1, 1, -70.0], [2, 3, -80.0], [3, 1, -90.0]]] for b in range(60)], **kw}
 
 
+def drive(rec, dock=None, **outing):
+    """A clean's file as evidence, by its record's rule (S.drive_rule); outing: its record's facts."""
+    o = {"id": "bo_1", "frame": "ok", "came_off": False, "tag": {}, "judged": 3, **outing}
+    return se.from_clean(se.windows(rec, 0, dock), S.drive_rule(o, [], {}, []))
+
+
 def test_a_drive_is_a_reading_every_few_seconds_where_the_robot_was_then():
-    ev = se.from_clean(clean(), 0, None)
+    ev = drive(clean())
     assert len(ev) == 20
     x, y, f, h, q, sd, who = ev[3]                       # 18 to 24 s: bins 9, 10 and 11
     assert abs(x - 0.25 * 21) < 1e-6 and (y, f, h, sd, who) == (1.0, 0, se.TAG_HEIGHT_M, se.DRIVE_SD, "bo_1")
@@ -38,18 +48,19 @@ def test_a_drive_is_a_reading_every_few_seconds_where_the_robot_was_then():
 
 def test_more_packets_weigh_more_and_too_few_receivers_say_nothing():
     rec = clean(rows=[[0, [[0, 9, -60.0], [1, 1, -70.0], [2, 1, -80.0]]], [1, [[0, 1, -80.0]]], [6, [[0, 5, -60.0], [1, 5, -61.0]]]])
-    [(*_rest, q, _sd, _who)] = se.from_clean(rec, 0, None)
+    [(*_rest, q, _sd, _who)] = drive(rec)
     assert q["a"] == -62.0
 
 
 def test_no_place_no_reading():
-    assert se.from_clean(clean(frame="moved"), 0, None) == [] and se.from_clean(clean(frame=None), 0, None) == []
-    assert se.from_clean(clean(track=[]), 0, None) == [] and se.from_clean(clean(rows=[]), 0, None) == []
+    assert drive(clean(), frame="moved") == [] and drive(clean(), frame=None) == [], "its record's map check"
+    assert se.from_clean(se.windows(clean(), 0, None), None) == [], "no record of the clean"
+    assert drive(clean(track=[])) == [] and drive(clean(rows=[])) == []
     gap = clean(track=[[0, 0, 0, 0], [10, 1, 0, 0], [60, 9, 0, 0], [70, 10, 0, 0]])
-    assert {int(e[0]) for e in se.from_clean(gap, 0, None)} <= {0, 1, 9}, "nobody knows where it was in between"
+    assert {int(e[0]) for e in drive(gap)} <= {0, 1, 9}, "nobody knows where it was in between"
     stood = clean(track=[[0, 5, 5, 0], [100, 5.1, 5, 0]])
-    assert len(se.from_clean(stood, 0, None)) == 17, "silent because it stood"
-    near = se.from_clean(clean(), 0, (0.75, 1.0))
+    assert len(drive(stood)) == 17, "silent because it stood"
+    near = drive(clean(), (0.75, 1.0))
     assert len(near) == 19 and all(e[0] > 0.75 for e in near), "not from inside its dock"
 
 
@@ -61,12 +72,12 @@ def still(**kw):
 
 def test_the_programs_stands_from_before_cleans_were_kept_whole():
     outs = {"bo_0": {"frame": "ok"}, "bo_x": {"frame": "moved"}, "bo_f": {"frame": "ok", "came_off": True}}
-    [e] = se.from_stands([still()], outs, FL, set())
+    [e] = se.from_stands([still()], outs, {}, FL, set(), {})
     assert e[:4] == (2.0, 3.0, 0, se.TAG_HEIGHT_M) and e[4] == {"a": -60.0, "b": -72.0, "c": -80.0} and e[6] == "bo_0"
     for r in (still(outing="bo_x"), still(outing="bo_f"), still(outing="gone"), still(kind="dock"), still(truth={"dock_m": 0.1}),
               still(truth={"x_m": None}), still(truth={"floor_id": "attic"})):
-        assert se.from_stands([r], outs, FL, set()) == [], r
-    assert se.from_stands([still()], outs, FL, {"bo_0"}) == [], "its whole clean says it already"
+        assert se.from_stands([r], outs, {}, FL, set(), {}) == [], r
+    assert se.from_stands([still()], outs, {}, FL, {"bo_0"}, {}) == [], "its whole clean says it already"
 
 
 def point(**kw):

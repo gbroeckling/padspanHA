@@ -249,7 +249,8 @@ async def async_rebuild(hass, vs) -> None:
         inner = fabric_refresh.innermost_on(hass)
         ho = T.heldout(data, outings, answers, rooms_flat, seen, inner)
         store.data["held_back"] = sorted([list(k) for k in T.held_back(ho)])
-        nb = T.build(data, outings, answers, rooms_flat, inner)
+        from .robot_beacon import held_out_cells  # noqa: PLC0415
+        nb = T.build(data, outings, answers, rooms_flat, inner, held_out_cells(hass, (await BS.store_for(hass)).data))
         known = {b.get("hash") for b in seen}
         made = bool(nb["used"]) and nb["hash"] not in known
         if made:

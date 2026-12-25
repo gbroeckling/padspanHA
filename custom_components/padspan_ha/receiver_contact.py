@@ -51,3 +51,21 @@ def contact(place: Any, source: Any, at: tuple | None = None) -> bool:
     if not (_num(x) and _num(y) and _num(h)):
         return False
     return math.dist((float(x), float(y), float(h)), (at[0], at[1], at[3])) <= CONTACT_M
+
+
+def distance_point(p: Any, ats: dict[str, tuple] | None = None) -> Any:
+    """THE point as any model or score reads it (the week's review, 2026-12-22: "left out of every model" held only for
+    the models that each called contact()): its readings taken right at their receiver (contact) left out. The very same
+    dict where it has none, so a house without verifier checks reads exactly what it did; else a copy, the stored point
+    never changed. ats: {receiver: receiver_at(its place)}; None, only what the point itself says (its check)."""
+    if not isinstance(p, dict):
+        return p
+    rs = p.get("scanner_readings") or ()
+    keep = [r for r in rs if not (isinstance(r, dict) and r.get("source")
+                                  and contact(p, r["source"], (ats or {}).get(str(r["source"]))))]
+    return p if len(keep) == len(rs) else {**p, "scanner_readings": keep}
+
+
+def distance_points(points: Any, ats: dict[str, tuple] | None = None) -> list:
+    """distance_point of each point."""
+    return [distance_point(p, ats) for p in points or ()]

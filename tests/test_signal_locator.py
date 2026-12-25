@@ -37,6 +37,13 @@ def _clean_file(heard, rng, oid="bo_1"):
             "track": [[a, x, y, 0.0] for a, (x, y, _f) in zip(t, way, strict=True)], "published": []}
 
 
+async def _keep(st, rec):
+    """A clean ended: its file, and its record (the record decides what of the file may be used, S.drive_rule)."""
+    RSIG.save_sync(st.dir, rec)
+    await st.async_append({"v": 1, "kind": "outing", "id": rec["outing"], "ts": rec["t0"], "frame": rec["frame"],
+                           "came_off": False, "tag": {}, "judged": 3})
+
+
 @pytest.fixture
 async def home(tmp_path):
     rng = random.Random(7)
@@ -59,7 +66,7 @@ async def home(tmp_path):
     vs = SimpleNamespace(data={"link": {"floor_id": "main", "dock": {"x_m": 0.2, "y_m": 0.2}}}, _beacon=SimpleNamespace(o=None))
     settings = SimpleNamespace(data={sl.SETTING: True})
     h.data = {DOMAIN: {DATA_SETTINGS: settings, DATA_MODEL: model, DATA_CALIBRATION: cal, BS.DATA_STORE: st, vi.DATA_VACUUM: vs}}
-    RSIG.save_sync(st.dir, _clean_file(heard, rng))
+    await _keep(st, _clean_file(heard, rng))
     return SimpleNamespace(hass=h, loc=sl.SignalLocator(h), heard=heard, rng=rng, cal=cal, store=st, settings=settings)
 
 
@@ -164,7 +171,7 @@ async def test_the_map_is_made_again_only_when_something_changed(home, monkeypat
     assert await look() == 2
     home.cal.data["points"], home.cal._rf_changes = [pin, {**pin, "id": "q"}], 2
     assert await look() == 2, "a pinned beacon's next copy of its one spot is no news"
-    RSIG.save_sync(home.store.dir, _clean_file(home.heard, home.rng, "bo_2"))
+    await _keep(home.store, _clean_file(home.heard, home.rng, "bo_2"))
     assert await look() == 3 and len(home.loc._files) == 2
     home.hass.data[DOMAIN][DATA_MODEL].floor_stack_index = lambda: {"main": 1, "upper": 2}
     assert await look(sl.LOOK_S + 1) == 3, "at most every REMAKE_S"
@@ -189,7 +196,7 @@ async def test_no_new_map_while_a_robot_cleans_and_the_clean_is_no_judge_of_itse
     bk.o = {"id": "bo_2", "t_start": sl.time.time()}
     assert await look() == {"bo_1"}, "the first map after a restart, without the clean going on"
     was = home.loc.map
-    RSIG.save_sync(home.store.dir, _clean_file(home.heard, home.rng, "bo_3"))
+    await _keep(home.store, _clean_file(home.heard, home.rng, "bo_3"))
     assert await look() == {"bo_1"} and home.loc.map is was
     bk.o["t_start"] -= sl.CLEAN_MAX_S + 1
     assert await look() == {"bo_1", "bo_3"} and home.loc.map is not was, "stuck under a bed since yesterday is not cleaning"
@@ -239,8 +246,10 @@ async def test_the_rooms_over_one_it_measured_that_it_never_did_are_named_once_a
 
 def _inputs(home, points=(), adjusted=frozenset()):
     d = home.hass.data[DOMAIN][DATA_MODEL]
+    files = RSIG.list_sync(home.store.dir)
+    outings = [{"kind": "outing", "id": f["outing"], "frame": "ok", "came_off": False, "tag": {}} for f in files]
     return (d.room_geometry_m(), d.scanner_positions_m(), d.floor_base_elevations_m(), d.floor_stack_index(), {}, home.store.dir,
-            RSIG.list_sync(home.store.dir), [], points, frozenset(), adjusted, 2e9)
+            files, outings, points, frozenset(), adjusted, 2e9)
 
 
 def test_a_pinned_beacons_points_give_nothing_for_a_receiver_with_an_adjustment(home, monkeypatch):

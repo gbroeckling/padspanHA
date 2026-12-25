@@ -206,10 +206,15 @@ def _room_entry(floor_id: str, room: str, rs: list[dict]) -> dict:
     return e
 
 
-def build(data: list[dict], outings: dict, answers: dict, rooms_flat: dict, innermost: bool = False) -> dict:
+def build(data: list[dict], outings: dict, answers: dict, rooms_flat: dict, innermost: bool = False,
+          survey: dict[str, list[dict]] | None = None) -> dict:
     """A batch of room corrections from every usable reading so far: {"until" (the newest reading's ts, so later
     ones are held out), "used" (readings), "hash" (of their ids: the same readings make the same batch),
-    "rooms": [room entries, by floor and room]}. Wrong-floor readings are left out."""
+    "rooms": [room entries, by floor and room]}. Wrong-floor readings are left out, and so is the robovac's held-out
+    survey (S.held_out; survey: each floor's cells, robot_beacon.held_out_cells), which its scoreboard is scored on:
+    a correction learnt there would be graded as if unseen. heldout still judges on them (judging teaches nothing)."""
+    if survey is not None:
+        data = [r for r in data or () if not S.held_out(r, survey.get(str((r.get("truth") or {}).get("floor_id") or "")))]
     rows = [r for r in _rows(data, outings, answers, rooms_flat, innermost) if r["same_floor"] and r["room"]]
     by: dict[tuple[str, str], list[dict]] = {}
     for r in rows:

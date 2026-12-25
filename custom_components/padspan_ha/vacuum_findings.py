@@ -311,7 +311,9 @@ def readings_beside(points: list[dict], readings: list[dict]) -> list[dict]:
 
 def beacon_points(records: list[dict]) -> list[dict]:
     """The Beacon program's readings as robot points: the robot's exact spot, each receiver's mean RSSI and its
-    packets over the reading. One from after its clean lost the tag is not one (robot_beacon_score.tag_ok)."""
+    packets over the reading. A reading of a clean only where the one rule for a clean's readings lets it be used
+    (robot_beacon_score.refused, without the survey: these test, they teach nothing): not one from after its clean lost
+    the tag, nor one whose clean's map check failed (its place may be wrong)."""
     from . import robot_beacon_score as S  # noqa: PLC0415
     data, outings, answers = S.split(records or [])
     out = []
@@ -320,7 +322,7 @@ def beacon_points(records: list[dict]) -> list[dict]:
         if not isinstance(tr.get("x_m"), (int, float)) or not isinstance(tr.get("y_m"), (int, float)):
             continue
         o = outings.get(r.get("outing") or "") or {}
-        if (o or r.get("kind") == "pause") and not S.tag_ok(r, outings, answers):
+        if (o or r.get("kind") == "pause") and S.refused(r, outings, answers):
             continue
         rx = (r.get("readings") or {}).get("rx") or {}
         reads, top = [], 0
@@ -703,22 +705,27 @@ def _fingerprint(p: dict) -> dict[str, float]:
     return out
 
 
-def _match(q: dict[str, float], fps: list[tuple[dict, dict[str, float]]], skip: frozenset = frozenset()) -> list[tuple[float, dict]]:
+def _match(q: dict[str, float], fps: list[tuple], skip: frozenset = frozenset()) -> list[tuple[float, dict]]:
     """calibration_store.knn_locate's distance from a spot's readings to each point's (mean-centred per point over the
-    receivers both heard, a penalty for each heard by one only), nearest first. skip: receivers left out of both sides
-    (Cleanup's radio-first test)."""
+    receivers both heard, a penalty for each heard by one only), nearest first. fps: (point, its fingerprint[, the
+    receivers it was read right at: contact, left out of that comparison on both sides, as knn_locate does]). skip:
+    receivers left out of both sides (Cleanup's radio-first test)."""
     if skip:
         q = {k: v for k, v in q.items() if k not in skip}
     scored = []
-    for p, f in fps:
+    for p, f, *held in fps:
+        qp = q
         if skip:
             f = {k: v for k, v in f.items() if k not in skip}
-        sh = set(q) & set(f)
+        if held and held[0]:
+            f = {k: v for k, v in f.items() if k not in held[0]}
+            qp = {k: v for k, v in q.items() if k not in held[0]}
+        sh = set(qp) & set(f)
         if not sh:
             continue
-        qm, pm = sum(q[k] for k in sh) / len(sh), sum(f[k] for k in sh) / len(sh)
-        sq = sum(((q[k] - qm) - (f[k] - pm)) ** 2 for k in sh)
-        miss = (len(q) - len(sh)) + (len(f) - len(sh))
+        qm, pm = sum(qp[k] for k in sh) / len(sh), sum(f[k] for k in sh) / len(sh)
+        sq = sum(((qp[k] - qm) - (f[k] - pm)) ** 2 for k in sh)
+        miss = (len(qp) - len(sh)) + (len(f) - len(sh))
         scored.append(((sq + miss * MISSING_SCANNER_PENALTY_DB ** 2) / (len(sh) + miss), p))
     scored.sort(key=lambda t: t[0])
     return scored
@@ -731,12 +738,16 @@ def _far(s: dict, p: dict) -> float | None:
     return math.dist((s["x_m"], s["y_m"]), (p["x_m"], p["y_m"]))
 
 
-def _pulls(cal: list[dict], robot: list[dict], skip: frozenset = frozenset()) -> dict[str, list[tuple[dict, float]]]:
+def _pulls(cal: list[dict], robot: list[dict], skip: frozenset = frozenset(),
+           ats: dict[str, tuple] | None = None) -> dict[str, list[tuple[dict, float]]]:
     """point id -> [(the robot spot, how far: -1 another floor)] for each spot where it is very wrong: among the KNN_K
     best matches, PULL_M or more away or on another floor, and ahead of the best match calibration has within BEATEN_M
     of the spot: by VERY_BAD_DB, or by anything where it reads almost exactly as the spot does (SAME_DB). A spot with
-    no point near it blames none: the nearest there is had to win."""
-    fps = [(p, _fingerprint(p)) for p in cal]
+    no point near it blames none: the nearest there is had to win. ats: the receivers' places (receiver_at), for a
+    point's readings taken right at one (contact: _contact_mask, as the live match has them)."""
+    from .calibration_store import _contact_mask  # noqa: PLC0415
+    held = _contact_mask(cal, ats or {})
+    fps = [(p, _fingerprint(p), held.get(id(p), frozenset())) for p in cal]
     pulled: dict[str, list[tuple[dict, float]]] = {}
     for s in robot:
         q = _fingerprint(s)
@@ -764,7 +775,7 @@ SPOT_SAME_M = 0.5            # two robot spots this near on one floor are one st
 
 
 def cleanup_points(cal_points: list[dict], robot: list[dict], suspects: set[str] | frozenset = frozenset(),
-                   dismissed: dict | None = None) -> dict[str, Any]:
+                   dismissed: dict | None = None, ats: dict[str, tuple] | None = None) -> dict[str, Any]:
     """Cleanup (the owner, 2026-12-11: "If one calibration the existed before comes up very bad 4 times add it to a
     list called cleanup, and add a button that allows a review of suspected bad points in old fabric"): the points
     that are not the robot's which won the fingerprint match for robot spots PULL_M or more away (or on another floor)
@@ -781,10 +792,10 @@ def cleanup_points(cal_points: list[dict], robot: list[dict], suspects: set[str]
     cal = merged([p for p in cal_points or () if isinstance(p, dict) and isinstance(p.get("x_m"), (int, float))
                   and isinstance(p.get("y_m"), (int, float)) and not is_robot_point(p.get("label"))])
     sus = frozenset(suspects or ())
-    raw = _pulls(cal, robot)
-    clean = _pulls(cal, robot, sus) if sus else raw
+    raw = _pulls(cal, robot, ats=ats)
+    clean = _pulls(cal, robot, sus, ats) if sus else raw
     # Which suspect explains a strike: the one that, left out alone, takes it away (each its own share, never all).
-    alone = {src: {(k, id(s)) for k, v in _pulls(cal, robot, frozenset({src})).items() for s, _f in v} for src in sus} \
+    alone = {src: {(k, id(s)) for k, v in _pulls(cal, robot, frozenset({src}), ats).items() for s, _f in v} for src in sus} \
         if len(sus) > 1 else {src: {(k, id(s)) for k, v in clean.items() for s, _f in v} for src in sus}
     by_radio: dict[str, int] = {}
     index = {str(p.get("id")): p for p in cal}
