@@ -9,9 +9,11 @@ other").
 
 The records live in their own store (padspan_ha.scan_history: {"scan_imports": {id: record}, "scan_places": {place id:
 answers}}, loaded on first use; not the maps store, which every automatic backup carries and the house loads at start).
-A record is made when a scan is added (ws_maps.ws_maps_scan_create) and kept when its plan is deleted, so a later scan
-still builds on it. What it saw is written once and never changed in place (its place, answers and placement are
-replaced whole), so a thread reading a shallow copy of it reads it as it was:
+A record is made when a scan is added (ws_maps.ws_maps_scan_create) and kept when its plan is deleted, as history only:
+what a record is worth is one rule (in_force), asked by every reader: it speaks while its plan is on the house, and a
+record whose plan is gone is listed, never evidence and never a default (review 2026-12-22). What it saw is written once
+and never changed in place (its place, answers and placement are replaced whole), so a thread reading a shallow copy of
+it reads it as it was:
   id, map_id       "imp_" and 8 hex digits; the scan's plan
   at, name, file   when it came (UTC), the plan's name, the kind of file (json, usdz, dxf, ...)
   app, sha         what the file says made it (APPS: a mark in the file, else None) and the first 16 hex digits of its
@@ -20,8 +22,9 @@ replaced whole), so a thread reading a shallow copy of it reads it as it was:
                    (levels), for a scan of several
   rooms, place     the rooms it covers (picked, or found by its placing); the place it is a scan of (the id of that
                    place's first scan: _linked)
-  placement        its placement as added (origin, scales, turn, lean): where it stood when its plan is gone, and what
-                   tells a line-up made since (a scan whose placement changed since its upload was lined up by hand)
+  placement        its placement as added (origin, scales, turn, lean): what tells a line-up made since (a scan whose
+                   placement changed since its upload was lined up by hand). Never where a scan stands: that is its
+                   plan's placement now, and a record whose plan is gone stands nowhere (in_force)
   size_m, frame    the picture's metres across and down; the turn and shift that laid the scan's own frame on it, and
                    for a RoomPlan scan (2026-12-23, the iPhone app's walk: lidar_walk.py) floor_y_m, its main floor's
                    height in its own world (the AR session's frame), and reference_origins (roomplan_import's words)
@@ -40,12 +43,13 @@ replaced whole), so a thread reading a shallow copy of it reads it as it was:
   corrected        the plans corrected from it (scan_correct's ledger, read again each time: made, or no longer the last)
   proposal         each room's answer to its outline: {rooms: {room: {state: taken | kept_drawn, ...}}}
 A scan added before records were kept has none stored: it is read from its plan's record as it is (backfilled: its
-rooms' outlines for walls), so a later scan still builds on it. The place's model, its changes and the owner's
-answers to them ("scan_places") are in the section "The place" below; nothing attached to the house's coordinates
-ever moves with them. Take the new outline, for one room, after a backup: the room's outline becomes the one the
-place's scans show together, laid on the place's model, on every plan it is traced on too; Undo puts it back while it
-is still as the take left it. The usage report counts each in words only (telemetry.SCAN_HISTORY_EVENTS).
-Everything that reads many records or builds a place runs off the event loop, from copies taken on it (_snapshot).
+rooms' outlines for walls), so a later scan still builds on it while its plan is there. The place's model, its
+changes and the owner's answers to them ("scan_places") are in the section "The place" below; nothing attached to the
+house's coordinates ever moves with them. Take the new outline, for one room, after a backup: the room's outline
+becomes the one the place's scans show together, laid on the place's model, on every plan it is traced on too; Undo
+puts it back while it is still as the take left it. The usage report counts each in words only
+(telemetry.SCAN_HISTORY_EVENTS). Everything that reads many records or builds a place runs off the event loop, from
+copies taken on it (_snapshot).
 """
 from __future__ import annotations
 
@@ -403,7 +407,7 @@ async def async_arkit_now(hass: HomeAssistant, map_id: str) -> dict[str, Any] | 
     hs = await async_get_store(hass)
     ms, mdl, _fab = _stores(hass)
     m = ms.get_map(map_id) if ms is not None else None
-    rec = next((r for r in _stored(hs).values() if r.get("map_id") == map_id), None)
+    rec = record_of(hass, map_id) if hs is not None else None
     if not isinstance(m, dict) or m.get("kind") != "scan" or rec is None or mdl is None:
         return None
     t = mdl.map_transform(map_id)
@@ -515,48 +519,80 @@ def _levels_said(parsed: dict[str, Any]) -> list[dict[str, Any]]:
             if isinstance(lv, dict) and str(lv.get("id") or "").startswith("story_")]
 
 
-def other_storeys(hass: HomeAssistant, parsed: dict[str, Any], floor_id: str) -> list[dict[str, Any]]:
-    """A scan of several storeys drawn on `floor_id`: each other storey and the floor of the house it matches, by
-    order (the storey above the one drawn goes on the floor above): [{id, name, n, named, elevation_m, floor_id, floor,
-    height_differs}] (floor_id None where the house has no floor there). height_differs: the file's heights and the
-    house's floors' bases disagree by more than FLOOR_HEIGHT_TOL_M."""
-    levels, drawn = _levels_said(parsed), parsed.get("level")
-    me = next((lv for lv in levels if lv["id"] == drawn), None)
-    if me is None or len(levels) < 2:
+def storey_floors(order: list[dict[str, Any]], levels: list[dict[str, Any]], drawn: Any, floor_id: str) -> list[dict[str, Any]]:
+    """Pure. THE rule for which floor of the house each storey of a file goes on (review 2026-12-22, finding 3.1), asked
+    by the upload (other_storeys), the storey links it remembers (storey_links), floor stacking (floor_stack.floors_of)
+    and the stairs (scan_stairs._measured). `order`: the house's floors bottom-up (floor_order); `levels`: the file's
+    storeys that hold something (plan_file_import._roomplan keeps no other: a storey with no wall or room, a chair the
+    phone caught on the stairs, is none to match, wherever it is in the file); `drawn`: the id of the one drawn on
+    `floor_id`. Each other storey goes on a floor by what is measured:
+      by its height  where the file measured it, on the drawn storey too (elevation_m, over its lowest storey): the floor
+                     whose base stands that far above (below) the drawn floor's base, within FLOOR_HEIGHT_TOL_M
+      by its order   where the file says no height, or no floor of the house stands at it (the house's heights may be its
+                     defaults, 2.8 m a storey): the storey that many above (below) among the file's storeys that hold
+                     something, a storey's number in the file (n, which counts the empty ones) never used to count
+    Never the drawn floor's own storey (two storeys of one file are never one floor). [{id, name, n, named, elevation_m,
+    floor_id, floor, height_differs}] in the file's order; floor_id None where the house has no floor there.
+    height_differs: the file's heights and the floor's base disagree by more than FLOOR_HEIGHT_TOL_M (said)."""
+    held = sorted((dict(lv) for lv in levels or [] if isinstance(lv, dict) and lv.get("id")), key=lambda lv: int(lv.get("n") or 0))
+    ids = [str(lv["id"]) for lv in held]
+    if drawn not in ids or len(held) < 2:
         return []
-    order = floor_order(hass)
-    ids = [f["id"] for f in order]
-    here = ids.index(floor_id) if floor_id in ids else None
+    fids = [f["id"] for f in order]
+    here = order[fids.index(floor_id)] if floor_id in fids else None
+    me = held[ids.index(drawn)]
+    storey = lambda f: ("floor", f["id"]) if f.get("storey") is None else f["storey"]  # noqa: E731 — no stack: one floor a storey
+    firsts: dict[Any, dict] = {}
+    for f in order:                                    # each storey of the house by its first floor (_storey_steps' own pick)
+        firsts.setdefault(storey(f), f)
+    base = lambda f: float(f.get("base_m") or 0.0)  # noqa: E731
     out = []
-    for lv in levels:
-        if lv["id"] == drawn:
+    for i, lv in enumerate(held):
+        if lv is me:
             continue
-        fl = _storey_steps(order, floor_id, lv["n"] - me["n"]) if here is not None else None
-        differs = bool(fl and isinstance(lv.get("elevation_m"), (int, float)) and isinstance(me.get("elevation_m"), (int, float))
-                       and abs((fl["base_m"] - order[here]["base_m"]) - (lv["elevation_m"] - me["elevation_m"])) > FLOOR_HEIGHT_TOL_M)
-        out.append({**lv, "floor_id": fl["id"] if fl else None, "floor": fl["name"] if fl else None, "height_differs": differs})
+        fl = _storey_steps(order, floor_id, i - ids.index(drawn)) if here is not None else None
+        a, b = _num(lv.get("elevation_m")), _num(me.get("elevation_m"))
+        rise = a - b if a is not None and b is not None and here is not None else None
+        gap = (lambda f, r=rise: abs(base(f) - base(here) - r)) if rise is not None else None  # noqa: E731
+        if gap is not None and (fl is None or gap(fl) > FLOOR_HEIGHT_TOL_M):
+            near = min((f for k, f in firsts.items() if k != storey(here)), key=gap, default=None)
+            if near is not None and gap(near) <= FLOOR_HEIGHT_TOL_M:
+                fl = near                              # measured beats counted
+        out.append({**lv, "floor_id": fl["id"] if fl else None, "floor": fl["name"] if fl else None,
+                    "height_differs": bool(fl and gap is not None and gap(fl) > FLOOR_HEIGHT_TOL_M)})
     return out
+
+
+def other_storeys(hass: HomeAssistant, parsed: dict[str, Any], floor_id: str) -> list[dict[str, Any]]:
+    """A scan of several storeys drawn on `floor_id`: each other storey and the floor of the house it goes on
+    (storey_floors, the one rule): [{id, name, n, named, elevation_m, floor_id, floor, height_differs}]."""
+    return storey_floors(floor_order(hass), _levels_said(parsed), parsed.get("level"), floor_id)
 
 
 FLOOR_HEIGHT_TOL_M = 0.6
 
 
 def storey_links(hass: HomeAssistant) -> dict[str, dict[str, str]]:
-    """Each file of several storeys already drawn on this house, by its sha: its storeys each linked to the floor its
-    order gives ({sha: {level id: floor id}}), so the same file added again on another floor draws, unasked, the storey
-    that floor's place says (plan_file_import._roomplan). The records' store must be loaded (async_get_store)."""
+    """Each file of several storeys drawn on this house, by its sha: its storeys each linked to a floor ({sha: {level
+    id: floor id}}), so the same file added again on another floor draws, unasked, the storey that floor's place says
+    (plan_file_import._roomplan). Only records in force speak (in_force: a record whose plan was deleted, a wrong pick
+    among them, is no default), each storey's floor by storey_floors; a storey is linked only where every record in
+    force of that file puts it on the same floor, so two that disagree ask again, and no record's age or order decides.
+    The records' store must be loaded (async_get_store)."""
     floors = floor_order(hass)
     order = [f["id"] for f in floors]
-    out: dict[str, dict[str, str]] = {}
+    plans = _plans(hass)
+    said: dict[str, dict[str, set]] = {}
     for rec in _stored(_hist(hass)).values():
-        lv, levels = rec.get("level") or {}, rec.get("levels") or []
-        if not rec.get("sha") or not lv or rec.get("floor_id") not in order:
+        lv = rec.get("level") if isinstance(rec.get("level"), dict) else None
+        if not in_force(rec, plans) or not rec.get("sha") or not lv or rec.get("floor_id") not in order:
             continue
-        for other in levels:
-            fl = _storey_steps(floors, rec["floor_id"], int(other.get("n") or 0) - int(lv.get("n") or 0))
-            if fl is not None:
-                out.setdefault(rec["sha"], {}).setdefault(str(other.get("id")), fl["id"])
-    return out
+        pairs = [(str(lv.get("id")), rec["floor_id"])] + [(str(o["id"]), o["floor_id"])
+                                                         for o in storey_floors(floors, rec.get("levels") or [], lv.get("id"), rec["floor_id"])]
+        for level_id, fl in pairs:
+            said.setdefault(rec["sha"], {}).setdefault(level_id, set()).add(fl)
+    return {sha: links for sha, by in said.items()
+            if (links := {k: next(iter(v)) for k, v in by.items() if len(v) == 1 and None not in v})}
 
 
 # ══ The records' own store ═════════════════════════════════════════════════════
@@ -619,6 +655,48 @@ def _hist(hass: HomeAssistant) -> ScanHistoryStore | None:
 def _stored(hs: Any) -> dict[str, dict]:
     v = (getattr(hs, "data", None) or {}).get(KEY)
     return v if isinstance(v, dict) else {}
+
+
+# ══ What a record is worth (review 2026-12-22: a record outlived its plan and went on deciding) ═══════════════════
+def in_force(rec: Any, plans: Any) -> bool:
+    """THE one rule for what a scan's record is worth, asked by every reader of the records: the place's model and its
+    card, "builds on the ones before" at an upload, Take (_place_scans, _linked, _find), floor stacking
+    (floor_stack.floors_of), the storeys an upload remembers (storey_links) and the stairs' storeys (scan_stairs._measured).
+    A record speaks while its scan's plan is on the house (`plans`: the plan ids there now, _plans or a snapshot's
+    maps). A record whose plan is gone (deleted, often because the scan was wrong) is history to look at: listed on its
+    place's card, never evidence and never a default, wherever it stood. Nothing is written when a plan goes: a backup
+    restored with the plan finds its record speaking again, and the stable before records (0.38.360), which never reads
+    them, leaves them as they are."""
+    return isinstance(rec, dict) and bool(rec.get("map_id")) and rec["map_id"] in plans
+
+
+def _plans(hass: HomeAssistant) -> set[str]:
+    """The plan ids on the house now (in_force's `plans`), on the event loop."""
+    ms = _stores(hass)[0]
+    return {str(m["id"]) for m in (ms.list_maps() if ms is not None else []) if isinstance(m, dict) and m.get("id")}
+
+
+def record_of(hass: HomeAssistant, map_id: str) -> dict[str, Any] | None:
+    """A scan plan's own record, in force (in_force), the newest kept for it; None for a plan gone or with none. The
+    records' store must be loaded (async_get_store)."""
+    plans = _plans(hass)
+    mine = [r for r in _stored(_hist(hass)).values() if r.get("map_id") == map_id and in_force(r, plans)]
+    return max(mine, key=lambda r: str(r.get("at") or ""), default=None)
+
+
+def shown_token(what: Any) -> str:
+    """A press goes ahead only on what its card showed (review 2026-12-22, finding 2.2): the server sends this fingerprint
+    of what it worked out with its answer (Floors stacked's move and its Undo, a place's Take of a room), the card sends
+    it back with the press, and the press works it out again and asks same_as_shown first."""
+    return hashlib.sha256(json.dumps(what, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def same_as_shown(shown: Any, what: Any) -> None:
+    """The one check every such press makes, before anything is written: refused ("changed", nothing done) unless what
+    the press works out now is what the card showed (`shown`, the card's shown_token); a press that says nothing shown
+    is refused the same way."""
+    if not isinstance(shown, str) or shown != shown_token(what):
+        raise Refused("changed", "What the card showed has changed since. Look at it again, then press again. Nothing was changed.")
 
 
 def _placement(t: Any) -> dict[str, float] | None:
@@ -719,9 +797,10 @@ def _snapshot(hass: HomeAssistant, rooms: bool = False) -> dict[str, Any]:
 
 
 def _where_s(snap: dict, rec: dict) -> Any:
-    """Where a record's scan stands now: its plan's placement, else where it stood when added (its plan deleted)."""
-    t = snap["t"].get(rec.get("map_id")) if rec.get("map_id") in snap["maps"] else None
-    return t if fabric_truth.placement_is_readable(t) else rec.get("placement")
+    """Where a record's scan stands now: its plan's placement; None for a record whose plan is gone (in_force: it
+    stands nowhere, never at where it was added)."""
+    t = snap["t"].get(rec.get("map_id")) if in_force(rec, snap["maps"]) else None
+    return t if fabric_truth.placement_is_readable(t) else None
 
 
 def _records_of(snap: dict) -> list[dict[str, Any]]:
@@ -762,12 +841,6 @@ def _lines_m(rec: dict, t: Any, key: str = "walls", source: list | None = None) 
     return out
 
 
-def _where(mdl: Any, rec: dict) -> Any:
-    """Where a record's scan stands now: its plan's placement, else where it stood when added (its plan deleted)."""
-    t = mdl.map_transform(rec["map_id"]) if mdl is not None and rec.get("map_id") else None
-    return t if fabric_truth.placement_is_readable(t) else rec.get("placement")
-
-
 def _outlines_m(rec: dict, t: Any) -> list[list[list[float]]]:
     if not fabric_truth.placement_is_readable(t):
         return []
@@ -783,15 +856,17 @@ def _linked(every: list[dict], rec: dict, snap: dict) -> list[dict]:
     """Pure. Every scan before `rec` of the same room or floor, oldest first: on its floor, sharing a room, or with
     outlines covering each other (SAME_ROOM). All of them, not only the latest: a scan of a whole floor after a kitchen
     and a dining room scanned on their own joins both, and their places become one. Scans only: a plan file from
-    another app is a drawing, and is no scan's older twin."""
-    if rec.get("file") in PLAN_FILES:
+    another app is a drawing, and is no scan's older twin. Only records in force on both sides (in_force): a scan whose
+    plan is gone is no older twin, and one whose plan is gone is a scan of no place."""
+    if rec.get("file") in PLAN_FILES or not in_force(rec, snap["maps"]):
         return []
     mine = _outlines_m(rec, _where_s(snap, rec))
     out = []
     for r in every:
         if r is rec or r.get("id") == rec.get("id"):
             break
-        if r.get("map_id") == rec.get("map_id") or r.get("floor_id") != rec.get("floor_id") or r.get("file") in PLAN_FILES:
+        if r.get("map_id") == rec.get("map_id") or r.get("floor_id") != rec.get("floor_id") or r.get("file") in PLAN_FILES \
+                or not in_force(r, snap["maps"]):
             continue
         same = bool(set(r.get("rooms") or []) & set(rec.get("rooms") or []))
         if not same and mine:
@@ -914,7 +989,7 @@ def _built_on(snap: dict, rid: str, frame: dict) -> tuple[list[str], dict | None
         move = model["moves"].get(rec["id"])
         together = combined_heights(model)
         # Offered only where the scans together show more lofts than any of them alone (each scan's own card offers its own).
-        alone = max([(snap["maps"].get(r.get("map_id")) or {}).get("lofts") or 0 for r in _place_scans(rec, every)[1]] + [0])
+        alone = max([(snap["maps"].get(r.get("map_id")) or {}).get("lofts") or 0 for r in _place_scans(rec, every, snap["maps"])[1]] + [0])
         if move is None or not fabric_truth.placement_is_readable(t) or len(LF.find_lofts(together)["lofts"]) <= alone:
             return words, None
         # The place's heights in this scan's own metres (laid back off the model, then off its placement), so the lofts'
@@ -1001,11 +1076,12 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
     have = {m.get("id") for m in ms.list_maps()}
     places: dict[str, int] = {}
     for r in every:
-        places[r.get("place") or r["id"]] = places.get(r.get("place") or r["id"], 0) + 1
+        if in_force(r, have):                          # a place's scans on the house (in_force); one whose plan is gone is history
+            places[r.get("place") or r["id"]] = places.get(r.get("place") or r["id"], 0) + 1
     by_id = {r["id"]: r for r in every}
     out = {}
     for r in every:
-        if r.get("map_id") not in have:
+        if not in_force(r, have):
             continue
         old = by_id.get(r.get("rescan_of"))
         out[r["map_id"]] = summary(r, every, _ledger_rows(mdl, ms, r.get("map_id")) if r.get("backfilled") else None,
@@ -1072,8 +1148,9 @@ FLOOR_SAME_M = 0.2
 PLACES = "scan_places"      # the records' store: {place id: {dropped: [record ids], accepted: [change keys], kept: [change keys]}}
 
 
-def _find(every: list[dict], map_id: str) -> dict:
-    rec = next((r for r in reversed(every) if r.get("map_id") == map_id), None)
+def _find(every: list[dict], map_id: str, plans: Any) -> dict:
+    """A scan plan's record in force (in_force): a deleted plan's is no scan to answer for."""
+    rec = next((r for r in reversed(every) if r.get("map_id") == map_id and in_force(r, plans)), None)
     if rec is None:
         raise Refused("no_record", "That room scan isn't there any more.")
     return rec
@@ -1422,10 +1499,17 @@ def combined_heights(model: dict) -> dict[str, Any]:
             "sections": [{"label": x["l"], "center_m": x["at"]} for x in model["sections"]]}
 
 
-def _place_scans(rec: dict, every: list[dict]) -> tuple[str, list[dict]]:
-    """A record's place id and its scans, oldest first."""
+def _place_scans(rec: dict, every: list[dict], plans: Any) -> tuple[str, list[dict]]:
+    """A record's place id and its scans in force (in_force), oldest first: the place's oldest scan still on the house
+    lies where it is placed, and each later one is lined up on what is known by then (build_place)."""
     pid = rec.get("place") or rec["id"]
-    return pid, [r for r in every if (r.get("place") or r["id"]) == pid]
+    return pid, [r for r in every if (r.get("place") or r["id"]) == pid and in_force(r, plans)]
+
+
+def _gone_scans(rec: dict, every: list[dict], plans: Any) -> list[dict]:
+    """A record's place's scans whose plans are gone: history, listed on the card and nothing more (in_force)."""
+    pid = rec.get("place") or rec["id"]
+    return [r for r in every if (r.get("place") or r["id"]) == pid and not in_force(r, plans)]
 
 
 def _placed(rec: dict, m: dict, t: Any) -> str | bool:
@@ -1445,8 +1529,11 @@ def _placed(rec: dict, m: dict, t: Any) -> str | bool:
 
 def place_model(snap: dict, rec: dict, every: list[dict]) -> dict[str, Any]:
     """Pure (off the loop). The place's model, from the house as the snapshot holds it (each scan where its plan stands
-    now), built once for the same records, placements and answers (the cache: CACHE_MAX places)."""
-    pid, scans = _place_scans(rec, every)
+    now), built once for the same records, placements and answers (the cache: CACHE_MAX places). Built from its scans in
+    force only; `gone` lists the place's scans whose plans are gone, as history (in_force)."""
+    pid, scans = _place_scans(rec, every, snap["maps"])
+    gone = [{"id": r["id"], "name": r.get("name"), "at": r.get("at"), "app": r.get("app"), "file": r.get("file"), "gone": True}
+            for r in _gone_scans(rec, every, snap["maps"])]
     dec = snap["places"].get(pid) or {}
     dropped = set(dec.get("dropped") or [])
     rows = []
@@ -1454,7 +1541,7 @@ def place_model(snap: dict, rec: dict, every: list[dict]) -> dict[str, Any]:
         t = _where_s(snap, r)
         rows.append({"id": r["id"], "name": r.get("name"), "at": r.get("at"), "app": r.get("app"), "file": r.get("file"), "day": r.get("day"),
                      "placed": _placed(r, snap["maps"].get(r.get("map_id")) or {}, t), "dropped": r["id"] in dropped, "t": t})
-    key = json.dumps([pid, [[x["id"], x["placed"], x["dropped"], x["t"]] for x in rows], dec], sort_keys=True, default=str)
+    key = json.dumps([pid, [[x["id"], x["placed"], x["dropped"], x["t"]] for x in rows], dec, gone], sort_keys=True, default=str)
     cache = snap["cache"]
     with _CACHE_LOCK:
         hit = cache.get(key)
@@ -1462,7 +1549,7 @@ def place_model(snap: dict, rec: dict, every: list[dict]) -> dict[str, Any]:
         return hit
     for x, r in zip(rows, scans):
         x["details"] = _house_details(r, x.pop("t"))
-    model = {"id": pid, **build_place(rows, dec)}
+    model = {"id": pid, **build_place(rows, dec), "gone": gone}
     with _CACHE_LOCK:
         cache[key] = model
         while len(cache) > CACHE_MAX:
@@ -1480,7 +1567,7 @@ def _work(snap: dict, map_id: str) -> dict[str, Any]:
     """Pure (off the loop). A scan's place and what it would give each room it covers: the room's outline as every
     lined-up scan of the place has it, together, laid on the place's model."""
     every = _records_of(snap)
-    rec = _find(every, map_id)
+    rec = _find(every, map_id, snap["maps"])
     model = place_model(snap, rec, every)
     t_new = snap["t"].get(map_id)
     if not fabric_truth.placement_is_readable(t_new):
@@ -1493,7 +1580,7 @@ def _work(snap: dict, map_id: str) -> dict[str, Any]:
     drawn = {n: g["points"] for n, g in (snap.get("rooms") or {}).items() if g["floor"] == floor}
     outs = [[moved(p, *move) for p in P] for P in _outlines_m(rec, t_new)] if move is not None else []
     # Every other lined-up scan of the place's outlines, laid on the model as each is.
-    others = [[moved(p, *model["moves"][r["id"]]) for p in P] for r in _place_scans(rec, every)[1]
+    others = [[moved(p, *model["moves"][r["id"]]) for p in P] for r in _place_scans(rec, every, snap["maps"])[1]
               if r["id"] != rec["id"] and r["id"] in model["moves"] for P in _outlines_m(r, _where_s(snap, r))]
     prop = (rec.get("proposal") or {}).get("rooms") or {}
     rooms = []
@@ -1523,6 +1610,12 @@ def _work(snap: dict, map_id: str) -> dict[str, Any]:
             "plans": [m["id"] for m in snap["maps"].values() if m.get("kind") not in ("scan", "blank") and m.get("floor_id") == floor]}
 
 
+def _what_take_writes(w: dict, r: dict) -> dict[str, Any]:
+    """What Take writes for room row `r` of _work's answer `w`: the room's outline, and the scan's new placement where the
+    line-up lays it (take's own test): the card's shown_token of it is what a Take press must find again."""
+    return {"room": r["room"], "outline_m": r.get("outline_m"), "laid": w["t_reg"] if w["lined"] and w["moved_m"] >= 0.01 else None}
+
+
 def _to_frac(t: dict, p: Any) -> list[float]:
     from types import SimpleNamespace  # noqa: PLC0415
     from .model_store import ModelStore  # noqa: PLC0415
@@ -1535,7 +1628,8 @@ def preview(snap: dict, map_id: str) -> dict[str, Any]:
     added, one capture exported twice, left out by the owner or because it wouldn't line up), the details known and how
     many captures saw each, the changes waiting for the owner and those answered (to ask again), the lofts its scans
     show together, how this scan is lined up (moved and turned by how much, whether Take asks first) and what each room
-    this scan covers would take. Writes nothing."""
+    this scan covers would take, with the shown_token a Take of it sends back. The place's scans whose plans are gone
+    are listed last, {id, name, at, app, file, gone: true}: history, part of nothing. Writes nothing."""
     w = _work(snap, map_id)
     model, t = w["model"], w["t_reg"]
     fr = lambda p: _to_frac(t, p)  # noqa: E731
@@ -1551,7 +1645,7 @@ def preview(snap: dict, map_id: str) -> dict[str, Any]:
                         **({"to": [fr(c["to"][0]), fr(c["to"][1])]} if c.get("to") else {})}
     return {"ok": True, "rescan": w["many"], "place": model["id"],
             "scans": [{k: x.get(k) for k in ("id", "name", "at", "app", "file", "dropped", "lined_up", "left_out", "moved_m", "turn_deg", "shift_m",
-                                             "same_capture_as", "added", "confirmed")} for x in model["scans"]],
+                                             "same_capture_as", "added", "confirmed")} for x in model["scans"]] + list(model.get("gone") or []),
             "known": {k: count(k) for k in ("walls", "openings", "objects", "floors", "sections")},
             "tops": sum(1 for x in model["walls"] if x.get("profile")),
             "changes": [change(c) for c in model["changes"]], "answered": [change(c) for c in model["answered"]],
@@ -1559,7 +1653,8 @@ def preview(snap: dict, map_id: str) -> dict[str, Any]:
             "lined_up": {"ok": w["lined"], "moved_m": w["moved_m"], "turn_deg": w["turn_deg"], "shift_m": w["shift_m"], "ask": w["ask"],
                          "flip": w["flip"], "door": w["door"], "left_out": w["left_out"]},
             "drawing": {"walls": [fr(x["line"][0]) + fr(x["line"][1]) for x in model["walls"]][:WALLS_MAX]},
-            "rooms": [{k: v for k, v in r.items() if k != "outline_m"} | {"can_take": "outline_m" in r} for r in w["rooms"]]}
+            "rooms": [{k: v for k, v in r.items() if k != "outline_m"} | {"can_take": "outline_m" in r}
+                      | ({"shown": shown_token(_what_take_writes(w, r))} if "outline_m" in r else {}) for r in w["rooms"]]}
 
 
 def _lock(hass: HomeAssistant) -> asyncio.Lock:
@@ -1576,10 +1671,10 @@ async def _every(hass: HomeAssistant, rooms: bool = False) -> tuple[dict, list[d
     return snap, await hass.async_add_executor_job(_records_of, snap)
 
 
-def _keep_place(hs: Any, every: list[dict], rec: dict) -> dict:
+def _keep_place(hs: Any, every: list[dict], rec: dict, plans: Any) -> dict:
     """A place's records stored (those read from their plans too: the owner's answers outlive the plans), with their
     place; `rec` as stored now."""
-    pid, scans = _place_scans(rec, every)
+    pid, scans = _place_scans(rec, every, plans)
     stored = hs.data.setdefault(KEY, {})
     for r in scans:
         live = stored.get(r["id"])
@@ -1608,12 +1703,14 @@ def _same(a: Any, b: Any) -> bool:
         return False
 
 
-async def take(hass: HomeAssistant, map_id: str, room: str, accept_turn: bool = False, turn_deg: float | None = None) -> dict[str, Any]:
+async def take(hass: HomeAssistant, map_id: str, room: str, accept_turn: bool = False, turn_deg: float | None = None,
+               shown: str | None = None) -> dict[str, Any]:
     """Take the outline the place's scans show together for one room, after a backup: the room's outline (in the
     house's metres, and on every plan it is traced on) becomes that, and the new scan is laid where the line-up put it
     (shown on the card; a turn past a placement's own uncertainty, or a quarter turn, asked first: accept_turn with
-    turn_deg, the turn the owner was shown, asked again when the line-up turns it otherwise now). Nothing else moves.
-    {ok, room, backup_id, laid}."""
+    turn_deg, the turn the owner was shown, asked again when the line-up turns it otherwise now). Only what the card
+    showed is taken: `shown`, the room's shown_token from the card, must be what Take works out now (same_as_shown).
+    Nothing else moves. {ok, room, backup_id, laid}."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     ms, mdl, fab = _stores(hass)
     if fab is None or ms is None or mdl is None:
@@ -1629,13 +1726,14 @@ async def take(hass: HomeAssistant, map_id: str, room: str, accept_turn: bool = 
     if row is None or "outline_m" not in row:
         _report(hass, ["refused_no_outline"])
         raise Refused("no_outline", "This scan has no outline of that room alone to take.")
-    shown = accept_turn and turn_deg is not None and abs(float(turn_deg) - w["turn_deg"]) <= TURN_SHOWN_DEG
-    if w["ask"] and w["moved_m"] >= 0.01 and not shown:
+    same_as_shown(shown, _what_take_writes(w, row))
+    turn_shown = accept_turn and turn_deg is not None and abs(float(turn_deg) - w["turn_deg"]) <= TURN_SHOWN_DEG
+    if w["ask"] and w["moved_m"] >= 0.01 and not turn_shown:
         _report(hass, ["turn_asked"])
         raise Refused("turn", "Lining this scan up turns its plan by %.0f°. Check the drawing, then take it again to go ahead." % abs(w["turn_deg"]),
                       needs="accept_turn", turn_deg=w["turn_deg"], flip=w["flip"], door=w["door"])
     hs = await async_get_store(hass)
-    rec = _keep_place(hs, _every_, _find(_every_, map_id))
+    rec = _keep_place(hs, _every_, _find(_every_, map_id, snap["maps"]), snap["maps"])
     if (((rec.get("proposal") or {}).get("rooms") or {}).get(room) or {}).get("state") in ("taken", "kept_drawn"):
         raise Refused("decided", "This room was already answered: Undo it first.")
     backup_id = await _auto_backup(hass, f"Before taking a room's outline from the room scan '{rec.get('name') or ''}'",
@@ -1725,7 +1823,7 @@ async def keep_drawn(hass: HomeAssistant, map_id: str, room: str) -> dict[str, A
     if not w["many"] or not any(r["room"] == room for r in w["rooms"]):
         raise Refused("not_rescan", "This scan isn't a new scan of that room.")
     hs = await async_get_store(hass)
-    rec = _keep_place(hs, every, _find(every, map_id))
+    rec = _keep_place(hs, every, _find(every, map_id, snap["maps"]), snap["maps"])
     if (((rec.get("proposal") or {}).get("rooms") or {}).get(room) or {}).get("state") in ("taken", "kept_drawn"):
         raise Refused("decided", "This room was already answered: Undo it first.")
     _answer_room(hs, rec["id"], room, {"state": "kept_drawn", "at": _now()})
@@ -1745,8 +1843,8 @@ async def undo(hass: HomeAssistant, map_id: str, room: str) -> dict[str, Any]:
     ms = _stores(hass)[0]
     if ms is None:
         raise Refused("not_loaded", NOT_LOADED_MESSAGE)
-    _snap, every = await _every(hass)
-    rec = _find(every, map_id)
+    snap, every = await _every(hass)
+    rec = _find(every, map_id, snap["maps"])
     took = ((rec.get("proposal") or {}).get("rooms") or {}).get(room)
     if not isinstance(took, dict) or rec["id"] not in _stored(_hist(hass)):
         raise Refused("nothing", "There is nothing to undo for this room.")
@@ -1769,14 +1867,14 @@ async def _place_decisions(hass: HomeAssistant, map_id: str, what: str) -> tuple
     """After a backup of the records' store: (the store, the record's place id, the place's answers as they were). The
     caller writes the new answers whole (_set_decisions)."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
-    _snap, every = await _every(hass)
-    rec = _find(every, map_id)
-    pid, _scans = _place_scans(rec, every)
+    snap, every = await _every(hass)
+    rec = _find(every, map_id, snap["maps"])
+    pid, _scans = _place_scans(rec, every, snap["maps"])
     hs = await async_get_store(hass)
     if not await _auto_backup(hass, what, [SCAN_HISTORY_STORE_KEY]):
         _report(hass, ["refused_backup_failed"])
         raise Refused("backup_failed", "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.")
-    _keep_place(hs, every, rec)
+    _keep_place(hs, every, rec, snap["maps"])
     return hs, pid, dict(hs.data.setdefault(PLACES, {}).get(pid) or {})
 
 
@@ -1793,8 +1891,8 @@ async def _set_decisions(hs: Any, pid: str, was: dict, now: dict) -> None:
 
 async def drop(hass: HomeAssistant, map_id: str, scan: str, out: bool) -> dict[str, Any]:
     """One scan of the place left out of its model (`out`), or put back: {ok, dropped}. The scan and its plan stay."""
-    _snap, every = await _every(hass)
-    pid, scans = _place_scans(_find(every, map_id), every)
+    snap, every = await _every(hass)
+    pid, scans = _place_scans(_find(every, map_id, snap["maps"]), every, snap["maps"])
     if scan not in {r["id"] for r in scans}:
         raise Refused("not_in_place", "That scan isn't one of this place's.")
     hs, pid, dec = await _place_decisions(hass, map_id, "Before leaving a scan out of its place, or putting it back")
@@ -1867,15 +1965,17 @@ _ROOM = vol.All(str, vol.Length(min=1, max=120))
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/scan_rescan_take", vol.Required("map_id"): str, vol.Required("room"): _ROOM,
+                                  vol.Required("shown"): vol.All(str, vol.Length(max=64)),
                                   vol.Optional("accept_turn", default=False): bool, vol.Optional("turn_deg"): vol.Coerce(float)})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_scan_rescan_take(hass: HomeAssistant, connection, msg) -> None:
     """Take the outline a room's scans show together, after a backup; the new scan laid where it lines up with the
-    place (a large turn asked first: accept_turn, with turn_deg the turn the owner was shown)."""
+    place (a large turn asked first: accept_turn, with turn_deg the turn the owner was shown). shown: the room's token
+    from the card, refused when Take would now take something else."""
     async def work() -> dict[str, Any]:
         async with _lock(hass):
-            return await take(hass, msg["map_id"], msg["room"], msg.get("accept_turn", False), msg.get("turn_deg"))
+            return await take(hass, msg["map_id"], msg["room"], msg.get("accept_turn", False), msg.get("turn_deg"), msg.get("shown"))
     await _answer(connection, msg, work)
 
 

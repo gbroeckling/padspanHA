@@ -16,7 +16,9 @@ it right for both. One method asks every kind of evidence the house holds the sa
 floor's walls lie best on the lower floor's (a turn and a shift: scan_history.fit_lines), and each says where:
   scan      a room scan of several storeys (its record's other_storeys): one capture holds both floors in one frame, so
             its other storey's walls, placed through the drawn storey's own placement, are where that floor's walls ARE.
-            The strongest evidence: it is a measurement.
+            The strongest evidence: it is a measurement. Only records in force speak (scan_history.in_force: a scan
+            whose plan is gone says nothing), each storey on the floor scan_history.storey_floors gives, and every such
+            scan speaks: agreeing, the newest is the source's say; disagreeing, the source can't tell (_scans_say).
   stairs    a stairwell drawn as a room on both floors (a room named for stairs: the 3D import's own stair words): the
             same hole in both slabs, the line-up Wi-Fi planning tools use (Ekahau, Hamina).
   outline   the floors' outside walls (each room edge with a room on one side and none on the other): an upper floor
@@ -28,7 +30,8 @@ that spoke (scan, then stairs, then outline), and the others are said beside it,
 check reads is copied on the event loop and the fitting runs in the executor.
 
 Nothing changes on its own. "Move <floor>" (the owner's press) moves the upper floor as a whole by the suggested turn and
-shift, after a backup: every plan on it (its placement, so each picture moves with it) and everything stored on that
+shift the card showed (the press sends the check's token of it back, and the move is refused when the evidence now says
+another: scan_history.same_as_shown; its Undo the same for the move it lists), after a backup: every plan on it (its placement, so each picture moves with it) and everything stored on that
 floor in metres (rooms, receivers, lights and sensors, fixed beacons, signal walls, sub-zones, calibration points, the
 3D house's furniture, stairs, drawn doors and Live Aboard's light runs). The robovac moves with it: its map's placement,
 its link (the turn and shift that put its own map's units into the house's metres, with the dock and the link an
@@ -46,8 +49,8 @@ of Live Aboard holds from the Plans tool (plan_ai_pending) are not in the file t
 on every save (house3d_store._piece), so only the editor's unsaved draft ever holds one.
 
 What other presses left on that floor moves too, so each still answers as it did: a room scan's record (its placement
-as added, which stands in for its plan once deleted, and a Take's outlines and placements its Undo compares with the
-house: scan_history.py), the lofts' and stairs' Keep (the room, edges and piece each wrote, which its Undo takes away
+as added, which tells a line-up made since, and a Take's outlines and placements its Undo compares with the house:
+scan_history.py; a record whose plan is gone is moved too, so it stays history in the house's frame), the lofts' and stairs' Keep (the room, edges and piece each wrote, which its Undo takes away
 only while still as left: scan_lofts.py, scan_stairs.py), where each moved scan was left at its upload (lofts_pose,
 stairs_pose: the lofts' and stairs' "lined up without doubt" gate compares it with the scan's placement, so a floor's
 move must not open it), and carry-along's note of where a plan stood before it was moved (plans_moved_from, with where
@@ -178,6 +181,30 @@ def judge(fixed: list, moving: list) -> dict[str, Any] | None:
     return {**out, "verdict": "offset", "turn": turn, "shift": shift}
 
 
+def _apart(a: dict, b: dict, lines: list) -> float:
+    """How far apart two says' moves put these lines (at the farthest end): AGREE_M is the most two that agree differ by."""
+    return max((math.dist(SH.moved(p, a["turn"], tuple(a["about"]), tuple(a["shift"])), SH.moved(p, b["turn"], tuple(b["about"]), tuple(b["shift"])))
+                for q in lines for p in q), default=0.0)
+
+
+def _scans_say(judged: list[tuple[Any, dict]], lines: list) -> dict[str, Any] | None:
+    """Pure. The scans of both storeys weighed together, as the sources are (review 2026-12-22, finding 2.1: the oldest
+    used to decide alone): those that can tell (not "unsure") speak; when every two of them put the upper floor within
+    AGREE_M of each other they agree, and the newest of them is the scan source's say (the latest measurement of the
+    house as it stands); when any two differ by more, the scans disagree: the source says "unsure" with split, never a
+    move, and the pair says so (check_pair: a disagreement, so a move asks first). None: no scan to judge. `judged`:
+    [(when the scan was added, its judge())]; `lines`: the upper floor's room edges, where the moves are compared."""
+    if not judged:
+        return None
+    sure = [(at, j) for at, j in judged if j["verdict"] != "unsure"]
+    if not sure:
+        return max(judged, key=lambda x: str(x[0] or ""))[1]
+    if any(_apart(a, b, lines) > AGREE_M for i, (_t, a) in enumerate(sure) for _u, b in sure[i + 1:]):
+        newest = max(sure, key=lambda x: str(x[0] or ""))[1]
+        return {**newest, "verdict": "unsure", "turn": 0.0, "shift": [0.0, 0.0], "split": True}
+    return max(sure, key=lambda x: str(x[0] or ""))[1]
+
+
 def _inverse(turn: float, about: Any, shift: Any) -> tuple[float, list[float], list[float]]:
     """The move undoing (turn about `about`, then shift): turn back about where `about` went."""
     to = [about[0] + shift[0], about[1] + shift[1]]
@@ -191,8 +218,9 @@ def check_pair(lower: dict[str, Any], upper: dict[str, Any]) -> dict[str, Any]:
     says: dict[str, Any] = {}
     # A scan of both storeys: drawn on the lower floor, its upper storey's walls onto the upper floor's rooms (the upper
     # floor is off by that move: its correction is the inverse); drawn on the upper floor, its lower storey's walls onto
-    # the lower floor's rooms (the upper floor must move the same way the lower floor's walls are found to lie).
-    scan = None
+    # the lower floor's rooms (the upper floor must move the same way the lower floor's walls are found to lie). Every
+    # such scan speaks (each one in force: floors_of), from either floor, and they are weighed together (_scans_say).
+    judged = []
     for sc in lower.get("scans") or []:
         walls = (sc.get("other") or {}).get(upper["id"])
         if walls and upper.get("rooms"):
@@ -200,11 +228,15 @@ def check_pair(lower: dict[str, Any], upper: dict[str, Any]) -> dict[str, Any]:
             if j and j["verdict"] == "offset":
                 t, a, s = _inverse(j["turn"], j["about"], j["shift"])
                 j.update(turn=t, about=a, shift=s)
-            scan = scan or j
+            if j:
+                judged.append((sc.get("at"), j))
     for sc in upper.get("scans") or []:
         walls = (sc.get("other") or {}).get(lower["id"])
-        if walls and lower.get("rooms") and scan is None:
-            scan = judge(_edges(lower["rooms"]), walls)
+        if walls and lower.get("rooms"):
+            j = judge(_edges(lower["rooms"]), walls)
+            if j:
+                judged.append((sc.get("at"), j))
+    scan = _scans_say(judged, _edges(upper.get("rooms") or []))
     if scan:
         says["scan"] = scan
     if lower.get("stairwells") and upper.get("stairwells"):
@@ -224,7 +256,7 @@ def check_pair(lower: dict[str, Any], upper: dict[str, Any]) -> dict[str, Any]:
         lines = _edges(upper.get("rooms") or [])
         far = lambda s: max((math.dist(SH.moved(p, d["turn"], tuple(d["about"]), tuple(d["shift"])),  # noqa: E731
                                        SH.moved(p, s["turn"], tuple(s["about"]), tuple(s["shift"]))) for q in lines for p in q), default=0.0)
-        out["disagree"] = [k for k in others if far(says[k]) > AGREE_M]
+        out["disagree"] = [k for k in others if far(says[k]) > AGREE_M] + (["scan"] if (says.get("scan") or {}).get("split") else [])
         if d["verdict"] == "offset":
             out["suggest"] = {"turn": d["turn"], "about": d["about"], "shift": d["shift"], "moves_m": round(_reach(lines, d["turn"], d["about"], d["shift"]), 2)}
     return out
@@ -232,29 +264,34 @@ def check_pair(lower: dict[str, Any], upper: dict[str, Any]) -> dict[str, Any]:
 
 def floors_of(inp: dict[str, Any]) -> list[dict[str, Any]]:
     """Pure (the executor's half of the check). Each indoor floor as check_pair reads it, with its storey in the house's
-    stack (None: the stack doesn't hold it yet). A scan's other storey is the storey that many above or below its
-    drawn one's, and its walls go to every floor of that storey."""
-    every = SH._records_of(inp["snap"])  # noqa: SLF001
+    stack (None: the stack doesn't hold it yet). Only scan records in force speak (scan_history.in_force: a record whose
+    plan is gone is no evidence, wherever it stood). A scan's other storey goes on the floor scan_history.storey_floors
+    gives (by the heights the scan measured, else its order among the storeys that hold something), and its walls go to
+    every floor of that floor's storey."""
+    snap = inp["snap"]
+    every = [r for r in SH._records_of(snap) if SH.in_force(r, snap["maps"])]  # noqa: SLF001
     on = {}
     for f in inp["floors"]:
         if f["storey"] is not None:
             on.setdefault(f["storey"], []).append(f["id"])
+    storey_of = {f["id"]: f["storey"] for f in inp["floors"]}
     out = []
     for f in inp["floors"]:
         mine = [r for r in inp["rooms"] if r["floor_id"] == f["id"]]
         scans = []
         for rec in every if f["storey"] is not None else []:
-            if rec.get("floor_id") != f["id"] or not rec.get("other_storeys") or not rec.get("level"):
+            if rec.get("floor_id") != f["id"] or not rec.get("other_storeys") or not isinstance(rec.get("level"), dict):
                 continue
-            t = SH._where_s(inp["snap"], rec)  # noqa: SLF001
+            t = SH._where_s(snap, rec)  # noqa: SLF001
+            goes = {o["id"]: o["floor_id"] for o in SH.storey_floors(inp["floors"], rec.get("levels") or [], rec["level"].get("id"), f["id"])}
             other: dict[str, list] = {}
             for o in rec["other_storeys"]:
-                there = f["storey"] + int(o.get("n") or 0) - int(rec["level"].get("n") or 0)
-                if there != f["storey"] and on.get(there):
+                there = storey_of.get(goes.get(o.get("id")))
+                if there is not None and there != f["storey"] and on.get(there):
                     lines = SH._lines_m(rec, t, source=o.get("walls") or [])  # noqa: SLF001
                     other.update(dict.fromkeys(on[there], lines))
             if other:
-                scans.append({"map_id": rec.get("map_id"), "other": other})
+                scans.append({"map_id": rec.get("map_id"), "at": rec.get("at"), "other": other})
         out.append({"id": f["id"], "name": f["name"], "storey": f["storey"], "rooms": [r["points"] for r in mine],
                     "stairwells": [r["points"] for r in mine if r["stairwell"]], "scans": scans})
     return out
@@ -290,8 +327,22 @@ def _check_all(inp: dict[str, Any]) -> list[dict[str, Any]]:
             s = p["suggest"]
             row["suggest"] = {"shift_m": [round(s["shift"][0], 2), round(s["shift"][1], 2)], "turn_deg": round(math.degrees(s["turn"]), 2),
                               "moves_m": s["moves_m"]}
+            row["shown"] = SH.shown_token(_move_said(p))
         pairs.append(row)
     return pairs
+
+
+def _move_said(p: dict[str, Any]) -> dict[str, Any]:
+    """The move a pair's check suggests, as Move would make it: the card's shown_token of it is what a Move press sends
+    back (scan_history.same_as_shown). Rounded to the stores' own precision, so the same evidence gives the same token."""
+    s = p.get("suggest") or {}
+    return {"lower": p.get("lower"), "upper": p.get("upper"), "source": p.get("source"), "turn": round(float(s.get("turn") or 0.0), 6),
+            "about": [round(float(v), 3) for v in s.get("about") or (0.0, 0.0)], "shift": [round(float(v), 4) for v in s.get("shift") or (0.0, 0.0)]}
+
+
+def _undo_said(e: dict[str, Any]) -> dict[str, Any]:
+    """A floor's move as its card lists it, for Undo's shown_token: Undo puts back only the newest move the card showed."""
+    return {"at": e.get("at"), "lower": e.get("lower"), "moves_m": e.get("moves_m")}
 
 
 def _pair_for(inp: dict[str, Any], floor_id: str) -> tuple[dict, tuple, dict]:
@@ -335,7 +386,7 @@ async def _input(hass: HomeAssistant) -> dict[str, Any]:
         if outdoor_kind(name, fl, (meta.get(name) or {}).get("space")) != "indoor":
             continue
         rooms.append({"floor_id": fl, "points": [[float(p[0]), float(p[1])] for p in pts], "stairwell": _is_stairwell(name)})
-    return {"floors": [{"id": f["id"], "name": f["name"], "storey": stack.get(f["id"])} for f in SH.floor_order(hass)],
+    return {"floors": [{"id": f["id"], "name": f["name"], "base_m": f["base_m"], "storey": stack.get(f["id"])} for f in SH.floor_order(hass)],
             "rooms": rooms, "snap": SH._snapshot(hass)}  # noqa: SLF001
 
 
@@ -350,13 +401,13 @@ def _moves(mdl: Any, floor_id: str) -> list[dict[str, Any]]:
 def _said(e: dict[str, Any]) -> dict[str, Any]:
     """A move as the card lists it."""
     return {"at": e.get("at"), "lower": e.get("lower"), "lower_name": e.get("lower_name"), "moves_m": e.get("moves_m"),
-            "robovac": bool(e.get("robovac"))}
+            "robovac": bool(e.get("robovac")), "shown": SH.shown_token(_undo_said(e))}
 
 
 async def check(hass: HomeAssistant) -> dict[str, Any]:
     """The check for every pair of floors: {ok, pairs [{lower, upper, lower_name, upper_name, verdict, source, sources
-    {name: {verdict, moves_m, score}}, suggest {shift_m, turn_deg, moves_m}, disagree}], moved {floor_id: [{at, lower,
-    lower_name, moves_m, robovac}] oldest first}}."""
+    {name: {verdict, moves_m, score}}, suggest {shift_m, turn_deg, moves_m}, shown (Move's token), disagree}], moved
+    {floor_id: [{at, lower, lower_name, moves_m, robovac, shown (Undo's token)}] oldest first}}."""
     st = _stores(hass)
     if st["model"] is None or st["maps"] is None:
         raise Refused("not_loaded", NOT_LOADED_MESSAGE)
@@ -888,9 +939,10 @@ def _backup_keys(robots: list[str]) -> list[str]:
             SCAN_HISTORY_STORE_KEY, *(store_key(r) for r in robots)]
 
 
-async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = False) -> dict[str, Any]:
-    """Move the upper floor `floor_id` as a whole by its check's suggestion, after a backup (the module's words): {ok,
-    moved: {kind: n}, backup_id, lower}."""
+async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = False, shown: str | None = None) -> dict[str, Any]:
+    """Move the upper floor `floor_id` as a whole by its check's suggestion, after a backup (the module's words), only
+    where that is the move the card showed (`shown`, the pair's token: scan_history.same_as_shown): {ok, moved: {kind:
+    n}, backup_id, lower}."""
     from . import house3d_store as H  # noqa: PLC0415
     from . import scan_correct as SC  # noqa: PLC0415 — its ledger's arithmetic: a copy of each record and its fingerprint
     from .ws_backup import _auto_backup  # noqa: PLC0415
@@ -901,6 +953,7 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
         if err.code == "nothing":
             _report(hass, ["refused_nothing"])
         raise
+    SH.same_as_shown(shown, _move_said(p))           # the evidence changed since the card was shown: nothing moves
     warn = _warning(p)
     if warn and not accept_warning:
         raise Refused(warn["code"], warn["message"], needs="accept_warning")
@@ -1078,10 +1131,11 @@ async def _put_back(hass: HomeAssistant, items: list[dict], force: bool = False,
     return done + d, left + lf, names
 
 
-async def undo(hass: HomeAssistant, floor_id: str) -> dict[str, Any]:
-    """Put back everything the floor's newest move changed: {ok, put_back, left_as_is}. Refused when a plan of the floor
-    was moved again since (the backup taken before the move is then the way back). An older move of the floor is then
-    the one its Undo puts back."""
+async def undo(hass: HomeAssistant, floor_id: str, shown: str | None = None) -> dict[str, Any]:
+    """Put back everything the floor's newest move changed: {ok, put_back, left_as_is}. Only the move the card showed as
+    the newest (`shown`, its token: scan_history.same_as_shown). Refused when a plan of the floor was moved again since
+    (the backup taken before the move is then the way back). An older move of the floor is then the one its Undo puts
+    back."""
     from . import scan_correct as SC  # noqa: PLC0415
     from .ws_backup import _auto_backup  # noqa: PLC0415
     st = _stores(hass)
@@ -1090,6 +1144,7 @@ async def undo(hass: HomeAssistant, floor_id: str) -> dict[str, Any]:
     if not moves:
         raise Refused("nothing", "There is no move of this floor to undo.")
     led = moves[-1]
+    SH.same_as_shown(shown, _undo_said(led))
     pl = led.get("placements") or {}
     if any(SC._fp(mdl.map_transform(mid)) != v.get("after") for mid, v in pl.items()):  # noqa: SLF001
         _report(hass, ["undo_refused"])
@@ -1154,7 +1209,7 @@ def _lock(hass: HomeAssistant) -> asyncio.Lock:
 async def _answer(connection, msg, work) -> None:
     try:
         res = await work()
-    except Refused as err:
+    except SH.Refused as err:                          # its own, and scan_history's (same_as_shown)
         res = err.answer()
     connection.send_result(msg["id"], res)
 
@@ -1171,6 +1226,7 @@ async def ws_floor_stack_check(hass: HomeAssistant, connection, msg) -> None:
 
 
 _FLOOR = vol.All(str, vol.Length(min=1, max=64))
+_SHOWN = vol.All(str, vol.Length(max=64))
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/floor_stack_preview", vol.Required("floor_id"): _FLOOR})
@@ -1184,26 +1240,28 @@ async def ws_floor_stack_preview(hass: HomeAssistant, connection, msg) -> None:
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/floor_stack_move", vol.Required("floor_id"): _FLOOR,
-                                  vol.Optional("accept_warning", default=False): bool})
+                                  vol.Required("shown"): _SHOWN, vol.Optional("accept_warning", default=False): bool})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_floor_stack_move(hass: HomeAssistant, connection, msg) -> None:
     """Move a floor as a whole by the check's suggestion, after a backup: its plans, everything on it and the robovac.
-    The scan records' lock held too: a Take or a scan's answer meanwhile would work on the floor where it was."""
+    shown: the pair's token from the check, refused when the move worked out now is another. The scan records' lock
+    held too: a Take or a scan's answer meanwhile would work on the floor where it was."""
     async def work() -> dict[str, Any]:
         async with _lock(hass), SH._lock(hass):  # noqa: SLF001
-            return await move_floor(hass, msg["floor_id"], msg.get("accept_warning", False))
+            return await move_floor(hass, msg["floor_id"], msg.get("accept_warning", False), msg.get("shown"))
     await _answer(connection, msg, work)
 
 
-@websocket_api.websocket_command({"type": "padspan_ha/floor_stack_undo", vol.Required("floor_id"): _FLOOR})
+@websocket_api.websocket_command({"type": "padspan_ha/floor_stack_undo", vol.Required("floor_id"): _FLOOR, vol.Required("shown"): _SHOWN})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_floor_stack_undo(hass: HomeAssistant, connection, msg) -> None:
-    """Undo a floor's newest move: each record put back while still as the move left it."""
+    """Undo a floor's newest move: each record put back while still as the move left it. shown: that move's token from
+    the check, refused when the newest move is another."""
     async def work() -> dict[str, Any]:
         async with _lock(hass), SH._lock(hass):  # noqa: SLF001 — the scan records' lock too, as for the move
-            return await undo(hass, msg["floor_id"])
+            return await undo(hass, msg["floor_id"], msg.get("shown"))
     await _answer(connection, msg, work)
 
 

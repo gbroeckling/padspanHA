@@ -356,5 +356,7 @@
 "The robovac {name} is cleaning or on a room location run. Let it finish, or stop it on its card, then try again: nothing was changed.": "De robotstofzuiger {name} is aan het schoonmaken of bezig met een kamerlocatierit. Laat hem afmaken, of stop hem op zijn kaart, en probeer het dan opnieuw: er is niets veranderd.",
 "Among them: some of the robovac {name}'s records.": "Daaronder: enkele gegevens van de robotstofzuiger {name}.",
 "Take gives a room the outline of all its scans together, the older ones too: where a room really got smaller, Leave out the older scan first.": "Overnemen geeft een kamer de omtrek van al zijn scans samen, ook de oudere: is een kamer echt kleiner geworden, laat dan eerst de oudere scan weg (Weglaten).",
-"A wall or a piece of furniture taken away, with nothing new beside it, isn't listed as a change.": "Een weggehaalde muur of een weggehaald meubel, zonder iets nieuws ernaast, wordt niet als wijziging getoond."
+"A wall or a piece of furniture taken away, with nothing new beside it, isn't listed as a change.": "Een weggehaalde muur of een weggehaald meubel, zonder iets nieuws ernaast, wordt niet als wijziging getoond.",
+"What the card showed has changed since. Look at it again, then press again. Nothing was changed.": "Wat de kaart liet zien, is sindsdien veranderd. Bekijk hem opnieuw en druk dan nog eens. Er is niets gewijzigd.",
+"Its plan was deleted: listed here as history only. What it saw is no longer part of the place.": "Zijn plattegrond is verwijderd: hij staat hier alleen nog als geschiedenis. Wat hij zag, hoort niet meer bij de plek."
 }
