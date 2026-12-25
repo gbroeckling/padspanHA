@@ -6,7 +6,6 @@
 "Add another place": "Nog een bestemming toevoegen",
 "Nobody gets these alerts until you pick where to send them.": "Niemand krijgt deze meldingen tot je kiest waar ze heen gaan.",
 "Use {target}": "{target} gebruiken",
-"{target} is the one Auto-detect used.": "{target} is het doel dat Automatisch gebruikte.",
 "Goes to: {places}.": "Gaat naar: {places}.",
 "PadSpan picked this when it was updated: it is where these went until then. You can change it.": "PadSpan heeft dit bij de update gekozen: hier gingen ze tot dan heen. Je kunt het wijzigen.",
 "{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.": "{address} is hier eerder getypt, maar niets in je Home Assistant kon ernaar mailen, dus het heeft ze nooit gekregen.",
@@ -38,5 +37,15 @@
 "It waits for {names}, which is unavailable: fix it, or disable it if you don't use it.": "Het wacht op {names}, dat niet beschikbaar is: los het op, of schakel het uit als je het niet gebruikt.",
 "Until then the places you add below are told as well as the automatic pick, not instead of it. Giving your Follow alerts their places changes where alarms go at once.": "Tot dan krijgen de bestemmingen die je hieronder toevoegt de alarmen naast de automatische keuze, niet in plaats ervan. Je Follow-meldingen hun bestemmingen geven verandert meteen waar alarmen heen gaan.",
 "Or pick this alert's places: they are used at once, and the automatic pick no longer gets it.": "Of kies de bestemmingen van deze melding: ze gelden meteen, en de automatische keuze krijgt hem niet meer.",
-"Until PadSpan saves this alert's places it goes where Auto-detect sends it, and so did the test.": "Tot PadSpan de bestemmingen van deze melding opslaat, gaat hij waar Automatisch hem heen stuurt, en de test ook."
+"Until PadSpan saves this alert's places it goes where Auto-detect sends it, and so did the test.": "Tot PadSpan de bestemmingen van deze melding opslaat, gaat hij waar Automatisch hem heen stuurt, en de test ook.",
+"It waits for something in Home Assistant an administrator can fix; Settings names it for them.": "Het wacht op iets in Home Assistant dat een beheerder kan oplossen; de instellingen noemen het voor hem.",
+"{name} ({target})": "{name} ({target})",
+"{target} (the address beside it is not used)": "{target} (het adres ernaast wordt niet gebruikt)",
+"Auto-detect would pick {target} now.": "Automatisch zou nu {target} kiezen.",
+"An administrator chooses where alarms go.": "Een beheerder kiest waar alarmen heen gaan.",
+"Where they go could not be read. Try again.": "Waar ze heen gaan kon niet worden gelezen. Probeer het opnieuw.",
+"Show where they go": "Tonen waar ze heen gaan",
+"Also sent to: {places}.": "Ook verstuurd naar: {places}.",
+"No other place is added.": "Geen andere bestemming toegevoegd.",
+"Change": "Wijzigen"
 }

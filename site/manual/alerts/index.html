@@ -196,13 +196,20 @@ changes. It keeps <b>Alert on every room change</b> ticked, the form says its ro
 nobody, and saving it sends them to its places.</li>
 <li><b>Once saved, if the first place fails, nothing stands in.</b> Before, the next target, then the old pick,
 were tried.</li>
-<li><b>The fields an older PadSpan reads are never rewritten</b>, so going back to 0.38.360 sends to the
-same places while the house is the same. An alert you save with several places sends only to the
-first one on 0.38.360, and an address on its own row there goes by its Auto-detect.</li>
+<li><b>The fields an older PadSpan reads are rewritten only when you change an alert's places</b>: the update
+never writes them, and saving an alert with its places as they were keeps them. So going back to
+0.38.360 or 0.38.374 sends to the same places while the house is the same. An alert whose places you
+changed sends only to its first place there, and an address on its own first row goes by Auto-detect
+there, which may tell the old pick as well.</li>
+<li><b>An alert from before the update that comes back later</b> (a backup of your alerts restored, one made
+in an older PadSpan after going back to it) is saved with its old pick in the same way, and goes where
+0.38.374 sent it until then. One that was saved and then set to Auto-detect in an older PadSpan tells
+nobody back here until you pick its places, and the form says so.</li>
 </ul>
 <p>A page still open from before the update is asked to reload when it saves. <b>Send Test</b> checks a row as
 <b>Save</b> does, so a row saved before the update tests as it is kept. The usage report counts the houses
-still waiting, and why, in one word, never a name.</p>
+still waiting, and why, in one word, never a name. Someone who is not an administrator sees in <b>Where
+alarms go</b> only that an administrator chooses where alarms go, and what PadSpan waits for without names.</p>
 <p>Some rules:</p>
 <ul>
 <li><b>At most one room-change alert a minute for each device.</b> A move inside that minute isn't lost:

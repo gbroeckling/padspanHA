@@ -153,7 +153,7 @@ async def test_the_test_button_with_nothing_chosen_picks_nothing_as_alerts_do():
     conn = MagicMock()
     await ws_notify.ws_notify_test(hass, conn, {"id": 1, "recipients": []})
     assert hass.services.async_call.call_args_list == [] and conn.send_error.call_args.args[1] == "no_target"
-    assert "notify.mobile_app_phone is the one Auto-detect used." in conn.send_error.call_args.kwargs["message"]
+    assert "Auto-detect would pick notify.mobile_app_phone now." in conn.send_error.call_args.kwargs["message"]
 
 
 @pytest.mark.asyncio

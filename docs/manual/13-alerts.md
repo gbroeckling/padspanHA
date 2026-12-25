@@ -132,13 +132,20 @@ was going to, once:
   nobody, and saving it sends them to its places.
 - **Once saved, if the first place fails, nothing stands in.** Before, the next target, then the old pick,
   were tried.
-- **The fields an older PadSpan reads are never rewritten**, so going back to 0.38.360 sends to the
-  same places while the house is the same. An alert you save with several places sends only to the
-  first one on 0.38.360, and an address on its own row there goes by its Auto-detect.
+- **The fields an older PadSpan reads are rewritten only when you change an alert's places**: the update
+  never writes them, and saving an alert with its places as they were keeps them. So going back to
+  0.38.360 or 0.38.374 sends to the same places while the house is the same. An alert whose places you
+  changed sends only to its first place there, and an address on its own first row goes by Auto-detect
+  there, which may tell the old pick as well.
+- **An alert from before the update that comes back later** (a backup of your alerts restored, one made
+  in an older PadSpan after going back to it) is saved with its old pick in the same way, and goes where
+  0.38.374 sent it until then. One that was saved and then set to Auto-detect in an older PadSpan tells
+  nobody back here until you pick its places, and the form says so.
 
 A page still open from before the update is asked to reload when it saves. **Send Test** checks a row as
 **Save** does, so a row saved before the update tests as it is kept. The usage report counts the houses
-still waiting, and why, in one word, never a name.
+still waiting, and why, in one word, never a name. Someone who is not an administrator sees in **Where
+alarms go** only that an administrator chooses where alarms go, and what PadSpan waits for without names.
 
 Some rules:
 

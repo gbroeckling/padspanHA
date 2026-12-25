@@ -1002,7 +1002,7 @@ async def async_send_to(
             return label
         except Exception:  # noqa: BLE001 — the next one that can mail it
             _quiet_error("presence:address_carrier")
-    raise FollowNotifyNotSent("no_carrier", f"nothing in Home Assistant could mail {address}", address)
+    raise FollowNotifyNotSent("no_carrier", "nothing in Home Assistant could mail the address", address)
 
 
 async def async_send_follow_alert(
@@ -1019,7 +1019,7 @@ async def async_send_follow_alert(
         except FollowNotifyNotSent as err:
             out.append((target, address, "", err))
         except Exception as err:  # noqa: BLE001 — the call's own: the others still go
-            out.append((target, address, "", FollowNotifyNotSent("send_failed", f"{target or address}: {err}", target)))
+            out.append((target, address, "", FollowNotifyNotSent("send_failed", f"{target or 'an address'}: {err}", target)))
     return out
 
 
@@ -6796,7 +6796,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for target, address, label, err in await async_send_alert(
                 self.hass, cfg, title, message, link=follow_page(self.hass, key)):
             if err is not None:
-                _LOGGER.warning("Follow alert not sent via %s: %s", target or address, err)
+                _LOGGER.warning("Follow alert not sent via %s: %s", target or "an address", err)
             sent = sent or bool(label)
         if sent:
             self._alert_last_sent[f"{key}:{cooldown_suffix}"] = now

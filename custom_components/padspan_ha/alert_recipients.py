@@ -145,11 +145,26 @@ def waiting(cfg: Any) -> bool:
     return isinstance(cfg, dict) and not decided(cfg) and not _old_fields(cfg)[0]
 
 
-def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]]) -> dict[str, Any]:
+def unseen(cfg: Any) -> bool:
+    """On Auto-detect and never saved by 0.38.375 or later: no recipients_of, the mark every save since writes. Such an
+    alert comes from before the update (its file, a backup of it restored, one made in an older PadSpan after going
+    back to it): under v0.38.374 it had places, the old pick's, and it keeps them: it goes by v0.38.374's rule until it
+    is saved with them, whenever it arrives. One that has the mark and is on Auto-detect again was changed back by an
+    older PadSpan after it was saved: it tells nobody until its places are picked."""
+    return waiting(cfg) and "recipients_of" not in cfg
+
+
+def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: Any = None) -> dict[str, Any]:
     """`cfg` saved by the owner to these places: the list, and in the fields an older PadSpan reads (notify_service,
-    email) the first of them, all it can send to. Changes and returns `cfg`."""
+    email) the first of them, all it can send to. Those fields are rewritten only when the places changed: saved with
+    the places it had (`before`, the alert as stored), they keep what they were, so an older PadSpan after a downgrade
+    sends where it sent before (an alert saved at the update keeps its Auto-detect fields, never the old pick written in
+    them: that pick would join the alarms there). Changes and returns `cfg`."""
     cfg["recipients"] = [list(p) for p in pairs]
-    cfg["notify_service"], cfg["email"] = pairs[0] if pairs else ("", "")
+    if isinstance(before, dict) and decided(before) and recipients(before) == list(pairs):
+        cfg["notify_service"], cfg["email"] = _old_fields(before)
+    else:
+        cfg["notify_service"], cfg["email"] = pairs[0] if pairs else ("", "")
     cfg["recipients_of"] = list(_old_fields(cfg))
     return cfg
 
@@ -173,8 +188,8 @@ async def async_send_alert(hass: Any, cfg: Any, title: str, message: str, *, lin
     from .presence_coordinator import FollowNotifyNotSent, async_send_follow_alert  # noqa: PLC0415
     if not waiting(cfg):
         return await async_send_follow_alert(hass, recipients(cfg), title, message, context, link=link)
-    if house_saved(hass):
-        return []
+    if house_saved(hass) and not unseen(cfg):
+        return []                       # changed back to Auto-detect after it was saved: nobody, until its places are picked
     from . import alert_rule_374  # noqa: PLC0415
     email = _old_fields(cfg)[1]
     try:
@@ -214,7 +229,7 @@ async def async_send_notice(hass: Any, title: str, message: str, what: str, link
             await async_send_to(hass, place, title, message, link=link)
             sent = True
         except Exception as err:  # noqa: BLE001 — FollowNotifyNotSent or the call's own
-            _LOGGER.warning("%s not sent via %s: %s", what, place[0] or place[1], err)
+            _LOGGER.warning("%s not sent via %s: %s", what, place[0] or "an address", err)
     return sent
 
 
@@ -278,7 +293,9 @@ def _from_follow(hass: Any, cfg: dict[str, Any]) -> tuple[list[tuple[str, str]],
         return rows, ("rows", tuple(rows))
     if orig[0]:
         return [orig], ("fields", orig)
-    return [], None                     # still on Auto-detect after the house was saved: nobody, until the owner picks
+    if unseen(cfg) and any(orig):       # from before the update, not saved yet: v0.38.374's rule for it, until it is
+        return todays_notice_pick(hass, [orig]) or [], ("fields", orig)
+    return [], None                     # changed back to Auto-detect after it was saved: nobody, until the owner picks
 
 
 def follow_places(hass: Any) -> Any:
@@ -426,6 +443,7 @@ def todays_notice_pick(hass: Any, targets: list[tuple[str, str]], has: bool = Fa
 # ── Saving it, once the house has settled ───────────────────────────────────
 
 _DATA_KINDS = "_alert_recipients_kinds"     # {integration: whether it has a notify platform}, as the loader said
+_DATA_NAMES = "_alert_recipients_names"     # {integration: its name}, as the loader said (never an entry's title)
 
 
 def _may_give_notify(hass: Any, entry: Any) -> bool:
@@ -454,6 +472,7 @@ async def async_learn_integrations(hass: Any) -> None:
         _quiet_error("alert_recipients:learn_integrations")
         return
     known = hass.data.setdefault(DOMAIN, {}).setdefault(_DATA_KINDS, {})
+    names = hass.data[DOMAIN].setdefault(_DATA_NAMES, {})
     not_found = getattr(loader, "IntegrationNotFound", None)
     for entry in entries:
         state = getattr(getattr(entry, "state", None), "value", getattr(entry, "state", None))
@@ -463,6 +482,8 @@ async def async_learn_integrations(hass: Any) -> None:
         try:
             integration = await loader.async_get_integration(hass, domain)
             known[domain] = bool(integration.platforms_exists(("notify",)))
+            if isinstance(getattr(integration, "name", None), str) and integration.name:
+                names[domain] = integration.name
         except Exception as err:  # noqa: BLE001 — not found: no notify target; anything else: not known, it may
             if isinstance(not_found, type) and isinstance(err, not_found):
                 known[domain] = False
@@ -497,7 +518,10 @@ def unsettled(hass: Any) -> list[tuple[str, str]]:
             if state == "loaded" or getattr(entry, "disabled_by", None) or getattr(entry, "source", None) == "ignore":
                 continue
             if getattr(entry, "domain", None) != DOMAIN and _may_give_notify(hass, entry):
-                out.append(("integration", str(getattr(entry, "title", "") or getattr(entry, "domain", ""))))
+                # Named by its integration, never by the entry's title: Google Mail titles an entry with its account's
+                # address.
+                domain = str(getattr(entry, "domain", "") or "")
+                out.append(("integration", ((hass.data.get(DOMAIN) or {}).get(_DATA_NAMES) or {}).get(domain) or domain))
         ids = [st.entity_id for st in hass.states.async_all("notify")]
         for eid in ids + [e for e in _registered_notify_entities(hass) if e not in ids]:
             if getattr(notify_entry(hass, eid), "platform", None) == "smtp" and not is_up(hass, eid):
@@ -516,13 +540,20 @@ def waiting_for(hass: Any) -> list[tuple[str, str]]:
     return unsettled(hass) or [("changing", name) for name in (hass.data.get(DOMAIN) or {}).get(_DATA_CHANGING) or []]
 
 
+def _due(hass: Any, cfg: Any) -> bool:
+    """An alert to be saved with its places: on Auto-detect while the house is not saved, or, once it is, one from
+    before the update arriving now (unseen: a restore, an older PadSpan's save)."""
+    return waiting(cfg) and (not house_saved(hass) or unseen(cfg))
+
+
 def work_out(hass: Any) -> dict[str, Any]:
-    """What saving the house now would write, from what it has: {"fallback": the notices' stand-in, "alerts": {key:
-    (places, what the notices take from it, the address never told or "")}}. Nobody to pick: nobody ([]). Read only
-    from the alerts' own fields, so it gives the same answer every time."""
-    out: dict[str, Any] = {"fallback": [list(p) for p in todays_notice_pick(hass, [("", "")], True) or []], "alerts": {}}
+    """What saving now would write, from what the house has: {"fallback": the notices' stand-in (None when the house is
+    saved already), "alerts": {key: (places, what the notices take from it, the address never told or "")}}. Nobody to
+    pick: nobody ([]). Read only from the alerts' own fields, so it gives the same answer every time."""
+    out: dict[str, Any] = {"fallback": None if house_saved(hass) else
+                           [list(p) for p in todays_notice_pick(hass, [("", "")], True) or []], "alerts": {}}
     for key, cfg in (_configs(hass) or {}).items():
-        if not waiting(cfg):
+        if not _due(hass, cfg):
             continue
         orig = _old_fields(cfg)
         worked = todays_alert_pick(hass, cfg, True) if sends_today(cfg) else None
@@ -532,12 +563,14 @@ def work_out(hass: Any) -> dict[str, Any]:
     return out
 
 
-def _apply(hass: Any, worked: dict[str, Any]) -> None:
-    """Write what work_out gave, in memory, with no wait: an alert the owner gave places meanwhile is his."""
+def _apply_alerts(hass: Any, worked: dict[str, Any]) -> bool:
+    """Write the alerts of what work_out gave, in memory, with no wait: an alert the owner gave places meanwhile is
+    his. Whether any was written. The house is not marked saved here (async_freeze does, once they are stored)."""
     configs = _configs(hass) or {}
+    wrote = False
     for key, (places, notices, unused) in worked["alerts"].items():
         cfg = configs.get(key)
-        if not waiting(cfg):
+        if not _due(hass, cfg):
             continue
         cfg["recipients"] = places
         cfg["recipients_of"] = list(_old_fields(cfg))
@@ -545,23 +578,18 @@ def _apply(hass: Any, worked: dict[str, Any]) -> None:
         cfg["notice_places"] = notices
         if unused:
             cfg["address_not_used"] = unused
-    _settings(hass)["notice_fallback"] = worked["fallback"]
-
-
-def freeze(hass: Any) -> None:
-    """Work the house out and write it in memory now, settled or not (async_freeze waits for that)."""
-    if _settings(hass) and _configs(hass) is not None and not house_saved(hass):
-        _apply(hass, work_out(hass))
+        wrote = True
+    return wrote
 
 
 def pending(hass: Any) -> bool:
-    """The house is still to be saved."""
-    return not house_saved(hass)
+    """Something is still to be saved: the house, or an alert from before the update that arrived since."""
+    return not house_saved(hass) or any(unseen(c) for c in (_configs(hass) or {}).values())
 
 
 def _targets_in(worked: dict[str, Any]) -> set[str]:
     """The notify targets in a reading, never an address (an address does not come and go: the house's targets do)."""
-    out = {t for t, _a in worked["fallback"] if t}
+    out = {t for t, _a in worked["fallback"] or [] if t}
     for places, notices, _unused in worked["alerts"].values():
         out |= {t for t, _a in [*places, *notices] if t}
     return out
@@ -569,10 +597,12 @@ def _targets_in(worked: dict[str, Any]) -> set[str]:
 
 async def async_freeze(hass: Any) -> None:
     """Look at the house: settled, and the same answer as at the last look (CHECK_EVERY_S / 2 before at least), then
-    save it: the alerts first, then the settings, whose notice_fallback says the house is saved, so a start after the
-    alerts' save failed works the house out again (from the alerts' own fields, to the same answer) and one after the
-    settings' save failed finds the alerts saved already. Then the alarms that only Home Assistant's own notification
-    showed meanwhile are said to their places (flood_latch._say_first_notices). Looked at again until it is saved."""
+    save it: the alerts first; only once they are stored is notice_fallback, the mark that the house is saved, put in
+    the settings and the settings saved, so no settings write can carry the mark over alerts not written (an alerts
+    save that fails leaves the house unsaved, looked at again). Alerts from before the update that arrive after the
+    house is saved (unseen: a restore, an older PadSpan's save) are saved the same way, whenever they come. Then the
+    alarms that only Home Assistant's own notification showed meanwhile are said to their places
+    (flood_latch._say_first_notices). Looked at again until nothing is left to save."""
     dom = hass.data.setdefault(DOMAIN, {})
     if dom.get(_DATA_STOPPED):
         return
@@ -597,19 +627,31 @@ async def async_freeze(hass: Any) -> None:
                 dom[_DATA_SEEN] = (seen, now)
             _keep_checking(hass)
             return
-        _apply(hass, worked)
+        wrote = _apply_alerts(hass, worked)
     except Exception:  # noqa: BLE001 — nothing was written: looked at again
         _quiet_error("alert_recipients:freeze")
         return
     dom.pop(_DATA_SEEN, None)
     dom.pop(_DATA_CHANGING, None)
-    _stop_checks(hass)
     try:
-        await dom[DATA_ALERTS].store.async_save(dom[DATA_ALERTS].data)
-        await dom[DATA_SETTINGS].store.async_save(dom[DATA_SETTINGS].data)
-        _LOGGER.info("PadSpan: alerts on Auto-detect and the house's notices are saved to where they went before the update")
-    except Exception:  # noqa: BLE001 — saved in memory; the next start works out what was not written, the same
+        if wrote or worked["fallback"] is not None:     # the house's save stores its alerts too: one that failed is written now
+            await dom[DATA_ALERTS].store.async_save(dom[DATA_ALERTS].data)
+    except Exception as err:  # noqa: BLE001 — the house is not marked saved: looked at again, the same answer
         _quiet_error("alert_recipients:freeze_save")
+        _LOGGER.warning("PadSpan could not save the alerts' places (%s); it tries again", type(err).__name__)
+        _keep_checking(hass)
+        return
+    # Only now that the alerts are stored is the house marked saved: a settings write later in this run can never
+    # carry the mark over alerts that were not written.
+    if worked["fallback"] is not None:
+        _settings(hass)["notice_fallback"] = worked["fallback"]
+        try:
+            await dom[DATA_SETTINGS].store.async_save(dom[DATA_SETTINGS].data)
+        except Exception as err:  # noqa: BLE001 — in memory it is saved; a start without the file works it out again, the same
+            _quiet_error("alert_recipients:freeze_save_settings")
+            _LOGGER.warning("PadSpan could not save where the house's notices go (%s)", type(err).__name__)
+    _LOGGER.info("PadSpan: alerts on Auto-detect and the house's notices are saved to where they went before the update")
+    _stop_checks(hass)
     try:
         from .flood_latch import _say_first_notices  # noqa: PLC0415
         _say_first_notices(hass, only_shown=True)
@@ -757,8 +799,8 @@ def problem(hass: Any, pairs: list[tuple[str, str]], *, needed: bool = True,
     if not pairs and needed:
         offered = suggestion(hass)
         if offered:
-            return "no_target", refusal("Pick where to send this alert. Nobody gets it until you do. {target} is the one "
-                                        "Auto-detect used.", target=offered[0])
+            return "no_target", refusal("Pick where to send this alert. Nobody gets it until you do. Auto-detect would pick "
+                                        "{target} now.", target=offered[0])
         return "no_target", {"message": NOBODY}
     for target, address in pairs:
         if (target, address) in kept:
@@ -800,9 +842,45 @@ def notices_view(hass: Any) -> dict[str, Any]:
         follow = [list(p) for p in todays_notice_pick(hass, targets) or []] if targets else []
     else:
         follow = [list(p) for p in follow_places(hass)]
-    return {"follow": follow, "fallback": None if fb is None else [list(p) for p in clean(fb) or []],
+    if follow is not None:
+        # What is really used: a target that takes no address (a phone) is shown alone, as it is sent.
+        follow = [[t, a if not (t and a) or can_take_address(hass, t, a) else ""] for t, a in follow]
+    return {"follow": follow, "fallback": None if fb is None else [list(p) for p in clean(fb) or []], "labels": target_labels(hass),
             "added": [list(p) for p in clean(data.get("notice_targets")) or []],
             "waiting": [list(w) for w in waiting_for(hass)]}
+
+
+def target_labels(hass: Any) -> dict[str, str]:
+    """{notify target: the name Home Assistant shows for it}: a notify entity's friendly name, a phone's name in the
+    Companion App. For the forms, beside the target's id; never decides anything."""
+    out: dict[str, str] = {}
+    try:
+        for st in hass.states.async_all("notify"):
+            name = (getattr(st, "attributes", None) or {}).get("friendly_name")
+            if isinstance(name, str) and name:
+                out[st.entity_id] = name
+        from .alert_link import phone_services  # noqa: PLC0415
+        hooks = {e.data.get("webhook_id"): e for e in hass.config_entries.async_entries("mobile_app")}
+        for svc, hook in phone_services(hass).items():
+            name = (getattr(hooks.get(hook), "data", None) or {}).get("device_name")
+            if isinstance(name, str) and name:
+                out[f"notify.{svc}"] = name
+    except Exception:  # noqa: BLE001 — the ids alone
+        _quiet_error("alert_recipients:target_labels")
+    return out
+
+
+def mail_targets(hass: Any) -> list[str]:
+    """The targets that mail an address they are told (SMTP, Google Mail, a group with one in it), as the picker names
+    them: for the forms, to say when an address beside a target is not used."""
+    try:
+        from .alert_link import notify_owners  # noqa: PLC0415
+        from .presence_coordinator import _members  # noqa: PLC0415
+        mailers = set(notify_owners(hass, "smtp", "google_mail"))
+        return sorted(f"notify.{svc}" for svc in hass.services.async_services().get("notify", {}) if _members(hass, svc) & mailers)
+    except Exception:  # noqa: BLE001 — not said
+        _quiet_error("alert_recipients:mail_targets")
+        return []
 
 
 def report_word(hass: Any) -> str:

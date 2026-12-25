@@ -125,12 +125,18 @@ async def ws_notify_services_list(hass: HomeAssistant, connection, msg) -> None:
     from .alert_recipients import notices_view, suggestion, waiting_for  # noqa: PLC0415
     offered = suggestion(hass)
     out["suggested"] = offered[0] if offered else ""
+    admin = getattr(getattr(connection, "user", None), "is_admin", False) is True
     try:
-        # What a house not saved yet waits for (an integration's name, an entity, never an address): the forms say it.
-        out["waiting"] = [list(w) for w in waiting_for(hass)]
+        # What a house not saved yet waits for: to an administrator by name (an integration's, an entity), to anyone
+        # else by its word alone (an entity's id can hold a mailbox's address).
+        out["waiting"] = [[w, n if admin else ""] for w, n in waiting_for(hass)]
     except Exception:  # noqa: BLE001 — the forms say only that it waits
         _quiet_error("ws_notify:waiting_for")
-    if getattr(getattr(connection, "user", None), "is_admin", False) is True:
+    # The names Home Assistant shows for the targets (an entity's friendly name, a phone's), and which mail an address.
+    from .alert_recipients import mail_targets, target_labels  # noqa: PLC0415
+    out["labels"] = target_labels(hass)
+    out["mail_targets"] = mail_targets(hass)
+    if admin:
         try:
             out["notices"] = notices_view(hass)
         except Exception:  # noqa: BLE001 — Settings says nothing then

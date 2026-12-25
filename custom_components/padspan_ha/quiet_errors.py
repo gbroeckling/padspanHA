@@ -200,8 +200,10 @@ alert_recipients:can_take_address
 alert_recipients:distinct
 alert_recipients:freeze
 alert_recipients:freeze_save
+alert_recipients:freeze_save_settings
 alert_recipients:learn_integration
 alert_recipients:learn_integrations
+alert_recipients:mail_targets
 alert_recipients:may_give_notify
 alert_recipients:notice_places
 alert_recipients:on_stop
@@ -211,6 +213,7 @@ alert_recipients:say_loaded
 alert_recipients:say_shown
 alert_recipients:settled
 alert_recipients:suggestion
+alert_recipients:target_labels
 alert_recipients:timer
 presence:address_also
 presence:address_carrier
@@ -1092,6 +1095,7 @@ ws_robot_atlas:rooms
 ws_robot_beacon:results
 ws_robot_tighten:status
 ws_settings:free_basics_3d_once
+ws_settings:notices_view
 ws_settings:set_espresense
 ws_settings:set_excluded_scanners
 ws_settings:set_follow_auto_label

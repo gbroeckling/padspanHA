@@ -54,6 +54,9 @@ export function waitWords(list, where) {
   if (names("integration")) out.push(t("It waits for {names} to load in Home Assistant (Settings → Devices & services): fix it there, or disable it there if you don't use it.", { names: names("integration") }));
   if (names("mailbox")) out.push(t("It waits for {names}, which is unavailable: fix it, or disable it if you don't use it.", { names: names("mailbox") }));
   if (names("changing")) out.push(t("Who it would pick keeps changing between two readings: {names}.", { names: names("changing") }));
+  // A member is told the reason without names (an entity's id can hold an address): an administrator sees them.
+  const nameless = (list || []).some((w) => ["integration", "mailbox", "changing"].includes(w[0]) && !w[1]);
+  if (nameless) out.push(t("It waits for something in Home Assistant an administrator can fix; Settings names it for them."));
   out.push(where === "alarms"
     ? t("Until then the places you add below are told as well as the automatic pick, not instead of it. Giving your Follow alerts their places changes where alarms go at once.")
     : t("Or pick this alert's places: they are used at once, and the automatic pick no longer gets it."));
@@ -67,9 +70,18 @@ export function keepRows(cfg, rows) {
   cfg.recipients_of = [String(cfg.notify_service || "").trim(), String(cfg.email || "").trim()];
 }
 
-/** One place, in words: a target; an address, mailed by a mail service; or a target told an address. */
+// Names Home Assistant shows for targets (notify_services_list labels) and the targets that mail an address they are
+// told (mail_targets), when known; set by whoever read them last.
+let _labels = {}, _mailers = null;
+const _named = (target) => (_labels[target] ? t("{name} ({target})", { name: _labels[target], target }) : target);
+
+/** One place, in words: a target (by its name where Home Assistant has one); an address, mailed by a mail service; a
+ *  target told an address, or, for one that mails no address (a phone), the target alone: the address is not used. */
 const placeName = ([target, address]) => (!target ? t("{address} by mail", { address })
-  : address ? t("{target}, to {address}", { target, address }) : target);
+  : !address ? _named(target)
+  : (_mailers && !_mailers.includes(target)) ? t("{target} (the address beside it is not used)", { target: _named(target) })
+  : t("{target}, to {address}", { target: _named(target), address }));
+const _learn = (r) => { if (r && r.labels) _labels = r.labels; if (r && Array.isArray(r.mail_targets)) _mailers = r.mail_targets; };
 
 /** The editor of an alert's places. */
 export function recipientRows(el, ctx, opt) {
@@ -120,7 +132,7 @@ export function recipientRows(el, ctx, opt) {
         const use = el("button", { class: "btn tiny", style: "align-self:flex-start;font-size:11px;padding:1px 8px" }, t("Use {target}", { target: offered }));
         use.addEventListener("click", () => { rows = [[offered, ""]]; changed(); });
         node.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center;font-size:11px;color:#94a3b8" },
-          [el("span", {}, t("{target} is the one Auto-detect used.", { target: offered })), use]));
+          [el("span", {}, t("Auto-detect would pick {target} now.", { target: offered })), use]));
       }
     } else {
       note(t("Goes to: {places}.", { places: now.map(placeName).join("; ") }), "#94a3b8");
@@ -140,6 +152,7 @@ export function recipientRows(el, ctx, opt) {
       state._notifyServices = (r && r.services) || [];
       state._notifySuggested = (r && r.suggested) || "";
       state._notifyWaiting = (r && r.waiting) || [];
+      _learn(r);
       draw();
     }, () => {});          // not cached as "no targets": a failed read is tried again at the next drawing
   }
@@ -147,24 +160,49 @@ export function recipientRows(el, ctx, opt) {
 }
 
 /** Settings' "Where alarms go", under the alarm notification's switch: the places the Follow alerts give the house's
- *  notices (they follow the Follow alerts), the one PadSpan saved at the update for a house whose Follow alerts have
- *  none (Remove), and the places an administrator added (rows, Save). save(patch) sends settings_set or throws. */
+ *  notices (they follow the Follow alerts), the one PadSpan saved at the update for a house whose Follow alerts give
+ *  none (Remove), and the places an administrator added (Change, then rows and Save). It asks the server nothing when
+ *  it is drawn: what it shows came with the settings (settings._notices, read by settings_get) and is kept in
+ *  ctx.state._noticeView; it asks again only when the person changes something (Show, Change, Save, Remove).
+ *  ctx.isAdmin: anyone else is told who sets it, and nothing more. save(patch) sends settings_set or throws. */
 export function noticePlaces(el, ctx, settings, save) {
   const box = el("div", { "data-settings": "notice-targets", style: "margin:8px 0 0 24px;display:flex;flex-direction:column;gap:6px" });
   const state = ctx.state || {};
+  const line = (text, colour) => box.appendChild(el("div", { style: `font-size:11px;line-height:1.4;color:${colour || "#94a3b8"}` }, text));
+  const head = () => box.appendChild(el("div", { style: "font-weight:600;color:#e2e8f0;font-size:13px" }, t("Where alarms go")));
+  if (!ctx.isAdmin) {
+    head();
+    line(t("An administrator chooses where alarms go."));
+    return box;
+  }
+  if (settings && settings._notices) state._noticeView = settings._notices;
+  let view = state._noticeView || null, editing = false;
+  if (view) _learn(view);
   const status = el("span", { style: "font-size:11px" });
   const say = (ok, text) => { status.textContent = text; status.style.color = ok ? "#52b788" : "#f87171"; };
   const put = async (patch) => {
     try { await save(patch); say(true, t("Saved")); return true; }
     catch (e) { say(false, ctx.errorText ? ctx.errorText(e) : String((e && e.message) || e)); return false; }
   };
-  let view = null;
-  const line = (text, colour) => box.appendChild(el("div", { style: `font-size:11px;line-height:1.4;color:${colour || "#94a3b8"}` }, text));
+  const button = (word, onClick) => { const b = el("button", { class: "btn tiny", style: "font-size:11px;padding:1px 8px;align-self:flex-start" }, word); b.addEventListener("click", onClick); return b; };
+  const read = () => Promise.resolve().then(() => ctx.ws({ type: "padspan_ha/notify_services_list" })).then((r) => {
+    state._notifyServices = (r && r.services) || [];
+    state._notifySuggested = (r && r.suggested) || "";
+    state._notifyWaiting = (r && r.waiting) || [];
+    _learn(r);
+    if (r && r.notices) { view = state._noticeView = r.notices; _learn(view); }
+    draw();
+  }, () => { say(false, t("Where they go could not be read. Try again.")); });
   function draw() {
     box.replaceChildren();
-    box.appendChild(el("div", { style: "font-weight:600;color:#e2e8f0;font-size:13px" }, t("Where alarms go")));
+    head();
     line(t("Leak, smoke, gas and CO alarms and the robovac's beacon notice go to these places. Vacation Mode turned off goes to the same, but never to the one PadSpan picked."));
-    if (!view || view.follow === null) { line(t("Reading where they go...")); return; }   // null: PadSpan's alerts not loaded yet
+    if (!view || view.follow === null) {          // not read yet, or PadSpan's alerts not loaded yet
+      line(t("Reading where they go..."));
+      box.appendChild(button(t("Show where they go"), read));
+      box.appendChild(status);
+      return;
+    }
     const follow = view.follow || [], fallback = view.fallback, added = view.added || [];
     line(follow.length ? t("From your Follow alerts (they follow what you choose there): {places}.", { places: follow.map(placeName).join("; ") })
       : t("Your Follow alerts have no place to send to."));
@@ -172,30 +210,26 @@ export function noticePlaces(el, ctx, settings, save) {
       line(t("PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below."), "#fbbf24");
       line(waitWords(view.waiting, "alarms"), "#fbbf24");
     } else if (fallback.length) {
-      const rm = el("button", { class: "btn tiny", style: "font-size:11px;padding:1px 8px" }, t("Remove"));
-      rm.addEventListener("click", async () => { if (await put({ notice_fallback: [] })) { view.fallback = []; draw(); } });
+      const rm = button(t("Remove"), async () => { if (await put({ notice_fallback: [] })) { view.fallback = []; draw(); } });
       box.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center;font-size:11px;color:#94a3b8" }, [
         el("span", {}, t("PadSpan picked this when it was updated, for alarms while your Follow alerts have no place: {places}.", { places: fallback.map(placeName).join("; ") })), rm]));
     }
     if (!follow.length && !(fallback || []).length && !added.length && fallback !== null) {
       line(t("Nobody is chosen, so they show only in Home Assistant's own notifications. Pick where to send them."), "#fbbf24");
     }
+    if (!editing) {
+      line(added.length ? t("Also sent to: {places}.", { places: added.map(placeName).join("; ") }) : t("No other place is added."), "#e2e8f0");
+      box.appendChild(button(t("Change"), () => { editing = true; draw(); }));
+      box.appendChild(status);
+      return;
+    }
     line(t("Also send them to:"), "#e2e8f0");
     const rows = recipientRows(el, ctx, { rows: added, nobody: "" });
     box.appendChild(rows.node);
-    const btn = el("button", { class: "btn tiny", style: "font-size:11px;padding:2px 10px" }, t("Save"));
-    btn.addEventListener("click", async () => { if (await put({ notice_targets: rows.rows() })) view.added = rows.rows(); });
+    const btn = button(t("Save"), async () => { if (await put({ notice_targets: rows.rows() })) { view.added = rows.rows(); editing = false; draw(); } });
     box.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center" }, [btn, status]));
   }
   draw();
-  Promise.resolve().then(() => ctx.ws({ type: "padspan_ha/notify_services_list" })).then((r) => {
-    state._notifyServices = (r && r.services) || [];
-    state._notifySuggested = (r && r.suggested) || "";
-    state._notifyWaiting = (r && r.waiting) || [];
-    view = (r && r.notices) || { follow: [], fallback: Array.isArray(settings.notice_fallback) ? settings.notice_fallback : null,
-      added: Array.isArray(settings.notice_targets) ? settings.notice_targets : [] };
-    draw();
-  }, () => { view = { follow: [], fallback: null, added: [] }; draw(); });
   return box;
 }
 

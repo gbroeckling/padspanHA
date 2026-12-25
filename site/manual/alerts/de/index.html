@@ -207,14 +207,21 @@ seine Raumwechsel nie. <b>Bei jedem Raumwechsel melden</b> bleibt angehakt, das 
 sie an niemanden gehen, und Speichern schickt sie an seine Ziele.</li>
 <li><b>Nach dem Speichern: Scheitert das erste Ziel, springt nichts ein.</b> Früher wurden das nächste Ziel und dann die alte
 Wahl versucht.</li>
-<li><b>Die Felder, die ein älteres PadSpan liest, werden nie überschrieben</b>, also schickt 0.38.360 an
-dieselben Ziele, solange das Haus dasselbe ist. Ein Alarm, den du mit mehreren Zielen speicherst,
-geht unter 0.38.360 nur an das erste, und eine Adresse in eigener Zeile geht dort nach seinem
-Automatisch.</li>
+<li><b>Die Felder, die ein älteres PadSpan liest, werden nur überschrieben, wenn du die Ziele eines Alarms
+änderst</b>: Das Update schreibt sie nie, und Speichern mit unveränderten Zielen behält sie. Also
+schicken 0.38.360 und 0.38.374 an dieselben Ziele, solange das Haus dasselbe ist. Ein Alarm, dessen
+Ziele du geändert hast, geht dort nur an das erste, und eine Adresse in eigener erster Zeile geht dort
+nach Automatisch, was auch die alte Wahl erreichen kann.</li>
+<li><b>Ein Alarm von vor dem Update, der später zurückkommt</b> (eine wiederhergestellte Sicherung deiner
+Alarme, einer, der nach dem Zurückgehen in einem älteren PadSpan angelegt wurde), wird genauso mit
+seiner alten Wahl gespeichert und geht bis dahin dorthin, wohin 0.38.374 ihn schickte. Einer, der
+gespeichert und dann in einem älteren PadSpan auf Automatisch gestellt wurde, geht hier an niemanden,
+bis du seine Ziele wählst, und das Formular sagt das.</li>
 </ul>
 <p>Eine Seite, die noch von vor dem Update offen ist, wird beim Speichern gebeten, neu zu laden. <b>Test
 senden</b> prüft eine Zeile wie <b>Speichern</b>. Der Nutzungsbericht zählt die Häuser, die noch warten, und
-warum, mit einem Wort, nie mit einem Namen.</p>
+warum, mit einem Wort, nie mit einem Namen. Wer kein Administrator ist, sieht unter <b>Wohin Alarme gehen</b>
+nur, dass ein Administrator wählt, wohin Alarme gehen, und worauf PadSpan wartet, ohne Namen.</p>
 <p>Ein paar Regeln:</p>
 <ul>
 <li><b>Höchstens ein Raumwechsel-Alarm pro Minute für jedes Gerät.</b> Ein Wechsel innerhalb dieser

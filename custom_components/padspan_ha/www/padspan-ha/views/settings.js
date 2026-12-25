@@ -5770,7 +5770,8 @@ function _settingsAtlas(ctx, el){
   const alarmNote = el("div",{style:"font-size:11px;color:#94a3b8;margin:2px 0 0 24px"},
     t("One notification when the alarm goes off and one when it clears (reset in the Atlas, or after 2 days once the sensor reads dry again), never more while it stays on, but one if it is still on after 2 days."));
   lightsCard.appendChild(alarmNote);
-  if (REC) lightsCard.appendChild(REC.noticePlaces(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}), errorText: ctx.helpers.errorText },
+  if (REC) lightsCard.appendChild(REC.noticePlaces(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}), errorText: ctx.helpers.errorText,
+                                                       isAdmin: !!(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin) },
     settings, async (patch) => {
       const r = await ctx.actions.wsCall("padspan_ha/settings_set", patch);
       if (r && r.settings && ctx.state) ctx.state.settings = r.settings;

@@ -844,8 +844,17 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
             await st.async_free_basics_3d_once()
         except Exception:  # noqa: BLE001 - a failed save never blocks the settings read
             _quiet_error("ws_settings:free_basics_3d_once")
+    settings = _get_settings(hass, connection)
+    # Where alarms go (Settings' box, alert_recipients.notices_view), read with the settings so the box asks nothing
+    # when it is drawn: for an administrator only (it names targets and addresses); anyone else is told who sets it.
+    if getattr(getattr(connection, "user", None), "is_admin", False) is True:
+        try:
+            from .alert_recipients import notices_view  # noqa: PLC0415
+            settings["_notices"] = notices_view(hass)
+        except Exception:  # noqa: BLE001 — the box says it is reading them
+            _quiet_error("ws_settings:notices_view")
     connection.send_result(msg["id"], {
-        "settings": _get_settings(hass, connection),
+        "settings": settings,
         "cpu_pinning_supported": PresenceCoordinator.cpu_pinning_supported(),
     })
 
@@ -1382,7 +1391,8 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 payload["notice_targets"] = [list(_p) for _p in _np]
             if "notice_fallback" in msg:
                 _nf, _was = _clean_pairs(msg["notice_fallback"]), _clean_pairs(st.data.get("notice_fallback")) or []
-                if _nf is None or any(_p not in _was for _p in _nf):
+                # Not saved yet (None): nothing to remove, and an empty list would mark the house saved to nobody.
+                if _nf is None or st.data.get("notice_fallback") is None or any(_p not in _was for _p in _nf):
                     connection.send_error(msg["id"], "remove_only", "The place PadSpan saved at the update can only be removed.")
                     return
                 payload["notice_fallback"] = [list(_p) for _p in _nf]

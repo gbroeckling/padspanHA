@@ -97,23 +97,32 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
   };
 }
 
-// Settings' "Where alarms go" (views/alert_recipients.js noticePlaces, under the alarm notification's switch).
-async function settings(notices) {
-  const saves = [];
-  const ctx = { state: {}, ws: async () => ({ ...SERVICES, notices }), errorText: (e) => e.message };
-  const box = REC.noticePlaces(el, ctx, {}, async (patch) => { saves.push(patch); return {}; });
-  await wait();
-  const lines = box._all().filter(n => n.localName === "div" && !n._all().some(x => x.localName === "div" || x.localName === "select"))
+// Settings' "Where alarms go" (views/alert_recipients.js noticePlaces, under the alarm notification's switch): drawn
+// from what came with the settings, asking nothing; it asks only when the person presses Change, Save or Remove.
+async function settings(notices, { admin = true } = {}) {
+  const saves = [], asked = [];
+  const ctx = { state: {}, isAdmin: admin, ws: async (m) => { asked.push(m.type); return { ...SERVICES, notices }; }, errorText: (e) => e.message };
+  const lines = (box) => box._all().filter(n => n.localName === "div" && !n._all().some(x => x.localName === "div" || x.localName === "select"))
     .map(n => n.textContent).filter(Boolean);
+  const draw = () => REC.noticePlaces(el, ctx, { _notices: notices }, async (patch) => { saves.push(patch); return {}; });
+  let box = draw();
+  await wait();
+  box = draw();                                         // drawn again, as Settings is at each refresh
+  await wait();
+  const drawn = lines(box), askedOnDraw = asked.length;
   const click = async (word) => { box._all().find(n => n.localName === "button" && n.textContent === word)?.click(); await wait(); };
   await click("Remove");
+  await click("Change");
+  const editing = lines(box);
   await click("Save");
-  return { lines, saved: saves };
+  return { lines: drawn, askedOnDraw, editing, saved: saves };
 }
 out.settings = {
-  picked: await settings({ follow: [], fallback: [["notify.pushover", ""]], added: [], unsettled: [] }),
-  follow: await settings({ follow: [["notify.mobile_app_pixel", ""], ["", ME]], fallback: [["notify.pushover", ""]], added: [["notify.smtp_home", ""]], unsettled: [] }),
-  none: await settings({ follow: [], fallback: [], added: [], unsettled: [] }),
+  picked: await settings({ follow: [], fallback: [["notify.pushover", ""]], added: [] }),
+  follow: await settings({ follow: [["notify.mobile_app_pixel", ""], ["", ME]], fallback: [["notify.pushover", ""]], added: [["notify.smtp_home", ""]],
+                           labels: { "notify.mobile_app_pixel": "Pixel 7" } }),
+  none: await settings({ follow: [], fallback: [], added: [] }),
   waiting: await settings({ follow: [], fallback: null, added: [], waiting: [["integration", "Google Mail"], ["mailbox", "notify.home_jordan"]] }),
+  member: await settings({ follow: [["notify.mobile_app_pixel", ""]], fallback: [], added: [] }, { admin: false }),
 };
 process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));

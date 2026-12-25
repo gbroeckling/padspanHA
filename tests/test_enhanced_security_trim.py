@@ -261,7 +261,11 @@ def test_settings_off_are_what_they_were():
     h = _house(False)
     admin, member = _settings_for(h, _conn(True)), _settings_for(h, _conn(False))
     assert member["followed_addrs"] == [_MAC1, _MAC2] and member["scanner_offsets"] == {_MAC1: 3}
-    assert {k: v for k, v in member.items() if k != "irk_devices"} == {k: v for k, v in admin.items() if k != "irk_devices"}
+    # irk_devices' keys and Where alarms go (_notices: targets and addresses, alert_recipients.notices_view) go to an
+    # administrator only, with the switch off too.
+    assert {k: v for k, v in member.items() if k not in ("irk_devices", "_notices")} == {
+        k: v for k, v in admin.items() if k not in ("irk_devices", "_notices")}
+    assert "_notices" not in member and "_notices" in admin
 
 
 def test_settings_on_an_admin_sees_the_real_addresses():

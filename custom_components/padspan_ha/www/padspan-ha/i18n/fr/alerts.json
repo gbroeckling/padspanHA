@@ -6,7 +6,6 @@
 "Add another place": "Ajouter une autre destination",
 "Nobody gets these alerts until you pick where to send them.": "Personne ne reçoit ces alertes tant que vous n’avez pas choisi où les envoyer.",
 "Use {target}": "Utiliser {target}",
-"{target} is the one Auto-detect used.": "{target} est celui que la détection auto utilisait.",
 "Goes to: {places}.": "Envoyé à : {places}.",
 "PadSpan picked this when it was updated: it is where these went until then. You can change it.": "PadSpan l’a choisi lors de la mise à jour : c’est là qu’elles partaient jusque-là. Vous pouvez le changer.",
 "{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.": "{address} avait été saisie ici, mais rien dans votre Home Assistant ne pouvait lui écrire, donc elle ne les a jamais reçues.",
@@ -38,5 +37,15 @@
 "It waits for {names}, which is unavailable: fix it, or disable it if you don't use it.": "Il attend {names}, qui n’est pas disponible : corrigez-le, ou désactivez-le si vous ne l’utilisez pas.",
 "Until then the places you add below are told as well as the automatic pick, not instead of it. Giving your Follow alerts their places changes where alarms go at once.": "D’ici là, les destinations ajoutées ci-dessous sont prévenues en plus du choix automatique, pas à sa place. Donner leurs destinations à vos alertes Follow change tout de suite où vont les alarmes.",
 "Or pick this alert's places: they are used at once, and the automatic pick no longer gets it.": "Ou choisissez les destinations de cette alerte : elles s’appliquent tout de suite, et le choix automatique ne la reçoit plus.",
-"Until PadSpan saves this alert's places it goes where Auto-detect sends it, and so did the test.": "Tant que PadSpan n’a pas enregistré les destinations de cette alerte, elle part là où la détection auto l’envoie, et le test aussi."
+"Until PadSpan saves this alert's places it goes where Auto-detect sends it, and so did the test.": "Tant que PadSpan n’a pas enregistré les destinations de cette alerte, elle part là où la détection auto l’envoie, et le test aussi.",
+"It waits for something in Home Assistant an administrator can fix; Settings names it for them.": "Il attend quelque chose dans Home Assistant qu’un administrateur peut corriger ; les paramètres le lui indiquent.",
+"{name} ({target})": "{name} ({target})",
+"{target} (the address beside it is not used)": "{target} (l’adresse à côté n’est pas utilisée)",
+"Auto-detect would pick {target} now.": "La détection auto choisirait maintenant {target}.",
+"An administrator chooses where alarms go.": "Un administrateur choisit où vont les alarmes.",
+"Where they go could not be read. Try again.": "Leurs destinations n’ont pas pu être lues. Réessayez.",
+"Show where they go": "Afficher leurs destinations",
+"Also sent to: {places}.": "Envoyées aussi à : {places}.",
+"No other place is added.": "Aucune autre destination ajoutée.",
+"Change": "Modifier"
 }

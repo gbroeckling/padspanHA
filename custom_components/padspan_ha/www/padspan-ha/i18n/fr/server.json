@@ -303,12 +303,12 @@
 "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.": "La sauvegarde de sécurité n’a pas pu être faite, donc rien n’a été modifié. Vérifiez le stockage de Home Assistant et réessayez.",
 "An alert can go to {n} places at most.": "Une alerte peut partir vers {n} destinations au plus.",
 "Pick where to send this alert. Nobody gets it until you do.": "Choisissez où envoyer cette alerte. Personne ne la reçoit tant que ce n’est pas fait.",
-"Pick where to send this alert. Nobody gets it until you do. {target} is the one Auto-detect used.": "Choisissez où envoyer cette alerte. Personne ne la reçoit tant que ce n’est pas fait. {target} est celui que la détection auto utilisait.",
 "{address} is not one email address.": "{address} n’est pas une seule adresse e-mail.",
 "These alert settings could not be read.": "Ces réglages d’alerte n’ont pas pu être lus.",
 "This page is from before PadSpan was updated. Reload the page, then save again. Nothing was saved.": "Cette page date d’avant la mise à jour de PadSpan. Rechargez la page, puis enregistrez de nouveau. Rien n’a été enregistré.",
 "Only an administrator can choose where alarms go": "Seul un administrateur peut choisir où vont les alarmes",
 "Nothing in your Home Assistant can mail {address}. Set up a mail service such as SMTP first, or pick where to send.": "Rien dans votre Home Assistant ne peut écrire à {address}. Configurez d’abord un service de messagerie comme SMTP, ou choisissez où envoyer.",
 "{target} can't mail an address. Put {address} on a row of its own: your mail service sends it.": "{target} ne peut pas écrire à une adresse. Mettez {address} sur une ligne à part : votre service de messagerie l’envoie.",
-"The place PadSpan saved at the update can only be removed.": "La destination enregistrée par PadSpan lors de la mise à jour peut seulement être retirée."
+"The place PadSpan saved at the update can only be removed.": "La destination enregistrée par PadSpan lors de la mise à jour peut seulement être retirée.",
+"Pick where to send this alert. Nobody gets it until you do. Auto-detect would pick {target} now.": "Choisissez où envoyer cette alerte. Personne ne la reçoit tant que ce n’est pas fait. La détection auto choisirait maintenant {target}."
 }

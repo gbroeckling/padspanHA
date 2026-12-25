@@ -142,14 +142,21 @@ Alarm einmal mit den Zielen, an die er ging:
   sie an niemanden gehen, und Speichern schickt sie an seine Ziele.
 - **Nach dem Speichern: Scheitert das erste Ziel, springt nichts ein.** Früher wurden das nächste Ziel und dann die alte
   Wahl versucht.
-- **Die Felder, die ein älteres PadSpan liest, werden nie überschrieben**, also schickt 0.38.360 an
-  dieselben Ziele, solange das Haus dasselbe ist. Ein Alarm, den du mit mehreren Zielen speicherst,
-  geht unter 0.38.360 nur an das erste, und eine Adresse in eigener Zeile geht dort nach seinem
-  Automatisch.
+- **Die Felder, die ein älteres PadSpan liest, werden nur überschrieben, wenn du die Ziele eines Alarms
+  änderst**: Das Update schreibt sie nie, und Speichern mit unveränderten Zielen behält sie. Also
+  schicken 0.38.360 und 0.38.374 an dieselben Ziele, solange das Haus dasselbe ist. Ein Alarm, dessen
+  Ziele du geändert hast, geht dort nur an das erste, und eine Adresse in eigener erster Zeile geht dort
+  nach Automatisch, was auch die alte Wahl erreichen kann.
+- **Ein Alarm von vor dem Update, der später zurückkommt** (eine wiederhergestellte Sicherung deiner
+  Alarme, einer, der nach dem Zurückgehen in einem älteren PadSpan angelegt wurde), wird genauso mit
+  seiner alten Wahl gespeichert und geht bis dahin dorthin, wohin 0.38.374 ihn schickte. Einer, der
+  gespeichert und dann in einem älteren PadSpan auf Automatisch gestellt wurde, geht hier an niemanden,
+  bis du seine Ziele wählst, und das Formular sagt das.
 
 Eine Seite, die noch von vor dem Update offen ist, wird beim Speichern gebeten, neu zu laden. **Test
 senden** prüft eine Zeile wie **Speichern**. Der Nutzungsbericht zählt die Häuser, die noch warten, und
-warum, mit einem Wort, nie mit einem Namen.
+warum, mit einem Wort, nie mit einem Namen. Wer kein Administrator ist, sieht unter **Wohin Alarme gehen**
+nur, dass ein Administrator wählt, wohin Alarme gehen, und worauf PadSpan wartet, ohne Namen.
 
 Ein paar Regeln:
 

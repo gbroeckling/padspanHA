@@ -73,14 +73,16 @@ async def ws_room_tags(hass: HomeAssistant, connection, msg) -> None:
 @trim_if_enhanced_security
 async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
     """Return all saved follow-alert configurations (persisted in AlertStore). One still on Auto-detect carries
-    _places_state (alert_recipients): "waiting", it goes by v0.38.374's rule until the house is saved; "nobody", the
-    house is saved and it goes to nobody until its places are picked. Never stored."""
+    _places_state (alert_recipients): "waiting", it goes by v0.38.374's rule until it is saved with its places (the
+    house not saved yet, or an alert from before the update restored since); "nobody", changed back to Auto-detect
+    after it was saved: it goes to nobody until its places are picked. Never stored."""
     from .const import DATA_ALERTS
-    from .alert_recipients import house_saved, waiting  # noqa: PLC0415
+    from .alert_recipients import house_saved, unseen, waiting  # noqa: PLC0415
     alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
     configs = alert_store.all() if alert_store else {}
     saved = house_saved(hass)
-    configs = {k: ({**c, "_places_state": "nobody" if saved else "waiting"} if waiting(c) else c) for k, c in configs.items()}
+    configs = {k: ({**c, "_places_state": "nobody" if saved and not unseen(c) else "waiting"} if waiting(c) else c)
+               for k, c in configs.items()}
     connection.send_result(msg["id"], {"configs": configs})
 
 
@@ -116,7 +118,8 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
         # Not loaded: the places it was saved with can't be read, and nothing must be judged as if it had none.
         connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
         return
-    kept = recipients(alert_store.get_config(addr)) if addr else []
+    stored = alert_store.get_config(addr) if addr else None
+    kept = recipients(stored)
     if "recipients" in config:
         pairs = clean(config.get("recipients"))
         if pairs is None:
@@ -126,7 +129,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
         if why is not None:
             send_problem(connection, msg["id"], why)
             return
-        config = with_recipients(dict(config), pairs)
+        config = with_recipients(dict(config), pairs, before=stored)
     else:
         # A page from before 0.38.375: it would save Auto-detect again, or put one target over a list of places.
         connection.send_error(msg["id"], "old_page", OLD_PAGE)

@@ -303,12 +303,12 @@
 "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.": "De veiligheidsback-up kon niet worden gemaakt, dus er is niets veranderd. Controleer de opslag van Home Assistant en probeer het opnieuw.",
 "An alert can go to {n} places at most.": "Een melding kan naar hoogstens {n} bestemmingen gaan.",
 "Pick where to send this alert. Nobody gets it until you do.": "Kies waar deze melding heen gaat. Tot dan krijgt niemand hem.",
-"Pick where to send this alert. Nobody gets it until you do. {target} is the one Auto-detect used.": "Kies waar deze melding heen gaat. Tot dan krijgt niemand hem. {target} is het doel dat Automatisch gebruikte.",
 "{address} is not one email address.": "{address} is niet één e-mailadres.",
 "These alert settings could not be read.": "Deze meldingsinstellingen konden niet worden gelezen.",
 "This page is from before PadSpan was updated. Reload the page, then save again. Nothing was saved.": "Deze pagina is van vóór de update van PadSpan. Laad de pagina opnieuw en sla dan nog eens op. Er is niets opgeslagen.",
 "Only an administrator can choose where alarms go": "Alleen een beheerder kan kiezen waar alarmen heen gaan",
 "Nothing in your Home Assistant can mail {address}. Set up a mail service such as SMTP first, or pick where to send.": "Niets in je Home Assistant kan naar {address} mailen. Stel eerst een maildienst zoals SMTP in, of kies waarheen.",
 "{target} can't mail an address. Put {address} on a row of its own: your mail service sends it.": "{target} kan niet naar een adres mailen. Zet {address} op een eigen regel: je maildienst stuurt het.",
-"The place PadSpan saved at the update can only be removed.": "De bestemming die PadSpan bij de update opsloeg, kan alleen worden verwijderd."
+"The place PadSpan saved at the update can only be removed.": "De bestemming die PadSpan bij de update opsloeg, kan alleen worden verwijderd.",
+"Pick where to send this alert. Nobody gets it until you do. Auto-detect would pick {target} now.": "Kies waar deze melding heen gaat. Tot dan krijgt niemand hem. Automatisch zou nu {target} kiezen."
 }

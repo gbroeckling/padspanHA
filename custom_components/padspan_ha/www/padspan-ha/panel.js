@@ -58,6 +58,7 @@ const _FIRST_OPEN = [
   "views/room_spot.js", "views/marker_groups.js", "views/switched_off.js", "views/locate.js",
   "views/door_types.js", "views/atlas_heatmap.js", "views/outdoor_space.js", "views/wall_geom.js",
   "views/stack_transform.js", "views/pan_zoom.js", "views/receiver_room.js", "views/wall_materials.js",
+  "views/alert_recipients.js",
 ];
 // And this page's start, for how long its first screen took (first_open.js loadWord: client_load).
 const _OPENED_AT = Date.now();
