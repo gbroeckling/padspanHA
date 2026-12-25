@@ -75,6 +75,14 @@ def test_the_controls_come_with_the_file_not_with_the_next_poll():
     _load("ready")
 
 
+def test_a_file_that_does_not_arrive_leaves_the_rail_layouts_controls_and_comes_back_by_itself():
+    """The review's D-1: atlas_homes.js refused, the Atlas had no controls at all and never asked again (a kiosk wall
+    stayed without floors, zoom or Layers until someone reloaded it). Now the rail layout's controls show at once, it
+    is said once and counted once, and the file is asked for again by itself with the 3D code's own back-off
+    (_laHealDue) under a new address, and the arrangement comes."""
+    _load("fail")
+
+
 def _git(*args: str) -> bytes | None:
     try:
         r = subprocess.run(["git", "-C", str(_ROOT), *args], capture_output=True, timeout=120)
@@ -178,8 +186,8 @@ def test_the_counts_are_closed_words_the_backend_allows():
 def test_the_arrangement_is_loaded_only_where_it_shows():
     """atlas_homes.js is asked for by lights_map.js alone, lazily, under the page's stamp; nothing loads it at start."""
     lm = _src("views/lights_map.js")
-    assert "import(`./atlas_homes.js${new URL(import.meta.url).search}`)" in lm
-    assert "if (HOMES && !_HOMES) homesModule(host);" in lm
+    assert "import(`./atlas_homes.js${_retryQ(_homesTry)}`)" in lm
+    assert "if (hostIn.layoutHomes && hostIn.layoutV2 && hostIn.displayMode && !_HOMES) _homesAsk(hostIn);" in lm
     for f in _WWW.rglob("*.js"):
         if f.name in ("lights_map.js", "atlas_homes.js") or "vendor" in f.parts or "lib" in f.parts:
             continue

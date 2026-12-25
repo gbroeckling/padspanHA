@@ -95,6 +95,8 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r =>
 
 if (CASE === "ready") {
   render();
+  // Before the file is in: the page is never without controls (the rail layout's), and not yet the arrangement's.
+  check("ready", railBtns().length >= 3 && !has("data-homes-rail"), { rail: railBtns().length });
   await settle();
   check("ready", has("data-homes-rail") && has("data-homes-edge"), "the arrangement's controls the moment its file is in");
   check("ready", !card._all().some(n => n.attributes && n.attributes["data-la3d-switch"] !== undefined), "the rail layout's own buttons gone");

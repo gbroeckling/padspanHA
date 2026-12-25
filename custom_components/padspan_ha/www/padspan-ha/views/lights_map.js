@@ -187,14 +187,42 @@ const SCENES = await import(`./scene_row.js${new URL(import.meta.url).search}`)
 // so a card nobody touches loads nothing it did not before.
 let _showList = null, _showLoading = null;
 // The regrouped arrangement (views/atlas_homes.js): asked for only where a screen shows it (host.layoutHomes), its
-// page drawn again once it is in (host.homesReady). Never asked for otherwise.
-let _HOMES = null, _homesLoading = null;
+// page drawn again once it is in (host.homesReady). Never asked for otherwise. Until it is in, and if it never comes,
+// the screen has the rail layout's controls, which need nothing more (buildLightsMapCard's HOMES): a page is never
+// without controls (review D-1: a kiosk wall with no floors, zoom or Layers until someone reloaded it). A file that did
+// not arrive is said once and counted once a page load, and asked for again by itself as the 3D code is (_laHealDue: a
+// wait, doubled at each try, a few tries a page load), under a new address (_retryQ: a browser keeps a module that
+// failed as failed); what it imports of the panel's it asks for under the page's stamp.
+let _HOMES = null, _homesLoading = null, _homesFailed = false, _homesTry = 0, _homesSaid = false;
 export const homesModule = (host = null) => {
-  if (!_homesLoading) _homesLoading = import(`./atlas_homes.js${new URL(import.meta.url).search}`)
-    .then(m => (_HOMES = m), err => { console.warn("PadSpan: atlas_homes failed to load", err); _homesLoading = null; return null; });
+  const count = host && typeof host.count === "function" ? host.count : null;
+  if (!_homesLoading) _homesLoading = import(`./atlas_homes.js${_retryQ(_homesTry)}`)
+    .then(m => { _HOMES = m; if (_homesTry) _laSay(count, "atlas_homes_retry:load:ok"); return m; }, err => {
+      console.warn("PadSpan: atlas_homes failed to load", err);
+      _homesLoading = null;
+      _homesFailed = true;
+      if (_homesTry) _laSay(count, "atlas_homes_retry:load:fail");
+      if (!_homesSaid) {
+        _homesSaid = true;
+        _laSay(count, "atlas_homes_fallback:load");
+        try { if (host && typeof host.toast === "function") host.toast(t("The regrouped controls didn't arrive. Showing the icon rail's until they do."), true); } catch (_) { /* said in the console */ }
+      }
+      return null;
+    });
   if (host && typeof host.homesReady === "function") _homesLoading.then((m) => { if (m) host.homesReady(); });
   return _homesLoading;
 };
+/** A screen asking for the arrangement, at each drawing (a poll, a render): its file asked for if it is neither in nor
+ *  on its way; one that failed, again only once its wait is over (_laHealDue, the 3D code's own rule). */
+function _homesAsk(host){
+  if (_HOMES || _homesLoading) return;
+  if (_homesFailed) {
+    if (!_laHealDue("homes", "load")) return;
+    _homesFailed = false;
+    _homesTry++;
+  }
+  homesModule(host);
+}
 const _loadShowList = () => _showLoading || (_showLoading = import(`./live_aboard_show.js${new URL(import.meta.url).search}`)
   .then(m => (_showList = m), err => { console.warn("PadSpan: live_aboard_show failed to load", err); _showLoading = null; return null; }));
 
@@ -4089,7 +4117,9 @@ let _laLoadTry = 0, _laLoadSent = false;   // the code download's tries made (th
  *  hold yet, and the 3D file needs, is asked for again under that file's own address if the page's failed
  *  (`.catch(() => import(own))`): the only copy then, so a retry heals it too. A healed module asks for the panel's
  *  files the same way, and so does what it imports, so it never passes the retry on (tests/test_import_stamps.py). */
-const _laQ = () => _LA_BUILD + (_laLoadTry ? `${_LA_BUILD ? "&" : "?"}retry=${_laLoadTry}` : "");
+const _laQ = () => _retryQ(_laLoadTry);
+/** A file's address after `n` failed tries (the regrouped Atlas's file asks the same way: homesModule). */
+function _retryQ(n){ return _LA_BUILD + (n ? `${_LA_BUILD ? "&" : "?"}retry=${n}` : ""); }
 /** A try at `key` (from: a _LA_HEAL_MS kind) due now? The first sight of a failure starts its wait; true takes the try. */
 function _laHealDue(key, from, now = Date.now()){
   let h = _laHeals.get(key);
@@ -4521,6 +4551,8 @@ const _beaconsOf = (view) => {
 };
 export function buildLightsMapCard(hostIn){
   const keep = hostIn.keepCard || null;
+  // The regrouped arrangement asked for and its file not in: asked for (again, once its wait is over), at every drawing.
+  if (hostIn.layoutHomes && hostIn.layoutV2 && hostIn.displayMode && !_HOMES) _homesAsk(hostIn);
   if (keep && keep.refresh && keep.card && keep.card.isConnected && keep.refresh(hostIn)) return keep.card;
   // A new card: the last one leaves the page first, so its drawing can move
   // into this one (drawStageSvg patches only a drawing no longer on screen).
@@ -4550,9 +4582,11 @@ export function buildLightsMapCard(hostIn){
   if (WALL) mapCard.classList.add("lv-wall");
   // The regrouped arrangement (views/atlas_homes.js; host.layoutHomes, lights_panel.js): the display layout's map with
   // the five homes (Layers, Scenes, Announce, This screen, the map's edge) in place of its rail and drawers. Never set,
-  // nothing below that reads HOMES runs: the rail and classic layouts are drawn as they always were.
-  const HOMES = DISPLAY && !!host.layoutHomes;
-  if (HOMES && !_HOMES) homesModule(host);
+  // nothing below that reads HOMES runs: the rail and classic layouts are drawn as they always were. Asked for, it is
+  // drawn once its file is in; until then (and if it never comes) this card has the rail layout's controls, which need
+  // nothing more (homesModule): the card the first render after the file builds anew (sigOf) has the arrangement.
+  const HOMES_ASKED = DISPLAY && !!host.layoutHomes;
+  const HOMES = HOMES_ASKED && !!_HOMES;
 
   // Alert pulse (host.alertPulse: Settings → Atlas → Atlas — Mapped Light Control, off by
   // default; safetyAlerts above). Off, nothing here is read or drawn. On, a
@@ -7277,7 +7311,7 @@ export function buildLightsMapCard(hostIn){
     // first render after it, homesReady: never a page load waiting for the next poll to show its controls).
     const sigOf = (h, a, lg) => _cardSig(h, [view.floorGap, view.horizGap, view.focusIdx, view.drawer || null, !!view.railHidden,
       !!_AB, _vacOptsOpen, Date.now() < _vacAskUntil, alertKeyOf(a), lg, heatKindsOf(h, Object.values(h.lightsByEid || {})),
-      ...(HOMES ? [!!_HOMES] : [])]);
+      ...(HOMES_ASKED ? [!!_HOMES] : [])]);
     const refresh = (next) => {
       // ⋯'s list open (review 2026-11-11: closing a drawer as it opened changed this card's signature, so the next poll
       // built a new card under it): this card stays as it is until the list closes, as the panel holds a screen still

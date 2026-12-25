@@ -2617,6 +2617,8 @@ ATLAS_RAIL_DRAWERS: tuple[str, ...] = ("layers", "presets", "view")
 # The Atlas regrouped (2026-12-25, views/atlas_homes.js HOME_NAMES and SET_NAMES, the same words): the layout a page
 # drew, once a page load (atlas_layout:classic|rail|homes, lights_panel.js _layoutSay, every house's); each time, a home
 # opened by its rail button (atlas_home:layers|scenes|announce|screen) and a Layers set picked (atlas_set:<set>).
+# Its file (views/atlas_homes.js) that did not arrive, once a page load (the rail layout's controls shown meanwhile), and
+# each try at it by itself after that, worked or failed (lights_map.js homesModule, as house3d_fallback/retry:load).
 ATLAS_LAYOUTS: tuple[str, ...] = ("classic", "rail", "homes")
 ATLAS_HOMES: tuple[str, ...] = ("layers", "scenes", "announce", "screen")
 ATLAS_SETS: tuple[str, ...] = ("everyday", "lights", "comfort", "security", "cleaning", "everything")
@@ -2626,6 +2628,7 @@ ATLAS_RAIL_EVENTS: frozenset[str] = frozenset(
 )
 ATLAS_HOMES_EVENTS: frozenset[str] = frozenset(
     {f"atlas_layout:{w}" for w in ATLAS_LAYOUTS} | {f"atlas_home:{w}" for w in ATLAS_HOMES} | {f"atlas_set:{w}" for w in ATLAS_SETS}
+    | {"atlas_homes_fallback:load", "atlas_homes_retry:load:ok", "atlas_homes_retry:load:fail"}
 )
 
 # What the Overview tab actually drew (views/overview.js OVERVIEW_SHOWN, held

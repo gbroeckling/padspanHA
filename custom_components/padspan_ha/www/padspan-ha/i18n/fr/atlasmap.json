@@ -41,5 +41,6 @@
 "Straight down": "Vue de dessus",
 "Turn 90°": "Tourner de 90°",
 "Tap a floor's numbered badge for everything on that floor. Double tap a room's floor to zoom in on it; pinch, or ctrl and the wheel, to zoom.": "Touchez le badge numéroté d'un étage pour tout ce qui s'y trouve. Touchez deux fois le sol d'une pièce pour zoomer dessus ; pincez, ou ctrl et la molette, pour zoomer.",
-"Layers decides what this screen draws, Scenes changes the whole house, This screen holds the rest. The floors, Flat or 3D and the zoom are on the map's right edge.": "Calques décide ce que cet écran dessine, Scènes change toute la maison, Cet écran contient le reste. Les étages, Plan ou 3D et le zoom sont sur le bord droit de la carte."
+"Layers decides what this screen draws, Scenes changes the whole house, This screen holds the rest. The floors, Flat or 3D and the zoom are on the map's right edge.": "Calques décide ce que cet écran dessine, Scènes change toute la maison, Cet écran contient le reste. Les étages, Plan ou 3D et le zoom sont sur le bord droit de la carte.",
+"The regrouped controls didn't arrive. Showing the icon rail's until they do.": "Les commandes regroupées ne sont pas arrivées. En attendant, la carte montre celles de la barre d'icônes."
 }

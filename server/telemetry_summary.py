@@ -1183,7 +1183,9 @@ _ATLAS_HOMES = (("atlas_layout:classic", "page loads on the classic layout"), ("
                ("atlas_home:scenes", "Scenes opened"), ("atlas_home:announce", "Announce pressed (regrouped)"),
                ("atlas_home:screen", "This screen opened"), ("atlas_set:everyday", "set Everyday picked"), ("atlas_set:lights", "set Lights picked"),
                ("atlas_set:comfort", "set Comfort picked"), ("atlas_set:security", "set Security picked"),
-               ("atlas_set:cleaning", "set For cleaning picked"), ("atlas_set:everything", "set Everything picked"))
+               ("atlas_set:cleaning", "set For cleaning picked"), ("atlas_set:everything", "set Everything picked"),
+               ("atlas_homes_fallback:load", "regrouped file missed, rail shown"), ("atlas_homes_retry:load:ok", "regrouped file, retry worked"),
+               ("atlas_homes_retry:load:fail", "regrouped file, retry failed"))
 
 
 def atlas_rail_section(reports: list[dict]) -> list[str]:

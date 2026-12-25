@@ -19,8 +19,10 @@
 // (the 3D view's ⋯ list module: the same keys, kept where they always were), and nothing here is kept but plain words on the
 // host's view (which panel is open, the rail hidden): never a node (a card the poll drops leaves nothing behind).
 // Loaded only where a screen shows this arrangement (lights_map.js host.layoutHomes); off, it is never asked for.
-
-const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
+// Asked for again after a failed download under its own address with &retry=n (lights_map.js homesModule): the panel's
+// words it asks for under the page's stamp (_shared), the one copy the page holds (lights_map.js has it at load).
+const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
+const { t } = await import(`./i18n.js${_shared}`);
 
 /** The homes on the rail, in order: [name, words, icon path]. Announce only where the house has it. */
 export const HOMES = [
