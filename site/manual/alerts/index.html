@@ -82,6 +82,7 @@ to turn it on or off.</p>
   <tr><td>Yesterday at home: who came and went, guests, the rooms empty longest, lights left on</td><td>Your phone, or a Home Assistant notification, each morning</td><td><b>Settings → Tracking → Phones and guest tags → Yesterday at home</b> (off unless you turn it on)</td></tr>
   <tr><td>A message for one person, typed on the map (Tell a person)</td><td>A speaker in the room they are in, or else their phone</td><td><b>Settings → Tracking → Phones and guest tags → Tell a person</b> (off unless you turn it on; PadSpan Pro)</td></tr>
   <tr><td>PadSpan couldn't confirm a save</td><td>Home Assistant's <b>Settings → Repairs</b></td><td>Always on</td></tr>
+  <tr><td>An automation or script still waits for a phone's old tag id</td><td>Home Assistant's <b>Settings → Repairs</b></td><td>Always on</td></tr>
   <tr><td>A new stable version</td><td>A Home Assistant notification</td><td>On by default; see <a href="/manual/install-update-uninstall/">chapter 3</a></td></tr>
   <tr><td>Claude's reads pass your monthly limit</td><td>A Home Assistant notification</td><td><b>Settings → AI</b> (off unless you set it)</td></tr>
 </table>
@@ -454,7 +455,7 @@ wall screen that opens Home Assistant over http needs Chrome started with
 <code>--unsafely-treat-insecure-origin-as-secure=http://&lt;your Home Assistant address&gt;:8123</code>, and
 <b>Allow</b> pressed once when it asks for the microphone.</p>
 <h2 id="repairs">Repairs</h2>
-<p>PadSpan raises one kind of Home Assistant repair, under <b>Settings → Repairs</b>:</p>
+<p>PadSpan raises two kinds of Home Assistant repair, under <b>Settings → Repairs</b>:</p>
 <blockquote>
 <p><b>PadSpan could not confirm a save (…)</b>: PadSpan saved its data, but the file on disk does not
 hold what was saved, or could not be read back.</p>
@@ -462,6 +463,14 @@ hold what was saved, or could not be read back.</p>
 <p>The latest changes may then be only in memory, and lost at the next restart. Check that the disk
 Home Assistant runs on isn't full or read-only, and look for the error in Home Assistant's log. The
 notice goes away by itself the next time a save is confirmed. It is kept over a restart.</p>
+<blockquote>
+<p><b>Automations wait for old PadSpan tag ids</b>: an automation or script still waits for the tag id an
+earlier version sent a phone's room changes under (<code>padspan_irk_</code> and the phone's key).</p>
+</blockquote>
+<p>A phone's room changes now go under its PadSpan ID (<a href="/manual/home-assistant-reference/">chapter 14</a>), and
+PadSpan removed the old tags, which showed the key to everyone signed in. The notice names each
+automation and script and the new tag id to put in it. It is worked out again at every start and
+whenever automations are reloaded, and goes away once none waits for an old id.</p>
 <h2 id="other-home-assistant-notifications">Other Home Assistant notifications</h2>
 <ul>
 <li><b>PadSpan HA update available</b>, once for each new stable version. To turn it off:
