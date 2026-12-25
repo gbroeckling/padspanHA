@@ -3260,20 +3260,25 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._coverage_floor, self._coverage_floor_src, self._coverage_stamp = None, "inactive:no_outdoors", None
             return
         _calib = self.hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
-        # Readings taken right at a receiver are contact, not how well the house hears a device (distance_points).
         from .calibration_store import distance_points, receiver_at  # noqa: PLC0415
         _ats = {s: a for s, p in ((model.scanner_positions_m() or {}) if model else {}).items() if (a := receiver_at(p)) is not None}
-        points = distance_points(list(_calib.data.get("points") or []), _ats) if _calib else []
+        raw = _calib.data.get("points") if _calib else None           # the stored list itself: its id is the store's
         _st = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
         _d = (_st.data if _st else {}) or {}
         ref = float(_d.get("ref_power", DEFAULT_REF_POWER))
         n_exp = float(_d.get("path_loss_exp", DEFAULT_PATH_LOSS_EXP))
-        stamp = (len(points), tuple(sorted(self._scanner_positions)), ref, n_exp, len(rooms_m))
+        # The points by the store's own count of their changes (CalibrationStore._rf_changes, as match_points keeps
+        # itself), never by reading them: a poll where nothing changed touches no point, however many there are. The
+        # receivers by their places: one moved onto or off a point's spot changes what is contact there.
+        stamp = (getattr(_calib, "_rf_changes", 0), id(raw), len(raw or ()), tuple(sorted(self._scanner_positions.items())),
+                 tuple(sorted(_ats.items())), ref, n_exp, len(rooms_m))
         if outdoor:
             stamp += (tuple(sorted(outdoor)),)
         if stamp == self._coverage_stamp:
             return
         self._coverage_stamp = stamp
+        # Readings taken right at a receiver are contact, not how well the house hears a device (distance_points).
+        points = distance_points(list(raw or ()), _ats)
         if outdoor:
             points = self._indoor_only(points, model, outdoor, self._innermost)
         floor = indoor_coverage_floor(points)

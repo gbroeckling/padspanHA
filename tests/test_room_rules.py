@@ -350,6 +350,43 @@ def test_the_coverage_floor_is_learnt_from_indoor_spots_only_while_on(monkeypatc
     assert was._coverage_floor < -60.0
 
 
+class _Watched(list):
+    """The stored points, counting every time something reads them through."""
+    reads = 0
+
+    def __iter__(self):
+        type(self).reads += 1
+        return super().__iter__()
+
+
+def test_a_poll_where_nothing_changed_touches_no_calibration_point(monkeypatch):
+    """The coverage floor runs every poll in a house with an outdoor floor or outdoor rooms, on the event loop: its cost
+    must not grow with the points (the review of 2026-12-24: reading every point for contact before the check took 7 ms
+    a poll at 245 points, 158 ms at 10,000). It reads them again only when the store counts a change, the list is
+    another, or a receiver moved (what is contact there may change)."""
+    from custom_components.padspan_ha import presence_coordinator as PC
+    monkeypatch.setattr(PC, "DATA_CALIBRATION", "calibration")
+    model = MagicMock()
+    model.room_geometry_m.return_value = {**_HOUSE}
+    model.scanner_positions_m.return_value = {"a": {"x_m": 1.0, "y_m": 1.0, "floor_id": "main", "z_m": 1.0}}
+    pts = _Watched({"x_m": 0.5 + i % 8, "y_m": 0.5 + i // 8, "floor_id": "main",
+                    "scanner_readings": [{"source": "a", "mean_rssi": -60.0}]} for i in range(40))
+    c = _cov_coord(frozenset(), pts)
+    cal = c.hass.data[DOMAIN]["calibration"]
+    cal._rf_changes = 0
+
+    def poll() -> int:
+        was = _Watched.reads
+        PresenceCoordinator._refresh_coverage_floor(c, model, {"a": "main", "z": "outside"})
+        return _Watched.reads - was
+    assert poll() >= 1 and c._coverage_floor is not None
+    assert [poll() for _ in range(5)] == [0] * 5, "nothing changed: no point read"
+    cal._rf_changes = 1                                  # the store counts a change (add, edit, remove)
+    assert poll() >= 1 and poll() == 0
+    model.scanner_positions_m.return_value = {"a": {"x_m": 0.5, "y_m": 0.5, "floor_id": "main", "z_m": 1.0}}
+    assert poll() >= 1 and poll() == 0, "a receiver moved: what is contact may change"
+
+
 # ═══ 7. Wall materials ══════════════════════════════════════════════════════
 
 def test_the_palette_is_one_list_on_both_sides():
