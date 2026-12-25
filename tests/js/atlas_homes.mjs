@@ -318,6 +318,45 @@ await tryCase("homes", async () => {
   check("homes", !rows.includes("visitors") && rows.length === SHOW.SHOW_ITEMS.length - 1, rows.length);
 });
 
+await tryCase("perm", async () => {
+  // People off for the house (review D-6): an administrator off a wall taps the greyed line and gets what its note's
+  // button gives, Settings → Atlas (never Live Aboard's hidden Views ▾ and its whole-house switch); on a wall, and for
+  // anyone else, the line only says where it is set, greyed, nothing to tap.
+  DOORS.length = 0;
+  const k = card(newView(), { house3d: { slot: "homes", settings: { atlas_3d_enabled: true, atlas_3d_people: false }, telemetry() {}, admin: true } });
+  await settle();
+  click(byAttr(k.c, "data-home", "layers")[0]);
+  let row = byAttr(byAttr(k.c, "data-homes-panel", "layers")[0], "data-line", "people")[0];
+  const tick = row && row.children[0];
+  check("perm", tick && tick.getAttribute("aria-disabled") !== "true", "an administrator's tick is live");
+  const note = byAttr(byAttr(k.c, "data-homes-panel", "layers")[0], "data-setup", "people")[0];
+  check("perm", note && /Settings → Atlas/.test(note.textContent) && !/Views ▾/.test(note.textContent), note && note.textContent);
+  const shown = JSON.stringify(localStorage.getItem("padspan_la3d_show_homes"));
+  click(tick);
+  check("perm", DOORS.includes("settings"), DOORS);
+  check("perm", JSON.stringify(localStorage.getItem("padspan_la3d_show_homes")) === shown, "the tick wrote nothing");
+  // A wall: no door out, the line greyed and says where.
+  const kw = card(newView(), { wall: true, homesDoors: { refresh() {} },
+    house3d: { slot: "homes", settings: { atlas_3d_enabled: true, atlas_3d_people: false }, telemetry() {}, admin: true } });
+  await settle();
+  click(byAttr(kw.c, "data-home", "layers")[0]);
+  row = byAttr(byAttr(kw.c, "data-homes-panel", "layers")[0], "data-line", "people")[0];
+  check("perm", row && row.children[0].getAttribute("aria-disabled") === "true", "greyed on a wall");
+  const wnote = byAttr(byAttr(kw.c, "data-homes-panel", "layers")[0], "data-setup", "people")[0];
+  check("perm", wnote && /Settings → Atlas/.test(wnote.textContent) && !wnote.children.some(c => c.localName === "button"), wnote && wnote.textContent);
+  // The one way a line is drawn (live_aboard_show.js showRow, the ⋯ list's and the panels'): a perm line's tick does what
+  // its note's button does, and never ticks.
+  check("perm", typeof SHOW.showRow === "function", "showRow exported");
+  if (typeof SHOW.showRow === "function") {
+    const did = [];
+    const r = { key: "people", words: "People", hint: "h", on: false, setup: { text: "off", perm: "people", button: "Go ›" }, link: null };
+    const [prow] = SHOW.showRow(document, r, { cls: { row: "r", tick: "t", box: "b", name: "n", note: "o", wall: "w", not: "x", link: "l", setup: "s" },
+      attr: "data-line", role: "checkbox", wall: false, toggle: () => did.push("toggle"), setup: () => did.push("setup"), go() {}, canGo: () => true, close: () => did.push("close") });
+    click(prow.children[0]);
+    check("perm", did.join(",") === "close,setup", did);
+  }
+});
+
 await tryCase("everything", async () => {
   // Every control the rail layout offers (its rail and every drawer, run here, never a list typed out) has a control in
   // the regrouped arrangement; every line the panels are handed is drawn (none without a home); ⇕ Explode among them.

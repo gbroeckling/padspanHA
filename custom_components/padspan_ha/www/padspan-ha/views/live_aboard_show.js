@@ -489,8 +489,8 @@ const CSS = `
 /**
  * One line of the list as drawn, the one way for the ⋯ list (createShowMenu) and the regrouped Atlas's Layers and This
  * screen (views/atlas_homes.js): its tick (its words, where it acts when the host says so, and what it hides or does),
- * its link and its "not set up" note with that note's button. Not set up: greyed, a dashed box (people and tags: a tap still
- * takes an administrator to their switch). A wall drops the
+ * its link and its "not set up" note with that note's button. Not set up: greyed, a dashed box; people and tags off for
+ * the house: the tick does what the note's button does (the way to their switch, the host's setup). A wall drops the
  * hints (the CSS) but keeps a line's note that it waits on another line (waits: the view's) and the one short line
  * (brief) of a line that changes what a tap does or whose name doesn't say what it does.
  * o = { cls: {row, tick, box, name, note, wall, not, link, setup} (the classes), attr (the row's data attribute),
@@ -527,7 +527,7 @@ export function showRow(doc, r, o){
   const locked = r.setup && !r.setup.perm && !r.setup.note;
   if (r.setup && !r.setup.note) tick.classList.add(c.not);
   if (r.always || locked) { tick.setAttribute("aria-disabled", "true"); if (r.setup) tick.title = r.setup.text; }
-  else tick.addEventListener("click", wrap((e) => { stop(e); o.toggle(r); }));
+  else tick.addEventListener("click", wrap((e) => { stop(e); if (r.setup && r.setup.perm) { o.close(); o.setup(r); } else o.toggle(r); }));
   row.appendChild(tick);
   if (r.link && o.canGo(r.link.where) && !(r.setup && r.setup.button)) {
     const a = d("button", c.link, `${r.link.words} ›`);

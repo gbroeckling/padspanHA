@@ -7023,8 +7023,10 @@ export function buildLightsMapCard(hostIn){
       if (h) for (const g of h.rows()) for (const r of g.rows) add(r, "3d");
       for (const g of flatList(M).rows()) for (const r of g.rows) add(r, "flat");
       if (!h && h3) {
-        const on = M.resolveShown(showOver(), houseVals());
-        for (const g of M.rowsOf(on, {})) for (const r of g.rows) {
+        const hv = houseVals(), on = M.resolveShown(showOver(), hv), ready = {};
+        // People and tags off for the house: known here as in 3D (the house's settings), said the same way.
+        for (const k of ["people", "tags"]) if (!hv[k]) { ready[k] = M.setupLine(k, (host.house3d || {}).admin === true); on[k] = false; }
+        for (const g of M.rowsOf(on, ready)) for (const r of g.rows) {
           if ((actsIn(r.key) !== "3d" && r.key !== "furniture") || (r.key === "room_row" && WALL)) continue;
           add(r, "pref");
         }
@@ -7037,10 +7039,14 @@ export function buildLightsMapCard(hostIn){
       // Explode: Live Aboard's floors pulled apart, kept by this browser (live_aboard.js explodeOn).
       if (h3 && sortedLevels.length > 1) out.set("explode", { key: "explode", words: t("⇕ Explode"), hint: t("Explode: pull the floors apart to see each one"),
         on: h && h.explode ? h.explode.on() : explodeHere(), acts: view3 ? null : "3d", from: "explode", setup: null, link: null });
-      // People or tags off for the house: their switch is in Settings → Atlas (no Views ▾ in this arrangement).
+      // People or tags off for the house: their switch is in Settings → Atlas (no Views ▾ in this arrangement). An
+      // administrator off a wall: the tick does what the note's button does (showRow), Settings → Atlas (review D-6: a
+      // tap opened the old Views ▾, hidden behind the panel, with the whole-house switches in it). Anyone else, and a
+      // wall: the line only says where it is set, greyed (nothing to tap).
       for (const r of out.values()) if (r.setup && r.setup.perm) {
-        r.setup = { ...r.setup, text: r.key === "people" ? t("People are off for the whole house: an administrator turns them on in Settings → Atlas.")
-          : t("Beacons and tags are off for the whole house: an administrator turns them on in Settings → Atlas."), button: doors.settings ? t("Whole-house settings ›") : null };
+        const text = r.key === "people" ? t("People are off for the whole house: an administrator turns them on in Settings → Atlas.")
+          : t("Beacons and tags are off for the whole house: an administrator turns them on in Settings → Atlas.");
+        r.setup = doors.settings ? { ...r.setup, text, button: t("Whole-house settings ›") } : { ...r.setup, text, perm: null, go: null, button: null };
       }
       return [...out.values()];
     };
