@@ -218,6 +218,8 @@ async def async_send_alert(hass: Any, cfg: Any, title: str, message: str, *, lin
         return await async_send_follow_alert(hass, recipients(cfg), title, message, context, link=link)
     if house_saved(hass) and not unseen(cfg):
         return []                       # changed back to Auto-detect after it was saved: nobody, until its places are picked
+    if house_saved(hass):
+        _keep_checking(hass)            # from before the update, arrived since (by any way into the store): saved soon
     from . import alert_rule_374  # noqa: PLC0415
     email = _old_fields(cfg)[1]
     try:
@@ -322,6 +324,7 @@ def _from_follow(hass: Any, cfg: dict[str, Any]) -> tuple[list[tuple[str, str]],
     if orig[0]:
         return [orig], ("fields", orig)
     if unseen(cfg) and any(orig):       # from before the update, not saved yet: v0.38.374's rule for it, until it is
+        _keep_checking(hass)            # arrived since (by any way into the store): saved soon
         return todays_notice_pick(hass, [orig]) or [], ("fields", orig)
     return [], None                     # changed back to Auto-detect after it was saved: nobody, until the owner picks
 

@@ -740,6 +740,23 @@ async def test_b1_an_alert_from_before_the_update_restored_into_a_saved_house_ke
     assert "await async_freeze(hass)" in (_PKG / "ws_backup.py").read_text(encoding="utf-8")
 
 
+async def test_b1_an_alert_from_before_that_arrives_by_any_way_is_looked_at_when_it_is_used(monkeypatch):
+    """Not only a restore: an alert from before the update put in the store by any way (a beacon's alert moved whole,
+    an older PadSpan's file) arms the looks when it is first used, by an arrival or an alarm, so it is saved soon."""
+    h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}}, {"a": {"on_arrive": True, "notify_service": "notify.pushover"}})
+    await _settle(monkeypatch, h)
+    armed = []
+    monkeypatch.setattr(AR, "_keep_checking", lambda _h: armed.append(1))
+    await _arrive(h, store.data["a"])
+    await NOTICES["leak"](h)
+    assert armed == [], "nothing from before: no looks"
+    for cfg in ({"on_arrive": True}, {"on_arrive": True, "email": ME}):
+        store.data[TAG] = dict(cfg)
+        armed.clear()
+        await (_arrive(h, store.data[TAG]) if "email" not in cfg else NOTICES["leak"](h))
+        assert armed, cfg
+
+
 async def test_b2_the_house_is_marked_saved_only_once_the_alerts_are_stored(monkeypatch):
     h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}}, {TAG: {"on_arrive": True}})
     store.store.async_save = AsyncMock(side_effect=OSError("disk full"))
