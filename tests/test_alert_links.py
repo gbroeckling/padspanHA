@@ -410,8 +410,9 @@ async def test_a_phones_bluetooth_key_never_leaves_in_a_link(monkeypatch):
     h = await _follow(monkeypatch, key=secret, reg=Ids())
     assert h.links() == [tap(f"/padspan-ha?follow={key_padspan_id(secret)}")] * 3 and "00112233" not in json.dumps(h.calls)
     # ESPresense's spelling of a phone's key is a phone's key too (the one rule, not a prefix of its own).
-    h = await _follow(monkeypatch, key="ble:IRK:00112233445566778899AABBCCDDEEFF", reg=Ids())
-    assert h.links() == [tap(f"/padspan-ha?follow={key_padspan_id(secret)}")] * 3 and "00112233" not in json.dumps(h.calls).lower()
+    esp = "ble:IRK:00112233445566778899AABBCCDDEEFF"
+    h = await _follow(monkeypatch, key=esp, reg=Ids())
+    assert h.links() == [tap(f"/padspan-ha?follow={key_padspan_id(esp)}")] * 3 and "00112233" not in json.dumps(h.calls).lower()
 
 
 async def test_a_page_that_cannot_be_built_never_costs_an_alert(monkeypatch):

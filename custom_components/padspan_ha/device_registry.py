@@ -81,20 +81,13 @@ def key_padspan_id(key: str) -> str:
     return _ephemeral_padspan_id(_normalize_key(key))
 
 
-# A phone's key in any spelling PadSpan stores (irk:<hex> as the resolver writes it, IRK:<HEX> as Follow keeps it,
-# ESPresense's ble:IRK:<HEX>, with ":", "-" or " " between bytes): one key, so one PadSpan ID.
-_IRK_KEY_RE = re.compile(r"(?i)(?:ble:)?irk:((?:[0-9a-f]{2}[:\- ]?){15}[0-9a-f]{2})")
+# A phone's key, as the resolver (irk:<hex>), Follow (IRK:<HEX>) or ESPresense (ble:IRK:<HEX>) writes it.
+_PHONE_KEY_RE = re.compile(r"(?i)(?:ble:)?irk:[0-9a-f]{32}")
 
 
 def _normalize_key(key: str) -> str:
-    """Normalize a volatile key for index lookup, and for the ID worked out from it (_ephemeral_padspan_id): every
-    path that names one device gives the same key here. A phone's key, in any spelling PadSpan stores, is irk:<its
-    hex in lower case> (the resolver's own spelling, so the IDs of phones it found stay as they were). Its byte order
-    is kept: each phone has one order everywhere PadSpan spells it, and a new order would give phones a new ID."""
+    """Normalize a volatile key for index lookup."""
     k = str(key or "").strip()
-    irk = _IRK_KEY_RE.fullmatch(k)
-    if irk:
-        return "irk:" + re.sub(r"[^0-9a-f]", "", irk.group(1).lower())
     # MAC addresses: uppercase
     if len(k) == 17 and k.count(":") == 5:
         return k.upper()
@@ -218,15 +211,16 @@ class DeviceRegistry:
         nk = _normalize_key(volatile_key)
 
         # Create new padspan_id: an ephemeral one is the key's own (see
-        # _ephemeral_padspan_id), a persisted one random. A phone's key (irk:, as
-        # _normalize_key spells every one) keeps its own when first saved too:
-        # one worked out from 128 secret bits never leads back to them, and its
-        # tag id and entities are named after it (entity_identity.padspan_id_of),
-        # so its ID never changes by itself (it did when its unsaved entry had left
-        # the cache). Not marked random: Enhanced security treats it as a promoted
-        # one (_promote_ephemeral).
+        # _ephemeral_padspan_id), a persisted one random. A phone's key saved for
+        # the first time keeps the ID it had unsaved, the one worked out from it:
+        # one from 128 secret bits never leads back to them, and its tag id and
+        # entities are named after it (entity_identity.padspan_id_of), so saving it
+        # moves nothing (a random one did when its unsaved entry had left the
+        # cache). Only a key not saved yet: every saved device keeps its ID. Not
+        # marked random: Enhanced security treats it as a promoted one
+        # (_promote_ephemeral).
         derived = _ephemeral_padspan_id(nk)
-        own = persist and nk.startswith("irk:") and derived not in self._devices
+        own = persist and bool(_PHONE_KEY_RE.fullmatch(str(volatile_key).strip())) and derived not in self._devices
         pid = derived if own or not persist else _gen_padspan_id()
         while pid in self._devices and not own:
             pid = _gen_padspan_id()

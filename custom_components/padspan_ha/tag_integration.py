@@ -16,6 +16,7 @@ import json
 import logging
 import re
 import time
+from types import SimpleNamespace
 from typing import Any
 
 from homeassistant.core import HomeAssistant, Event, callback, CALLBACK_TYPE
@@ -60,9 +61,10 @@ def room_change_tag_id(hass: HomeAssistant, key: str) -> str:
     hold a phone's key: a phone known by its key (entity_identity.moved, in any spelling: irk:, IRK:, ESPresense's
     ble:IRK:), or any key the phone-key rule finds in the tag id (ws_common.key_in). Those go by their PadSpan ID,
     padspan_ps_<12 hex digits>: the one their entities are named after (entity_identity.padspan_id_of: the saved
-    device's, else the one worked out one way from the key, device_registry._normalize_key spelling it one way first),
-    so every spelling of one phone gives one tag id and none changes by itself. Home Assistant keeps each tag scanned in
-    its tag list, and its tag entity carries the id, which everyone signed in reads. Every other key as it always was."""
+    device's, else the one worked out one way from the key), whatever ID that is today: this changes no ID. The card
+    works a phone not heard now out from the spelling its source will give it (_heard_as), through this same function.
+    Home Assistant keeps each tag scanned in its tag list, and its tag entity carries the id, which everyone signed in
+    reads. Every other key as it always was."""
     from .entity_identity import moved, padspan_id_of  # noqa: PLC0415 - the one rule for which keys name nothing
     from .ws_common import key_in  # noqa: PLC0415 - the phone-key rule
     tag = _sanitize_tag_id(key)
@@ -171,8 +173,33 @@ def followed_tag_ids(hass: HomeAssistant, followed: str, objects: dict[str, Any]
     keys = [k for k, o in (objects or {}).items() if isinstance(o, dict) and want in _followed_by(k, o)]
     if not keys:
         from .entity_identity import key_kind  # noqa: PLC0415 - the one rule for a key's spelling
-        keys = [str(followed)] if key_kind(followed) not in ("mac", "") else []
+        keys = _heard_as(hass, str(followed)) if key_kind(followed) not in ("mac", "") else []
     return list(dict.fromkeys(room_change_tag_id(hass, k) for k in keys))
+
+
+_PHONE_ENTRY_RE = re.compile(r"(?i)(ble:)?irk:([0-9a-f]{32})")
+
+
+def _heard_as(hass: HomeAssistant, followed: str) -> list[str]:
+    """The object keys a followed entry's thing goes by when it is heard, so its tag ids are worked out from the same
+    spelling its room changes will be (for matching only: nothing in the device list changes). A phone's key as Follow
+    keeps it (upper case, IRK:<HEX> or BLE:IRK:<HEX>) is spelt as each source that can report it writes it: the
+    resolver irk:<hex>, in the byte order it holds the key in (private_ble_resolver); ESPresense ble:IRK:<HEX> when
+    ESPresense is read or the entry is in its spelling (espresense_mqtt: the device id upper-cased). Neither known: the
+    resolver's spelling. Any other entry as it is."""
+    m = _PHONE_ENTRY_RE.fullmatch(followed.strip())
+    if not m:
+        return [followed]
+    from .private_ble_resolver import resolver_held  # noqa: PLC0415
+    from .ws_common import _key_orders  # noqa: PLC0415 - every byte order the resolver tries
+    hexs = m.group(2).lower()
+    orders = set(_key_orders(bytes.fromhex(hexs)))
+    res = resolver_held(hass)
+    out = [f"irk:{k.hex()}" for k in (res.key_bytes() if res is not None else []) if bytes(k) in orders]
+    settings = (hass.data.get(DOMAIN, {}).get(DATA_SETTINGS) or SimpleNamespace(data={})).data or {}
+    if m.group(1) or settings.get("espresense_mqtt_enabled"):
+        out.append(f"ble:IRK:{hexs.upper()}")
+    return list(dict.fromkeys(out)) or [f"irk:{hexs}"]
 
 
 def _ha_tag_name(hass: HomeAssistant, tag_id: str) -> str:

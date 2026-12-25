@@ -63,17 +63,39 @@ async def test_every_other_kind_keeps_its_tag_id():
         assert TI.room_change_tag_id(hass, key) == tag, key
 
 
+async def _emitted(hass, monkeypatch, key) -> str:
+    """The tag id a room change of the object `key` really goes under (TagIntegration._emit_room_change)."""
+    import time
+    scanned: list = []
+
+    async def _scan(_hass, tag_id, device_id=None, context=None):
+        scanned.append(tag_id)
+    monkeypatch.setitem(sys.modules, "homeassistant.components.tag", SimpleNamespace(async_scan_tag=_scan))
+    assert await TI.TagIntegration(hass)._emit_room_change(key, "Hall", "Kitchen", {}, time.time())
+    return scanned[-1]
+
+
 @pytest.mark.parametrize("which", [0, 4], ids=["saved phone", "unsaved phone"])
-async def test_the_card_lists_the_tag_id_room_changes_go_under_in_every_spelling(which):
-    """Room changes go under the object key's id; the card works it out from what Follow keeps while the phone is not
-    heard (upper case, and ESPresense's spelling): one normalisation of the key first, so one PadSpan ID."""
+async def test_the_card_lists_the_tag_ids_room_changes_really_go_under(which, monkeypatch):
+    """While a followed phone is heard nowhere, the card works its tag id out from the spelling each source will
+    give it when heard (the resolver's irk:<hex>, ESPresense's ble:IRK:<HEX>) with the emitter's own function: in
+    every spelling a followed entry can hold, the card's ids are the ones room changes go under."""
     hass = await _ready()
-    sent = TI.room_change_tag_id(hass, f"irk:{K[which]}")
-    for followed in (f"IRK:{K[which].upper()}", f"irk:{K[which]}", f"BLE:IRK:{K[which].upper()}", f"ble:irk:{K[which]}"):
-        assert TI.followed_tag_ids(hass, followed, {}) == [sent], followed
-    assert TI.room_change_tag_id(hass, f"ble:IRK:{K[which].upper()}") == sent
-    objs = {f"irk:{K[which]}": {"address": "5A:11:22:33:44:55", "kind": "private_ble"}}
-    assert TI.followed_tag_ids(hass, "5A:11:22:33:44:55", objs) == [sent]
+    lo, up = K[which], K[which].upper()
+    by_resolver = await _emitted(hass, monkeypatch, f"irk:{lo}")
+    by_espresense = await _emitted(hass, monkeypatch, f"ble:IRK:{up}")
+    for followed in (f"IRK:{up}", f"irk:{lo}"):
+        assert TI.followed_tag_ids(hass, followed, {}) == [by_resolver], followed
+    for followed in (f"BLE:IRK:{up}", f"ble:irk:{lo}", f"ble:IRK:{up}"):
+        assert TI.followed_tag_ids(hass, followed, {}) == [by_espresense], followed
+    # Both sources can report it (the resolver holds the key, ESPresense is read): both ids, as each would send.
+    from custom_components.padspan_ha.private_ble_resolver import _resolvers
+    _resolvers[id(hass)]._devices.append({"canonical_id": f"irk:{lo}", "name": "x", "irk_bytes": bytes.fromhex(lo)})
+    hass.data[DOMAIN]["settings"].data["espresense_mqtt_enabled"] = True
+    assert TI.followed_tag_ids(hass, f"IRK:{up}", {}) == [by_resolver, by_espresense]
+    # Heard now: the object's own key, as always.
+    objs = {f"irk:{lo}": {"address": "5A:11:22:33:44:55", "kind": "private_ble"}}
+    assert TI.followed_tag_ids(hass, "5A:11:22:33:44:55", objs) == [by_resolver]
 
 
 async def test_any_key_the_rule_finds_in_a_tag_id_makes_it_go_by_the_padspan_id():
@@ -91,7 +113,8 @@ async def test_a_phone_saved_after_its_unsaved_entry_left_the_cache_keeps_its_id
     reg._ephemeral.clear()                                            # pushed out of the cache
     assert reg.resolve_or_create(key, persist=True) == key_padspan_id(key)
     assert RANDOM_ID not in reg.get(key_padspan_id(key))              # as a promoted one, for Enhanced security
-    assert reg.resolve(f"BLE:IRK:{K[4].upper()}") == key_padspan_id(key)
+    up = f"IRK:{K[5].upper()}"                                         # in Follow's spelling: the ID that spelling had
+    assert reg.resolve_or_create(up, persist=True) == key_padspan_id(up)
     other = reg.resolve_or_create("AA:BB:CC:DD:EE:01", persist=True)  # any other kind: random, as before
     assert reg.get(other).get(RANDOM_ID) is True and other != key_padspan_id("AA:BB:CC:DD:EE:01")
 
