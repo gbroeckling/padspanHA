@@ -645,5 +645,8 @@
 "The Atlas opens on the same saved view, so it changes there too.": "Der Atlas öffnet mit derselben gespeicherten Ansicht, also ändert sie sich dort auch.",
 "Zoom out": "Verkleinern",
 "Zoom in": "Vergrößern",
-"Send to": "Senden an"
+"Send to": "Senden an",
+"Reading your device names. Track shows here once PadSpan has loaded them.": "Deine Gerätenamen werden gelesen. „Verfolgen“ erscheint hier, sobald PadSpan sie geladen hat.",
+"Your device names could not be read: {why}": "Deine Gerätenamen konnten nicht gelesen werden: {why}",
+"PadSpan tries again every minute.": "PadSpan versucht es jede Minute erneut."
 }

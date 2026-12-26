@@ -645,5 +645,8 @@
 "Reset for every screen": "Réinitialiser pour tous les écrans",
 "This puts Gap, L/R and the floor back to the start and saves that for every screen of the house.": "Cela remet Écart, G/D et l'étage au départ et l'enregistre pour chaque écran de la maison.",
 "The Atlas opens on the same saved view, so it changes there too.": "L'Atlas s'ouvre sur la même vue enregistrée, elle change donc là aussi.",
-"Send to": "Envoyer à"
+"Send to": "Envoyer à",
+"Reading your device names. Track shows here once PadSpan has loaded them.": "Lecture des noms de vos appareils. « Suivre » apparaît ici dès que PadSpan les a chargés.",
+"Your device names could not be read: {why}": "Les noms de vos appareils n’ont pas pu être lus : {why}",
+"PadSpan tries again every minute.": "PadSpan réessaie chaque minute."
 }
