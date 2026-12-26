@@ -487,7 +487,7 @@ def test_the_docs_and_the_switch_say_when_it_is_on():
 
 # ── on with no choice on record: asked once, and every change recorded (the owner, 2026-12-22) ───────────────────
 # PadSpan 0.38.270 to 0.38.367 turned the switch on at a new install's first run and recorded nothing, and before
-# 0.38.368 it hid nothing in the entities. A home that has it on with no change of it recorded is asked once, whenever
+# 0.38.371 it hid nothing in the entities. A home that has it on with no change of it recorded is asked once, whenever
 # it was set up (one rule, settings_store.security_choice_recorded); every change from now on is noted.
 
 def _setup_at(ts, **more):
@@ -656,7 +656,7 @@ def test_the_report_says_how_the_question_went_only_from_a_home_asked():
               "d": {"env": {}, "features": {"enhanced_security": True}}}
     assert summary.security_ask_section(latest) == [
         "Enhanced security asked once (3 installs asked; on in 3 installs):",
-        "  kept it on, entities hidden 1, turned it off 1, not answered yet, entities not hidden 1"]
+        "  answered keep it on 1, turned it off 1, not answered yet, entities not hidden 1"]
 
 
 @pytest.fixture(scope="module")

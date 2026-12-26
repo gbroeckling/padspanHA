@@ -592,7 +592,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 
 # ── Enhanced security: who turned it on, and the one question ─────────────────────────────────────────────────────
 # PadSpan 0.38.270 to 0.38.367 turned the switch on at a new install's first run (2026-11-19 to 2026-12-22, and every
-# stable install until a stable after 0.38.360), and nothing recorded it; before 0.38.368 the switch also did less
+# stable install until a stable after 0.38.360), and nothing recorded it; before 0.38.371 the switch also did less
 # (it hid nothing in the entities). So a home with it on and no change of it recorded since PadSpan records them has
 # made no choice PadSpan knows of, whenever it was set up: it is asked once, and its entities hide nothing until it
 # answers (security_choice_recorded).
@@ -640,11 +640,25 @@ def security_pressed(data: dict[str, Any], on: bool, by: str, now_ts: float, ans
 
 def security_record_kept(live: dict[str, Any] | None, other: dict[str, Any], by: str, now_ts: float) -> dict[str, Any]:
     """Through a restore or a factory reset (`other` the settings coming in): this install's own record and answer
-    stay, never the backup's, and a change of the switch they bring is recorded as `by`'s."""
+    stay, never the backup's, and a change of the switch they bring is recorded as `by`'s. A restore puts a choice on
+    record only when the backup has one of its own (security_choice_recorded)."""
     live = live or {}
     out = {"enhanced_security_presses": list(live.get("enhanced_security_presses") or []),
            "enhanced_security_ask": str(live.get("enhanced_security_ask") or "")}
-    return {**out, **security_pressed({**live, **out}, other.get("enhanced_security") is True, by, now_ts)}
+    mine, on = {**live, **out}, other.get("enhanced_security") is True
+    if by == "restore" and on and not security_choice_recorded(other):
+        # The backup's "on" is nobody's choice (a first run of 0.38.270 to 0.38.367 turned it on): it records none.
+        # Off stays off where this home's own last recorded change turned it off; else it is on with nothing hidden
+        # until the one question, now due, is answered.
+        last = (out["enhanced_security_presses"] or [{}])[-1]
+        if isinstance(last, dict) and last.get("on") is False:
+            return {**out, "enhanced_security": False}
+        if not security_choice_recorded(mine) and not out["enhanced_security_ask"]:
+            out["enhanced_security_ask"] = "due"
+        return {**out, "enhanced_security": True}
+    # A backup's own recorded choice to keep it on comes back with it: on record here too, so never asked.
+    answer = "kept" if by == "restore" and on and not security_choice_recorded(mine) else ""
+    return {**out, **security_pressed(mine, on, by, now_ts, answer)}
 
 
 def purpose_ask_kept(live: dict[str, Any] | None, other: dict[str, Any] | None) -> str:
