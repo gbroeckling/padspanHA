@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import errno
+import inspect
 import json
 import logging
 import os
@@ -26,7 +27,7 @@ from unittest.mock import patch
 import homeassistant.helpers.json as ha_json
 import homeassistant.helpers.storage as storage
 import pytest
-from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE
+from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE, MAJOR_VERSION, MINOR_VERSION, __version__
 from homeassistant.core import CoreState
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util.file import WriteError
@@ -37,11 +38,13 @@ from custom_components.padspan_ha.calibration_store import CalibrationStore
 DOMAIN = "padspan_ha"
 NOTICE = "save_not_written_calibration"
 SECRET = "cp_secret_7f3a"
-# Home Assistant 2025.12 and later hand the written text to
-# _write_prepared_data, and SafeStore compares its digest with the file's;
-# earlier ones make it and write it in one step, and the check is that the
-# write returned.
-HANDS_TEXT = hasattr(storage.Store, "_write_prepared_data")
+# Home Assistant 2025.12 and later hand the written text to a writer of the
+# Store's own (its _write_prepared_data to 2026.10, its I/O object's _write
+# from 2026.11), and SafeStore compares its digest with the file's; earlier
+# ones make it and write it in one step inside the JSON helper's save_json,
+# and the check is that the write returned. Said by version, not by what
+# SafeStore finds, so a writer it no longer finds is red here.
+HANDS_TEXT = (MAJOR_VERSION, MINOR_VERSION) >= (2025, 12)
 # Where the Store's write finds write_utf8_file: storage itself from 2025.12,
 # the JSON helper's save_json before.
 WRITER = storage if hasattr(storage, "write_utf8_file") else ha_json
@@ -81,6 +84,46 @@ async def test_the_check_sees_home_assistants_write(hass):
     else:
         assert s._written and s._wrote is None
     assert s.failed_saves == 0
+
+
+async def test_every_write_safe_store_replaces_is_home_assistants_own_and_is_what_a_save_runs(hass):
+    """Each write SafeStore replaces (safe_store.WRITE, and the writer handed
+    the text, from safe_store.TEXT_WRITERS) is one this Home Assistant's own
+    class has by that name, is replaced on this Store's own object, and is
+    what a save runs: a later Home Assistant that renames one goes red here
+    instead of the check being skipped without a word."""
+    cal = await _store(hass)
+    s, raw = cal.store, cal._raw_store
+    found = [(f"{h}.{n}" if h else n) for h, n in safe_store.TEXT_WRITERS
+             if callable(getattr(type(getattr(raw, h, None) if h else raw), n, None))]
+    if HANDS_TEXT:
+        assert s.watching == (safe_store.WRITE, *found[:1]) and len(s.watching) == 2, (
+            f"Home Assistant {__version__} hands the text to a writer SafeStore does not watch: "
+            f"watching {s.watching}, its Store has {found} of {safe_store.TEXT_WRITERS}")
+    else:
+        assert s.watching == (safe_store.WRITE,) and not found, (s.watching, found)
+    ran: list[str] = []
+    for name in s.watching:
+        holder, _, attr = name.rpartition(".")
+        owner = getattr(raw, holder) if holder else raw
+        assert callable(getattr(type(owner), attr, None)), f"{type(owner).__name__} has no {attr} in {__version__}"
+        replaced = vars(owner).get(attr)
+        assert callable(replaced), f"{name} is not replaced on this Store's own object"
+        if inspect.iscoroutinefunction(replaced):
+            async def spy(*args, _name=name, _replaced=replaced):
+                ran.append(_name)
+                return await _replaced(*args)
+        else:
+            def spy(*args, _name=name, _replaced=replaced):
+                ran.append(_name)
+                return _replaced(*args)
+        setattr(owner, attr, spy)
+    data = _points(4)
+    assert await s.async_save(data) is True
+    assert ran == list(s.watching), f"a save ran {ran}, SafeStore watches {s.watching}"
+    assert _on_disk(cal) == data and s._written
+    if HANDS_TEXT:
+        assert s._wrote == await hass.async_add_executor_job(safe_store._file_digest, raw.path)
 
 
 def _full_disk(*args, **kwargs):

@@ -7,7 +7,8 @@ Home Assistant's Store logs a failed write and returns normally. SafeStore
 used to read the file back and check only that something came back, so it
 found the OLD file and called the save good. Now it watches the Store's own
 write: that write must return without an error, and (Home Assistant 2025.12
-and later) a digest of the text it wrote is compared with the file's. A save
+and later, through the Store's own writer to 2026.10 and its I/O object's
+from 2026.11) a digest of the text it wrote is compared with the file's. A save
 that did not reach the disk is reported as failed, logged once, counted and
 raised as a repair notice, and nothing here ever writes, deletes or restores
 a file to "fix" it.
@@ -50,7 +51,7 @@ def _text(data) -> bytes:
 
 
 class Disk:
-    """Home Assistant's Store (2025.12 and later), as far as a save can tell.
+    """Home Assistant's Store (2025.12 to 2026.10), as far as a save can tell.
     async_save hands the data to _async_write_data, which makes the text
     when the write starts and then (after `slow` event-loop turns) hands it to
     _write_prepared_data, which writes it to a temporary file and moves that
@@ -102,7 +103,7 @@ class Disk:
         return json.loads(Path(self.path).read_bytes())["data"]
 
     def __getattr__(self, name):
-        if name.startswith("_write"):
+        if name.startswith("_write") or name == "_io":
             raise AttributeError(name)
         # Anything else (async_remove, async_delay_save, ...) is something a
         # save has no business calling.
@@ -135,6 +136,43 @@ class OldDisk(Disk):
         return object.__getattribute__(self, name)
 
 
+class IoDisk(Disk):
+    """Home Assistant 2026.11 and later: _async_write_data makes the text and
+    hands it to the Store's I/O object (_FileStoreIO), whose async_write runs
+    its _write(mode, json_data) in the executor, which writes the file. The
+    Store itself has no _write_prepared_data."""
+
+    class _IO:
+        def __init__(self, disk: "IoDisk") -> None:
+            self._disk = disk
+
+        async def async_write(self, mode: str, json_data: bytes) -> None:
+            self._write(mode, json_data)                   # in Home Assistant's executor
+
+        def _write(self, mode: str, json_data: bytes) -> None:   # Home Assistant's own names
+            Disk._write_prepared_data(self._disk, mode, json_data)
+
+    def __init__(self, path: Path, on_disk=None) -> None:
+        super().__init__(path, on_disk)
+        self._io = IoDisk._IO(self)
+
+    async def _async_write_data(self, data) -> None:
+        text = _text(data)                                 # made when the write starts
+        for _ in range(self.slow):
+            await asyncio.sleep(0)
+        await self._io.async_write("wb", text)
+
+    def __getattribute__(self, name):
+        if name == "_write_prepared_data":
+            raise AttributeError(name)
+        return object.__getattribute__(self, name)
+
+
+def _text_writer(d: Disk) -> tuple[object, str]:
+    """Where the stand-in's Store hands over the text it writes."""
+    return (d._io, "_write") if isinstance(d, IoDisk) else (d, "_write_prepared_data")
+
+
 def _hass():
     h = MagicMock()
 
@@ -145,9 +183,14 @@ def _hass():
     return h
 
 
-@pytest.fixture
-def disk(tmp_path):
-    return lambda on_disk=None, cls=Disk: cls(tmp_path / "padspan_ha.calibration", on_disk)
+# The Stores that hand over the text they write: each test that takes `disk` runs with both.
+TEXT_FORMS = {"ha-2025.12-to-2026.10": Disk, "ha-2026.11-and-later": IoDisk}
+
+
+@pytest.fixture(params=sorted(TEXT_FORMS))
+def disk(tmp_path, request):
+    form = TEXT_FORMS[request.param]
+    return lambda on_disk=None, cls=None: (cls or form)(tmp_path / "padspan_ha.calibration", on_disk)
 
 
 def _safe(d: Disk, name: str = "calibration") -> SafeStore:
@@ -261,13 +304,14 @@ def test_two_saves_at_once_are_each_checked_against_their_own_write(notices, dis
     d.slow = 2
     s = _safe(d)
     order = []
-    watched = d._write_prepared_data          # SafeStore's watch on the Store's write
+    owner, name = _text_writer(d)
+    watched = getattr(owner, name)            # SafeStore's watch on the Store's write
 
     def write(*a):
         order.append("write")
         watched(*a)
 
-    d._write_prepared_data = write
+    setattr(owner, name, write)
     real = safe_store._file_digest
 
     def read(path):
@@ -440,6 +484,21 @@ def test_before_2025_12_the_check_is_that_the_write_returned(notices, disk, read
     assert _run(go()) == (True, False, False)
     assert d.on_disk() == _NEW and reads == []
     assert s.failed_saves == 2 and _NOTICE in notices.up
+
+
+def test_the_writer_handed_the_text_is_found_where_each_home_assistant_keeps_it(notices, disk, reads):
+    """The Store's own _write_prepared_data (2025.12 to 2026.10) or its I/O
+    object's _write (2026.11 and later): replaced on that object alone, named
+    in `watching`, and a save is read back against the text it handed over."""
+    d = disk(_OLD)
+    s = _safe(d)
+    owner, name = _text_writer(d)
+    assert s.watching == ("_async_write_data", "_io._write" if isinstance(d, IoDisk) else "_write_prepared_data")
+    assert name in vars(owner), "replaced on the Store's own object"
+    assert _run(s.async_save(_NEW)) is True
+    assert reads == [d.path] and s._wrote == safe_store._file_digest(d.path)
+    d.fail = "other"                                       # written, then replaced by something else
+    assert _run(s.async_save(_OLD)) is False and s.failed_saves == 1
 
 
 def test_a_writer_whose_last_parameter_is_not_the_text_is_not_digested(notices, disk, reads):
