@@ -1973,7 +1973,7 @@ function _buildNotifications(ctx, el){
   for(const [addr, cfg] of Object.entries(configs)){
     if(!addr || seen.has(addr)) continue;
     seen.add(addr);
-    allObjects.push({ address: addr, user_label: (REC.isAlert(cfg) && cfg._label) || addr, kind: "ble", _fromConfig: true });
+    allObjects.push({ address: addr, user_label: (REC.alertOf(cfg) || {})._label || addr, kind: "ble", _fromConfig: true });
   }
   // Add followed devices that aren't in the snapshot
   for(const addr of (ctx.state.followedAddrs || [])){
@@ -2047,7 +2047,7 @@ function _buildNotifications(ctx, el){
     ]));
     const tbody = el("tbody");
     for(const [addr, stored] of savedEntries){
-      const cfg = REC.isAlert(stored) ? stored : {};   // not an alert: nothing to show but its key and Delete
+      const cfg = REC.alertOf(stored) || {};   // each field as the forms read it; not an alert: nothing but its key and Delete
       // Try to find a friendly name from live objects
       const obj = allObjects.find(o => (o.address||o.entity_id||"") === addr);
       const label = (obj && (obj.user_label || obj.name)) || addr;
@@ -2167,7 +2167,7 @@ function _buildNotifications(ctx, el){
     const name = obj.user_label || obj.name || addr;
     // A new alert's form; and over a stored value that is not an alert, a new one too, kept off the list above until
     // it is edited, so the list still offers that value's Delete.
-    const cfg = REC.isAlert(configs[addr]) ? configs[addr] : {on_room_change: true};
+    const cfg = REC.alertOf(configs[addr]) || {on_room_change: true};   // each field as the forms read it
     if(!(addr in configs)) configs[addr] = cfg;
     const isActive = !!(cfg.on_room_change && (REC.alertRecipients(cfg).length || (REC.waiting(cfg) && configs[addr] && cfg.email)));
 
@@ -2213,7 +2213,7 @@ function _buildNotifications(ctx, el){
         const chk = el("input",{type:"checkbox"});
         if(watchRooms.includes(room)) chk.checked = true;
         chk.addEventListener("change", () => {
-          const wr = ctx.state.followAlertConfig[addr]?.watch_rooms || [];
+          const wr = cfg.watch_rooms || [];
           if(chk.checked){ if(!wr.includes(room)) wr.push(room); }
           else { const i = wr.indexOf(room); if(i >= 0) wr.splice(i, 1); }
           cfg.watch_rooms = wr;

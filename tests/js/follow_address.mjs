@@ -180,6 +180,42 @@ async function resave(which) {
            second: saves[1] && { state: saves[1]._places_state ?? null, recipients: saves[1].recipients } };
 }
 
+// C-m: an alert with one field of a type the form does not read it as (a hand-edited file), beside the house's rooms:
+// the form and Manage's list still draw, the field shows as its default, a room can be ticked, and Save sends the
+// rest of the alert as it was, without the odd field.
+async function oddField(which, field, value) {
+  const saves = [];
+  const key = which === "manage" ? "AA:00" : "ble:x";
+  const tag = { key: "ble:x", address: "AA:00", user_label: "Keys", room: "Hall", kind: "ble" };
+  const good = { on_room_change: true, notify_service: "notify.pushover", recipients: [["notify.pushover", ""]],
+                 recipients_of: ["notify.pushover", ""] };
+  const state = { dataMode: "live", complexity: which === "follow-basic" ? "basic" : "advanced", followedAddrs: new Set(), settings: {},
+    model: { areas: [{ id: "den", name: "Den" }, { id: "hall", name: "Hall" }], floors: [] },
+    live: { snapshot: { objects: { list: [tag] }, ble: { radios: [], advertisements: [] } } },
+    followAddr: "ble:x", manageTab: "events", _objectLabelsLoaded: true,
+    followAlertConfig: { [key]: { ...good, [field]: value } } };
+  let root;
+  const draw = () => { root = (which === "manage" ? MANAGE : FOLLOW).render(ctx); };
+  const ctx = orAny({ state, toast() {}, hass: { states: {}, user: { is_admin: true } },
+    helpers: orAny({ el, esc: String, radioShortId: () => "", helpBtn: () => el("button"), errorText: (e) => e.message }),
+    actions: orAny({ wsCall: async (cmd) => (cmd === "padspan_ha/notify_services_list" ? SERVICES : {}), renderRooms: draw,
+                     followAlertSave: async (p) => { saves.push(p.config); return { ok: true }; },
+                     objectLabelList: async () => ({}), followAlertGet: async () => true }) });
+  try {
+    draw(); await wait();
+    const rooms = root._all().filter(n => n.localName === "input" && n.getAttribute("type") === "checkbox" && n.parentNode && n.parentNode.textContent === "Den");
+    if (rooms[0]) { rooms[0].checked = true; rooms[0].dispatchEvent({ type: "change" }); }
+    root._all().find(n => n.localName === "button" && (n.textContent === "Save" || n.textContent === "Save Alert")).click();
+    await wait();
+  } catch (e) { return { error: String(e) }; }
+  const row = root._all().find(n => n.localName === "tr" && n.children[0] && n.children[0].textContent === "Keys");
+  const sent = saves[0] || {};
+  return { listed: which === "manage" ? !!row : undefined, rooms: which === "manage" && row ? row.children[3].textContent : undefined,
+           rooms_sent: Array.isArray(sent.watch_rooms) ? sent.watch_rooms : null,
+           kept: ["on_room_change", "notify_service", "recipients"].every(k => JSON.stringify(sent[k]) === JSON.stringify(good[k])),
+           oddSent: field !== "watch_rooms" && field in sent };
+}
+
 const out = {};
 for (const which of ["follow-basic", "follow-advanced", "manage"]) {
   out[which] = {
@@ -217,6 +253,12 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     notAnAlert: {},
   };
   for (const v of [null, "x", 3, [], ["", ME]]) out[which].notAnAlert[JSON.stringify(v)] = await notAnAlert(which, v);
+  out[which].oddField = {};
+  for (const [field, value] of [["watch_rooms", "Hall"], ["watch_rooms", { a: 1 }], ["watch_rooms", 3], ["notice_places", "x"],
+                                ["picked_at_update", { a: 1 }], ["address_not_used", ["x"]], ["email", { a: 1 }],
+                                ["_places_now", { alert: "x" }], ["_label", 3]]) {
+    out[which].oddField[`${field}=${JSON.stringify(value)}`] = await oddField(which, field, value);
+  }
 }
 
 // panel.js _loadAlertConfigs and _dropHouseCaches on their own (their source, on a stand-in panel with its own clock

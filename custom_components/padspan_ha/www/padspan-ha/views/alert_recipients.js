@@ -13,6 +13,8 @@
 //   waitWords(list, where)      what a house not saved yet waits for, in words, and what ends it (an alert, the alarms)
 //   keepRows(cfg, rows)         the rows being edited, kept on the open form's alert until Save
 //   isAlert(cfg)                a stored value is an alert (one that is not is listed in Manage only to delete)
+//   alertOf(stored)             the alert as every form reads it: each field it reads of the type it reads it as, one
+//                               of another type left out (its default); null for a stored value that is not an alert
 //   alertsRead(state), readingAlerts(el, title, state)   no alert form until follow_alert_get has answered: the card
 //                               says they are being read, or why the read fails
 //   shownState(cfg)             what the form showed, for its Test (places_state)
@@ -82,6 +84,28 @@ export function keepRows(cfg, rows) {
  *  is not (a damaged or hand-edited file) as it is, which no form is drawn from and Manage lists only to delete. */
 export function isAlert(cfg) {
   return !!cfg && typeof cfg === "object" && !Array.isArray(cfg);
+}
+
+// The fields the forms read of an alert, by the type they read each as (a list, a text, the server's _places_now).
+const _list = Array.isArray;
+const _text = (v) => typeof v === "string";
+const _placesNow = (v) => isAlert(v) && (v.alert == null || _list(v.alert)) && (v.alarms == null || _list(v.alarms));
+const _FIELDS = { watch_rooms: _list, recipients: _list, recipients_of: _list, picked_at_update: _list, notice_places: _list,
+                  notify_service: _text, email: _text, address_not_used: _text, _label: _text, _places_state: _text,
+                  _places_now: _placesNow };
+
+/** The alert as the forms read it (Follow's and Manage's, one way): each field they read, of the type they read it as,
+ *  as alert_recipients.py reads stored fields through their types. A field of another type (a hand-edited file) is
+ *  left out, so it is shown as its default (no rooms ticked: all rooms) and a Save writes what was shown: one bad field
+ *  costs that field, never the form or the list. The stored alert itself when nothing is off (the form keeps its edits
+ *  on it, as ever); a copy without the odd fields otherwise; null for a value that is not an alert (isAlert). */
+export function alertOf(stored) {
+  if (!isAlert(stored)) return null;
+  const odd = Object.keys(_FIELDS).filter((k) => stored[k] != null && !_FIELDS[k](stored[k]));
+  if (!odd.length) return stored;
+  const out = { ...stored };
+  for (const k of odd) delete out[k];
+  return out;
 }
 
 /** Whether the Follow alerts have been read (follow_alert_get answered): until then no alert form is drawn. */

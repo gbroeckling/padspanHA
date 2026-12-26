@@ -1180,6 +1180,21 @@ def test_b_new_2_a_stored_value_that_is_not_an_alert_costs_no_form_and_manage_de
             assert got == {"form": True, "saved": [[["notify.pushover", ""]]]}, (value, got)
 
 
+@pytest.mark.parametrize("form", ["follow-basic", "follow-advanced", "manage"])
+def test_c_m_one_field_of_the_wrong_type_costs_that_field_never_the_form(run, form):
+    """An alert with one field of a type the forms do not read it as (a hand-edited file: rooms as one word, a list
+    as a number): Follow and Manage still draw, Manage lists it, the field shows as its default (all rooms) and a room
+    can be ticked, and Save sends the rest of the alert as it was, without the odd field (views/alert_recipients.js
+    alertOf, the one place the forms read an alert's fields)."""
+    for case, got in run[form]["oddField"].items():
+        assert "error" not in got, (case, got)
+        assert got["kept"] and not got["oddSent"], (case, got)
+        if form != "follow-basic":
+            assert got["rooms_sent"] == ["Den"], (case, got)
+        if form == "manage":
+            assert got["listed"], (case, got)
+
+
 NOT_LOADED = ("PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and "
               "look for PadSpan in its log.")
 
