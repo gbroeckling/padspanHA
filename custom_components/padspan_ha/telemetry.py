@@ -19,8 +19,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         of onboarding.PURPOSE_KEYS they ticked (env.purpose); and, only from
         an install that was asked, how the question went: due, done or
         skipped (env.purpose_ask)
-    only from a home whose first run turned Enhanced security on (0.38.270
-        to 0.38.367), how its administrator answered the one question about
+    only from a home asked the one question about Enhanced security (on
+        with no choice of it on record), how its administrator answered
         it: due, kept or off (env.security_ask)
     how many leak, smoke, gas and CO alarms are placed on the map, only
         from a house with one (env.emergency_count)
