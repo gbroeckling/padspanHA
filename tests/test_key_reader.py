@@ -8,6 +8,7 @@ new one or none. The key is in no answer, no event and no log line."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -79,9 +80,55 @@ class _Reg:
         return SimpleNamespace(entity_id=entity_id, unique_id=u, platform="person") if u else None
 
 
+class _Files:
+    """Home Assistant's .storage for the stores made while a test runs (the asks' own, ws_key_reader.PENDING_STORE_KEY):
+    {key: data}, kept across a restart. `fail` makes every write fail as a full disk does, `unreadable` every read as
+    a file that cannot be opened, and `slow` gives the loop that many turns inside each write, as the executor's write
+    and its read-back do."""
+
+    def __init__(self) -> None:
+        self.data: dict = {}
+        self.fail = False
+        self.unreadable = False
+        self.slow = 0
+
+    def store(self, hass, version, key):
+        files = self
+
+        class _Store:
+            async def async_load(self):
+                if files.unreadable:
+                    raise OSError(5, "Input/output error")
+                return json.loads(json.dumps(files.data[key])) if key in files.data else None
+
+            async def async_save(self, data):
+                try:
+                    await self._async_write_data({"version": version, "key": key, "data": data})
+                except OSError:
+                    return                                 # Home Assistant logs a failed write and returns
+
+            async def _async_write_data(self, envelope):   # Home Assistant's own name: SafeStore watches it
+                for _ in range(files.slow):
+                    await asyncio.sleep(0)
+                if files.fail:
+                    raise OSError(28, "No space left on device")
+                files.data[key] = json.loads(json.dumps(envelope["data"]))
+        return _Store()
+
+
+def _asks(rig) -> dict:
+    """The asks as their own file holds them, the same as this start holds them in memory."""
+    held = rig.hass.data[DOMAIN].get(KR._DATA_PENDING)
+    on_file = rig.files.data.get(KR.PENDING_STORE_KEY, {})
+    assert (dict(held.asks) if held is not None else {}) == on_file
+    return on_file
+
+
 @pytest.fixture
 def rig(monkeypatch):
     clock = _Clock()
+    files = _Files()
+    monkeypatch.setattr(KR, "Store", files.store)
     monkeypatch.setattr(KR, "_now", clock)
     settings = SimpleNamespace(data={"irk_devices": [], "followed_addrs": [], "atlas_3d_carries": {}})
 
@@ -147,7 +194,8 @@ def rig(monkeypatch):
     backups_fail = False
     monkeypatch.setattr(ws_backup, "_auto_backup", _backup)
     out = SimpleNamespace(hass=hass, clock=clock, settings=settings, people=people, states=states, events=events,
-                          timers=timers, ads=ads, labels=labels, reg=reg, resolver=resolver, backups=backups)
+                          timers=timers, ads=ads, labels=labels, reg=reg, resolver=resolver, backups=backups,
+                          files=files)
 
     def _fail(on=True):
         nonlocal backups_fail
@@ -369,7 +417,8 @@ async def test_save_with_an_existing_person(rig, caplog):
     assert c.result == {"saved_as": "Kim's iPhone", "padspan_id": "ps_visitor", "person_entity_id": "person.sam",
                         "verified": True, "already": False, "tracker": "added", "could_not": []}
     # PadSpan's settings (its key store) backed up first, in a slot of their own.
-    assert rig.backups == [("Before saving a phone's key from the key reader", ["padspan_ha.settings"],
+    assert rig.backups == [("Before saving a phone's key from the key reader",
+                            ["padspan_ha.settings", "padspan_ha.key_reader_pending"],
                             {"slot": "key_reader", "slot_keep": 3})]
     # Into PadSpan's own key store, followed, named, carried: as the key reader's steps save one.
     assert rig.settings.data["irk_devices"] == [{"name": "Kim's iPhone", "irk_hex": _KEY, "via": "key_reader"}]
@@ -412,14 +461,14 @@ async def test_a_tracker_not_made_yet_goes_to_the_person_once_it_is_made(rig):
     assert c.error is None and c.result["could_not"] == [] and c.result["tracker"] == "when_heard"
     assert rig.settings.data["atlas_3d_carries"] == {"person.sam": [f"irk:{_KEY}"]}
     assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old"]
-    assert rig.settings.data[KR.PENDING_TRACKERS] == {f"irk:{_KEY}": "person.sam"}
+    assert _asks(rig) == {f"irk:{_KEY}": "person.sam"}
     # Another tracker made: nothing for it.
     await KR.tracker_made(rig.hass, f"irk:{_OTHER}", "device_tracker.someone_else")
     assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old"] and not rig.people.updated
     # This key's tracker made: the person gets it, every tracker kept, and it is asked for no more.
     await KR.tracker_made(rig.hass, f"IRK:{_KEY.upper()}", "device_tracker.kims_iphone")
     assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old", "device_tracker.kims_iphone"]
-    assert rig.settings.data[KR.PENDING_TRACKERS] == {}
+    assert _asks(rig) == {}
     await KR.tracker_made(rig.hass, f"irk:{_KEY}", "device_tracker.kims_iphone_2")
     assert len(rig.people.updated) == 1
 
@@ -437,24 +486,24 @@ async def test_the_latest_save_of_a_key_decides_whose_tracker_it_is(rig):
 
     async def save_for_sam():
         assert (await save(name="Kim's iPhone", person_entity_id="person.sam"))["tracker"] == "when_heard"
-        assert rig.settings.data[KR.PENDING_TRACKERS] == {f"irk:{_KEY}": "person.sam"}
+        assert _asks(rig) == {f"irk:{_KEY}": "person.sam"}
 
     await _ws(KR.ws_key_reader_arm, rig.hass)
     # Saved for Sam, then again as the hall tablet, for nobody.
     await save_for_sam()
     assert (await save(name="Hall tablet"))["tracker"] == ""
-    assert rig.settings.data[KR.PENDING_TRACKERS] == {}
+    assert _asks(rig) == {}
     # Saved for Sam, then again for Kim, who gets the tracker at once (PadSpan has it now).
     await save_for_sam()
     rig.reg.persons["person.kim"] = "kim"
     tracker = _tracker_for(rig)
     assert (await save(name="Kim's iPhone", new_person_name="Kim"))["tracker"] == "added"
-    assert rig.settings.data[KR.PENDING_TRACKERS] == {}
+    assert _asks(rig) == {}
     rig.reg.trackers.clear()
     # Saved for Sam, then removed from PadSpan's key store (IRK Manager → Remove).
     await save_for_sam()
     assert (await _ws(ws_irk.ws_irk_remove, rig.hass, irk_hex=_KEY)).result == {"ok": True, "removed": 1}
-    assert rig.settings.data[KR.PENDING_TRACKERS] == {}
+    assert _asks(rig) == {}
     # The tracker made now, or added again at a restart: Sam keeps what he had, and only Kim was given it.
     await KR.tracker_made(rig.hass, f"irk:{_KEY}", tracker)
     assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old"]
@@ -473,20 +522,20 @@ async def test_the_later_tracker_goes_only_to_a_person_who_still_carries_the_key
         oid = (await _ws(KR.ws_irk_offer, rig.hass, irk_hex=_KEY, source="iphone_reader")).result["offer_id"]
         c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
         assert c.error is None and c.result["tracker"] == "when_heard"
-        assert rig.settings.data[KR.PENDING_TRACKERS] == {key: "person.sam"}
+        assert _asks(rig) == {key: "person.sam"}
 
     await save_for_sam()
     assert (await _ws(ws_settings.ws_atlas_carries_add, rig.hass, person="person.kim", key=key)).error is None
     rig.settings.data["atlas_3d_carries"] = {"person.kim": [key]}
     await KR.tracker_made(rig.hass, key, "device_tracker.kims_iphone")
     assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old"] and not rig.people.updated
-    assert rig.settings.data[KR.PENDING_TRACKERS] == {}
+    assert _asks(rig) == {}
     # Saved for Sam again, then Sam's entity renamed: what he carries moves to the new id, the ask doesn't.
     rig.settings.data["atlas_3d_carries"] = {}
     await save_for_sam()
     assert await house3d_people.async_carries_follow(rig.hass, "person.sam", "person.samuel")
     await KR.tracker_made(rig.hass, key, "device_tracker.kims_iphone")
-    assert not rig.people.updated and rig.settings.data[KR.PENDING_TRACKERS] == {}
+    assert not rig.people.updated and _asks(rig) == {}
 
 
 async def test_a_person_who_cannot_carry_the_key_is_not_promised_its_tracker(rig):
@@ -497,7 +546,7 @@ async def test_a_person_who_cannot_carry_the_key_is_not_promised_its_tracker(rig
     oid = (await _armed_offer(rig)).result["offer_id"]
     c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
     assert c.error is None and c.result["could_not"] == ["carries", "tracker"] and c.result["tracker"] == ""
-    assert not rig.settings.data.get(KR.PENDING_TRACKERS)
+    assert not _asks(rig)
 
 
 async def test_a_tracker_is_asked_for_only_a_person_made_in_home_assistants_ui(rig):
@@ -506,19 +555,149 @@ async def test_a_tracker_is_asked_for_only_a_person_made_in_home_assistants_ui(r
     oid = (await _armed_offer(rig)).result["offer_id"]
     c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Pat's iPhone", person_entity_id="person.yaml_pat")
     assert c.result["could_not"] == ["tracker"] and c.result["tracker"] == ""
-    assert not rig.settings.data.get(KR.PENDING_TRACKERS)
+    assert not _asks(rig)
     rig.settings.data["irk_devices"] = []
     rig.settings.data["ha_entity_tracker_enabled"] = False
     rig.clock.t += 1
     oid = (await _ws(KR.ws_irk_offer, rig.hass, irk_hex=_KEY, source="iphone_reader")).result["offer_id"]
     c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
-    assert c.result["could_not"] == ["tracker"] and not rig.settings.data.get(KR.PENDING_TRACKERS)
+    assert c.result["could_not"] == ["tracker"] and not _asks(rig)
 
 
 async def test_a_tracker_not_made_yet_survives_tracker_made_on_a_house_without_any(rig):
-    """A house that never saved a key from the reader: every tracker made reads one empty setting, nothing else."""
+    """A house that never saved a key from the reader: every tracker made reads the asks' store, finds none, and
+    writes nothing."""
     await KR.tracker_made(rig.hass, f"irk:{_KEY}", "device_tracker.kims_iphone")
     assert not rig.people.updated and KR.PENDING_TRACKERS not in rig.settings.data
+    assert not _asks(rig) and KR.PENDING_STORE_KEY not in rig.files.data, "nothing written"
+
+
+def _restart(rig) -> None:
+    """Home Assistant started again: what this start held in memory is gone, the files are kept."""
+    rig.hass.data[DOMAIN].pop(KR._DATA_PENDING, None)
+
+
+async def test_an_upgrade_moves_the_asks_out_of_settings_and_the_tracker_still_goes_to_its_person(rig):
+    """0.38.378 kept the asks in settings: at the first start of this version they are in their own store, settings
+    no longer holds them, and the tracker made later (after another restart) goes to the person, once."""
+    key = f"irk:{_KEY}"
+    rig.settings.data.update({KR.PENDING_TRACKERS: {key: "person.sam"}, "atlas_3d_carries": {"person.sam": [key]}})
+    await KR.async_load_pending(rig.hass)
+    assert _asks(rig) == {key: "person.sam"}
+    assert KR.PENDING_TRACKERS not in rig.settings.data, "settings still hold the asks"
+    _restart(rig)
+    await KR.tracker_made(rig.hass, key, "device_tracker.kims_iphone")
+    assert rig.people.data["sam"]["device_trackers"] == ["device_tracker.sams_old", "device_tracker.kims_iphone"]
+    assert _asks(rig) == {} and KR.PENDING_TRACKERS not in rig.settings.data
+
+
+async def test_the_move_loses_nothing_when_its_write_fails_and_the_latest_save_decides(rig):
+    """The asks are saved in their own store before settings lose them: a write that fails leaves settings as they
+    were, and the next start moves them. A key in both (an update after going back to 0.38.378, which saved the phone
+    again for someone else) goes to the one in settings, the latest Save; the store's others stay."""
+    key, other, third = f"irk:{_KEY}", f"irk:{_OTHER}", "irk:" + "cd" * 16
+    rig.settings.data[KR.PENDING_TRACKERS] = {key: "person.sam", other: "person.kim"}
+    rig.files.fail = True
+    await KR.async_load_pending(rig.hass)
+    assert rig.settings.data[KR.PENDING_TRACKERS] == {key: "person.sam", other: "person.kim"}, "lost on a failed write"
+    assert KR.PENDING_STORE_KEY not in rig.files.data
+    rig.files.fail = False
+    rig.files.data[KR.PENDING_STORE_KEY] = {key: "person.pat", third: "person.lee"}
+    _restart(rig)
+    await KR.async_load_pending(rig.hass)
+    assert _asks(rig) == {key: "person.sam", third: "person.lee", other: "person.kim"}
+    assert KR.PENDING_TRACKERS not in rig.settings.data
+
+
+class _NewEachTime:
+    """PadSpan's settings as SettingsStore keeps them: every change makes a new dict and saves it."""
+
+    def __init__(self, data: dict) -> None:
+        self.data, self.saved = data, []
+
+    async def async_set(self, **kw):
+        self.data = {**self.data, **kw}
+        await asyncio.sleep(0)
+        self.saved.append(dict(self.data))
+        return self.data
+
+
+async def test_a_setting_saved_while_the_move_saves_is_kept(rig):
+    """The move waits for its own store's save (the write and its read-back). A setting saved meanwhile (a stamp at
+    start, the panel, a key reader Save) stays, in memory and in what settings save last: only the asks' key goes
+    (the review's probe, 2026-12-26)."""
+    st = _NewEachTime({"followed_addrs": [], KR.PENDING_TRACKERS: {f"irk:{_KEY}": "person.sam"}})
+    rig.hass.data[DOMAIN][DATA_SETTINGS] = st
+    rig.files.slow = 3
+
+    async def the_owner_saves_a_setting():
+        await asyncio.sleep(0)
+        await st.async_set(vacation_mode_enabled=True)
+
+    await asyncio.gather(KR.async_load_pending(rig.hass), the_owner_saves_a_setting())
+    assert _asks(rig) == {f"irk:{_KEY}": "person.sam"}, "moved into their own store"
+    assert KR.PENDING_TRACKERS not in st.data and st.data.get("vacation_mode_enabled") is True, st.data
+    assert KR.PENDING_TRACKERS not in st.saved[-1] and st.saved[-1].get("vacation_mode_enabled") is True
+
+
+async def test_an_ask_settings_got_again_while_the_move_saved_is_left_for_the_next_start(rig):
+    """Settings whose asks changed while the move saved (a restore of a 0.38.378 backup, say) keep them: taken out
+    only while they hold what was moved, and moved at the next start."""
+    st = _NewEachTime({KR.PENDING_TRACKERS: {f"irk:{_KEY}": "person.sam"}})
+    rig.hass.data[DOMAIN][DATA_SETTINGS] = st
+    rig.files.slow = 3
+
+    async def a_restore():
+        await asyncio.sleep(0)
+        await st.async_set(**{KR.PENDING_TRACKERS: {f"irk:{_OTHER}": "person.kim"}})
+
+    await asyncio.gather(KR.async_load_pending(rig.hass), a_restore())
+    assert st.data[KR.PENDING_TRACKERS] == {f"irk:{_OTHER}": "person.kim"}
+    _restart(rig)
+    await KR.async_load_pending(rig.hass)
+    assert _asks(rig) == {f"irk:{_KEY}": "person.sam", f"irk:{_OTHER}": "person.kim"}
+    assert KR.PENDING_TRACKERS not in st.data
+
+
+async def test_a_factory_reset_takes_every_ask(rig):
+    oid = (await _armed_offer(rig)).result["offer_id"]
+    c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone", person_entity_id="person.sam")
+    assert c.result["tracker"] == "when_heard" and _asks(rig) == {f"irk:{_KEY}": "person.sam"}
+    assert await KR.async_clear_pending(rig.hass) is True
+    assert _asks(rig) == {}
+
+
+async def test_a_factory_reset_empties_a_file_it_cannot_read_and_says_when_it_cannot_empty_one(rig):
+    """A file that could not be read is written over (the reset erases it, keys and people with it); one that cannot
+    be written raises, so the Factory Reset lists it among its errors instead of saying all went well."""
+    rig.files.data[KR.PENDING_STORE_KEY] = {f"irk:{_KEY}": "person.sam"}
+    rig.files.unreadable = True
+    await KR.async_load_pending(rig.hass)                    # this start could not read it
+    assert await KR.async_clear_pending(rig.hass) is True
+    assert rig.files.data[KR.PENDING_STORE_KEY] == {}
+    rig.files.data[KR.PENDING_STORE_KEY] = {f"irk:{_KEY}": "person.sam"}
+    rig.files.fail = True
+    with pytest.raises(OSError):
+        await KR.async_clear_pending(rig.hass)
+    reset = (_CC / "ws_factory_reset.py").read_text(encoding="utf-8").replace("\r\n", "\n")
+    step = reset[reset.index("from .ws_key_reader import async_clear_pending"):]
+    step = step[:step.index("# ── 9a'.")]
+    assert 'errors.append("padspan_ha.key_reader_pending")' in step and "except Exception" in step
+
+
+def test_padspans_backups_carry_the_asks_and_a_restore_puts_them_back():
+    """In every backup of PadSpan's stores, the automatic ones too, once its file exists; a restore writes the file and
+    gives the asks held to what it restored (ws_backup: .data)."""
+    from custom_components.padspan_ha import ws_common as C
+    assert KR.PENDING_STORE_KEY in C._ALL_STORE_KEYS and KR.PENDING_STORE_KEY in C._BACKUP_ONLY_ONCE_WRITTEN
+    assert C._DATA_KEY_MAP[KR.PENDING_STORE_KEY] == KR._DATA_PENDING
+    p = KR._Pending.__new__(KR._Pending)
+    p.asks, p.loaded, p.readable = {}, False, True
+    assert not hasattr(p, "data"), "not read yet: a backup reads the file itself"
+    p.loaded, p.readable = True, False
+    assert not hasattr(p, "data"), "a file that could not be read is never backed up as no asks"
+    p.data = {f"irk:{_KEY}": "person.sam", "": "person.x", "irk:x": None}
+    assert p.data == {f"irk:{_KEY}": "person.sam"} and p.loaded and p.readable
 
 
 def test_people_from_either_way_home_assistant_keeps_them():
@@ -573,11 +752,11 @@ async def test_a_key_saved_from_its_base64_is_the_same_key_named_on_the_id_it_is
     assert rig.labels == [(tracked, "Kim's iPhone")]
     assert rig.settings.data["followed_addrs"] == [tracked.upper()]
     assert rig.settings.data["atlas_3d_carries"] == {"person.sam": [tracked]}
-    assert rig.settings.data[KR.PENDING_TRACKERS] == {tracked: "person.sam"}
+    assert _asks(rig) == {tracked: "person.sam"}
     removed = await _ws(ws_irk.ws_irk_remove, rig.hass, irk_hex=tracked[4:])
     assert removed.result == {"ok": True, "removed": 1}
     assert rig.settings.data["irk_devices"] == [] and rig.resolver._devices == []
-    assert rig.settings.data[KR.PENDING_TRACKERS] == {}
+    assert _asks(rig) == {}
 
 
 async def test_a_key_another_source_tracks_is_named_on_its_id_and_not_added(rig):
@@ -595,7 +774,7 @@ async def test_a_key_another_source_tracks_is_named_on_its_id_and_not_added(rig)
     assert rig.settings.data["irk_devices"] == []
     assert rig.labels == [(f"irk:{rev}", "Kim's iPhone")]
     assert rig.settings.data["atlas_3d_carries"] == {"person.sam": [f"irk:{rev}"]}
-    assert rig.settings.data[KR.PENDING_TRACKERS] == {f"irk:{rev}": "person.sam"}
+    assert _asks(rig) == {f"irk:{rev}": "person.sam"}
 
 
 async def test_irk_add_answers_the_id_the_key_is_tracked_by(rig):

@@ -4,7 +4,8 @@
 # See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
 """A device is never named by a phone's key in words that leave the administrators' own screens
 (entity_identity.device_words): a Follow alert's title and message, on a room change (also one the 60 s cooldown held
-and sent later) and on arrive or leave, and a new device's name in Home Assistant (ha_device_name). An ESPresense phone
+and sent later) and on arrive or leave, the label of each event on Home Assistant's bus (padspan_room_change,
+padspan_device_arrived, padspan_device_departed), and a new device's name in Home Assistant (ha_device_name). An ESPresense phone
 with no alias is named by its key (espresense_mqtt: the device id, irk:<hex>); its alert names it by its PadSpan ID, as
 its link, entities and tag id do. A named phone and a device whose id is no key keep their words. Whether an alert goes,
 to whom, and its link are unchanged. Keys are made up for the run."""
@@ -81,6 +82,41 @@ async def test_arrive_and_leave_with_a_label_that_is_a_key_name_no_key(monkeypat
     assert _HEX not in _words(h)
 
 
+def _fired(hass, event: str) -> list[dict]:
+    return [c.args[1] for c in hass.bus.async_fire.call_args_list if c.args and c.args[0] == event]
+
+
+@pytest.mark.parametrize("key", [IRK, ESP])
+async def test_a_room_change_event_names_a_phone_whose_only_name_is_its_key_by_its_padspan_id(monkeypatch, key):
+    """padspan_room_change, which automations and anyone listening on Home Assistant's bus get: its label is the
+    device's words, as the phone's alert, entities and tag id go by. A named phone keeps its name."""
+    from unittest.mock import MagicMock  # noqa: PLC0415
+    from custom_components.padspan_ha.tag_integration import TagIntegration  # noqa: PLC0415
+
+    async def _scan(_hass, tag_id, device_id=None, context=None):
+        return None
+    monkeypatch.setitem(sys.modules, "homeassistant.components.tag", SimpleNamespace(async_scan_tag=_scan))
+    hass = MagicMock()
+    hass.data = {DOMAIN: {DATA_DEVICE_REGISTRY: Ids()}}
+    ti = TagIntegration(hass)
+    assert await ti._emit_room_change(key, "Hall", "Kitchen", {key: {"name": key, "room": "Kitchen"}}, 1000.0)
+    assert await ti._emit_room_change(key, "Kitchen", "Hall", {}, 1100.0)          # held, sent with only the key
+    assert await ti._emit_room_change(key, "Hall", "Den", {key: {"user_label": "Pixel 8"}}, 1200.0)
+    labels = [d["label"] for d in _fired(hass, "padspan_room_change")]
+    assert labels == [key_padspan_id(key), key_padspan_id(key), "Pixel 8"]
+    assert _HEX not in json.dumps(labels).lower()
+
+
+async def test_the_arrive_and_leave_events_name_no_key(monkeypatch):
+    h, coord = _coord(monkeypatch, reg=Ids())
+    obj = {"user_label": ESP, "room": "Hall", "address": ADDR}
+    await coord._run_automations({IRK}, set(), {IRK: obj}, now=1000.0)
+    await coord._run_automations(set(), {IRK}, {IRK: obj}, now=2000.0)
+    pid = key_padspan_id(IRK)
+    assert [d["label"] for d in _fired(coord.hass, "padspan_device_arrived")] == [pid]
+    assert [d["label"] for d in _fired(coord.hass, "padspan_device_departed")] == [pid]
+
+
 async def test_a_named_phone_and_a_device_whose_id_is_no_key_are_unchanged(monkeypatch):
     h, coord = _coord(monkeypatch, reg=Ids())
     named = {"name": "Pixel 8", "room": "Hall", "address": ADDR}
@@ -93,6 +129,7 @@ async def test_a_named_phone_and_a_device_whose_id_is_no_key_are_unchanged(monke
     obj = {"user_label": "Keys", "room": "Hall", "address": ADDR}
     await coord._run_automations({KEY}, set(), {KEY: obj}, now=1000.0)
     assert [c[2]["title"] for c in h.calls] == ["PadSpan: Keys arrived"] and h.links() == [tap(FOLLOW)]
+    assert [d["label"] for d in _fired(coord.hass, "padspan_device_arrived")] == ["Keys"]
 
 
 def test_device_words_itself():

@@ -38,6 +38,13 @@ async def people(hass, padspan) -> None:
     await hass.async_block_till_done()
 
 
+def _asks(hass) -> dict[str, str]:
+    """The key reader's asks waiting for a tracker (their own store, ws_key_reader.PENDING_STORE_KEY), never in
+    settings."""
+    assert KR.PENDING_TRACKERS not in hass.data[DOMAIN]["settings"].data, "the asks are in settings"
+    return dict(hass.data[DOMAIN][KR._DATA_PENDING].asks)
+
+
 def _trackers(hass, person: str) -> list[str]:
     from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
     entry = er.async_get(hass).async_get(person)
@@ -80,7 +87,7 @@ async def test_a_new_person_is_made_and_gets_the_tracker_once_it_is_made(hass, p
     await hass.async_block_till_done()
     assert hass.states.get(person) is not None
     assert _trackers(hass, person) == []
-    assert hass.data[DOMAIN]["settings"].data[KR.PENDING_TRACKERS] == {f"irk:{KEY}": person}
+    assert _asks(hass) == {f"irk:{KEY}": person}
 
     # PadSpan hears the phone, and another named one: it makes both trackers (device_tracker.py), and Home Assistant
     # adding each runs its async_added_to_hass, which gives Kim hers and the other to nobody.
@@ -93,7 +100,7 @@ async def test_a_new_person_is_made_and_gets_the_tracker_once_it_is_made(hass, p
     made = _padspan_trackers(hass, padspan.entry_id)
     assert {"Kim's iPhone", "Someone else's phone"} <= set(made), made
     assert _trackers(hass, person) == [made["Kim's iPhone"]]
-    assert hass.data[DOMAIN]["settings"].data[KR.PENDING_TRACKERS] == {}
+    assert _asks(hass) == {}
     assert hass.states.get(person).attributes.get("device_trackers") == [made["Kim's iPhone"]]
     # Who carries what (PadSpan's own) has the key too.
     assert hass.data[DOMAIN]["settings"].data["atlas_3d_carries"] == {person: [f"irk:{KEY}"]}
@@ -143,10 +150,10 @@ async def test_a_key_saved_from_its_base64_is_named_again_on_the_id_padspan_trac
     assert [d["canonical_id"] for d in resolver._devices] == [tracked]
     assert hass.data[DOMAIN]["device_registry"].get_label_by_key(tracked) == "Kim's iPhone"
     assert settings.data["atlas_3d_carries"] == {person: [tracked]}
-    assert settings.data[KR.PENDING_TRACKERS] == {tracked: person}
+    assert _asks(hass) == {tracked: person}
 
     # The IRK Manager's Remove of the key it lists (its id without "irk:"): the phone is tracked by nothing now.
     removed = await call(admin, {"type": f"{DOMAIN}/irk_remove", "irk_hex": tracked[4:]})
     assert removed["success"] and removed["result"] == {"ok": True, "removed": 1}, removed
     assert settings.data["irk_devices"] == [] and resolver._devices == []
-    assert settings.data[KR.PENDING_TRACKERS] == {}
+    assert _asks(hass) == {}

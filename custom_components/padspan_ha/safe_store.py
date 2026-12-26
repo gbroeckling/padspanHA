@@ -18,16 +18,20 @@ SafeStore watches the Store's write:
    write raises when the text cannot be made or the file cannot be written
    (a full or read-only disk), and a write it skips never runs: either way
    the save is not saved.
-2. Home Assistant 2025.12 to 2026.10 hand the text they made to the part
-   that writes the file (_write_prepared_data(mode, json_data)). SafeStore
-   takes a digest of exactly that text once it is written, and after the save
-   reads the file and compares its digest, off the event loop. Other versions
-   (before, and 2026.11, which writes through an I/O object) make the text
-   and write it in one step; there the check is the first one. The digest is
-   only taken when that function's last parameter is the text, so a later
-   Home Assistant that changes it falls back to the first check rather than
-   reporting good saves as failed. Home Assistant writes a temporary file and
-   moves it into place, all or nothing.
+2. Home Assistant 2025.12 and later hand the text they made to the part that
+   writes the file, in the executor (TEXT_WRITERS): the Store's own
+   _write_prepared_data(mode, json_data) in 2025.12 to 2026.10, its I/O
+   object's _write(mode, json_data) from 2026.11 (each matrix row's
+   storage.py read). SafeStore takes a digest of exactly that text once it is
+   written, and after the save reads the file and compares its digest, off
+   the event loop. Before 2025.12 the text is made and written inside the
+   JSON helper's save_json, with nothing of the Store's own in between, so
+   there the check is the first one (tests_ha/test_safe_store_real.py holds
+   which versions read back). The digest is only taken when that function's
+   last parameter is the text, so a later Home Assistant that changes it
+   falls back to the first check rather than reporting good saves as failed.
+   Home Assistant writes a temporary file and moves it into place, all or
+   nothing.
 
 Nothing is copied, turned into JSON a second time or parsed: the text is the
 one Home Assistant made, so data that other code changes while the write is
@@ -63,9 +67,20 @@ def _digest(text: bytes | str) -> bytes:
     return hashlib.blake2b(text.encode("utf-8") if isinstance(text, str) else text).digest()
 
 
+# What SafeStore replaces on a Store, on that Store's own objects only (never
+# a class): the write every Home Assistant since 2024.1 runs for a save, and
+# the first of the writers that are handed the text found on it, as
+# (attribute of the Store holding it, "" for the Store itself; its name).
+WRITE = "_async_write_data"
+TEXT_WRITERS: tuple[tuple[str, str], ...] = (
+    ("", "_write_prepared_data"),   # Home Assistant 2025.12 to 2026.10
+    ("_io", "_write"),              # 2026.11 and later: the Store's _FileStoreIO
+)
+
+
 def _text_is_last(write_text: Callable[..., Any]) -> bool:
     """Is the last parameter of the Store's file writer the text it writes
-    (json_data, as in Home Assistant 2025.12 to 2026.10)? Only then is its
+    (json_data, as in Home Assistant 2025.12 and later)? Only then is its
     digest taken: a writer whose parameters say something else must not have
     good saves reported as failed."""
     try:
@@ -94,6 +109,9 @@ class SafeStore:
         # Store hands the text over).
         self._written = False
         self._wrote: bytes | None = None
+        # What _watch_writes replaced, by name ("_io._write" for one on the
+        # Store's I/O object): tests_ha holds each to this Home Assistant.
+        self.watching: tuple[str, ...] = ()
         self._watched = self._watch_writes()
         if not self._watched:
             _LOGGER.warning(
@@ -109,12 +127,12 @@ class SafeStore:
         """Have the Store tell this SafeStore what it wrote.
 
         Every Home Assistant since 2024.1 writes a store through
-        _async_write_data, which raises when the text cannot be made or the
-        file cannot be written (the Store then logs it and returns normally).
-        Home Assistant 2025.12 and later hand the text to
-        _write_prepared_data(mode, text) in the executor, where its digest is
-        taken once the write has returned."""
-        write = getattr(self._store, "_async_write_data", None)
+        _async_write_data (WRITE), which raises when the text cannot be made
+        or the file cannot be written (the Store then logs it and returns
+        normally). Home Assistant 2025.12 and later hand the text to a writer
+        in the executor (TEXT_WRITERS), where its digest is taken once the
+        write has returned."""
+        write = getattr(self._store, WRITE, None)
         if not callable(write):
             return False
 
@@ -122,17 +140,42 @@ class SafeStore:
             await write(*args)
             self._written = True
 
-        setattr(self._store, "_async_write_data", watched)
+        setattr(self._store, WRITE, watched)
+        self.watching = (WRITE,)
 
-        write_text = getattr(self._store, "_write_prepared_data", None)
-        if callable(write_text) and _text_is_last(write_text):
-            def watched_text(*args: Any) -> None:   # in Home Assistant's executor
-                write_text(*args)
-                if args and isinstance(args[-1], (str, bytes)):
-                    self._wrote = _digest(args[-1])
-
-            setattr(self._store, "_write_prepared_data", watched_text)
+        for holder, name in TEXT_WRITERS:
+            owner = getattr(self._store, holder, None) if holder else self._store
+            write_text = getattr(owner, name, None) if owner is not None else None
+            if not callable(write_text) or not _text_is_last(write_text):
+                continue
+            watched_text = self._text_watch(write_text)
+            try:
+                setattr(owner, name, watched_text)
+            except (AttributeError, TypeError):    # an object that takes no new attribute: the first check only
+                continue
+            self.watching += (f"{holder}.{name}" if holder else name,)
+            break
         return True
+
+    def _text_watch(self, write_text: Callable[..., Any]) -> Callable[..., Any]:
+        """The Store's writer of the text, as Home Assistant calls it (in the
+        executor), taking the digest of the text once it is written: called
+        with the same arguments, by place or by name, and only the digest is
+        left out when the text cannot be told among them. The write itself is
+        never changed and never fails here."""
+        sig = inspect.signature(write_text)
+
+        def watched_text(*args: Any, **kwargs: Any) -> Any:
+            out = write_text(*args, **kwargs)
+            try:
+                text = sig.bind(*args, **kwargs).arguments.get("json_data")
+            except TypeError:
+                text = None
+            if isinstance(text, (str, bytes)):
+                self._wrote = _digest(text)
+            return out
+
+        return watched_text
 
     async def async_save(self, data: Any) -> bool:
         """Save data, then check that the file holds what was written.

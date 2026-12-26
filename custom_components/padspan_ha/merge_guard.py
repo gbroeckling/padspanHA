@@ -220,6 +220,7 @@ NOT_READ = {
     "vacation_mode.py:LOG_STORE_KEY": "which lights Vacation Mode switched",
     "vacuum_import.py:auth_key(robot_id)": "the robovac's login",
     "wled_exact.py:WLED_LOOKS_STORE_KEY": "WLED lights' looks",
+    "ws_key_reader.py:PENDING_STORE_KEY": "a person waiting for a saved phone's tracker; the key is in the key store",
     "wled_exact.py:other + WLED_LOOKS_STORE_KEY[len(DOMAIN):]": "another install's WLED looks, read to copy",
     "ws_common.py:ENHANCED_SECURITY_STORE_KEY": "stand-ins for every id shown to a non-admin: a mapping, not a choice",
 }

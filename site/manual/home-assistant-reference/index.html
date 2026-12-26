@@ -401,7 +401,7 @@ devices you have named.</p>
 <table>
   <tr><th>Data</th><th>What it is</th></tr>
   <tr><td><code>device_key</code></td><td>PadSpan's key for the device.</td></tr>
-  <tr><td><code>label</code></td><td>Its name.</td></tr>
+  <tr><td><code>label</code></td><td>Its name, never a phone's key: a phone named only by its key goes by its PadSpan ID (earlier versions sent its key). To pick out a device in an automation, use <code>device_key</code>, which is as before.</td></tr>
   <tr><td><code>room</code></td><td>The room it arrived in, if known.</td></tr>
 </table>
 </div>
@@ -411,7 +411,7 @@ devices you have named.</p>
 <table>
   <tr><th>Data</th><th>What it is</th></tr>
   <tr><td><code>device_key</code></td><td>PadSpan's key for the device.</td></tr>
-  <tr><td><code>label</code></td><td>Its name.</td></tr>
+  <tr><td><code>label</code></td><td>Its name, never a phone's key: a phone named only by its key goes by its PadSpan ID (earlier versions sent its key). To pick out a device in an automation, use <code>device_key</code>, which is as before.</td></tr>
 </table>
 </div>
 <h3 id="padspan_room_change"><code>padspan_room_change</code></h3>
@@ -420,7 +420,7 @@ devices you have named.</p>
 <table>
   <tr><th>Data</th><th>What it is</th></tr>
   <tr><td><code>object_key</code></td><td>PadSpan's key for the device.</td></tr>
-  <tr><td><code>label</code></td><td>Its name.</td></tr>
+  <tr><td><code>label</code></td><td>Its name, never a phone's key: a phone named only by its key goes by its PadSpan ID (earlier versions sent its key). To pick out a device in an automation, use <code>object_key</code>, which is as before.</td></tr>
   <tr><td><code>from_room</code></td><td>The room it left.</td></tr>
   <tr><td><code>to_room</code></td><td>The room it is in now.</td></tr>
   <tr><td><code>tag_id</code></td><td>The Home Assistant tag id sent with it (<code>padspan_…</code>).</td></tr>

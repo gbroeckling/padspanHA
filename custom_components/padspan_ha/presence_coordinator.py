@@ -6524,6 +6524,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             label = _key_labels.get(key, "")
             if not label:
                 continue
+            label = device_words(self.hass, key, label)     # a name on the bus: never a phone's key
             room = (result.get(key) or {}).get("room", "")
             self.hass.bus.async_fire("padspan_device_arrived", {
                 "device_key": key, "label": label, "room": room,
@@ -6534,6 +6535,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             label = _key_labels.get(key, "")
             if not label:
                 continue
+            label = device_words(self.hass, key, label)     # a name on the bus: never a phone's key
             self.hass.bus.async_fire("padspan_device_departed", {
                 "device_key": key, "label": label,
             })

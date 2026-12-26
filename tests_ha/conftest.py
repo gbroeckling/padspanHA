@@ -141,6 +141,12 @@ async def admin(hass, padspan, hass_ws_client):
 async def member(hass, padspan, hass_ws_client):
     """A websocket connection signed in as an ordinary household member:
     a Home Assistant user who is not an administrator."""
+    return await member_client(hass, hass_ws_client)
+
+
+async def member_client(hass, hass_ws_client):
+    """A new household member (not an administrator) and their websocket
+    connection, for a fixture that must set something up first."""
     user = await hass.auth.async_create_user("Household member", group_ids=[GROUP_ID_USER])
     assert not user.is_admin
     token = await hass.auth.async_create_refresh_token(user, "https://example.test")
