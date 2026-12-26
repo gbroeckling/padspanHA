@@ -343,11 +343,10 @@ async def tracker_made(hass: HomeAssistant, key: str, tracker: str) -> None:
     key = str(key or "").lower()
     try:
         person = (await take_pending_trackers(hass, [key])).get(key)
-        if person and carries_key(hass, str(person), key):
-            if await _add_tracker(hass, str(person), tracker):
-                _count(hass, "tracker_given")
-            else:
-                _LOGGER.warning("Key reader: %s could not be given its tracker %s", person, tracker)
+        if person and carries_key(hass, str(person), key) and not await _add_tracker(hass, str(person), tracker):
+            _LOGGER.warning("Key reader: %s could not be given its tracker %s", person, tracker)
+        elif person and carries_key(hass, str(person), key):
+            _count(hass, "tracker_given")
     except Exception:  # noqa: BLE001 — never in the way of the tracker itself
         _quiet_error("key_reader:tracker_made")
 

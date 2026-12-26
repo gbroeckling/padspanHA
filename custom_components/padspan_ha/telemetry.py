@@ -2806,7 +2806,7 @@ CAL_BACKUP_EVENTS: frozenset[str] = frozenset(f"cal_backup:{w}" for w in CAL_BAC
 # was back on (begun_under_alarm).
 # In ROBOT_DWELL_WORDS too, as every robot_dwell word (tests/test_robot_beacon_counters.py).
 ROBOT_RULE_WORDS: tuple[str, ...] = ("signal_cut_tag_off", "dock_left_out", "begun_under_alarm")
-ROBOT_RULE_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_RULE_WORDS)
+ROBOT_RULE_EVENTS: frozenset[str] = frozenset(e for e in ROBOT_DWELL_EVENTS if e.split(":", 1)[1] in ROBOT_RULE_WORDS)
 # A room scan's press refused, nothing done, because what its card showed has changed since (refused_changed) or its
 # page is older than PadSpan (refused_old_page) (scan_history.same_as_shown, 0.38.374): scan_history:* for a place's
 # Take, floor_stack:* for Floors stacked's Move and its Undo. In SCAN_HISTORY_WORDS and FLOOR_STACK_WORDS, as every
@@ -3257,7 +3257,8 @@ _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[
 # ── counting ─────────────────────────────────────────────────────────────────
 
 def enabled(hass: HomeAssistant) -> bool:
-    st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    # No hass at all (a test's engine made without one): off, as a house that never opted in.
+    st = (getattr(hass, "data", None) or {}).get(DOMAIN, {}).get(DATA_SETTINGS)
     return bool((st.data if st else {}).get("telemetry_enabled", False))
 
 

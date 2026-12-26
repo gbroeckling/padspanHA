@@ -111,7 +111,7 @@ def test_the_channel_is_the_builds_own_word_and_nothing_else_passes():
     assert p["env"]["channel"] == build_info.CHANNEL
     assert 'CHANNEL = "' in (_CC / "build_info.py").read_text(encoding="utf-8")
     assert "re.sub(r'CHANNEL = \"[^\"]+\"'," in (_ROOT / "scripts" / "release.py").read_text(encoding="utf-8")
-    for bad in ("nightly", "0.38.375", "Garry's"):
+    for bad in ("nightly", "0.38.375", "the owner's"):
         q = json.loads(json.dumps(p))
         q["env"]["channel"] = bad
         with pytest.raises(ValueError):
@@ -334,7 +334,7 @@ _KINDS = {
                                   "how long a reading stays shown", "for phones, watches and tablets"),
     "custom_components/padspan_ha/www/padspan-ha/views/settings.js": (
         "phones, watches and tablets by kind", "graphics chip's maker", "how smoothly its pages draw", "what positioning did, as counts",
-        "as bands", "Enhanced security question", "stable release or a beta", "by layout", "the key reader",
+        "as bands", "security question asked once at the first run", "stable release or a beta", "by layout", "the key reader",
         "how many alerts the house has and how they are addressed, and how many were sent, as numbers (never who or where)",
         "whether a notice reached anyone", "not administrators", "how long a reading stays shown"),
     "custom_components/padspan_ha/www/padspan-ha/panel.js": ("phones by kind and how well each is followed",

@@ -293,7 +293,8 @@ def test_nothing_from_the_house_is_in_the_report():
     # that an add-on is for (addon_report.py). Words and counts only.
     # Raised 5070 -> 5110 (2026-12-12) for features.panels_admin_only (~27 bytes):
     # whether PadSpan is kept to administrators (#114). On or off, nothing more.
-    assert len(text) < 5110
+    # Raised 5110 -> 5140 (2026-12-25) for env.channel (~20 bytes): stable or beta, one word.
+    assert len(text) < 5140
 
 
 def test_presets_are_capped_at_ten_per_report():
@@ -1153,9 +1154,9 @@ def test_a_full_day_fits_by_sending_fewer_presets_not_by_refusing(monkeypatch):
     # words, in every report, took the rest; such a full day sends nine.
     # 2026-11-24: env.top_screen, in every report, is ~80 bytes more, so the
     # room is made by that much here. 2026-11-25: the top-level addons, in
-    # every report, ~95 bytes more here, so 100 more.)
+    # every report, ~95 bytes more here, so 100 more. 2026-12-25: env.channel, in every report, ~20 bytes, so 30 more.)
     monkeypatch.setattr(ws_common, "_log_handler", SimpleNamespace(counts={}))
-    monkeypatch.setattr(T, "_MAX_BYTES", 8192 + 200)
+    monkeypatch.setattr(T, "_MAX_BYTES", 8192 + 230)
     h2 = _findmy_house()
     h2.data[DOMAIN][DATA_SETTINGS].data["lights_showcase_presets"] = h.data[DOMAIN][DATA_SETTINGS].data["lights_showcase_presets"]
     assert len(T.build_payload(h2)["presets"]) == 10
