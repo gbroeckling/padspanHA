@@ -169,15 +169,35 @@ const _SCHEMA = /@ data\[|required key not provided|extra keys not allowed|expec
 const _PYTHON = /Traceback|NoneType|has no attribute|is not defined|object is not (subscriptable|iterable|callable)|unsupported operand|positional argument|keyword argument/;
 const _BUG = new Set(["TypeError", "ReferenceError", "RangeError", "SyntaxError"]);
 
+/** Whether a call failed with no answer from Home Assistant at all: the connection was lost (a restart, a dropped
+ *  socket) or never there. The one rule for it (errorText's words, and the panel's read of the alerts, panel.js
+ *  _loadAlertConfigs, which reads such a failure as "not read yet", not as a refusal). It is home-assistant-js-
+ *  websocket's own error, whose codes are numbers (ERR_CONNECTION_LOST is 3); a server's refusal has a code that is a
+ *  word. The library rejects a call cut off by a lost connection with a whole result message,
+ *  {type: "result", success: false, error: {code: 3, message: "Connection lost"}} (lib/messages.ts error();
+ *  Home Assistant's own frontend reads err.error?.code), and a number alone where no connection was made. Never
+ *  throws. */
+export function noAnswer(e) {
+  try {
+    if (typeof e === "number") return true;
+    if (!e || typeof e !== "object") return false;
+    const inner = e.error && typeof e.error === "object" ? e.error : null;
+    if (typeof e.code === "number" || (inner && typeof inner.code === "number")) return true;
+    const msg = typeof e.message === "string" ? e.message.trim() : "";
+    return /^connection lost/i.test(msg);
+  } catch (_e) {
+    return false;
+  }
+}
+
 /** The words to show for an error a call or the page threw. Never throws. */
 export function errorText(e) {
   try {
     if (e == null) return ERROR_WORDS.other;
     if (typeof e === "string") return serverText(e.trim()) || ERROR_WORDS.other;
-    if (typeof e === "number") return ERROR_WORDS.connection;   // home-assistant-js-websocket's ERR_* codes
+    if (noAnswer(e)) return ERROR_WORDS.connection;
     if (typeof e !== "object") return ERROR_WORDS.other;
     const code = e.code, msg = typeof e.message === "string" ? e.message.trim() : "";
-    if (code === 3 || /^connection lost/i.test(msg)) return ERROR_WORDS.connection;
     if (code === "unknown_command") return ERROR_WORDS.restart;
     if (code === "unknown_error" || _PYTHON.test(msg)) return ERROR_WORDS.server;
     if (_SCHEMA.test(msg)) return ERROR_WORDS.sent;

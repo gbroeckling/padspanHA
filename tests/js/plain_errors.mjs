@@ -33,6 +33,15 @@ check("an unknown error: something went wrong in PadSpan", M.errorText({ code: "
 check("Python's words never reach a toast", M.errorText({ code: "failed", message: "'NoneType' object has no attribute 'get'" }), W.server);
 check("a lost connection (an error object)", M.errorText({ code: 3, message: "Connection lost" }), W.connection);
 check("a lost connection (just its number)", M.errorText(3), W.connection);
+// As home-assistant-js-websocket really rejects a call the lost connection cut off: the whole result message.
+check("a lost connection (the library's result message)",
+  M.errorText({ type: "result", success: false, error: { code: 3, message: "Connection lost" } }), W.connection);
+check("no answer: the library's errors, by their number codes",
+  JSON.stringify([3, { code: 3 }, { type: "result", success: false, error: { code: 3, message: "Connection lost" } }, { message: "Connection lost" }]
+    .map(M.noAnswer)), "[true,true,true,true]");
+check("a server's refusal is an answer, never no answer",
+  JSON.stringify([{ code: "not_ready", message: "x" }, { code: "unknown_error", message: "Unknown error" }, new Error("x"), {}, null, "x"]
+    .map(M.noAnswer)), "[false,false,false,false,false,false]");
 check("Home Assistant's Unauthorized", M.errorText({ code: "unauthorized", message: "Unauthorized" }), W.admin);
 check("PadSpan's own unauthorized sentence stays",
   M.errorText({ code: "unauthorized", message: "Only an administrator can change Vacation Mode" }), "Only an administrator can change Vacation Mode");

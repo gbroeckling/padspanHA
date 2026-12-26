@@ -233,13 +233,19 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
   };
   const NOT_LOADED = "PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and look for PadSpan in its log.";
   const refused = () => Object.assign(new Error(NOT_LOADED), { code: "not_ready" });
+  // As home-assistant-js-websocket rejects a call a lost connection cut off (a restart of Home Assistant): the whole
+  // result message; and a number alone where no connection was made.
+  const LOST = { type: "result", success: false, error: { code: 3, message: "Connection lost" } };
+  const UIE = await view("ui_error.js");
   const make = () => {
     const p = { state: {}, _houseGen: 1, timers: [], clock: { now: 1_766_700_000_000 }, asked: 0, drawn: 0, answer: refused,
       _scheduleRender() { p.drawn++; }, _errorText: (e) => (e && e.message) || "Something went wrong. Try again.",
-      async _callWS() { p.asked++; const a = p.answer(); if (a instanceof Error) throw a; return a; } };
+      async _callWS() { p.asked++; const a = p.answer(); if (a instanceof Error || a === LOST || typeof a === "number") throw a; return a; } };
     const clock = { now: () => p.clock.now };
-    p._loadAlertConfigs = new Function("setTimeout", "Date", `return async function${method("  async _loadAlertConfigs(){")}`)(
-      (fn, ms) => { p.timers.push({ fn, ms }); return p.timers.length; }, clock);
+    p._noAnswer = new Function("UI_ERROR", `return function${method("  _noAnswer(e){")}`)(UIE);
+    p._loadAlertConfigs = new Function("setTimeout", "clearTimeout", "Date", `return async function${method("  async _loadAlertConfigs(){")}`)(
+      (fn, ms) => { const tm = { fn, ms }; p.timers.push(tm); return tm; },
+      (tm) => { p.timers = p.timers.filter(x => x !== tm); }, clock);
     p._dropHouseCaches = new Function(`return function${method("  _dropHouseCaches(){")}`)();
     p.fire = async () => { const tm = p.timers.shift(); await tm.fn(); return tm.ms; };
     return p;
@@ -295,6 +301,31 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     q.answer = () => ({});                                         // an answer with no configs in it
     await q._loadAlertConfigs();
     res.other.empty = { config: q.state.followAlertConfig ?? null, failing: !!q.state.followAlertReadError };
+  }
+  {  // C-i: no answer reached the page (the connection lost on the first read, or none made): not read yet, read again
+     // in 5 s, however long it lasts, and read once the connection is back
+    res.lost = {};
+    for (const [name, lost] of [["result", LOST], ["number", 3]]) {
+      const p = make();
+      p.answer = () => lost;
+      await p._loadAlertConfigs();
+      const first = { error: p.state.followAlertReadError ?? null, nextIn: p.timers.map(t => t.ms) };
+      const every = [];
+      for (let i = 0; i < 80; i++) { p.clock.now += 5000; every.push(await p.fire()); }   // down for 400 s
+      const still = { error: p.state.followAlertReadError ?? null, every5: every.every(ms => ms === 5000), timers: p.timers.length };
+      p.answer = () => ({ configs: read });                                                  // back
+      p.clock.now += 5000;
+      await p.fire();
+      res.lost[name] = { first, still, back: p.state.followAlertConfig === read, drawn: p.drawn };
+    }
+    // A failing read's minute timer, then a refresh that finds the connection lost: the timer is the short one now
+    const p = make();
+    p.answer = () => Object.assign(new Error("Unknown error"), { code: "unknown_error" });
+    await p._loadAlertConfigs();
+    const was = p.timers.map(t => t.ms);
+    p.answer = () => LOST;
+    await p._loadAlertConfigs();
+    res.lost.shortened = { was, now: p.timers.map(t => t.ms), error: p.state.followAlertReadError ?? null };
   }
   {  // C-c: the house changes while a read is out (Sample mode -> Live): the answer was the other house's; and the
      // switch itself drops what was read, so Live forms wait for Live's own answer

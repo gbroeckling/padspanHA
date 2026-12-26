@@ -1143,6 +1143,17 @@ def test_b_new_2_the_panel_tells_a_read_that_keeps_failing_from_one_not_done_yet
         "after another error, not_ready is a new start being read, with its own 300 s"
 
 
+def test_c_i_no_answer_is_not_read_yet_and_read_again_soon(run):
+    """A lost connection (a restart of Home Assistant, a dropped socket) says nothing about the alerts: the read stays
+    "not read yet", in either shape home-assistant-js-websocket gives it, read again every 5 s for as long as it lasts,
+    and the alerts are drawn once it is back. A minute's timer from a failing read is set anew to the short one."""
+    lost = run["panelRead"]["lost"]
+    for name in ("result", "number"):
+        assert lost[name] == {"first": {"error": None, "nextIn": [5000]}, "still": {"error": None, "every5": True, "timers": 1},
+                              "back": True, "drawn": 1}, (name, lost[name])
+    assert lost["shortened"] == {"was": [60000], "now": [5000], "error": None}, lost["shortened"]
+
+
 def test_c_b_the_read_again_never_replaces_configs_an_owner_is_editing(run):
     """Refused, then a refresh answers before the timer: the timer asks nothing and replaces nothing."""
     assert run["panelRead"]["editing"] == {"askedAgain": 0, "kept": [["notify.pixel", ""]], "drawn": 0}
