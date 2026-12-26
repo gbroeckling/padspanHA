@@ -1,12 +1,12 @@
 # What changes when you update from 0.38.360
 
 ### Read this before you update
-- **If Enhanced security is on in your home, PadSpan's entities stop carrying radio data the moment you update.** Homes first set up on PadSpan 0.38.270 to 0.38.367 (November 19 to December 22, 2026, every stable in that time too) started with it on, unless someone turned it off. With it on, PadSpan's entities lose `rssi`, `tx_power`, `sources`, `scanner`, `address`, `all_addresses`, `padspan_id`, the `ibeacon_` attributes and Why This Room's `positioning` and `top_room_scores`, and every distance sensor for one receiver shows unavailable, so an automation that reads them gets nothing. The room, and the distance to the receiver that hears a device best, stay. An administrator is asked once on the Overview whether to keep it on. To keep things as they were, turn it off: Settings → Tracking → Privacy, updates and feedback → Enhanced security.
 - **Phones followed by their key get new IDs, once.** The first start after the update renames their entities' and devices' IDs in Home Assistant to their PadSpan ID. Entity IDs, names and history stay, so automations and dashboards keep working. Home Assistant may log a warning about it at that start; it is harmless. Going back to an older version afterwards makes a second set of entities for those phones, with `_2` after their entity IDs.
 - **Near a busy street (more than 2,000 unnamed Bluetooth devices in the history), reload the panel after updating.** A panel left open from before shows no older passers-by until it is reloaded.
 
 ### What changes when you update
 In Home Assistant:
+- **Enhanced security: nothing is hidden until you answer.** If it is on in your home with no choice of it on record (it turned itself on in every home first set up on PadSpan 0.38.270 to 0.38.367, every stable until now, unless someone turned it off), an administrator is asked once on the Overview: **Keep it on** or **Turn it off**. Nothing in PadSpan's entities changes before that answer. **Keep it on** takes `rssi`, `tx_power`, `sources`, `scanner`, `address`, `all_addresses`, `padspan_id`, the `ibeacon_` attributes and Why This Room's `positioning` and `top_room_scores` out of PadSpan's entities and makes every distance sensor for one receiver unavailable, so automations and dashboards that read them get nothing; the room, and the distance to the receiver that hears a device best, stay. **Turn it off** keeps everything as it was. A home that already answered on a beta, or turned it on itself, stays as it is; a beta home that had the card and had not answered gets these back at the first start, until an administrator answers.
 - Every Area sensor has a new `floor_unsure` attribute, kept out of the recorder.
 - An alarm whose target can't take it shows in Home Assistant's own notifications. A Follow, guest, Yesterday at home or Tell notice to an unavailable target counts as not sent.
 - Alerts set to Auto-detect are saved once with the target they resolve to at the update, and shown by name. Nobody new is told.
@@ -20,7 +20,6 @@ Positions and learning:
 - A device you set anything on (an alert, a height, a guest tag, a rule) is never merged with another on a guess.
 - A phone found by its saved key shows in Live Aboard, the Atlas, the pickers and Traceback.
 - Calibration's test counts spots a method can't place as misses, so its big score may name the other method.
-- The robovac's dock readings after a clean whose beacon fell off are left out.
 
 On screen:
 - The Atlas rail has a word under every icon. Touch screens and walls get finger-sized controls and words beside icons, and on a wall every card opens at one size.
@@ -36,7 +35,7 @@ On screen:
 Backups, licence and report:
 - Deleting a map with calibration points, a robovac's Undo, the Radio verifier's Remove and five receiver tools take a calibration backup first.
 - At most 2 free offers in a row per email or home.
-- With the opt-in usage report on, it counts more (screens, browsers, phone kinds, the newer features), and Settings lists all it sends. Nothing is sent with it off.
+- The opt-in usage report, only if on, counts more of the newer features, and Settings lists all it sends.
 
 ### New, and off until you turn it on
 - Settings → Tracking → Positioning and calibration → Positioning Choices: A room drawn inside another wins; Decks and patios count as outdoors; Learn what each kind of wall costs; Held readings count in all of positioning; Count a floor only where there is one; Use room raises and how each device is kept (with each device's height in its own window); The stairs are the way between floors; Use the rooms' connections; Closed doors are walls; Parked things outside show as Outside (and your parked things under it).
