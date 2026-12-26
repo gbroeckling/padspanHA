@@ -85,19 +85,23 @@ async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
         return
     configs = alert_store.all()
-    configs = {k: _as_shown(hass, c) for k, c in configs.items()}
+    configs = {k: _as_shown(hass, k, c) for k, c in configs.items()}
     connection.send_result(msg["id"], {"configs": configs})
 
 
-def _as_shown(hass: HomeAssistant, c: dict) -> dict:
+def _as_shown(hass: HomeAssistant, key: str, c: dict) -> dict:
     """An alert as its form is drawn from (follow_alert_get, and the answer to its save): with _places_state for one
-    still on Auto-detect."""
-    from .alert_recipients import house_saved, places_now, unseen, waiting  # noqa: PLC0415
+    still on Auto-detect; and, for one whose places the house's alarms do not read (past the fifth alert,
+    alert_recipients.alarms_read), nothing the form would show as "Alarms go to ... through this alert"."""
+    from .alert_recipients import alarms_read, house_saved, places_now, unseen, waiting  # noqa: PLC0415
+    read = alarms_read(hass, key)
     if not waiting(c):
-        return c
+        return c if read or not c.get("notice_places") else {**c, "_alarms_read": False}
     if house_saved(hass) and not unseen(c):
         return {**c, "_places_state": "nobody"}
     now = places_now(hass, c)
+    if now is not None and not read:
+        now = {**now, "alarms": []}
     return {**c, "_places_state": "waiting", **({"_places_now": now} if now is not None else {})}
 
 
@@ -158,6 +162,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
         return
     config.pop("_places_state", None)
     config.pop("_places_now", None)
+    config.pop("_alarms_read", None)
     # Persist to AlertStore (disk-backed) — resolve padspan_id for stable identity
     from .const import DATA_DEVICE_REGISTRY
     _pid = None
@@ -177,7 +182,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
         # Fallback: session-only (shouldn't happen if stores loaded)
         hass.data.setdefault(DOMAIN, {}).setdefault("follow_alerts", {})[addr] = config
     _LOGGER.debug("PadSpan HA follow_alert_save: addr=%s keys=%s", addr, list(config.keys()) if isinstance(config, dict) else "?")
-    connection.send_result(msg["id"], {"ok": True, "addr": addr, "config": _as_shown(hass, config)})
+    connection.send_result(msg["id"], {"ok": True, "addr": addr, "config": _as_shown(hass, addr, config)})
 
 
 @websocket_api.websocket_command(

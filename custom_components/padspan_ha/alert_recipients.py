@@ -405,11 +405,9 @@ def _from_follow(hass: Any, cfg: dict[str, Any]) -> tuple[list[tuple[str, str]],
     return [], None                     # changed back to Auto-detect after it was saved: nobody, until the owner picks
 
 
-def follow_places(hass: Any) -> Any:
-    """The places the Follow alerts give the house's notices now; NOT_KNOWN when the alerts are not loaded."""
-    configs = _configs(hass)
-    if configs is None:
-        return NOT_KNOWN
+def _follow_read(hass: Any, configs: dict[str, Any]) -> tuple[list[tuple[str, str]], list[Any]]:
+    """(the places the saved house's notices take from the Follow alerts, what counts each once): the first
+    FOLLOW_TARGETS_MAX alerts whose places differ."""
     places: list[tuple[str, str]] = []
     counted: list[Any] = []
     for cfg in configs.values():
@@ -422,7 +420,29 @@ def follow_places(hass: Any) -> Any:
             break
         counted.append(key)
         places += rows
-    return _once(places)
+    return places, counted
+
+
+def follow_places(hass: Any) -> Any:
+    """The places the Follow alerts give the house's notices now; NOT_KNOWN when the alerts are not loaded."""
+    configs = _configs(hass)
+    if configs is None:
+        return NOT_KNOWN
+    return _once(_follow_read(hass, configs)[0])
+
+
+def alarms_read(hass: Any, key: str) -> bool:
+    """Whether the house's alarms read this alert's places now, so the form may say "Alarms go to ... through this
+    alert": in a saved house, it is among the alerts follow_places reads (or has the same places as one); before, its
+    fields are among the five pairs v0.38.374's loop reads (alert_store.follow_alert_targets)."""
+    configs = _configs(hass) or {}
+    cfg = configs.get(key)
+    if not isinstance(cfg, dict):
+        return False
+    if not house_saved(hass):
+        from .alert_store import follow_alert_targets  # noqa: PLC0415
+        return _old_fields(cfg) in follow_alert_targets(hass, FOLLOW_TARGETS_MAX)
+    return _from_follow(hass, cfg)[1] in _follow_read(hass, configs)[1]
 
 
 def notice_places(hass: Any, kind: str = "alarm") -> Any:

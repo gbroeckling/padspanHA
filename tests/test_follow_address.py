@@ -1114,6 +1114,29 @@ def test_b_2_the_panel_keeps_what_it_read_and_reads_again_until_an_answer(run):
                    "refusedLater": {"x": {"on_arrive": True}}}, got
 
 
+@pytest.mark.parametrize("before", [4, 5], ids=["the fifth alert", "the sixth alert"])
+async def test_c_3_the_form_names_only_the_alarms_the_house_really_takes_from_it(monkeypatch, before):
+    """The house's alarms read the places of the first five alerts whose places differ (follow_places). An alert
+    saved at the update with no place, its address still given to the alarms (notice_places), says "Alarms go to ...
+    through this alert" only while the alarms read it: as the fifth alert, yes; as the sixth, no. The same for a
+    waiting alert's form before the house is saved (v0.38.374's loop reads five pairs)."""
+    others = {f"o{i}": AR.with_recipients({"on_arrive": True}, [("", f"o{i}@example.com")]) for i in range(before)}
+    d = {"email": ME, "recipients": [], "recipients_of": ["", ME], "picked_at_update": [], "notice_places": [["", ME]]}
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX)}}, {**others, "d": d})
+    await _settle(monkeypatch, h)
+    read = ["", ME] in [list(p) for p in AR.notice_places(h.hass)]
+    page = await _page(h, "d")
+    assert read is (before < 5) and (page.get("_alarms_read", True) is read), (read, page)
+    conn = MagicMock()
+    conn.user = NS(is_admin=True)
+    _a, err = await _try_save(h, store, "d", {**page, "recipients": []})
+    assert err is None and "_alarms_read" not in store.data["d"], "the form's word, never stored"
+    waits = {f"o{i}": {"on_arrive": True, "notify_service": f"notify.x{i}"} for i in range(before)}
+    h2, _store2 = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX)}}, {**waits, "c": {"on_arrive": True, "email": ME}})
+    now = (await _page(h2, "c"))["_places_now"]
+    assert bool(now["alarms"]) is (before < 5), now
+
+
 def test_n_1_one_function_decides_what_no_rows_means():
     """left_as_stored is the one judgment: the save, the writer and the Test ask it, and nothing else asks whether an
     alert is still waiting to decide a save (the third re-check's N-1: two judgments that disagreed)."""
@@ -1730,8 +1753,9 @@ _PICKERS = {"_suggested_targets", "_auto_targets", "address_targets", "_address_
             "follow_alert_targets", "todays_alert_pick", "todays_notice_pick"}
 _MAY = {("alert_recipients", f) for f in ("todays_alert_pick", "todays_notice_pick", "suggestion", "work_out", "can_mail",
                                           "async_send_notice", "notices_view", "distinct", "_from_follow",
-                                          "_without_pick", "places_now")} | {   # _without_pick: the service that mails an address now,
-    # as async_send_to; places_now: what the update's save would write for a waiting alert, shown in its form
+                                          "_without_pick", "places_now", "alarms_read")} | {   # _without_pick: the service that
+    # mails an address now, as async_send_to; places_now: what the update's save would write for a waiting alert, shown in
+    # its form; alarms_read: whether v0.38.374's loop reads an alert's fields, for a form's line, never a send
     ("presence_coordinator", f) for f in ("_suggested_targets", "address_targets", "_address_targets", "_told_by", "async_send_to")} | {
     ("alert_rule_374", f) for f in ("_send_auto", "async_send_follow_alert", "async_send_follow_notice", "_old_pick")} | {
     ("alert_link", "is_mail")}
