@@ -829,7 +829,11 @@ class PadSpanLightsApp extends HTMLElement {
     notch.innerHTML = '<svg viewBox="0 0 8 8" width="8" height="8" stroke="currentColor" stroke-width="1" '
       + 'stroke-linecap="round" aria-hidden="true"><path d="M1.5 1.5h5M1.5 4h5M1.5 6.5h5"/></svg>';
     const alarmOnly = !lights;
+    // data-emerg names the ring and the centre apart: with an alarm both have its words and no text of their own, so the
+    // render's refocus (dialog_keys.js keyOf) could find neither in the button built again every poll, and a keyboard on
+    // one fell to the page.
     const ring = el("button",{
+      "data-emerg": "ring",
       class: "lv-emerg-ring" + (alarmOnly ? " lv-emerg-ring-alarm lv-emerg-ring-alarm-" + alarm.kind : ""),
       title: alarmOnly ? alarm.label : alarm ? t("Alarm and emergency lights") : t("Emergency lights — list and controls"),
       "aria-label": alarmOnly ? alarm.label : alarm ? t("Alarm and emergency lights") : t("Emergency lights: list and controls"),
@@ -842,6 +846,7 @@ class PadSpanLightsApp extends HTMLElement {
       const shield = el("span",{class:"lv-emerg-icon"});
       shield.innerHTML = ALARM.SHIELD;
       centre = el("button",{
+        "data-emerg": "centre",
         class: "lv-emerg-btn lv-emerg-alarm lv-emerg-alarm-" + alarm.kind, title: alarm.title, "aria-label": alarm.label,
         "aria-busy": busy ? "true" : null,
         onclick: ()=>this._openEmergencyCard(),
@@ -858,6 +863,7 @@ class PadSpanLightsApp extends HTMLElement {
         + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18v-5a5 5 0 0 1 10 0v5"/>'
         + '<path d="M5 18h14v3H5z"/><path d="M12 2v2M4.9 5.4l1.4 1.4M19.1 5.4l-1.4 1.4M2 12h2M20 12h2"/></svg>';
       centre = el("button",{
+        "data-emerg": "centre",
         class: "lv-emerg-btn", title, "aria-label": title, "aria-pressed": active ? "true" : "false",
         "aria-busy": busy ? "true" : null,
         onclick: ()=>this._emergencyToggle(),
