@@ -206,6 +206,12 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     // An address nothing could mail at the update, now on a row of the owner's: nothing says it was never told.
     unusedNamed: await form(which, { on_arrive: true, email: ME, recipients: [["", ME]], recipients_of: ["notify.smtp_home", ME],
                                      notify_service: "notify.smtp_home", address_not_used: ME }),
+    // Two addresses typed with a comma in the old field: not one email address, so never mailed (the server says so,
+    // _unused_not_one_address); and with one of them on a row, nothing under its "Goes to" says it was never told.
+    notOne: await form(which, { on_arrive: true, notify_service: "notify.pushover", recipients: [["notify.pushover", ""]],
+                                recipients_of: ["notify.pushover", ""], address_not_used: `${ME}, alex@example.com`, _unused_not_one_address: true }),
+    notOneNamed: await form(which, { on_arrive: true, recipients: [["", ME]], recipients_of: ["", ""], address_not_used: `${ME}, alex@example.com`,
+                                     _unused_not_one_address: true }),
     resave: await resave(which),
     unread: await unread(which),
     notAnAlert: {},

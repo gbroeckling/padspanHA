@@ -1475,6 +1475,21 @@ async def test_b_1_an_address_is_not_used_only_when_nothing_here_could_mail_it(m
     assert "address_not_used" not in row and AR.report_counts(h2.hass)["update_unused"] == 0
 
 
+@pytest.mark.parametrize("typed", ["not an address", f"{ME}, {ALEX}", f"{ME} {ALEX}", TYPO, ME],
+                         ids=["a word", "two with a comma", "two with a space", "an address nothing mails", "an address"])
+async def test_c_e_the_form_gives_the_true_reason_an_address_was_never_told(monkeypatch, typed):
+    """Text in the old email field that is not one email address was never mailed, whatever the house had: the form's
+    reason is "not one email address", by the rule every send uses (presence_coordinator._typed_address), never
+    "nothing could mail it", which is the reason only for one address. Never stored."""
+    h, store = await _saved_house(monkeypatch, {"services": {"mobile_app_pixel": PHONE}}, {TAG: {"email": typed, "on_depart": True}})
+    await _settle(monkeypatch, h)
+    assert store.data[TAG].get("address_not_used") == typed
+    page = await _page(h, TAG)
+    assert page.get("_unused_not_one_address", False) is (typed not in (TYPO, ME)), page
+    _a, err = await _try_save(h, store, TAG, {**page, "recipients": [["notify.mobile_app_pixel", ""]]})
+    assert err is None and "_unused_not_one_address" not in store.data[TAG], "the form's word, never stored"
+
+
 async def test_the_report_counts_which_way_each_alert_went(monkeypatch):
     """telemetry.ALERT_SENT_EVENTS: an alert sent by the old rule while it waits, to its saved places, or to nobody;
     the summary sums the counts and the events, and the Install Base names every key."""
@@ -2005,6 +2020,14 @@ def test_c5_a_saved_alert_with_no_place_says_the_alarms_it_still_gives(run, form
     named = run[form]["unusedNamed"]["lines"]
     assert "Goes to: jordan@example.com by mail." in named and not any("could mail it" in l for l in named), named
     assert not any(l.startswith("Alarms go to") for l in run[form]["frozen"]["lines"]), "nothing beyond its own places: not said"
+
+
+@pytest.mark.parametrize("form", ["follow-basic", "follow-advanced", "manage"])
+def test_c_e_text_that_is_not_one_address_is_said_so_and_never_under_its_own_row(run, form):
+    two = f"{ME}, alex@example.com"
+    assert run[form]["notOne"]["lines"][-1] == f"{two} was typed here before, but it is not one email address, so it never got these."
+    named = run[form]["notOneNamed"]["lines"]
+    assert f"Goes to: {ME} by mail." in named and not any("typed here before" in l for l in named), named
 
 
 @pytest.mark.parametrize("form", ["follow-basic", "follow-advanced", "manage"])

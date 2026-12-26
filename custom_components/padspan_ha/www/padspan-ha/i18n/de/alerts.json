@@ -9,6 +9,7 @@
 "Goes to: {places}.": "Geht an: {places}.",
 "PadSpan picked this when it was updated: it is where these went until then. You can change it.": "PadSpan hat das beim Update gewählt: Dorthin gingen sie bis dahin. Du kannst es ändern.",
 "{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.": "{address} wurde hier früher eingetippt, aber nichts in deinem Home Assistant konnte dorthin mailen, darum kam dort nie etwas an.",
+"{address} was typed here before, but it is not one email address, so it never got these.": "{address} wurde hier früher eingetippt, ist aber nicht eine einzelne E-Mail-Adresse, darum kam dort nie etwas an.",
 "Where alarms go": "Wohin Alarme gehen",
 "Nobody is chosen, so they show only in Home Assistant's own notifications. Pick where to send them.": "Niemand ist gewählt, darum erscheinen sie nur in den eigenen Benachrichtigungen von Home Assistant. Wähle, wohin sie gehen.",
 "Save": "Speichern",

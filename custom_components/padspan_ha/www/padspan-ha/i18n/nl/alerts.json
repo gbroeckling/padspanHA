@@ -9,6 +9,7 @@
 "Goes to: {places}.": "Gaat naar: {places}.",
 "PadSpan picked this when it was updated: it is where these went until then. You can change it.": "PadSpan heeft dit bij de update gekozen: hier gingen ze tot dan heen. Je kunt het wijzigen.",
 "{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.": "{address} is hier eerder getypt, maar niets in je Home Assistant kon ernaar mailen, dus het heeft ze nooit gekregen.",
+"{address} was typed here before, but it is not one email address, so it never got these.": "{address} is hier eerder getypt, maar is niet één e-mailadres, dus het heeft ze nooit gekregen.",
 "Where alarms go": "Waar alarmen heen gaan",
 "Nobody is chosen, so they show only in Home Assistant's own notifications. Pick where to send them.": "Er is niemand gekozen, dus ze verschijnen alleen in de eigen meldingen van Home Assistant. Kies waar ze heen gaan.",
 "Save": "Opslaan",
