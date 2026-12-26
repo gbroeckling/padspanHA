@@ -1401,11 +1401,32 @@ def phone_keys_stats(hass: HomeAssistant) -> dict[str, int]:
             "panel_members": len(st["members"])}
 
 
+class _GuardSender:
+    """The self Home Assistant's send_result, send_event, send_error and async_handle_exception are run with for the
+    guard (_KeyGuard._sent_through_me): only what those four use in every Home Assistant from 2024.8.0 to 2026.12.3
+    (each one's connection.py read): send_message, which is the guard's, and the connection's logger and
+    get_description (for the log line an exception writes). Any other name is an AttributeError, so a later Home
+    Assistant whose method sent some other way (its own self._send_message, say) fails closed: that message is not
+    sent at all, rather than sent without its keys hidden. A command's handler still gets the guard itself, which
+    hands it everything of the connection (its user, subscriptions, context)."""
+
+    __slots__ = ("send_message", "logger", "get_description")
+
+    def __init__(self, guard: "_KeyGuard", connection) -> None:
+        self.send_message = guard.send_message
+        for name in ("logger", "get_description"):
+            try:
+                setattr(self, name, getattr(connection, name))
+            except AttributeError:
+                pass                                # left unset: reading it fails as any other name does
+
+
 class _KeyGuard:
     """The caller's connection for one command, for someone who is not an administrator: every message that goes
     out through it (an answer, a refusal, an exception's words, a pushed update, now or later) goes with each phone
-    key as its stand-in. Home Assistant's own methods make each message with the guard as their self, so what they
-    hand to self.send_message comes here; nothing of Home Assistant's connection is ever replaced."""
+    key as its stand-in. Home Assistant's own methods make each message with a stand-in of the guard as their self
+    (_GuardSender), so what they hand to self.send_message comes here; nothing of Home Assistant's connection is ever
+    replaced."""
 
     def __init__(self, connection, h: dict, stats: dict | None = None) -> None:
         self._conn, self._h = connection, h
@@ -1421,14 +1442,14 @@ class _KeyGuard:
         self._conn.send_message(hidden)
 
     def _sent_through_me(self, name: str, *args, **kwargs) -> None:
-        # Home Assistant's own method (its message, codes, words and logging), run with the guard as its self: what
-        # it hands to self.send_message comes to the guard's, which hides each key and sends it on through the
+        # Home Assistant's own method (its message, codes, words and logging), run with _GuardSender as its self:
+        # what it hands to self.send_message comes to the guard's, which hides each key and sends it on through the
         # connection's own send_message. Nothing is assigned on the connection: from 2026.12 Home Assistant's
         # ActiveConnection is slotted with send_message a method, read-only on the instance, and replacing it there
-        # (as this did until 2026-12-25) failed every member's answer on the owner's 2026.12.2. In every release
-        # from 2024.8 to 2026.12, send_result, send_event, send_error and async_handle_exception send only through
-        # self.send_message and read only self.logger besides (the connection's, through __getattr__).
-        getattr(type(self._conn), name)(self, *args, **kwargs)
+        # (as this did until 2026-12-25) failed every member's answer on the owner's 2026.12.2. Not the guard itself
+        # as self: its __getattr__ would hand Home Assistant's method anything of the connection, its private
+        # sender too, and a message sent through that would go out with its keys.
+        getattr(type(self._conn), name)(_GuardSender(self, self._conn), *args, **kwargs)
 
     def send_result(self, msg_id, result=None) -> None:
         self._sent_through_me("send_result", msg_id, result)

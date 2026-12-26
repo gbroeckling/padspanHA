@@ -759,6 +759,49 @@ async def test_a_sync_command_and_one_that_raises_before_its_task():
         assert conn.sent and not leaks(conn.sent), handler.__name__
 
 
+class _OtherWayConnection(_ConnectionBody):
+    """A Home Assistant that may come: send_result writes through the connection's own private sender instead of
+    self.send_message. The guard runs Home Assistant's methods with a self that has no such sender."""
+
+    __slots__ = ("_send_message", "user", "sent", "subscriptions")
+
+    def __init__(self) -> None:
+        self.user = SimpleNamespace(is_admin=False, id="u-member", name="member")
+        self.sent, self.subscriptions = [], {}
+        self._send_message = self._send
+
+    def send_message(self, message) -> None:
+        self._send_message(message)
+
+    def send_result(self, msg_id, result=None) -> None:
+        self._send_message(_json({"id": msg_id, "type": "result", "success": True, "result": result}))
+
+
+async def test_a_home_assistant_that_sends_some_other_way_fails_closed():
+    """Home Assistant's method gets what it uses in every version from 2024.8 to 2026.12 (send_message, logger,
+    get_description) and nothing else of the connection: one that sends through anything else raises, and sends
+    nothing, rather than the key."""
+    hass = _house(False)
+    h = await C._hidden_ready(hass)
+    conn = _OtherWayConnection()
+    guard = C._KeyGuard(conn, h)
+    with pytest.raises(AttributeError):
+        guard.send_result(1, {"key": f"irk:{K[0]}"})
+    assert conn.sent == [], "the message went out past the guard"
+    for name in ("user", "subscriptions", "hass", "_send_message", "send_result"):
+        with pytest.raises(AttributeError):
+            getattr(C._GuardSender(guard, conn), name)
+    # As a member's command: the answer never goes out; what Home Assistant's own async_handle_exception says
+    # instead (its "Unknown error", through the guard) holds no key.
+    out = _OtherWayConnection()
+    msg = {"id": 5, "type": "padspan_ha/x"}
+
+    def sync_answer(h, conn, msg):
+        conn.send_result(msg["id"], {"key": f"irk:{K[0]}"})
+    C.keys_guarded(sync_answer)(hass, out, msg)
+    assert not leaks(out.sent) and all(b'"success": true' not in m for m in out.sent), out.sent
+
+
 # ── entities, services, tag ids ──────────────────────────────────────────────
 
 @pytest.mark.parametrize("on", [False, True], ids=["enhanced security off", "enhanced security on"])
