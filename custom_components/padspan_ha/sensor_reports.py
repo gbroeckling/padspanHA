@@ -242,7 +242,9 @@ def _vias(hass: HomeAssistant) -> dict[str, str]:
     loop; none without one (each bridge then by its entry and platform)."""
     try:
         from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
-        return {d.id: d.via_device_id for d in dr.async_get(hass).devices.values() if getattr(d, "via_device_id", None)}
+
+        from .util import ha_devices  # noqa: PLC0415 — the registry's shape by Home Assistant version
+        return {d.id: d.via_device_id for d in ha_devices(dr.async_get(hass)) if getattr(d, "via_device_id", None)}
     except Exception:  # noqa: BLE001 — no device registry: a bridge by its entry and platform
         _quiet_error("sensor_reports:devices")
         return {}
