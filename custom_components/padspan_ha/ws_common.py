@@ -1404,30 +1404,31 @@ def phone_keys_stats(hass: HomeAssistant) -> dict[str, int]:
 class _KeyGuard:
     """The caller's connection for one command, for someone who is not an administrator: every message that goes
     out through it (an answer, a refusal, an exception's words, a pushed update, now or later) goes with each phone
-    key as its stand-in. Home Assistant's own methods make each message, sending it through here."""
+    key as its stand-in. Home Assistant's own methods make each message with the guard as their self, so what they
+    hand to self.send_message comes here; nothing of Home Assistant's connection is ever replaced."""
 
     def __init__(self, connection, h: dict, stats: dict | None = None) -> None:
-        self._conn, self._h, self._held = connection, h, None
+        self._conn, self._h = connection, h
         self._stats = stats if stats is not None else {"keys_hidden_member": 0}
 
     def __getattr__(self, name):
         return getattr(self._conn, name)
 
     def send_message(self, message) -> None:
-        out = self._held if self._held is not None else self._conn.send_message
         hidden = _keys_hidden(self._h, message)
         if hidden is not message:                  # a key was hidden: _keys_hidden gives the same object otherwise
             self._stats["keys_hidden_member"] += 1
-        out(hidden)
+        self._conn.send_message(hidden)
 
     def _sent_through_me(self, name: str, *args, **kwargs) -> None:
-        conn = self._conn
-        self._held = conn.send_message
-        conn.send_message = self.send_message
-        try:
-            getattr(conn, name)(*args, **kwargs)
-        finally:
-            conn.send_message, self._held = self._held, None
+        # Home Assistant's own method (its message, codes, words and logging), run with the guard as its self: what
+        # it hands to self.send_message comes to the guard's, which hides each key and sends it on through the
+        # connection's own send_message. Nothing is assigned on the connection: from 2026.12 Home Assistant's
+        # ActiveConnection is slotted with send_message a method, read-only on the instance, and replacing it there
+        # (as this did until 2026-12-25) failed every member's answer on the owner's 2026.12.2. In every release
+        # from 2024.8 to 2026.12, send_result, send_event, send_error and async_handle_exception send only through
+        # self.send_message and read only self.logger besides (the connection's, through __getattr__).
+        getattr(type(self._conn), name)(self, *args, **kwargs)
 
     def send_result(self, msg_id, result=None) -> None:
         self._sent_through_me("send_result", msg_id, result)

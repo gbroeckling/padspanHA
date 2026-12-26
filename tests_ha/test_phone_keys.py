@@ -120,3 +120,31 @@ async def test_a_member_saving_the_followed_list_it_was_shown_keeps_every_key(ha
                                           "followed_addrs": ["IRK:hidden-000000000000", *shown]})
     assert not reply["success"] and reply["error"]["code"] == "not_found", reply.get("error")
     assert hass.data[DOMAIN]["settings"].data["followed_addrs"] == before, "a refused save changed the list"
+
+
+async def test_a_members_later_push_and_refusal_arrive_through_the_real_connection_without_keys(
+        hass, padspan, admin, member):
+    """Home Assistant's own ActiveConnection (2026.12's is slotted: its send_message is a method nothing may replace;
+    the guard replaced it until 2026-12-25 and every member's answer failed on the owner's 2026.12.2). A refusal
+    made by the guard's send_error, a subscription's answer, and its LATER push (an administrator's announcement
+    naming a phone by its key) all reach the member, each without a key."""
+    await _house_with_keys(hass, False)
+    # Screens are off by default: the join is refused, through the guard's send_error.
+    reply, _updates = await _ask(member, {"type": f"{DOMAIN}/screens_join", "screen_id": "wall"})
+    assert reply is not None, "the member's refusal never came"
+    assert reply["success"] is False and reply["error"]["code"] == "screens_off", reply
+    reply, _updates = await _ask(admin, {"type": f"{DOMAIN}/settings_set", "screens_remote_enabled": True})
+    assert reply is not None and reply["success"], reply
+    # The member's subscription, then a push to it later.
+    reply, _updates = await _ask(member, {"type": f"{DOMAIN}/screens_join", "screen_id": "wall"})
+    assert reply is not None and reply["success"], reply
+    join_id = reply["id"]
+    reply, _updates = await _ask(admin, {"type": f"{DOMAIN}/screens_command", "cmd": "announce",
+                                         "message": f"Alex's phone irk:{K[0]} is home"})
+    assert reply is not None and reply["success"], reply
+    async with asyncio.timeout(ANSWER_WITHIN_S):
+        push = await member.receive_json()
+    assert push.get("id") == join_id and push.get("type") == "event", push
+    text = json.dumps(push)
+    assert not leaks(text), f"the push carried a key: {leaks(text)}"
+    assert "hidden-" in text.lower(), "the key's stand-in should stand where the key was"
