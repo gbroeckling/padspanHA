@@ -148,12 +148,7 @@ class SafeStore:
             write_text = getattr(owner, name, None) if owner is not None else None
             if not callable(write_text) or not _text_is_last(write_text):
                 continue
-
-            def watched_text(*args: Any, _write: Callable[..., Any] = write_text) -> None:   # in the executor
-                _write(*args)
-                if args and isinstance(args[-1], (str, bytes)):
-                    self._wrote = _digest(args[-1])
-
+            watched_text = self._text_watch(write_text)
             try:
                 setattr(owner, name, watched_text)
             except (AttributeError, TypeError):    # an object that takes no new attribute: the first check only
@@ -161,6 +156,26 @@ class SafeStore:
             self.watching += (f"{holder}.{name}" if holder else name,)
             break
         return True
+
+    def _text_watch(self, write_text: Callable[..., Any]) -> Callable[..., Any]:
+        """The Store's writer of the text, as Home Assistant calls it (in the
+        executor), taking the digest of the text once it is written: called
+        with the same arguments, by place or by name, and only the digest is
+        left out when the text cannot be told among them. The write itself is
+        never changed and never fails here."""
+        sig = inspect.signature(write_text)
+
+        def watched_text(*args: Any, **kwargs: Any) -> Any:
+            out = write_text(*args, **kwargs)
+            try:
+                text = sig.bind(*args, **kwargs).arguments.get("json_data")
+            except TypeError:
+                text = None
+            if isinstance(text, (str, bytes)):
+                self._wrote = _digest(text)
+            return out
+
+        return watched_text
 
     async def async_save(self, data: Any) -> bool:
         """Save data, then check that the file holds what was written.

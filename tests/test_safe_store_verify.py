@@ -501,6 +501,26 @@ def test_the_writer_handed_the_text_is_found_where_each_home_assistant_keeps_it(
     assert _run(s.async_save(_OLD)) is False and s.failed_saves == 1
 
 
+def test_a_writer_called_by_keyword_still_writes_and_is_read_back(notices, disk, reads):
+    """A Home Assistant that calls the writer with its arguments by name: they reach it as given, the save works,
+    and the text is still found by its name (json_data). Called some other way the write is never changed."""
+    class ByName(Disk):
+        async def _async_write_data(self, data):
+            self._write_prepared_data(mode="wb", json_data=_text(data))
+
+    class ByNameIo(IoDisk):
+        async def _async_write_data(self, data):
+            self._io._write(mode="wb", json_data=_text(data))
+
+    for cls in (ByName, ByNameIo):
+        reads.clear()
+        d = disk(_OLD, cls)
+        s = _safe(d)
+        assert _run(s.async_save(_NEW)) is True and d.on_disk() == _NEW
+        assert reads == [d.path] and s._wrote == safe_store._file_digest(d.path)
+        assert s.failed_saves == 0 and not notices.up
+
+
 def test_a_writer_whose_last_parameter_is_not_the_text_is_not_digested(notices, disk, reads):
     """A later Home Assistant that keeps the name _write_prepared_data but
     changes what it takes must not have its good saves reported as failed:
