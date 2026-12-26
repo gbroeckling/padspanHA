@@ -3260,7 +3260,8 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
     const t=l.last_changed ? Date.parse(l.last_changed) : NaN;
     return t<=STARTED_MS+BOOT_GRACE_MS;
   };
-  // "if they gave the temperature in the last hour" — the owner: light_codes.js readingFresh.
+  // "if they gave the temperature in the last hour" — the owner (the house's window since 2026-12-25, Settings →
+  // Atlas): light_codes.js readingFresh.
   // "Temp should have a slight red tinge if over or at 20 deg, blue if under
   // 20" — 2026-09-14. Degrees as the sensor reports them (°C here).
   // The tint rides ONLY a live readout — the same placed+fresh gate that
@@ -4479,8 +4480,8 @@ export function buildIsoSVG(model, byRoom, hiddenEids, focusZ, floorGap, horizGa
       // A working-map body in a live colour (deep blue as readily as pale
       // white) picks its code's ink from that colour; the amber pin keeps its own.
       const tCol=SHOW?(on?lit:THEME.labelColorOff):(on?(lit===((entry&&entry.color)||"#fbbf24")?"#111827":inkOn(lit)):"#e2e8f0");
-      // Live temperature readout gate — placed (entry) AND fresh (last
-      // hour). Computed once, up here, because BOTH the body wash below and
+      // Live temperature readout gate — placed (entry) AND fresh (the
+      // house's window, readingFresh). Computed once, up here, because BOTH the body wash below and
       // the digits further down key off it; two copies of the rule could
       // tint a marker whose number is not showing, or vice versa.
       const tempLive=!!(l.isTemp && entry && Number.isFinite(l.temperature) && readingFresh(l, NOW_MS));

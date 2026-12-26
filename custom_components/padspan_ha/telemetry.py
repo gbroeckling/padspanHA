@@ -2794,7 +2794,7 @@ OVERVIEW_SET: dict[str, tuple[str, ...]] = {
     # stack; listed once, here.
     "ov_house": ("gap_tight", "gap_wide", "gap_custom", "offset", "one_floor", "trails"),
     "ov_atlas": ("zoom_lt1", "zoom_1_2", "zoom_gt2", "classic", "no_emergency", "no_weather",
-                 "weather_lt1", "weather_gt1"),
+                 "weather_lt1", "weather_gt1", "reading_2h", "reading_4h", "reading_6h"),
     "ov_3d": ("q_low", "q_high", "people", "tags", "library", "contrast", "no_weather", "look_own", "look_studio"),
 }
 
@@ -2826,6 +2826,9 @@ def _overview_features(settings: dict[str, Any]) -> dict[str, Any]:
         ws = _num_or(g("atlas_weather_strength"), 1.0)
         if ws != 1.0:
             atlas.append("weather_lt1" if ws < 1.0 else "weather_gt1")
+    # The house's window for readings (sensor_reports.py): reading_reported:shown reads by it.
+    if g("atlas_reading_fresh_h") in (2, 4, 6) and not isinstance(g("atlas_reading_fresh_h"), bool):
+        atlas.append(f"reading_{int(g('atlas_reading_fresh_h'))}h")
     d3 = []
     if g("atlas_3d_enabled") is True:
         q = g("atlas_3d_quality")

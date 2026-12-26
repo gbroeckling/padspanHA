@@ -5874,19 +5874,19 @@ function _settingsAtlas(ctx, el){
     }
     lightsCard.appendChild(box);
   }
-  // How long a temperature or humidity stays shown after it was last given: the one window of the server and every
+  // How long a temperature, humidity or air reading stays shown after it was last given: the one window of the server and every
   // view (sensor_reports.py atlas_reading_fresh_h, light_codes.js readingFresh), 1 hour unless picked. Open pages take
   // it at the subscription's next tick.
   {
     const freshRow = el("label",{style:"display:flex;align-items:center;gap:8px;min-height:36px;margin-top:10px","data-settings":"atlas-reading-fresh"});
-    freshRow.appendChild(el("span",{style:"color:#e2e8f0;font-size:14px;flex:1"}, t("Show a temperature or humidity for this long after it was last given")));
+    freshRow.appendChild(el("span",{style:"color:#e2e8f0;font-size:14px;flex:1"}, t("Show a temperature, humidity or air reading for this long after it was last given")));
     const freshSel = el("select",{class:"select",style:"width:auto"});
-    for (const [h, lab] of [[1, t("1 hour")], [2, t("2 hours")], [4, t("4 hours")], [6, t("6 hours")]]) freshSel.appendChild(el("option",{value:String(h)}, lab));
+    for (const [h, lab] of [[1, t("1 hour")], ...[2, 4, 6].map(h => [h, t("{hours} hours", { hours: h })])]) freshSel.appendChild(el("option",{value:String(h)}, lab));
     freshSel.value = String(settings.atlas_reading_fresh_h ?? 1);
     freshRow.appendChild(freshSel);
     lightsCard.appendChild(freshRow);
     const freshNote = el("div",{style:"font-size:11px;color:#94a3b8;margin:2px 0 0 0"},
-      t("After that the reading shows as –°, on the Atlas and in Live Aboard alike. A sensor that only sends when its number changes may need longer."));
+      t("After that the Atlas and Live Aboard show a dash instead of the number. A sensor that only sends when its number changes may need longer."));
     lightsCard.appendChild(freshNote);
     let freshKept = freshSel.value;
     freshSel.addEventListener("change", async ()=>{

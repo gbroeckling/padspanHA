@@ -398,7 +398,7 @@ FROM_OTHER_SETTINGS: dict[str, list[tuple[str, Any, dict[str, Any]]]] = {
     "ai_credit_warn_pct": [("not one of the choices", 60, {})],
     "ai_plan_build_enabled": [("off, already on", False, {"ai_plan_build_enabled": True})],
     "guest_retention_days": [("not one of the choices", 5, {})],
-    "atlas_reading_fresh_h": [("not one of the choices", 3, {})],
+    "atlas_reading_fresh_h": [("not one of the choices", 3, {}), ("not a whole number", 2.5, {}), ("a yes, not a number", True, {})],
     "yesterday_home_enabled": [("on, before today's time", True, {"yesterday_home_time": "23:00"}),
                                ("off, already on", False, {"yesterday_home_enabled": True})],
     "yesterday_home_time": [("not a time", "7:30", {})],

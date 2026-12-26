@@ -51,7 +51,7 @@ def run():
                                   "sources-card", "memo", "drag-then-step", "doc-pointer",
                                   # the whole-beta inspection: Room off quiets what it can't turn off, one shade rule, idle, a
                                   # thermostat's range, what the card's parts show, the sheet's repeats and a wall's size
-                                  "room-off-quiet", "shade-rule", "idle", "range", "shown-in", "sheet-tidy",
+                                  "room-off-quiet", "shade-rule", "idle", "range", "shown-in", "sheet-tidy", "status-fresh",
                                   # Play on a Music Assistant player (the owner, 2026-12-06): its button on those rows alone, its
                                   # card's parts, the search's pause and late answers, Liked alone, an item, Bring here, no entry
                                   "play-button", "play-card", "play-search", "play-recent", "play-item", "play-move", "play-no-entry",
@@ -131,7 +131,8 @@ def test_the_module_asks_home_assistant_only_through_its_host_and_never_says_bri
     assert code.count("callWS(") == 1 and 'H().callWS({ type: "call_service", domain: MA, service, service_data: data, return_response: true })' in code
     assert "padspan_ha/" not in code and "localStorage" not in code and "fetch(" not in code
     imports = re.findall(r"import\(`\./([a-z0-9_]+)\.js", code)
-    assert imports == ["i18n", "dialog_keys"], imports
+    # light_codes: the status line's readings go by the map's one rule (readingFresh, 2026-12-25).
+    assert imports == ["i18n", "dialog_keys", "light_codes"], imports
     for f in ("views/room_controls.js", "../../../../tests/js/room_controls.mjs"):
         assert "Bright" not in (_WWW / f).read_text(encoding="utf-8"), f
 

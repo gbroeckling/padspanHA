@@ -7,9 +7,9 @@ from __future__ import annotations
 """
 When a temperature or humidity reading last counts as given, for the panel.
 
-The Atlas and Live Aboard show a reading only while it was given in the last
-hour ("if they gave the temperature in the last hour", the owner;
-light_codes.js readingFresh). Home Assistant moves last_changed only when the
+The Atlas and Live Aboard show a reading only while it was given within the
+house's window ("if they gave the temperature in the last hour", the owner;
+an hour unless picked longer; light_codes.js readingFresh). Home Assistant moves last_changed only when the
 number changes, last_updated also on an attribute change, and last_reported
 (2024.3 on) on every report it writes. The browser sees none of that past the
 last change: its states never carry last_reported, and nothing is sent when
@@ -19,7 +19,7 @@ house last_reported was last_updated for every one of them). So a room holding
 22.17 °C showed "–°" on the owner's wall (2026-12-24) while the outlet that
 measures it went on reporting its humidity and occupancy minutes before.
 
-The rule, here and nowhere else (the panel only applies its hour): a reading
+The rule, here and nowhere else (the panel only applies the window): a reading
 counts as given
   (a) when the sensor itself last reported (last_reported, else last_updated);
   (b) or, while the reading itself is no older than CARRY_S, when its device's
@@ -39,11 +39,23 @@ dead for five weeks, and its old number showed as given at the restart).
 Where the device has a last-seen sensor of its own (is_last_seen: the same
 integration entry and platform as the reading, a diagnostic timestamp sensor
 whose key is "last seen", as Zigbee2MQTT's last_seen and Z-Wave JS's Last
-seen are), the reading's time, its own and any carried, is capped at that
-sensor's time. The cap only makes a reading older: a last-seen time never
-keeps a reading shown or carries it. A last-seen value that is not a time, or
-is ahead of now, caps nothing; one within a tick (REPORT_EVERY_S) of the
-reading is the same report.
+seen are), the reading's time, its own and any carried, is capped at when
+that sensor says the device was heard, on Home Assistant's clock (heard_times):
+  - its value is the bridge's own clock (Zigbee2MQTT's or Z-Wave JS's host,
+    often a Pi with no network time), never compared raw;
+  - a last-seen value PadSpan watched change while Home Assistant runs: the
+    device was heard when Home Assistant wrote that change (no bridge clock);
+  - one not seen changing (restored or resent at a start: a dead device's):
+    its value plus its bridge's lag, learnt per integration entry from those
+    watched changes (write time minus value: the clock offset plus the
+    message's delay, which is never below zero, so the smallest of the last
+    LAG_SAMPLES is the truest, and a late message cannot move it);
+  - no change watched yet on that bridge (just after a start): no cap, never
+    a blank live sensor on a guess.
+The cap only makes a reading older: a last-seen time never keeps a reading
+shown or carries it, nor makes one older than its own time. A last-seen value
+that is not a time caps nothing; one within SAME_REPORT_S of the reading is
+the same report.
 
 The window, "given in the last hour" unless the owner picks longer: Settings
 → Atlas, atlas_reading_fresh_h (WINDOW_HOURS), read every tick (window_s),
@@ -59,7 +71,8 @@ reading given later than its own last_updated and still inside the window,
 or entity_id: [ISO time, its last_updated] for a reading older than its
 last_updated says (capped) while that last_updated is inside the window: the
 panel takes the older time while the state has not been written since. Read
-only: what Home Assistant already holds, nothing stored.
+only: what Home Assistant already holds, nothing stored (the bridges' lags
+and the last-seen values watched are kept in memory while Home Assistant runs).
 """
 
 import functools
@@ -90,6 +103,10 @@ WINDOW_HOURS: tuple[int, ...] = (1, 2, 4, 6)
 CARRY_S = 6 * 3600
 # How often subscribers are told again: the window is off by at most this much.
 REPORT_EVERY_S = 120
+# A last-seen time this close before a reading's own is the same report (a bridge writes them a moment apart).
+SAME_REPORT_S = 120
+# How many watched last-seen changes each bridge's lag is the smallest of: recent enough to follow a clock corrected.
+LAG_SAMPLES = 16
 # A last-seen sensor's key (its translation key or unique id, lower case): "last seen" as a word of its own, so
 # "last_seen", "statistics_last_seen", "0x00…_last_seen_zigbee2mqtt" or "lastSeen", never "last_restart" or "uptime".
 _LAST_SEEN_KEY = re.compile(r"(?:^|[^a-z0-9])last_?seen(?:$|[^a-z0-9])")
@@ -98,7 +115,8 @@ _DATA = "_sensor_reports"
 
 
 def _data(hass: HomeAssistant) -> dict:
-    return hass.data.setdefault(DOMAIN, {}).setdefault(_DATA, {"subs": {}, "last": None, "map": None, "unsub": [], "busy": False, "gen": 0})
+    return hass.data.setdefault(DOMAIN, {}).setdefault(_DATA, {"subs": {}, "last": None, "map": None, "unsub": [], "busy": False, "gen": 0,
+                                                              "clocks": {}})
 
 
 def _gave(st: Any) -> Any:
@@ -151,19 +169,52 @@ def device_map_of(entries: list) -> tuple[dict[str, tuple], dict[tuple, list[str
     return of, dict(on), dict(seen)
 
 
-def _heard(s: Any, now: datetime) -> datetime | None:
-    """A last-seen sensor's time: its state read as a time with its zone, not ahead of now; else None (no cap)."""
+def _stamp(s: Any) -> datetime | None:
+    """A last-seen sensor's value read as a time with its zone (the bridge's clock); else None."""
     if s is None or s.state in _GONE:
         return None
     try:
         t = datetime.fromisoformat(str(s.state).strip().replace("Z", "+00:00"))
     except (TypeError, ValueError):
         return None
-    return t if t.tzinfo is not None and t <= now else None
+    return t if t.tzinfo is not None else None
+
+
+def heard_times(by: dict, sees: dict, now: datetime, clocks: dict) -> dict[str, datetime]:
+    """{last-seen entity_id: when its device was heard, on Home Assistant's clock} (the docstring above), learning from
+    this tick into `clocks` ({"seen": {entity_id: (its time, Home Assistant's time of a watched change, or None)},
+    "lags": {(entry, platform): [write time - value, ...]}}). None known: left out (no cap)."""
+    seen, lags = clocks.setdefault("seen", {}), clocks.setdefault("lags", {})
+    raw: dict[str, datetime] = {}
+    for key, eids in sees.items():
+        for eid in eids:
+            s = by.get(eid)
+            v = _stamp(s)
+            if v is None:
+                continue
+            raw[eid] = v
+            was = seen.get(eid)
+            # The time itself, not its text: the same time written again differently (a bridge resending) is no change.
+            if was is None:
+                seen[eid] = (v, None)
+            elif was[0] != v and getattr(s, "last_updated", None) is not None:
+                seen[eid] = (v, s.last_updated)
+                lags[key[1:]] = (lags.get(key[1:], []) + [s.last_updated - v])[-LAG_SAMPLES:]
+    out: dict[str, datetime] = {}
+    for key, eids in sees.items():
+        lag = min(lags[key[1:]]) if lags.get(key[1:]) else None
+        for eid in eids:
+            if eid not in raw:
+                continue
+            at = seen[eid][1]
+            h = at if at is not None else (raw[eid] + lag if lag is not None else None)
+            if h is not None and h <= now:
+                out[eid] = h
+    return out
 
 
 def _capped(t: datetime, heard: datetime | None, same: timedelta) -> datetime:
-    """t, or the device's last-seen time where that is older by more than `same` (one tick: the same report)."""
+    """t, or when the device was heard where that is older by more than `same` (the same report)."""
     return heard if heard is not None and t - heard > same else t
 
 
@@ -181,15 +232,22 @@ def device_map(hass: HomeAssistant) -> tuple[dict[str, tuple], dict[tuple, list[
     return device_map_of(_entries(hass))
 
 
-def compute(states: list, dmap: tuple, now: datetime | None = None, fresh_s: int | None = None) -> dict[str, Any]:
+def compute(states: list, dmap: tuple, now: datetime | None = None, fresh_s: int | None = None,
+            clocks: dict | None = None) -> dict[str, Any]:
     """The rule above over `states` (Home Assistant's sensor and binary sensor states, a copy: State objects do not
-    change) with the device map and the window (fresh_s, window_s's; the default's without one): the message the
-    docstring above says. Pure: run off the event loop."""
+    change) with the device map, the window (fresh_s, window_s's; the default's without one) and what was learnt of
+    the bridges' clocks (clocks, heard_times'; updated here; none: nothing learnt, no cap): the message the docstring
+    above says. Run off the event loop, one at a time."""
     now = now or datetime.now(timezone.utc)
     fresh_s = int(fresh_s or DEFAULT_SETTINGS[WINDOW_KEY] * 3600)
     by = {s.entity_id: s for s in states}
     of, on, sees = dmap
-    fresh, carry, same = timedelta(seconds=fresh_s), timedelta(seconds=CARRY_S), timedelta(seconds=REPORT_EVERY_S)
+    fresh, carry, same = timedelta(seconds=fresh_s), timedelta(seconds=CARRY_S), timedelta(seconds=SAME_REPORT_S)
+    try:
+        heard_at = heard_times(by, sees, now, clocks if clocks is not None else {})
+    except Exception:  # noqa: BLE001 — an odd last-seen never stops the readings: no cap
+        _quiet_error("sensor_reports:heard")
+        heard_at = {}
     out: dict[str, Any] = {"window_s": fresh_s}
     for st in states:
         try:
@@ -199,8 +257,7 @@ def compute(states: list, dmap: tuple, now: datetime | None = None, fresh_s: int
             if own is None:
                 continue
             # Never later than its device was last heard (the newest of its last-seen sensors): only ever older.
-            heard = max((h for h in (_heard(by.get(x), now) for x in sees.get(of.get(st.entity_id), ())) if h is not None),
-                        default=None)
+            heard = max((heard_at[x] for x in sees.get(of.get(st.entity_id), ()) if x in heard_at), default=None)
             own = _capped(own, heard, same)
             t = own
             if now - own <= carry:
@@ -216,7 +273,7 @@ def compute(states: list, dmap: tuple, now: datetime | None = None, fresh_s: int
                         sib = g
                 if sib is not None and sib > own:
                     # Carried at most CARRY_S past its own report: the panel's window ends by then.
-                    t = _capped(max(own, min(sib, own + carry - fresh)), heard, same)
+                    t = max(own, _capped(max(own, min(sib, own + carry - fresh)), heard, same))
             upd = getattr(st, "last_updated", None)
             if (upd is None or t > upd) and now - t < fresh:
                 out[st.entity_id] = t.isoformat()
@@ -232,7 +289,7 @@ def compute(states: list, dmap: tuple, now: datetime | None = None, fresh_s: int
 def reports(hass: HomeAssistant, now: datetime | None = None, dmap: tuple | None = None) -> dict[str, Any]:
     """compute() over Home Assistant's states now, on the event loop (the tests' and a one-off's)."""
     return compute(hass.states.async_all(_DEVICE_DOMAINS), dmap if dmap is not None else device_map(hass), now,
-                   window_s(hass))
+                   window_s(hass), _data(hass).setdefault("clocks", {}))
 
 
 async def _refresh(hass: HomeAssistant) -> None:
@@ -250,7 +307,8 @@ async def _refresh(hass: HomeAssistant) -> None:
                 d["map"] = m
         else:
             m = d["map"]
-        now = await hass.async_add_executor_job(compute, hass.states.async_all(_DEVICE_DOMAINS), m, None, window_s(hass))
+        now = await hass.async_add_executor_job(compute, hass.states.async_all(_DEVICE_DOMAINS), m, None, window_s(hass),
+                                                d.setdefault("clocks", {}))
     finally:
         d["busy"] = False
     if not d["subs"] or now == d["last"]:
