@@ -233,7 +233,9 @@ export function createPanel(v){
     v.toast(t("This is now this screen's home view"));
   }
   /** What home is with none set, in words. */
+  // i18n context: homes
   const homeWords = () => { const f = v.homeFloor(); return f && f.all ? t("every floor, pulled apart") : t("the whole house on the floor with the most rooms"); };
+  // i18n context: -
   function forgetHome(){
     v.prefSet(PREF_HOME + v.slotKey, "null");
     atHome = false;
@@ -399,10 +401,12 @@ export function createPanel(v){
 
   // ── the menu: home, and the two switches ─────────────────────────────────
   function menuItems(){
+    // i18n context: homes
     const set = !!readHome(), out = [null,
       { text: t("Home view"), title: set ? t("Go to this screen's home view") : homeWords().replace(/^./, (c) => c.toUpperCase()), act: () => goHome(true),
         del: set ? () => forgetHome() : undefined },
       { text: t("Set as home"), title: t("Keep this view and floor as this screen's home"), act: () => setHome() }];
+    // i18n context: -
     const s = s3();
     if (!s) return out;
     const h = host(), may = h.admin === true && typeof h.saveSetting === "function";

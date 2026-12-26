@@ -148,6 +148,8 @@ const CSS = `
 :is(.lv-homes-seg,.lv-homes-mseg) > button:is(:hover,:focus-visible){background:rgba(82,183,136,.16)}
 :is(.lv-homes-seg,.lv-homes-mseg) > button + button{margin-left:8px}
 .lv-homes-zoom > button:first-child,.lv-homes-zoom > button:last-child{font-size:22px;font-weight:600;color:#e2e8f0}
+/* − Fit +: 4 px between, so a language's Fit (Ajuster) keeps its button's 44 px and more. */
+.lv-homes-zoom > button + button{margin-left:4px}
 .lv-homes-why{padding:6px 10px 8px;font-size:12px;line-height:1.3;color:#cbd5e1}
 .lv-homes-btn{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;width:100%;padding:0 14px;font-weight:700;font-size:14px}
 .lv-homes-btn:hover,.lv-homes-btn:focus-visible,.lv-homes-btn[aria-expanded="true"]{background:rgba(45,106,79,.6)}

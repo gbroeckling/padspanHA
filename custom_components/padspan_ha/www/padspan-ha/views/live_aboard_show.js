@@ -57,6 +57,7 @@ export const SHOW_GROUPS = [
  * link: where it is set up or placed (the host's goTo); always: never
  * hidden (alarms); later: a line a later piece wires (left out until then).
  */
+// i18n context: homes
 export const SHOW_ITEMS = [
   { key: "lights", group: "lights", get words() { return t("Lights"); }, get hint() { return t("Ceiling lights, pots, pendants, lamps: every light that isn't a strip or a fan"); }, link: "place" },
   { key: "glow", group: "lights", get words() { return t("Light glow"); }, get hint() { return t("The pool, glow and wash a light that is on throws (the bulbs stay)"); } },
@@ -202,6 +203,7 @@ const LINK_T = {
   scene_new: () => ["Home Assistant", t("Home Assistant → Settings → Automations & scenes → Scenes")],
   audio_setup: () => [t("Set up"), t("Audio's setup: which player is in which room")],
 };
+// i18n context: -
 const linkWords = (key) => (LINK_T[key] ? LINK_T[key]() : LINK_WORDS[key]);
 /** Where each is, for the host's goTo({view, tab, part}): the panel's own
  *  screen, its tab, and the card on it (settings.js data-focus-part). */
@@ -315,6 +317,7 @@ export function rowsOf(on, ready){
  *  the permission path. canGo: the host can open that place (not in Basic,
  *  where the line names it instead); kiosk: a wall, told to set it up from
  *  another screen. */
+// i18n context: homes
 export function setupLine(key, admin, canGo = true, why = null, kiosk = false){
   const it = BY_KEY.get(key);
   const name = it ? it.words : key;
@@ -351,6 +354,7 @@ export function setupLine(key, admin, canGo = true, why = null, kiosk = false){
   const can = admin && canGo && !kiosk;
   return { text, go: can ? go : null, perm: null, button: can && go ? t("Yes ›") : null };
 }
+// i18n context: -
 
 /**
  * The flat Map's ⋯ list (lights_map.js, the Atlas tab and its walls): this
@@ -515,6 +519,7 @@ export function showRow(doc, r, o){
   const name = where ? d("span", c.name) : d("span", c.name, r.words);
   if (where) name.append(doc.createTextNode(r.words), where);
   words.appendChild(name);
+  // i18n context: homes
   const note = d("span", c.note, r.always ? t("Always shown") : r.hint);
   if (r.waits) note.classList.add(c.wall);
   else if (r.brief && o.wall) { note.textContent = r.brief; note.classList.add(c.wall); }
@@ -533,6 +538,7 @@ export function showRow(doc, r, o){
     const a = d("button", c.link, `${r.link.words} ›`);
     a.type = "button";
     a.title = t("Open {where}", { where: r.link.title });
+    // i18n context: -
     a.setAttribute("data-go", r.link.where);
     a.addEventListener("click", wrap((e) => { stop(e); o.close(); o.go(r.link.where, r.key); }));
     row.appendChild(a);

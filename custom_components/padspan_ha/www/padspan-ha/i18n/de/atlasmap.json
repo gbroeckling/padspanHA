@@ -311,5 +311,7 @@
 "Each set writes this screen's lines.": "Jede Auswahl setzt die Zeilen dieses Bildschirms.",
 "{set} (changed)": "{set} (geändert)",
 "Your changes to this set. Pick it again for the set as it is.": "Deine Änderungen an dieser Auswahl. Wähle sie noch einmal für die Auswahl, wie sie ist.",
-"homes|Fit": "Ganz"
+"homes|Fit": "Haus",
+"homes|Go to ▾": "Gehe zu ▾",
+"homes|Walls: {mode} ▾": "Wände: {mode} ▾"
 }
