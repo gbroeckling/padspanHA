@@ -119,8 +119,12 @@ async def test_calibration_that_could_not_be_read_decides_nothing(tmp_path):
     await store.async_auto_points_once([])
     assert store.data == {"beacon_auto_calibrate": False, "beacon_auto_by": "start"}
     init = (_CC / "__init__.py").read_text(encoding="utf-8")
+    # The start's load goes through calibration's one loader (calibration_store.async_get_store), which asks it with
+    # the points as read, whoever loads first.
     at = init.index("async def _init_calibration")
-    assert "async_auto_points_once(cal_store.data" in init[at:init.index("return (DATA_CALIBRATION", at)]
+    assert "await _cal_store(hass)" in init[at:init.index("return (DATA_CALIBRATION", at)]
+    cal_src = (_CC / "calibration_store.py").read_text(encoding="utf-8")
+    assert "async_auto_points_once(cal_store.data" in cal_src[cal_src.index("async def async_get_store"):]
 
 
 # ── a restore, a Bright import ───────────────────────────────────────────────
