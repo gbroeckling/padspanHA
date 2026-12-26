@@ -124,7 +124,7 @@ async def test_a_member_saving_the_followed_list_it_was_shown_keeps_every_key(ha
 
 async def test_a_members_later_push_and_refusal_arrive_through_the_real_connection_without_keys(
         hass, padspan, admin, member):
-    """Home Assistant's own ActiveConnection (2026.12's is slotted: its send_message is a method nothing may replace;
+    """Home Assistant's own ActiveConnection (2026.11 and later: slotted, its send_message a method nothing may replace;
     the guard replaced it until 2026-12-25 and every member's answer failed on the owner's 2026.12.2). A refusal
     made by the guard's send_error, a subscription's answer, and its LATER push (an administrator's announcement
     naming a phone by its key) all reach the member, each without a key."""

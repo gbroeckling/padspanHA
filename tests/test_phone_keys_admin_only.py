@@ -261,7 +261,7 @@ class _ConnectionBody:
 
 
 class FakeConnection(_ConnectionBody):
-    """Home Assistant's ActiveConnection as 2024.8 to 2026.11 have it: send_message is an attribute (a slot there)
+    """Home Assistant's ActiveConnection as 2024.8 to 2026.10 have it: send_message is an attribute (a slot there)
     holding the socket's writer, so anything could replace it."""
 
     def __init__(self, admin: bool) -> None:
@@ -272,9 +272,9 @@ class FakeConnection(_ConnectionBody):
 
 
 class SlottedFakeConnection(_ConnectionBody):
-    """Home Assistant's ActiveConnection as 2026.12 has it (the owner's 2026.12.2): slotted, its send_message a METHOD
-    that hands the message to the _send_message slot, so nothing can replace send_message on the instance. The guard
-    did, and every member's answer failed there (2026-12-25)."""
+    """Home Assistant's ActiveConnection as 2026.11 and later have it (the owner's 2026.12.2): slotted, its
+    send_message a METHOD that hands the message to the _send_message slot, so nothing can replace send_message on the
+    instance. The guard did, and every member's answer failed there (2026-12-25)."""
 
     __slots__ = ("_send_message", "user", "sent", "subscriptions")
 
@@ -288,17 +288,17 @@ class SlottedFakeConnection(_ConnectionBody):
         self._send_message(message)
 
 
-_CONNECTION_FORMS = {"ha-2026.11-and-older": FakeConnection, "ha-2026.12": SlottedFakeConnection}
+_CONNECTION_FORMS = {"ha-2024.8-to-2026.10": FakeConnection, "ha-2026.11-and-later": SlottedFakeConnection}
 
 
 @pytest.fixture(autouse=True, params=sorted(_CONNECTION_FORMS))
 def _connection_form(request, monkeypatch):
-    """Every test in this file runs with Home Assistant's connection in both its forms: the 2026.12 one fails the
-    moment anything replaces a method on the connection."""
+    """Every test in this file runs with Home Assistant's connection in both its forms: the 2026.11 and later one
+    fails the moment anything replaces a method on the connection."""
     monkeypatch.setitem(globals(), "FakeConnection", _CONNECTION_FORMS[request.param])
 
 
-def test_the_2026_12_connection_refuses_a_replaced_send_message_as_home_assistant_does():
+def test_the_2026_11_and_later_connection_refuses_a_replaced_send_message_as_home_assistant_does():
     conn = SlottedFakeConnection(admin=False)
     with pytest.raises(AttributeError):
         conn.send_message = lambda message: None

@@ -1444,7 +1444,7 @@ class _KeyGuard:
     def _sent_through_me(self, name: str, *args, **kwargs) -> None:
         # Home Assistant's own method (its message, codes, words and logging), run with _GuardSender as its self:
         # what it hands to self.send_message comes to the guard's, which hides each key and sends it on through the
-        # connection's own send_message. Nothing is assigned on the connection: from 2026.12 Home Assistant's
+        # connection's own send_message. Nothing is assigned on the connection: in Home Assistant 2026.11 and later
         # ActiveConnection is slotted with send_message a method, read-only on the instance, and replacing it there
         # (as this did until 2026-12-25) failed every member's answer on the owner's 2026.12.2. Not the guard itself
         # as self: its __getattr__ would hand Home Assistant's method anything of the connection, its private
