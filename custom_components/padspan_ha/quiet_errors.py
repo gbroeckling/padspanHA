@@ -611,6 +611,7 @@ scan_lofts:report
 sensor:ha_version
 sensor:room_reason
 sensor:room_reason_hold
+sensor_reports:devices
 sensor_reports:heard
 sensor_reports:reading
 sensor_reports:registry

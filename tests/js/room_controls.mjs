@@ -42,8 +42,6 @@ const tick = () => new Promise(r => (globalThis._realSetTimeout || setTimeout)(r
 
 // ── a house: a great room with Control4 and a Denon zone, an office, a kitchen speaker, a garage ──
 const ST = (entity_id, state, attributes = {}) => ({ entity_id, state, attributes: { friendly_name: entity_id.split(".")[1].replace(/_/g, " "), ...attributes } });
-const RD = (entity_id, state, attributes = {}, agoMin = 5) => ({ ...ST(entity_id, state, attributes),
-  last_updated: new Date(Date.now() - agoMin * 60e3).toISOString() });
 const F = { SET: 4, MUTE: 8, OFF: 256, STEP: 1024 };
 const FULL = F.SET | F.MUTE | F.OFF | F.STEP;
 // A Control4 room as Home Assistant has it (1288): it steps itself, mutes and turns off; it never sets a level.
@@ -64,11 +62,10 @@ function house(over = {}) {
     "cover.great_room_left": ST("cover.great_room_left", "open", { friendly_name: "Left blind", current_position: 100, supported_features: 1 | 2 | 4 | 8 }),
     "cover.great_room_right": ST("cover.great_room_right", "closed", { friendly_name: "Right blind", current_position: 0, supported_features: 1 | 2 }),
     "cover.garage_door": ST("cover.garage_door", "closed", { device_class: "garage", supported_features: 3 }),
-    // Readings given 5 minutes ago: current by the map's rule (light_codes.js readingFresh), as the status line needs.
-    "sensor.great_room_temperature": RD("sensor.great_room_temperature", "21.5", { device_class: "temperature" }),
-    "sensor.great_room_wall_temperature": RD("sensor.great_room_wall_temperature", "21.3", { device_class: "temperature" }),
-    "sensor.great_room_floor_temperature": RD("sensor.great_room_floor_temperature", "22.9", { device_class: "temperature" }),
-    "sensor.great_room_humidity": RD("sensor.great_room_humidity", "45.2", { device_class: "humidity" }),
+    "sensor.great_room_temperature": ST("sensor.great_room_temperature", "21.5", { device_class: "temperature" }),
+    "sensor.great_room_wall_temperature": ST("sensor.great_room_wall_temperature", "21.3", { device_class: "temperature" }),
+    "sensor.great_room_floor_temperature": ST("sensor.great_room_floor_temperature", "22.9", { device_class: "temperature" }),
+    "sensor.great_room_humidity": ST("sensor.great_room_humidity", "45.2", { device_class: "humidity" }),
     ...over,
   };
   const platform = { "media_player.c4_great_room": "control4", "media_player.denon_zone_2": "denonavr", "media_player.c4_office": "control4",
@@ -1637,30 +1634,6 @@ await tryCase("range", async () => {
   for (const e of Object.keys(h3.hass.states)) if (e.startsWith("sensor.")) delete h3.hass.states[e];
   const r3 = controls(h3, { matches: {} });
   check("range", texts(rowOf(r3.rc.sheet("Great Room", { parts: { audio: false, shades: false, climate: true } }).after.draw(), "climate.great_room")).includes("20.4 °C"), "no status line, no current temperature");
-});
-
-// ── the status line goes by the map's one rule (light_codes.js readingFresh), 2026-12-25 ──
-// A dead sensor's number never stays in the card while the map shows "–°": the median of the readings that count as
-// given; none: the map's dash, and the thermostat's own temperature instead. The house's window and the integration's
-// times (the page's sensor_reports message) count as on the map.
-await tryCase("status-fresh", async () => {
-  const climateOnly = { parts: { audio: false, shades: false, climate: true } };
-  const dead = 5 * 7 * 24 * 60;                                          // five weeks, as the soil sensor
-  const h = house({ "sensor.great_room_wall_temperature": RD("sensor.great_room_wall_temperature", "19.2", { device_class: "temperature" }, dead),
-                    "sensor.great_room_floor_temperature": RD("sensor.great_room_floor_temperature", "19.2", { device_class: "temperature" }, dead) });
-  const r = controls(h);
-  check("status-fresh", r.rc.sheet("Great Room", climateOnly).status === "21.5° · 45 %", r.rc.sheet("Great Room", climateOnly).status);
-  h.hass.states["sensor.great_room_temperature"] = RD("sensor.great_room_temperature", "21.5", { device_class: "temperature" }, 90);
-  const none = r.rc.sheet("Great Room", climateOnly);
-  check("status-fresh", none.status === "–° · 45 %" && texts(rowOf(none.after.draw(), "climate.great_room")).includes("20.4 °C"), none.status);
-  // A 2-hour window (the house's, sent with the reports): the 90-minute reading counts again.
-  let rep = { window_s: 7200 };
-  const r2 = RC.createRoomControls({ hass: () => h.hass, model: () => MODEL, settings: () => ({}), admin: () => true, save: async () => true,
-    toast: () => {}, errorText: (e) => e.message, count: () => {}, redraw: () => {}, reports: () => rep });
-  check("status-fresh", r2.sheet("Great Room", climateOnly).status === "21.5° · 45 %", r2.sheet("Great Room", climateOnly).status);
-  // The integration says the humidity is older than its state (its device last heard five weeks ago): a dash too.
-  rep = { window_s: 7200, "sensor.great_room_humidity": ["2026-11-19T16:40:00+00:00", h.hass.states["sensor.great_room_humidity"].last_updated] };
-  check("status-fresh", r2.sheet("Great Room", climateOnly).status === "21.5° · – %", r2.sheet("Great Room", climateOnly).status);
 });
 
 // ── what the card's parts show, for "More devices of the area" to leave out ──

@@ -46,8 +46,8 @@ that sensor says the device was heard, on Home Assistant's clock (heard_times):
   - a last-seen value PadSpan watched change while Home Assistant runs: the
     device was heard when Home Assistant wrote that change (no bridge clock);
   - one not seen changing (restored or resent at a start: a dead device's):
-    its value plus its bridge's lag, learnt per integration entry from those
-    watched changes (write time minus value: the clock offset plus the
+    its value plus its bridge's lag, learnt per bridge (the device it is linked
+    through, else its integration entry and platform) from those watched changes (write time minus value: the clock offset plus the
     message's delay, which is never below zero, so the smallest of the last
     LAG_SAMPLES is the truest, and a late message cannot move it);
   - no change watched yet on that bridge (just after a start): no cap, never
@@ -150,13 +150,18 @@ def is_last_seen(e: Any) -> bool:
     return any(k and _LAST_SEEN_KEY.search(str(k).lower()) for k in keys)
 
 
-def device_map_of(entries: list) -> tuple[dict[str, tuple], dict[tuple, list[str]], dict[tuple, list[str]]]:
+def device_map_of(entries: list, vias: dict | None = None) -> tuple[dict, dict, dict, dict]:
     """entity_id -> its device's own group (device, integration entry, platform), each group's measuring sensors and
-    binary sensors (no entity_category, not disabled), and each group's last-seen sensors (is_last_seen), from the
-    entity registry's entries. Pure: run off the event loop."""
+    binary sensors (no entity_category, not disabled), each group's last-seen sensors (is_last_seen), and each such
+    group's bridge: the device it is linked through in the device registry (`vias`: device id -> via_device_id;
+    Zigbee2MQTT links each device to its bridge, Z-Wave JS each node to its controller), else its (entry, platform).
+    One clock per bridge: Home Assistant's MQTT integration is one entry for every bridge. From the registries'
+    entries. Pure: run off the event loop."""
+    vias = vias or {}
     of: dict[str, tuple] = {}
     on: dict[tuple, list[str]] = defaultdict(list)
     seen: dict[tuple, list[str]] = defaultdict(list)
+    bridge: dict[tuple, tuple] = {}
     for e in entries:
         if not e.device_id or e.entity_id.split(".", 1)[0] not in _DEVICE_DOMAINS:
             continue
@@ -166,7 +171,8 @@ def device_map_of(entries: list) -> tuple[dict[str, tuple], dict[tuple, list[str
             on[key].append(e.entity_id)
         elif is_last_seen(e):
             seen[key].append(e.entity_id)
-    return of, dict(on), dict(seen)
+            bridge[key] = ("via", vias[e.device_id]) if vias.get(e.device_id) else key[1:]
+    return of, dict(on), dict(seen), bridge
 
 
 def _stamp(s: Any) -> datetime | None:
@@ -180,10 +186,11 @@ def _stamp(s: Any) -> datetime | None:
     return t if t.tzinfo is not None else None
 
 
-def heard_times(by: dict, sees: dict, now: datetime, clocks: dict) -> dict[str, datetime]:
+def heard_times(by: dict, sees: dict, now: datetime, clocks: dict, bridges: dict | None = None) -> dict[str, datetime]:
     """{last-seen entity_id: when its device was heard, on Home Assistant's clock} (the docstring above), learning from
     this tick into `clocks` ({"seen": {entity_id: (its time, Home Assistant's time of a watched change, or None)},
-    "lags": {(entry, platform): [write time - value, ...]}}). None known: left out (no cap)."""
+    "lags": {its bridge (device_map_of): [write time - value, ...]}}). None known: left out (no cap)."""
+    bridges = bridges or {}
     seen, lags = clocks.setdefault("seen", {}), clocks.setdefault("lags", {})
     raw: dict[str, datetime] = {}
     for key, eids in sees.items():
@@ -199,10 +206,12 @@ def heard_times(by: dict, sees: dict, now: datetime, clocks: dict) -> dict[str, 
                 seen[eid] = (v, None)
             elif was[0] != v and getattr(s, "last_updated", None) is not None:
                 seen[eid] = (v, s.last_updated)
-                lags[key[1:]] = (lags.get(key[1:], []) + [s.last_updated - v])[-LAG_SAMPLES:]
+                b = bridges.get(key, key[1:])
+                lags[b] = (lags.get(b, []) + [s.last_updated - v])[-LAG_SAMPLES:]
     out: dict[str, datetime] = {}
     for key, eids in sees.items():
-        lag = min(lags[key[1:]]) if lags.get(key[1:]) else None
+        b = bridges.get(key, key[1:])
+        lag = min(lags[b]) if lags.get(b) else None
         for eid in eids:
             if eid not in raw:
                 continue
@@ -228,8 +237,21 @@ def _entries(hass: HomeAssistant) -> list:
         return []
 
 
-def device_map(hass: HomeAssistant) -> tuple[dict[str, tuple], dict[tuple, list[str]]]:
-    return device_map_of(_entries(hass))
+def _vias(hass: HomeAssistant) -> dict[str, str]:
+    """The device registry's links, device id -> the device it is linked through (via_device_id), copied on the event
+    loop; none without one (each bridge then by its entry and platform)."""
+    try:
+        from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+
+        from .util import ha_devices  # noqa: PLC0415 — the registry's shape by Home Assistant version
+        return {d.id: d.via_device_id for d in ha_devices(dr.async_get(hass)) if getattr(d, "via_device_id", None)}
+    except Exception:  # noqa: BLE001 — no device registry: a bridge by its entry and platform
+        _quiet_error("sensor_reports:devices")
+        return {}
+
+
+def device_map(hass: HomeAssistant) -> tuple[dict, dict, dict, dict]:
+    return device_map_of(_entries(hass), _vias(hass))
 
 
 def compute(states: list, dmap: tuple, now: datetime | None = None, fresh_s: int | None = None,
@@ -241,10 +263,11 @@ def compute(states: list, dmap: tuple, now: datetime | None = None, fresh_s: int
     now = now or datetime.now(timezone.utc)
     fresh_s = int(fresh_s or DEFAULT_SETTINGS[WINDOW_KEY] * 3600)
     by = {s.entity_id: s for s in states}
-    of, on, sees = dmap
+    of, on, sees = dmap[:3]
+    bridges = dmap[3] if len(dmap) > 3 else {}
     fresh, carry, same = timedelta(seconds=fresh_s), timedelta(seconds=CARRY_S), timedelta(seconds=SAME_REPORT_S)
     try:
-        heard_at = heard_times(by, sees, now, clocks if clocks is not None else {})
+        heard_at = heard_times(by, sees, now, clocks if clocks is not None else {}, bridges)
     except Exception:  # noqa: BLE001 — an odd last-seen never stops the readings: no cap
         _quiet_error("sensor_reports:heard")
         heard_at = {}
@@ -302,7 +325,7 @@ async def _refresh(hass: HomeAssistant) -> None:
     try:
         if d["map"] is None:
             gen = d["gen"]
-            m = await hass.async_add_executor_job(device_map_of, _entries(hass))
+            m = await hass.async_add_executor_job(device_map_of, _entries(hass), _vias(hass))
             if gen == d["gen"]:
                 d["map"] = m
         else:
@@ -335,7 +358,9 @@ def _start(hass: HomeAssistant) -> None:
         hass.async_create_task(_refresh(hass))
 
     d["unsub"] = [async_track_time_interval(hass, _tick, timedelta(seconds=REPORT_EVERY_S)),
-                  hass.bus.async_listen("entity_registry_updated", functools.partial(_on_registry, hass))]
+                  hass.bus.async_listen("entity_registry_updated", functools.partial(_on_registry, hass)),
+                  # A device linked to another bridge: its clock is that bridge's.
+                  hass.bus.async_listen("device_registry_updated", functools.partial(_on_registry, hass))]
 
 
 def _stop(hass: HomeAssistant) -> None:

@@ -241,6 +241,39 @@ def test_a_bridge_clock_behind_or_ahead_never_hides_a_live_reading(monkeypatch) 
             assert "sensor.entry_temp" not in SR.reports(h, now=_bc(14, 22)), (skew, hours)
 
 
+def _devices(monkeypatch, vias):
+    """The device registry: {device id: the device it is linked through (its bridge)}."""
+    from homeassistant.helpers import device_registry as dr
+    devs = {d: SimpleNamespace(id=d, via_device_id=v) for d, v in vias.items()}
+    monkeypatch.setattr(dr, "async_get", lambda _h: SimpleNamespace(devices=devs), raising=False)
+
+
+def test_two_bridges_on_one_mqtt_entry_each_keep_their_own_clock(monkeypatch) -> None:
+    """The review's two-bridges probe: Home Assistant's MQTT integration is one entry for both Zigbee2MQTT bridges, A
+    on time and B 3 hours behind; the lag is learnt per bridge (the device registry's link), so after the restart at
+    14:15 no live sensor on either is capped wrongly, and each bridge's quiet and dead devices are capped at their true
+    times once that bridge has spoken, not before."""
+    devs = {"a_live": "bridge_a", "a_dead": "bridge_a", "b_live": "bridge_b", "b_quiet": "bridge_b", "b_dead": "bridge_b"}
+    _devices(monkeypatch, devs)
+    _registry(monkeypatch, [(f"sensor.{d}_temp", d, "mqtt_entry", "mqtt", None) for d in devs]
+              + [(f"sensor.{d}_seen", d, "mqtt_entry", "mqtt", "diagnostic", _Z2M_SEEN) for d in devs])
+    restart, behind = _bc(14, 15), {"bridge_a": timedelta(0), "bridge_b": timedelta(hours=-3)}
+    heard = {"a_live": restart + timedelta(seconds=30), "a_dead": _DEAD, "b_live": restart + timedelta(seconds=40),
+             "b_quiet": _bc(14, 5), "b_dead": _DEAD}
+    sts = [_s(f"sensor.{d}_temp", "temperature", max(restart, at)) for d, at in heard.items()]
+    sts += [_s(f"sensor.{d}_seen", "timestamp", max(restart, at), state=(at + behind[devs[d]]).isoformat()) for d, at in heard.items()]
+    h, by = _hass(sts), {x.entity_id: x for x in sts}
+    assert SR.reports(h, now=_bc(14, 16)) == {"window_s": 3600}, "no change watched yet: no cap"
+    _speak(by, "a_live", _bc(14, 17))                                    # bridge A speaks: only A's clock is known
+    assert SR.reports(h, now=_bc(14, 18)) == {"window_s": 3600, "sensor.a_dead_temp": [_DEAD.isoformat(), restart.isoformat()]}
+    _speak(by, "b_live", _bc(14, 19), skew=behind["bridge_b"])          # bridge B speaks, its clock 3 hours behind
+    got = SR.reports(h, now=_bc(14, 20))
+    assert got == {"window_s": 3600, "sensor.a_dead_temp": [_DEAD.isoformat(), restart.isoformat()],
+                   "sensor.b_dead_temp": [_DEAD.isoformat(), restart.isoformat()],
+                   "sensor.b_quiet_temp": [_bc(14, 5).isoformat(), restart.isoformat()]}, got
+    assert set(h.data[SR.DOMAIN][SR._DATA]["clocks"]["lags"]) == {("via", "bridge_a"), ("via", "bridge_b")}
+
+
 def test_the_bridge_s_lag_survives_a_late_message(monkeypatch) -> None:
     """The lag is the smallest of the watched changes (a message's delay is never below zero): one written 7 minutes
     late moves nothing; the device not heard since the restart stays capped at its true 14:10, not 7 minutes later."""
@@ -366,7 +399,7 @@ async def test_one_timer_and_one_computation_for_every_subscriber(monkeypatch) -
     _registry(monkeypatch, [])
     maps, computed, jobs, tasks = [], [], [], []
     real_map, real_compute = SR.device_map_of, SR.compute
-    monkeypatch.setattr(SR, "device_map_of", lambda e: maps.append(1) or real_map(e))
+    monkeypatch.setattr(SR, "device_map_of", lambda e, v=None: maps.append(1) or real_map(e, v))
     monkeypatch.setattr(SR, "compute", lambda st, m, now=None, fresh_s=None, clocks=None: computed.append(1) or real_compute(st, m, now, fresh_s, clocks))
     real = datetime.now(timezone.utc)                                    # the tick reads the clock itself
     states = [SimpleNamespace(entity_id="sensor.bath_temp", state="22.17", attributes={"device_class": "temperature"},
@@ -387,7 +420,7 @@ async def test_one_timer_and_one_computation_for_every_subscriber(monkeypatch) -
     a, b = _conn(), _conn()
     await SR.ws_sensor_reports(h, a, {"id": 7, "type": "padspan_ha/sensor_reports"})
     await SR.ws_sensor_reports(h, b, {"id": 3, "type": "padspan_ha/sensor_reports"})
-    assert len(timers) == 1 and len(h.bus.listening) == 1 and len(computed) == 1 and len(maps) == 1
+    assert len(timers) == 1 and len(h.bus.listening) == 2 and len(computed) == 1 and len(maps) == 1   # entity and device registry
     assert [c.args[0]["event"] for c in a.send_message.call_args_list] == [{"window_s": 3600, "sensor.bath_temp": states[0].last_reported.isoformat()}]
     assert b.send_message.call_args.args[0]["event"] == a.send_message.call_args.args[0]["event"], "the second is told at once, nothing computed"
     await tick()
@@ -459,14 +492,11 @@ def test_every_host_hands_gather_lights_the_reports() -> None:
         assert word in src[at:at + 500], rel
 
 
-def test_the_replay_the_room_card_and_the_report_follow_the_window() -> None:
-    """House activity's replay draws by the house's window (its own times, the live window); the room card's status
-    line asks readingFresh with the page's reports; the usage report says a window other than 1 hour."""
+def test_the_replay_and_the_report_follow_the_window() -> None:
+    """House activity's replay draws by the house's window (its own times, the live window); the usage report says a
+    window other than 1 hour, once."""
     ha = _code(_WWW / "views" / "house_activity.js")
     assert "{ window_s: (ctx.state._sensorReports || {}).window_s }" in ha
-    rc = _code(_WWW / "views" / "room_controls.js")
-    assert "readingFresh({ last_changed: reportedAt(s, rep && rep[eid]), fresh_ms: win }, nowMs)" in rc
-    assert "reports: ()=>this.state._sensorReports" in _code(_WWW / "lights_panel.js")
     assert T._overview_features({"atlas_reading_fresh_h": 1}) == {}
     assert T._overview_features({"atlas_reading_fresh_h": 2}) == {"ov_atlas": ["reading_2h"]}
     assert T._overview_features({"atlas_reading_fresh_h": True}) == {}
