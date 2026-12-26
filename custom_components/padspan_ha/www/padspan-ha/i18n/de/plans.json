@@ -335,7 +335,6 @@
 "A room scanned with a LiDAR iPhone or iPad can say its true size; or measure it again.": "Ein mit einem iPhone oder iPad mit LiDAR gescannter Raum kann seine wahre Größe zeigen; oder miss ihn noch einmal aus.",
 "Check it against the scan": "Mit dem Scan vergleichen",
 "Scan a room": "Einen Raum scannen",
-"Nothing was changed.": "Es wurde nichts geändert.",
 "Corrected: the plan is now {w} by {h}.": "Korrigiert: Der Grundriss misst jetzt {w} mal {h}.",
 "A backup from just before is in Manage → Data → Backup & Restore.": "Eine Sicherung von kurz davor liegt unter Verwalten → Daten → Sichern und Wiederherstellen.",
 "Put back as it was.": "Wiederhergestellt, wie es war.",

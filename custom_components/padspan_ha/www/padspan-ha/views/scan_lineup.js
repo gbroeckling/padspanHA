@@ -29,6 +29,7 @@ const V = new URL(import.meta.url).search;
 const PM = await import(`./plan_measure.js${V}`);
 const { btn, P, MUTED, row } = PM;
 const { t } = await import(`./i18n.js${V}`);
+const SAID = await import(`./scan_words.js${V}`);       // the server's sentences, in the page's language
 
 export const TURNS = [-90, -15, -1, 1, 15, 90];     // the scan's turn buttons, in degrees
 export const SNAP_PX = 24;                          // a tap this near a known corner (a fingertip, on the screen) lands on it
@@ -182,7 +183,7 @@ async function apply(ctx, s, done, tell) {
   let r;
   try { r = await ctx.actions.callWS(q); } catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
   // Done, it stays busy: the card closes the line-up at once (corrected), so nothing offers Correct again meanwhile.
-  if (!r || r.ok === false) { tell("refused_" + (r && r.code)); h.busy = false; h.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
+  if (!r || r.ok === false) { tell("refused_" + (r && r.code)); h.busy = false; h.msg = SAID.said(r); ctx.actions.renderRooms(); return; }
   await done(r);
 }
 
@@ -436,7 +437,7 @@ export function section(ctx, s, scanMap, maps, opts, parts, done) {
   } else box.appendChild(pointsPart(ctx, s, scanMap, planMap, other.kind, parts.tell));
   // What the line-up would do: said as the automatic check says it, through the card's own blocks.
   if (h.busy && !hv) box.appendChild(MUTED(ctx, t("Working…")));
-  else if (hv && hv.ok === false) box.appendChild(P(ctx, hv.message || t("Nothing was changed."), "color:#f59e0b"));
+  else if (hv && hv.ok === false) box.appendChild(P(ctx, SAID.said(hv), "color:#f59e0b"));
   else if (hv && hv.fit && hv.fit.how === "placed") {
     const f = hv.fit;
     box.appendChild(P(ctx, t("No size changes: the scan turns {deg}° and moves {d} to lie where {map} has it. Nothing on the plans moves.",

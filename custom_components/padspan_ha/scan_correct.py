@@ -106,8 +106,6 @@ STRETCH = 0.15             # a correction leaving a metre this much more of the 
 TIE = 0.03                 # two ways round this close in overlap: the scan fits both
 SPAN = 0.6                 # a one-room scan's outline spans at least this share of its walls each way
 LEDGER = "scan_corrections"
-NO_ROOM = ("No plan of this floor has a room traced that this scan could be. Trace the room on the floor's plan "
-           "(Mapping, Edit, Rooms), then check again.")
 OUTLINES: tuple[str, ...] = ("drawn", "rectangle", "scanned")
 ALREADY = 0.005            # a plan within this of the scan's scale both ways, nothing on it moving a centimetre: already right
 
@@ -689,17 +687,136 @@ def _group_placement(fit: dict, S: list, members: list, new_t: dict) -> dict[str
 
 # ══ The house ══════════════════════════════════════════════════════════════════
 
-class Refused(Exception):
-    """Why nothing was done: a code and a sentence for the owner (`extra`: more for the card, such as the rooms the
-    scan could be, so another can be picked)."""
+# Every sentence the correction says to the owner, by a fixed id (`why`), in English with the values it names. The panel
+# words it in its own language from views/scan_words.js (the same ids, the same English: tests/test_scan_words.py), and
+# every answer carries the English too, for a page still running an older panel (a cached one during an update).
+# Values: a number or a name as it is; a plan with no name is {"word": NAMELESS's id}, worded by the panel too.
+WORDS: dict[str, str] = {
+    "not_scan": "This plan is not a room scan.",
+    "no_size": "This room scan has no size.",
+    "outline_corner_gap": "PadSpan couldn't close this scan's outline: two of its walls stop {gap_m:.1f} m short of the corner they "
+                          "would meet at, further than a doorway is wide ({passage_m:g} m at most), so where the room ends isn't known. "
+                          "Line it up by hand instead: lay it over the plan, or tap the same points on both.",
+    "outline_gap": "PadSpan couldn't close this scan's outline: its walls leave a gap {gap_m:.1f} m wide, wider than a doorway "
+                   "({passage_m:g} m at most), so where the room ends isn't known. Line it up by hand instead: lay it over the plan, "
+                   "or tap the same points on both.",
+    "outline_stray": "PadSpan couldn't close this scan's outline: more of its walls stand outside the outline than a room has, so it "
+                     "may be one room of a floor's walls. Line it up by hand instead: lay it over the plan, or tap the same points on both.",
+    "outline_old_dxf": "PadSpan couldn't close this scan's outline: it was added by an earlier version of PadSpan, which closed an "
+                       "outline only where the walls meet. This version also closes it across an open passage up to {passage_m:g} m "
+                       "wide, such as between a kitchen and a living room: import the file again and it may be read. Or line it up by "
+                       "hand instead: lay it over the plan, or tap the same points on both.",
+    "outline_no_room": "PadSpan couldn't close this scan's outline: its walls don't run round a room. Line it up by hand instead: lay "
+                       "it over the plan, or tap the same points on both.",
+    "not_the_room": "This scan's room outline covers only part of its walls, so it isn't the room (an earlier version could take a "
+                    "piece of furniture for it). Import the scan again, then correct the plan from it.",
+    "size": "Type each length of the room, such as 4.04 m or 13' 3\".",
+    "no_plan": "Pick a room on a plan of the scan's floor.",
+    "no_scale": "That plan has no scale yet. Measure it first, then correct it from the scan.",
+    "room_not_traced": "That room is not traced on the plan.",
+    "rooms_not_touching": "{rooms}, picked for this scan, aren't traced side by side on {plan}, so they make no one outline to fit it "
+                          "to. Trace them touching (Mapping, Edit, Rooms), or line the scan up by hand.",
+    "stretch_room": "Fitted to {name}, the room picked for this scan, it would stretch {plan}: a metre would take {lopsided}% more of "
+                    "its picture one way than the other. The plan's picture itself may be stretched: measure it across and down "
+                    "(Mapping, Edit, Measure), line the scan up by hand, or correct it anyway.",
+    "stretch_rooms": "Fitted to {name}, the rooms picked for this scan, it would stretch {plan}: a metre would take {lopsided}% more "
+                     "of its picture one way than the other. The plan's picture itself may be stretched: measure it across and down "
+                     "(Mapping, Edit, Measure), line the scan up by hand, or correct it anyway.",
+    "poor_match_room": "This scan and {name}, the room picked for it, share only {match}% of their area once fitted ({usual}% is "
+                       "usual), so the size it gives may be off: the room may be drawn roughly, and one that isn't a rectangle, such "
+                       "as an L, has to be drawn closely. Trace it again (Mapping, Edit, Rooms), line the scan up by hand, or correct "
+                       "it anyway.",
+    "poor_match_rooms": "This scan and {name}, the rooms picked for it, share only {match}% of their area once fitted ({usual}% is "
+                        "usual), so the size it gives may be off: the room may be drawn roughly, and one that isn't a rectangle, such "
+                        "as an L, has to be drawn closely. Trace it again (Mapping, Edit, Rooms), line the scan up by hand, or correct "
+                        "it anyway.",
+    "not_this_room": "Fitted to {name}, this scan would stretch {plan}: a metre would take {lopsided}% more of its picture one way "
+                     "than the other. So it may be another room: pick the room the scan is of. If it is this room, the plan's picture "
+                     "itself may be stretched: measure it across and down (Mapping, Edit, Measure), line the scan up by hand, or "
+                     "correct it anyway.",
+    "poor_match": "This scan and {name} as traced share only {match}% of their area once fitted ({usual}% is usual for the same "
+                  "room), so the size it gives may be wrong. It may be another room, or the room is traced roughly; a room that isn't "
+                  "a rectangle, such as an L, has to be traced closely. Pick the room the scan is of, trace it again (Mapping, Edit, "
+                  "Rooms), line the scan up by hand, or correct it anyway.",
+    "hand_unreadable": "The line-up sent isn't readable. Start it again.",
+    "hand_off_picture": "A point is off the picture. Remove it and tap it again.",
+    "hand_pick_map": "Pick the map to line the scan up with.",
+    "hand_too_many": "Up to {n} pairs of points can be tied. Remove some.",
+    "hand_stretched": "Stretched like this, the plan would be more than four times bigger or smaller than it is: that isn't the "
+                      "room. Start the line-up again.",
+    "hand_lined_too_big": "Lined up like this, the plan would be more than four times bigger or smaller than it is: that isn't the "
+                          "room. Check the points, or start again.",
+    "map_not_usable": "That map isn't on the scan's floor, or has no size yet. Pick another.",
+    "map_not_pressed": "Line the scan up with the map you pressed it for.",
+    "measured_too": "{name} is measured too, so its size can't change: tie points on it instead.",
+    "points_close": "The points are too close together, on the scan or on the other map, to say how it lies. Tap them further apart.",
+    "points_close_scan": "The points on the scan are too close together, or don't agree, to say the plan's size. Tap them further "
+                         "apart, at corners you can find on both.",
+    "tick_room": "Tick at least one room to correct the plan from.",
+    "tick_plan": "Tick at least one plan to correct from the scan.",
+    "rooms_too_different": "The scan and {rooms} together are too different to be the same rooms. Pick the rooms the scan is of, or "
+                           "line it up by hand.",
+    "plan_rooms_not_touching": "The rooms on {plan} make no one outline to fit the scan to. Trace them touching (Mapping, Edit, "
+                               "Rooms), or line the scan up by hand.",
+    "plan_rooms_too_different": "The scan and the rooms on {plan} are too different to be the same rooms. Untick that plan, or line "
+                                "the scan up by hand.",
+    "not_loaded": "PadSpan hasn't finished loading. Try again in a moment.",
+    "measured_map": "{plan} can't be resized from a scan: it's a measured map (the robovac's own or another scan), or a plan with "
+                    "no picture. Line the scan up with it by hand instead.",
+    "picked_room_not_traced": "{room}, the room picked for this scan, isn't traced on {plan}, so the plan can't be checked from it. "
+                              "Trace the room on the plan (Mapping, Edit, Rooms) and check again, or line the scan up by hand.",
+    "picked_rooms_not_traced": "{rooms}, picked for this scan, isn't traced on {plan}, so the plan can't be checked from the rooms "
+                               "together. Trace it on the plan (Mapping, Edit, Rooms) and check again, or line the scan up by hand.",
+    "room_too_different": "The scan and this room are too different to be the same room. Pick the room the scan is of.",
+    "no_room_on_floor": "No plan of this floor has a room traced that this scan could be. Trace the room on the floor's plan "
+                        "(Mapping, Edit, Rooms), then check again.",
+    "already_lies": "This scan already lies where that map has it, so there is nothing to change.",
+    "already_size": "This plan already has the size this scan says, so there is nothing to correct.",
+    "backup_failed": "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.",
+    "lineup_failed": "The line-up couldn't be finished, so everything was put back as it was.",
+    "correction_failed": "The correction couldn't be finished, so everything was put back as it was.",
+    "lineup_empty": "Line the scan up first: drag it over the plan, or tie two points or more.",
+    "pick_room": "Pick the room the scan is of.",
+    "which_way": "This room could lie either way round on the traced one, and each way gives the plan another size. Pick which way "
+                 "it lies first.",
+    "pick_outline": "Choose the room's outline first: the rectangle, as scanned, or as drawn.",
+    "nothing_to_undo": "There is no correction from a scan to undo on this plan.",
+    "moved_since": "This plan was moved or measured again since it was corrected, so it can't be undone here. Restore the backup "
+                   "made before the correction instead (Manage, Data, Backup & Restore).",
+    "plan_gone": "That plan isn't there any more.",
+}
+# A plan with no name, as a sentence names it where its name would be.
+NAMELESS: dict[str, str] = {"this_plan": "this plan", "that_map": "That map", "a_plan": "a plan", "the_plan": "the plan"}
 
-    def __init__(self, code: str, message: str, **extra: Any) -> None:
-        super().__init__(message)
+
+def _name(name: Any, nameless: str) -> Any:
+    """A plan's name as a value of a sentence: the name, or with none NAMELESS's id."""
+    return str(name) if name else {"word": nameless}
+
+
+def say(why: str, values: dict[str, Any] | None = None) -> str:
+    """The sentence `why` in English, with its values."""
+    return WORDS[why].format(**{k: NAMELESS[v["word"]] if isinstance(v, dict) else v for k, v in (values or {}).items()})
+
+
+class Refused(Exception):
+    """Why nothing was done: a code (what the card does next, and the usage report's word), the sentence for the owner
+    by its id in WORDS with its values, and `extra`: more for the card, such as the rooms the scan could be, so another
+    can be picked."""
+
+    def __init__(self, code: str, why: str, values: dict[str, Any] | None = None, **extra: Any) -> None:
+        super().__init__(say(why, values))
         self.code = code
+        self.why = why
+        self.values = dict(values or {})
         self.extra = extra
 
+    def said(self) -> dict[str, Any]:
+        """The sentence as an answer gives it: the English, its id and its values."""
+        return {"message": str(self), "why": self.why, "args": self.values}
+
     def answer(self) -> dict[str, Any]:
-        return {"ok": False, "code": self.code, "message": str(self), **self.extra}
+        return {"ok": False, "code": self.code, **self.said(), **self.extra}
 
 
 def _stores(hass: HomeAssistant) -> dict[str, Any]:
@@ -722,16 +839,16 @@ def _scan_rooms(ms: Any, mdl: Any, scan_id: str) -> tuple[dict, list[tuple[int, 
     Refused."""
     sm = ms.get_map(scan_id) if ms is not None else None
     if not isinstance(sm, dict) or sm.get("kind") != "scan":
-        raise Refused("not_scan", "This plan is not a room scan.")
+        raise Refused("not_scan", "not_scan")
     t = mdl.map_transform(scan_id) if mdl is not None else None
     if not fabric_truth.placement_is_readable(t or {}):
-        raise Refused("not_scan", "This room scan has no size.")
+        raise Refused("not_scan", "no_size")
     Sx, Sy = float(t["scale_x_m"]), float(t["scale_y_m"])
     rooms = [(j, [[float(p[0]) * Sx, float(p[1]) * Sy] for p in r.get("points") or [] if isinstance(p, list) and len(p) >= 2])
              for j, r in enumerate((sm.get("scan") or {}).get("rooms") or []) if isinstance(r, dict)]
     rooms = [(j, r) for j, r in rooms if len(r) >= 3]
     if not rooms:
-        raise Refused("no_outline", _no_outline_words(sm))
+        raise Refused("no_outline", *_no_outline_words(sm))
     big = max(range(len(rooms)), key=lambda i: RP._poly_area(rooms[i][1]))  # noqa: SLF001
     # A scan of one room: its outline spans its walls. One that covers little of them is something else (the owner's first
     # scan, 2026-12-18: an earlier version read OpenPlan3D's DXF and took the bed, 1.7 x 2.3 m, for the room).
@@ -740,8 +857,7 @@ def _scan_rooms(ms: Any, mdl: Any, scan_id: str) -> tuple[dict, list[tuple[int, 
         box = lambda P: sorted([max(q[0] for q in P) - min(q[0] for q in P), max(q[1] for q in P) - min(q[1] for q in P)])  # noqa: E731
         (r0, r1), (w0, w1) = box(rooms[big][1]), box(ends)
         if r0 < SPAN * w0 or r1 < SPAN * w1:
-            raise Refused("not_the_room", "This scan's room outline covers only part of its walls, so it isn't the room (an earlier "
-                          "version could take a piece of furniture for it). Import the scan again, then correct the plan from it.")
+            raise Refused("not_the_room", "not_the_room")
     return sm, rooms, big
 
 
@@ -750,28 +866,21 @@ def _scan_rooms(ms: Any, mdl: Any, scan_id: str) -> tuple[dict, list[tuple[int, 
 # and the line-up by hand offered, which needs no outline (_walls_box). A DXF scan added before scan.outline was kept was
 # read when an outline closed only where its walls met: this version closes one across an open passage too, so importing
 # the file again may read it.
-_BY_HAND = "Line it up by hand instead: lay it over the plan, or tap the same points on both."
-
-
-def _no_outline_words(sm: dict) -> str:
-    """Why this scan has no room outline, and what to do."""
+def _no_outline_words(sm: dict) -> tuple[str, dict[str, Any]]:
+    """Why this scan has no room outline, and what to do: the sentence's id in WORDS and its values."""
     from .plan_file_import import PASSAGE_M  # noqa: PLC0415
     sc = sm.get("scan") or {}
     why = sc.get("outline") if isinstance(sc.get("outline"), dict) else None
-    head = "PadSpan couldn't close this scan's outline: "
+    gap = {"gap_m": round(float((why or {}).get("gap_m") or 0), 1), "passage_m": PASSAGE_M}
     if why and why.get("why") == "gap" and why.get("corner"):     # closed only round a corner the scan missed (review C1)
-        return (head + f"two of its walls stop {float(why.get('gap_m') or 0):.1f} m short of the corner they would meet at, further "
-                f"than a doorway is wide ({PASSAGE_M:g} m at most), so where the room ends isn't known. " + _BY_HAND)
+        return "outline_corner_gap", gap
     if why and why.get("why") == "gap":
-        return (head + f"its walls leave a gap {float(why.get('gap_m') or 0):.1f} m wide, wider than a doorway ({PASSAGE_M:g} m at most), so "
-                "where the room ends isn't known. " + _BY_HAND)
+        return "outline_gap", gap
     if why and why.get("why") == "stray":
-        return head + "more of its walls stand outside the outline than a room has, so it may be one room of a floor's walls. " + _BY_HAND
+        return "outline_stray", {}
     if why is None and sc.get("source") == "dxf":
-        return (head + "it was added by an earlier version of PadSpan, which closed an outline only where the walls meet. This "
-                f"version also closes it across an open passage up to {PASSAGE_M:g} m wide, such as between a kitchen and a living "
-                "room: import the file again and it may be read. Or " + _BY_HAND[0].lower() + _BY_HAND[1:])
-    return head + "its walls don't run round a room. " + _BY_HAND
+        return "outline_old_dxf", {"passage_m": PASSAGE_M}
+    return "outline_no_room", {}
 
 
 def _walls_box(sm: dict, t: dict) -> list[list[float]]:
@@ -779,7 +888,7 @@ def _walls_box(sm: dict, t: dict) -> list[list[float]]:
     metres (its walls already run along its picture's edges: roomplan_import.plan_frame), else its whole picture. Refused
     plainly, as _scan_rooms refuses it, where the scan has no placement to give it a size (review 2026-12-21 C8)."""
     if not fabric_truth.placement_is_readable(t or {}):
-        raise Refused("not_scan", "This room scan has no size.")
+        raise Refused("not_scan", "no_size")
     Sx, Sy = float(t["scale_x_m"]), float(t["scale_y_m"])
     ends = [(float(p[0]) * Sx, float(p[1]) * Sy) for p in (sm.get("scan") or {}).get("corners") or [] if isinstance(p, list) and len(p) >= 2]
     if len(ends) < 3 or len({round(p[0], 2) for p in ends}) < 2 or len({round(p[1], 2) for p in ends}) < 2:
@@ -959,7 +1068,7 @@ def _size(hass: HomeAssistant, across: Any, down: Any, fit: dict | None) -> tupl
     for text, expect in ((across, ref[0]), (down, ref[1])):
         v = G.parse_length(str(text or "").strip() or (str(expect) if expect else ""), expect_m=expect, feet=feet_on(hass))
         if v is None or not 0.3 <= v <= 60:
-            raise Refused("size", "Type each length of the room, such as 4.04 m or 13' 3\".")
+            raise Refused("size", "size")
         out.append(float(v))
     return out[0], out[1]
 
@@ -978,14 +1087,14 @@ def _plan_room(ms: Any, mdl: Any, map_id: str, room: str, floor: str) -> tuple[d
     2026-12-20: corrected from it, the plan never settled, and a second press shrank it again)."""
     m = ms.get_map(map_id)
     if not isinstance(m, dict) or m.get("kind") == "scan" or str(m.get("floor_id") or DEFAULT_FLOOR_ID) != floor:
-        raise Refused("no_plan", "Pick a room on a plan of the scan's floor.")
+        raise Refused("no_plan", "no_plan")
     t = mdl.map_transform(map_id)
     if not fabric_truth.placement_is_readable(t or {}):
-        raise Refused("no_scale", "That plan has no scale yet. Measure it first, then correct it from the scan.")
+        raise Refused("no_scale", "no_scale")
     b = (m.get("room_bounds") or {}).get(room)
     pts = b.get("points") if isinstance(b, dict) and b.get("type", "poly") == "poly" else None
     if not isinstance(pts, list) or len(pts) < 3:
-        raise Refused("no_room", "That room is not traced on the plan.")
+        raise Refused("no_room", "room_not_traced")
     return m, t, pts
 
 
@@ -1001,8 +1110,7 @@ async def _plan_rooms(hass: HomeAssistant, ms: Any, mdl: Any, map_id: str, names
     Sx, Sy = float(t["scale_x_m"]), float(t["scale_y_m"])
     U = await hass.async_add_executor_job(RP.union_outline, [[[float(p[0]) * Sx, float(p[1]) * Sy] for p in pts] for pts in shapes])
     if U is None:
-        raise Refused("no_fit", f"{ROOMS_JOIN.join(names)}, picked for this scan, aren't traced side by side on {m.get('name') or 'this plan'}, "
-                      "so they make no one outline to fit it to. Trace them touching (Mapping, Edit, Rooms), or line the scan up by hand.")
+        raise Refused("no_fit", "rooms_not_touching", {"rooms": ROOMS_JOIN.join(names), "plan": _name(m.get("name"), "this_plan")})
     return m, t, [[round(x / Sx, 5), round(y / Sy, 5)] for x, y in U]
 
 
@@ -1073,31 +1181,20 @@ def _picked(hass: HomeAssistant, sm: dict, srooms: list, floor: str) -> dict[str
     return {"room": label, **several, "gone": False, "traced_on": traced, "map_id": traced or shown}
 
 
-def _doubt(fit: dict, name: str, picked: bool = False, what: str = "the room picked for this scan", plan: str = "the plan",
-           **where: Any) -> Refused:
+def _doubt(fit: dict, name: str, picked: bool = False, rooms: bool = False, plan: Any = None, **where: Any) -> Refused:
     """Why this scan may not say this plan's size, said plainly (fit_plan's doubt). A warning, not a refusal (the owner's
     rule, 2026-12-20: gates inform, they don't block, where there is a backup and an Undo): the preview says it, and
     apply asks for it to be accepted (`accept_warning`). The room the owner picked for the scan (`picked`) is never
-    said to be maybe another room. `what`: how the pick is said ("the rooms picked for this scan", several). `plan`:
-    the plan a stretch would bend, named where a whole floor's correction has several."""
+    said to be maybe another room. `rooms`: several rooms were picked, and are said so. `plan`: the plan a stretch would
+    bend, named where a whole floor's correction has several (else "the plan")."""
+    plan = plan if plan is not None else _name(None, "the_plan")
     if picked and fit["doubt"] == "stretch":
-        return Refused("stretch", f"Fitted to {name}, {what}, it would stretch {plan}: a metre would take "
-                       f"{round(fit['lopsided'] * 100)}% more of its picture one way than the other. The plan's picture itself may be "
-                       "stretched: measure it across and down (Mapping, Edit, Measure), line the scan up by hand, or correct it anyway.", **where)
+        return Refused("stretch", "stretch_rooms" if rooms else "stretch_room", {"name": name, "plan": plan, "lopsided": round(fit["lopsided"] * 100)}, **where)
     if picked:
-        return Refused("poor_match", f"This scan and {name}, {what.replace(' for this scan', ' for it')}, share only {round(fit['match'] * 100)}% of their area "
-                       f"once fitted ({round(MATCH * 100)}% is usual), so the size it gives may be off: the room may be drawn roughly, and one "
-                       "that isn't a rectangle, such as an L, has to be drawn closely. Trace it again (Mapping, Edit, Rooms), line the scan "
-                       "up by hand, or correct it anyway.", **where)
+        return Refused("poor_match", "poor_match_rooms" if rooms else "poor_match_room", {"name": name, "match": round(fit["match"] * 100), "usual": round(MATCH * 100)}, **where)
     if fit["doubt"] == "stretch":
-        return Refused("not_this_room", f"Fitted to {name}, this scan would stretch {plan}: a metre would take "
-                       f"{round(fit['lopsided'] * 100)}% more of its picture one way than the other. So it may be another room: "
-                       "pick the room the scan is of. If it is this room, the plan's picture itself may be stretched: measure it "
-                       "across and down (Mapping, Edit, Measure), line the scan up by hand, or correct it anyway.", **where)
-    return Refused("poor_match", f"This scan and {name} as traced share only {round(fit['match'] * 100)}% of their area once "
-                   f"fitted ({round(MATCH * 100)}% is usual for the same room), so the size it gives may be wrong. It may be another "
-                   "room, or the room is traced roughly; a room that isn't a rectangle, such as an L, has to be traced closely. Pick "
-                   "the room the scan is of, trace it again (Mapping, Edit, Rooms), line the scan up by hand, or correct it anyway.", **where)
+        return Refused("not_this_room", "not_this_room", {"name": name, "plan": plan, "lopsided": round(fit["lopsided"] * 100)}, **where)
+    return Refused("poor_match", "poor_match", {"name": name, "match": round(fit["match"] * 100), "usual": round(MATCH * 100)}, **where)
 
 
 # ══ By hand (owner, 2026-12-20: "when there is a question about the map and lidar scan, have a tool for overlay
@@ -1157,17 +1254,17 @@ def floor_maps(hass: HomeAssistant, sm: dict) -> list[dict[str, Any]]:
 
 def _num(v: Any) -> float:
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
-        raise Refused("hand", "The line-up sent isn't readable. Start it again.")
+        raise Refused("hand", "hand_unreadable")
     return float(v)
 
 
 def _xy(v: Any, lo: float = -0.25, hi: float = 1.25) -> tuple[float, float]:
     """A spot of a picture (fractions), a little past its edges at most."""
     if not isinstance(v, (list, tuple)) or len(v) != 2:
-        raise Refused("hand", "The line-up sent isn't readable. Start it again.")
+        raise Refused("hand", "hand_unreadable")
     x, y = _num(v[0]), _num(v[1])
     if not (lo <= x <= hi and lo <= y <= hi):
-        raise Refused("hand", "A point is off the picture. Remove it and tap it again.")
+        raise Refused("hand", "hand_off_picture")
     return x, y
 
 
@@ -1177,25 +1274,24 @@ def _hand_in(hand: Any) -> dict[str, Any]:
     turn_rad, at} | None}. Refused when it isn't numbers (finite), the points are off their pictures, or the plan's
     factors are beyond FACTOR."""
     if not isinstance(hand, dict) or not isinstance(hand.get("with"), str) or not hand["with"]:
-        raise Refused("hand", "Pick the map to line the scan up with.")
+        raise Refused("hand", "hand_pick_map")
     pairs = ov = None
     if hand.get("pairs") is not None:
         raw = hand["pairs"]
         if not isinstance(raw, list) or len(raw) > PAIRS_MAX:
-            raise Refused("hand", f"Up to {PAIRS_MAX} pairs of points can be tied. Remove some.")
+            raise Refused("hand", "hand_too_many", {"n": PAIRS_MAX})
         pairs = []
         for pr in raw:
             if not isinstance(pr, (list, tuple)) or len(pr) not in (2, 3) or (len(pr) == 3 and pr[2] not in (True, False, "check")):
-                raise Refused("hand", "The line-up sent isn't readable. Start it again.")
+                raise Refused("hand", "hand_unreadable")
             pairs.append((_xy(pr[0]), _xy(pr[1]), pr[2] if len(pr) == 3 else True))
     if hand.get("overlay") is not None:
         o = hand["overlay"]
         if not isinstance(o, dict):
-            raise Refused("hand", "The line-up sent isn't readable. Start it again.")
+            raise Refused("hand", "hand_unreadable")
         k = _xy(o.get("factor"), -math.inf, math.inf)
         if not all(FACTOR[0] <= v <= FACTOR[1] for v in k):
-            raise Refused("hand_size", "Stretched like this, the plan would be more than four times bigger or smaller than it is: "
-                          "that isn't the room. Start the line-up again.")
+            raise Refused("hand_size", "hand_stretched")
         ov = {"factor": k, "turn_rad": _num(o.get("turn_rad")), "at": _xy(o.get("at"), -1.0, 2.0)}
     return {"with": hand["with"], "pairs": pairs, "overlay": ov}
 
@@ -1532,9 +1628,9 @@ def _prepare_hand(hass: HomeAssistant, sm: dict, S: list, floor: str, rooms: lis
     where = {"rooms": rooms, "maps": maps, "floor_id": floor}         # what a refusal says besides its words
     base = {**where, "scan": sm, "box": box}
     if o is None:
-        raise Refused("no_map", "That map isn't on the scan's floor, or has no size yet. Pick another.", **where)
+        raise Refused("no_map", "map_not_usable", **where)
     if map_id and map_id != o["id"]:
-        raise Refused("no_map", "Line the scan up with the map you pressed it for.", **where)
+        raise Refused("no_map", "map_not_pressed", **where)
     om, ot = ms.get_map(o["id"]), mdl.map_transform(o["id"])
     scan_t = mdl.map_transform(str(sm["id"])) or {}
     dims = (float(scan_t["scale_x_m"]), float(scan_t["scale_y_m"]))
@@ -1546,12 +1642,12 @@ def _prepare_hand(hass: HomeAssistant, sm: dict, S: list, floor: str, rooms: lis
     few = h["pairs"] is not None and sum(1 for pr in h["pairs"] if pr[2] is True) < 2
     if o["kind"] != "plan":
         if h["overlay"] is not None:
-            raise Refused("measured", f"{o['name']} is measured too, so its size can't change: tie points on it instead.", **where)
+            raise Refused("measured", "measured_too", {"name": o["name"]}, **where)
         if h["pairs"] is None or few:
             return {**base, "mode": "place", "map_id": o["id"], "room": None, "fit": None}
         rig = solve_rigid(dims, ot, h["pairs"])
         if rig is None:
-            raise Refused("close", "The points are too close together, on the scan or on the other map, to say how it lies. Tap them further apart.", **where)
+            raise Refused("close", "points_close", **where)
         new_s = {"origin_x_m": round(rig["origin"][0], 4), "origin_y_m": round(rig["origin"][1], 4), "rotation_rad": round(rig["rotation_rad"], 6)}
         mid_was = fabric_truth.placement_metres(scan_t, 0.5, 0.5)
         mid_now = fabric_truth.placement_metres({**scan_t, **new_s}, 0.5, 0.5)
@@ -1577,14 +1673,12 @@ def _prepare_hand(hass: HomeAssistant, sm: dict, S: list, floor: str, rooms: lis
     else:
         rel = solve_points(t, dims, h["pairs"])
         if rel is None:
-            raise Refused("close", "The points on the scan are too close together, or don't agree, to say the plan's size. Tap them "
-                          "further apart, at corners you can find on both.", **where)
+            raise Refused("close", "points_close_scan", **where)
     fit = hand_fit(t, img, S, rel, pts) if rel else None
     if fit is None:
-        raise Refused("hand", "The line-up sent isn't readable. Start it again.", **where)
+        raise Refused("hand", "hand_unreadable", **where)
     if not all(FACTOR[0] <= v <= FACTOR[1] for v in fit["factor"]):
-        raise Refused("hand_size", "Lined up like this, the plan would be more than four times bigger or smaller than it is: that "
-                      "isn't the room. Check the points, or start again.", **where)
+        raise Refused("hand_size", "hand_lined_too_big", **where)
     options, chosen = ["drawn"], "drawn"
     if pts and not box:
         kind = fit["outline"]["kind"]
@@ -1617,7 +1711,7 @@ def _joint(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm: d
     r0 = (float(img[0]) / float(t["scale_x_m"])) / (float(img[1]) / float(t["scale_y_m"]))
     base = solve_rooms(entries, primary, said, lay, ask=unsure)
     if base is None:
-        raise Refused("no_rooms_used", "Tick at least one room to correct the plan from.")
+        raise Refused("no_rooms_used", "tick_room")
     head = entries[0]
 
     def fit_of(sol: dict) -> dict | None:
@@ -1898,7 +1992,7 @@ async def _prepare_floor(hass: HomeAssistant, sm: dict, srooms: list, big: int, 
     where = {"rooms": rooms, "maps": maps, "floor_id": floor}
     first = next((k for k in groups if k not in leave), None)
     if first is None:
-        raise Refused("no_rooms_used", "Tick at least one plan to correct from the scan.", **where)
+        raise Refused("no_rooms_used", "tick_plan", **where)
     plans: list[dict] = []
     for mid, names in groups.items():
         m, t = ms.get_map(mid), mdl.map_transform(mid)
@@ -1908,16 +2002,13 @@ async def _prepare_floor(hass: HomeAssistant, sm: dict, srooms: list, big: int, 
     plans.sort(key=lambda q: q["map_id"] != first)   # the first plan ticked first: "each" lays the scan by it
     args = ([{k: q[k] for k in ("map_id", "t", "img", "traced", "used")} for q in plans], copy.deepcopy(srooms), big)
     geo = await hass.async_add_executor_job(_floor_geometry, *args, bool(turn))
-    named = lambda mid: next(str(q["map"].get("name") or "a plan") for q in plans if q["map_id"] == mid)  # noqa: E731
+    named = lambda mid: next(_name(q["map"].get("name"), "a_plan") for q in plans if q["map_id"] == mid)  # noqa: E731
     if geo is None:
-        raise Refused("no_fit", f"The scan and {label} together are too different to be the same rooms. Pick the rooms the scan is of, "
-                      "or line it up by hand.", **where)
+        raise Refused("no_fit", "rooms_too_different", {"rooms": label}, **where)
     if geo.get("no_union"):
-        raise Refused("no_fit", f"The rooms on {named(geo['no_union'])} make no one outline to fit the scan to. "
-                      "Trace them touching (Mapping, Edit, Rooms), or line the scan up by hand.", **where)
+        raise Refused("no_fit", "plan_rooms_not_touching", {"plan": named(geo["no_union"])}, **where)
     if geo.get("no_fit"):
-        raise Refused("no_fit", f"The scan and the rooms on {named(geo['no_fit'])} are too different to be the same rooms. "
-                      "Untick that plan, or line the scan up by hand.", **where)
+        raise Refused("no_fit", "plan_rooms_too_different", {"plan": named(geo["no_fit"])}, **where)
     ways, way_map = None, first
     if geo.get("both_ways"):                         # the other way round too, both said, neither taken for the owner
         other = await hass.async_add_executor_job(_floor_geometry, *args, not turn)
@@ -1936,8 +2027,8 @@ async def _prepare_floor(hass: HomeAssistant, sm: dict, srooms: list, big: int, 
     warn = next((q for q in used if q["fit"]["doubt"]), None)
     warning = None
     if warn:
-        w = _doubt(warn["fit"], label, picked=bool(_pick_names(sm)), what="the rooms picked for this scan", plan=named(warn["map_id"]))
-        warning = {"code": w.code, "message": str(w)}
+        w = _doubt(warn["fit"], label, picked=bool(_pick_names(sm)), rooms=True, plan=named(warn["map_id"]))
+        warning = {"code": w.code, **w.said()}
     already = all(max(abs(q["fit"]["factor"][0] - 1), abs(q["fit"]["factor"][1] - 1)) < ALREADY and (q["moves"] or {}).get("shift_m", 0.0) < 0.01 for q in used)
     picks = _pick_names(sm)
     pm = head["map"]
@@ -2007,7 +2098,7 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
     st = _stores(hass)
     mdl, ms = st["model"], st["maps"]
     if mdl is None or ms is None:
-        raise Refused("not_loaded", "PadSpan hasn't finished loading. Try again in a moment.")
+        raise Refused("not_loaded", "not_loaded")
     try:
         sm, srooms, big = _scan_rooms(ms, mdl, scan_id)
     except Refused as err:
@@ -2048,17 +2139,14 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
     names = live["rooms"] if on_pick and live.get("rooms") else None     # several rooms picked: their outline together
     pm = ms.get_map(map_id) or {}
     if pm and not _correctable(hass, ms, pm):
-        raise Refused("measured", f"{pm.get('name') or 'That map'} can't be resized from a scan: it's a measured map (the robovac's own or "
-                      "another scan), or a plan with no picture. Line the scan up with it by hand instead.",
+        raise Refused("measured", "measured_map", {"plan": _name(pm.get("name"), "that_map")},
                       rooms=rooms, maps=maps, map_id=map_id, room=room, plan=str(pm.get("name") or ""))
     if on_pick and not names and room not in _traced(pm):
-        raise Refused("no_room", f"{room}, the room picked for this scan, isn't traced on {pm.get('name') or 'this plan'}, so the plan "
-                      "can't be checked from it. Trace the room on the plan (Mapping, Edit, Rooms) and check again, or line the scan up by hand.",
+        raise Refused("no_room", "picked_room_not_traced", {"room": room, "plan": _name(pm.get("name"), "this_plan")},
                       rooms=rooms, maps=maps, map_id=map_id, room=room, plan=str(pm.get("name") or ""))
     if names and any(n not in _traced(pm) for n in names):
         missing = ROOMS_JOIN.join(n for n in names if n not in _traced(pm))
-        raise Refused("no_room", f"{missing}, picked for this scan, isn't traced on {pm.get('name') or 'this plan'}, so the plan can't be "
-                      "checked from the rooms together. Trace it on the plan (Mapping, Edit, Rooms) and check again, or line the scan up by hand.",
+        raise Refused("no_room", "picked_rooms_not_traced", {"rooms": missing, "plan": _name(pm.get("name"), "this_plan")},
                       rooms=rooms, maps=maps, map_id=map_id, room=room, plan=str(pm.get("name") or ""))
     try:
         m, t, pts = await _plan_rooms(hass, ms, mdl, map_id, names, floor) if names else _plan_room(ms, mdl, map_id, room, floor)
@@ -2075,7 +2163,7 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
         fit = fit_plan(pts, t, img, S, size)
     where = {"rooms": rooms, "maps": maps, "map_id": map_id, "room": room, "plan": str(m.get("name") or "")}
     if fit is None:
-        raise Refused("no_fit", "The scan and this room are too different to be the same room. Pick the room the scan is of.", **where)
+        raise Refused("no_fit", "room_too_different", **where)
     # One rectangle can't tell a plan off evenly from one off unevenly with the room a quarter turn round (review
     # 2026-12-20: 3.24 x 3.0 m on a plan 14 % too big across and 33 % down ties both ways, and long side to long side
     # took the wrong one). Where both are plausible neither is taken for the owner: he says which, unless other
@@ -2095,8 +2183,8 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
         which, turned = bool(ways) and turn is None, turn if ways else None
     warning = None
     if fit["doubt"]:
-        w = _doubt(fit, room, picked=on_pick and not live.get("found"), **({"what": "the rooms picked for this scan"} if names else {}))
-        warning = {"code": w.code, "message": str(w)}
+        w = _doubt(fit, room, picked=on_pick and not live.get("found"), rooms=bool(names))
+        warning = {"code": w.code, **w.said()}
     kind = fit["outline"]["kind"]
     options = ["drawn"] + (["rectangle"] if kind in ("rectangle", "stepped") else []) + (["scanned"] if kind in ("stepped", "shaped") else [])
     if names:                                        # rooms together: each keeps its own outline (no one room takes the scan's)
@@ -2191,7 +2279,7 @@ async def preview(hass: HomeAssistant, scan_id: str, map_id: str | None = None, 
                 "kept": {"robovac_points": 0}, "undo": undo_info, "hand": _hand_out(p)}
     if p["map_id"] is None:
         return {"ok": True, "rooms": p["rooms"], "maps": p["maps"], "map_id": None, "room": None, "undo": undo_info,
-                **({} if p["rooms"] else {"message": NO_ROOM}), **({"pick": p["pick"]} if p.get("pick") else {})}
+                **({} if p["rooms"] else {"message": WORDS["no_room_on_floor"], "why": "no_room_on_floor", "args": {}}), **({"pick": p["pick"]} if p.get("pick") else {})}
     fit, plan = p["fit"], p["plan"]
     changes = {k: len(plan.get(k) or {}) for k in (*PC.KINDS, *PC.MORE_KINDS)} if plan else {}
     shift = (plan or {}).get("shift_m", 0.0)
@@ -2489,14 +2577,14 @@ async def _apply_place(hass: HomeAssistant, scan_id: str, p: dict) -> dict[str, 
     size changes, neither the scan's nor the map's."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     if p["already"]:
-        raise Refused("already", "This scan already lies where that map has it, so there is nothing to change.")
+        raise Refused("already", "already_lies")
     st = _stores(hass)
     mdl, ms, cal = st["model"], st["maps"], st["cal"]
     sm, fit = p["scan"], p["fit"]
     backup_id = await _auto_backup(hass, "Before lining up the room scan '" + str(sm.get("name") or "") + "' with '" + p["with"]["name"] + "'",
                                    [MODEL_STORE_KEY, MAPS_STORE_KEY, CALIBRATION_STORE_KEY])
     if not backup_id:
-        raise Refused("backup_failed", "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.")
+        raise Refused("backup_failed", "backup_failed")
     points = [str(q.get("id")) for q in ((getattr(cal, "data", None) or {}).get("points") or [])
               if isinstance(q, dict) and q.get("id") and q.get("map_id") == scan_id]
     paths = [("maps", ["maps", {"id": scan_id}])] + [("cal", ["points", {"id": q}, f]) for q in points for f in ("x_m", "y_m", "x_frac", "y_frac")]
@@ -2528,7 +2616,7 @@ async def _apply_place(hass: HomeAssistant, scan_id: str, p: dict) -> dict[str, 
         _LOGGER.exception("PadSpan: lining up a room scan with a measured map failed; putting everything back")
         await _put_back(hass, before, force=True)
         await mdl.async_put_map_placement(scan_id, place["before"], place["note"], exact=True)
-        raise Refused("failed", "The line-up couldn't be finished, so everything was put back as it was.") from None
+        raise Refused("failed", "lineup_failed") from None
     _invalidate(hass)
     _report(hass, lambda: report_words(p, True, False))
     return {"ok": True, "moved": {}, "backup_id": backup_id, "map_id": scan_id, "room": None, "placed": {"with": p["with"]["name"],
@@ -2633,7 +2721,7 @@ async def _apply_floor(hass: HomeAssistant, scan_id: str, p: dict, accepted: boo
     backup_id = await _auto_backup(hass, "Before correcting " + ", ".join("'" + str(q["map"].get("name") or "") + "'" for q in used) + " from a room scan",
                                    [MODEL_STORE_KEY, FABRIC_STORE_KEY, MAPS_STORE_KEY, CALIBRATION_STORE_KEY, SUBZONES_STORE_KEY, HOUSE3D_STORE_KEY])
     if not backup_id:
-        raise Refused("backup_failed", "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.")
+        raise Refused("backup_failed", "backup_failed")
     points = [str(c.get("id")) for c in ((getattr(cal, "data", None) or {}).get("points") or [])
               if isinstance(c, dict) and c.get("id") and c.get("map_id") in (*ids, scan_id)]
     paths: list[tuple[str, list]] = []
@@ -2690,7 +2778,7 @@ async def _apply_floor(hass: HomeAssistant, scan_id: str, p: dict, accepted: boo
         for q in used:
             await mdl.async_put_map_placement(q["map_id"], place[key(q)]["before"], place[key(q)]["note"], exact=True)
         await mdl.async_put_map_placement(scan_id, place["scan"]["before"], place["scan"]["note"], exact=True)
-        raise Refused("failed", "The correction couldn't be finished, so everything was put back as it was.") from None
+        raise Refused("failed", "correction_failed") from None
     _invalidate(hass)
     _report(hass, lambda: report_words(p, None, accepted))
     return {"ok": True, "moved": moved, "backup_id": backup_id, "plan_m": p["fit"]["plan_m"], "map_id": first, "room": p["room"],
@@ -2711,22 +2799,21 @@ async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str | None
     p = await _prepare(hass, scan_id, map_id, room, outline, across, down, turn, hand, leave_out, leave_plans)
     if hand is not None:
         if p.get("fit") is None:
-            raise Refused("hand_empty", "Line the scan up first: drag it over the plan, or tie two points or more.")
+            raise Refused("hand_empty", "lineup_empty")
         if p["mode"] == "place":
             return await _apply_place(hass, scan_id, p)
         room = p["room"]
     elif p["map_id"] != map_id or p["room"] != room:
-        raise Refused("no_room", "Pick the room the scan is of.")
+        raise Refused("no_room", "pick_room")
     if p.get("which_way"):
-        raise Refused("which_way", "This room could lie either way round on the traced one, and each way gives the plan another size. "
-                      "Pick which way it lies first.")
+        raise Refused("which_way", "which_way")
     if p.get("warning") and not accept_warning:
-        raise Refused(p["warning"]["code"], p["warning"]["message"], needs="accept_warning")
+        raise Refused(p["warning"]["code"], p["warning"]["why"], p["warning"]["args"], needs="accept_warning")
     chosen = p["chosen"]
     if p["already"]:
-        raise Refused("already", "This plan already has the size this scan says, so there is nothing to correct.")
+        raise Refused("already", "already_size")
     if chosen is None or (outline and outline != chosen):
-        raise Refused("pick_outline", "Choose the room's outline first: the rectangle, as scanned, or as drawn.")
+        raise Refused("pick_outline", "pick_outline")
     if p.get("floor"):
         return await _apply_floor(hass, scan_id, p, accept_warning)
     st = _stores(hass)
@@ -2737,7 +2824,7 @@ async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str | None
     backup_id = await _auto_backup(hass, "Before correcting '" + (str(m.get("name") or "") or "a plan") + "' from a room scan",
                                    [MODEL_STORE_KEY, FABRIC_STORE_KEY, MAPS_STORE_KEY, CALIBRATION_STORE_KEY, SUBZONES_STORE_KEY, HOUSE3D_STORE_KEY])
     if not backup_id:
-        raise Refused("backup_failed", "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.")
+        raise Refused("backup_failed", "backup_failed")
     points = [str(p.get("id")) for p in ((getattr(cal, "data", None) or {}).get("points") or [])
               if isinstance(p, dict) and p.get("id") and p.get("map_id") in (map_id, scan_id, *others)]
     paths = _paths(plan, map_id, scan_id, points) + [("maps", ["maps", {"id": o}]) for o in others]
@@ -2794,7 +2881,7 @@ async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str | None
         await mdl.async_put_map_placement(scan_id, place["scan"]["before"], place["scan"]["note"], exact=True)
         for o in others:
             await mdl.async_put_map_placement(o, place["scan:" + o]["before"], place["scan:" + o]["note"], exact=True)
-        raise Refused("failed", "The correction couldn't be finished, so everything was put back as it was.") from None
+        raise Refused("failed", "correction_failed") from None
     _invalidate(hass)
     _report(hass, lambda: report_words(p, hand, accept_warning))
     return {"ok": True, "moved": moved, "backup_id": backup_id, "plan_m": fit["plan_m"], "map_id": map_id, "room": room}
@@ -2809,18 +2896,17 @@ async def undo(hass: HomeAssistant, map_id: str) -> dict[str, Any]:
     # One plan of a whole floor's correction: the whole correction (_led_head).
     map_id, led = _led_head((mdl.data.get(LEDGER) or {}) if mdl is not None else {}, map_id)
     if not isinstance(led, dict):
-        raise Refused("nothing", "There is no correction from a scan to undo on this plan.")
+        raise Refused("nothing", "nothing_to_undo")
     pl = led.get("placements") or {}
     plans = {(map_id if k == "plan" else k[5:]): v for k, v in pl.items() if k == "plan" or k.startswith("plan:")}
     if not plans or any(_fp(mdl.map_transform(o)) != (v or {}).get("after") for o, v in plans.items()):
         _report(hass, ["undo_refused"])
-        raise Refused("moved_since", "This plan was moved or measured again since it was corrected, so it can't be undone here. "
-                      "Restore the backup made before the correction instead (Manage, Data, Backup & Restore).")
+        raise Refused("moved_since", "moved_since")
     await _load_more(hass)
     backup_id = await _auto_backup(hass, "Before undoing a plan's correction from a room scan",
                                    [MODEL_STORE_KEY, FABRIC_STORE_KEY, MAPS_STORE_KEY, CALIBRATION_STORE_KEY, SUBZONES_STORE_KEY, HOUSE3D_STORE_KEY])
     if not backup_id:
-        raise Refused("backup_failed", "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.")
+        raise Refused("backup_failed", "backup_failed")
     done, left = await _put_back(hass, led.get("items") or [])
     for o, v in plans.items():                       # the plan, or every plan of a whole floor's correction
         await mdl.async_put_map_placement(o, v["before"], v["note"], exact=True)
@@ -2923,7 +3009,7 @@ async def ws_scan_correct_hide_note(hass: HomeAssistant, connection, msg) -> Non
     ms = _stores(hass)["maps"]
     m = ms.get_map(msg["map_id"]) if ms is not None else None
     if not isinstance(m, dict):
-        connection.send_result(msg["id"], {"ok": False, "code": "not_found", "message": "That plan isn't there any more."})
+        connection.send_result(msg["id"], {"ok": False, "code": "not_found", "message": say("plan_gone"), "why": "plan_gone", "args": {}})
         return
     if not m.get("size_note_hidden"):
         m["size_note_hidden"] = True
