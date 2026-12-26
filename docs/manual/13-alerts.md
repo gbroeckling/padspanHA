@@ -162,8 +162,10 @@ was going to, once:
 A page still open from before the update is asked to reload when it saves. **Send Test** checks a row as
 **Save** does, so a row saved before the update tests as it is kept. The usage report, if you turned it on, says
 whether the house is still waiting, and why, in one word; and as numbers, how many alerts the update
-saved with a place or with none, how many have places you picked, how many still wait, and how many
-alerts went by the old rule, to their places or to nobody. Never a name, a target or an address. Someone who is not an administrator sees in **Where
+saved with a place or with none, how many have places you picked or none, how many still wait, how
+many still have only a target chosen before the update, and how many an older PadSpan set back to
+Auto-detect (these add up to all your alerts); and how many alerts, not counting tests, went by the old
+rule, to their places or to nobody. Never a name, a target or an address. Someone who is not an administrator sees in **Where
 alarms go** only that an administrator chooses where alarms go, and what PadSpan waits for without names.
 
 Some rules:

@@ -276,22 +276,26 @@ def alert_places(hass: Any, cfg: Any) -> list[tuple[str, str]]:
     return [] if waiting(cfg) else recipients(cfg)
 
 
+def send_way(hass: Any, cfg: Any) -> str:
+    """Which way a Follow alert goes now (async_send_alert goes by it; the opt-in report counts it, ALERT_SENT_EVENTS):
+    "places", its saved places; "nobody", it has none (saved so, or changed back to Auto-detect after it was saved);
+    "old_rule", still waiting for the update's save: v0.38.374's own sender."""
+    if not waiting(cfg):
+        return "places" if recipients(cfg) else "nobody"
+    return "nobody" if house_saved(hass) and not unseen(cfg) else "old_rule"
+
+
 async def async_send_alert(hass: Any, cfg: Any, title: str, message: str, *, link: str = "",
                            context: Any = None) -> list[tuple[str, str, str, Any]]:
-    """A Follow alert (see the module's words): (target, address, what it went through or "", why not or None) for each
-    place."""
+    """A Follow alert (see the module's words), the way send_way says: (target, address, what it went through or "",
+    why not or None) for each place."""
     from .presence_coordinator import FollowNotifyNotSent, async_send_follow_alert  # noqa: PLC0415
-    from .telemetry import bump  # noqa: PLC0415 — the opt-in report's ALERT_SENT_EVENTS: which way, never to whom
     if not waiting(cfg):
-        places = recipients(cfg)
-        bump(hass, "alert_sent:places" if places else "alert_sent:nobody")
-        return await async_send_follow_alert(hass, places, title, message, context, link=link)
-    if house_saved(hass) and not unseen(cfg):
-        bump(hass, "alert_sent:nobody")
+        return await async_send_follow_alert(hass, recipients(cfg), title, message, context, link=link)
+    if send_way(hass, cfg) == "nobody":
         return []                       # changed back to Auto-detect after it was saved: nobody, until its places are picked
     if house_saved(hass):
         _keep_checking(hass)            # from before the update, arrived since (by any way into the store): saved soon
-    bump(hass, "alert_sent:old_rule")
     from . import alert_rule_374  # noqa: PLC0415
     email = _old_fields(cfg)[1]
     try:
@@ -1010,8 +1014,11 @@ def report_counts(hass: Any) -> dict[str, Any] | None:
       owner          places picked by the owner (saved in this version's form, not the update's pick), at least one
       owner_none     saved by the owner with no place (nothing ticked)
       waiting        still going by v0.38.374's rule (_due)
-      unseen         from before the update and not saved yet (a restore, an older PadSpan's save)
-      house_saved    the house itself is saved (house_saved)"""
+      unseen         of those, from before the update and not saved yet (a restore, an older PadSpan's save)
+      chosen_before  a target chosen before the update, never saved in this version's form (its fields alone)
+      set_back       saved, then set back to Auto-detect by an older PadSpan: they tell nobody
+      house_saved    the house itself is saved (house_saved)
+    total = update_placed + update_none + owner + owner_none + waiting + chosen_before + set_back."""
     configs = _configs(hass)
     if configs is None:
         return None
@@ -1029,4 +1036,6 @@ def report_counts(hass: Any) -> dict[str, Any] | None:
             "owner_none": sum(1 for c in by_owner if not recipients(c)),
             "waiting": sum(1 for c in alerts if _due(hass, c)),
             "unseen": sum(1 for c in alerts if unseen(c)),
+            "chosen_before": sum(1 for c in alerts if not decided(c) and not waiting(c)),
+            "set_back": sum(1 for c in alerts if waiting(c) and not _due(hass, c)),
             "house_saved": saved}

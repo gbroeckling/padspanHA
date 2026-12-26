@@ -2151,9 +2151,9 @@ RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({"radar_distance:placed", "rad
 # env.parked_things, read from the settings when the report is built. Counts only, never a device, a name or a room.
 PARKED_OUTSIDE_WORDS: tuple[str, ...] = ("area", "no_room")
 PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in PARKED_OUTSIDE_WORDS)
-# A Follow alert sent (alert_recipients.async_send_alert, 0.38.375), which way: by v0.38.374's own rule while it waits
-# for the update's save (old_rule), to its saved places (places), or to nobody, having no place (nobody). A Send Test
-# of an alert still waiting goes the same way and counts. How the update's save went is env.alert_counts, read from
+# A Follow alert sent (presence_coordinator._send_follow_notify, after the send, 0.38.375), which way
+# (alert_recipients.send_way): by v0.38.374's own rule while it waits for the update's save (old_rule), to its saved
+# places (places), or to nobody, having no place (nobody). Real alerts only: a Send Test is never counted here. How the update's save went is env.alert_counts, read from
 # the alerts when the report is built. Counts only, never an alert, a target or an address.
 ALERT_SENT_WORDS: tuple[str, ...] = ("old_rule", "places", "nobody")
 ALERT_SENT_EVENTS: frozenset[str] = frozenset(f"alert_sent:{w}" for w in ALERT_SENT_WORDS)

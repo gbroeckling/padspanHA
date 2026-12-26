@@ -936,14 +936,17 @@ _ALERT_COUNTS = (("total", "Follow alerts"), ("update_placed", "saved by the upd
                  ("update_none", "saved by the update with no place (tell nobody)"),
                  ("update_unused", "  of those, with an address nothing could mail"),
                  ("owner", "places picked by the owner"), ("owner_none", "saved by the owner with no place"),
-                 ("waiting", "still sent by the old rule"), ("unseen", "from before the update, not saved yet"))
+                 ("waiting", "still sent by the old rule"), ("unseen", "  of those, from before the update, not saved yet"),
+                 ("chosen_before", "a target chosen before the update, not saved since"),
+                 ("set_back", "set back to Auto-detect by an older PadSpan (tell nobody)"))
 _ALERT_SENT = (("alert_sent:old_rule", "by the old rule"), ("alert_sent:places", "to their saved places"),
                ("alert_sent:nobody", "to nobody (no place)"))
 
 
 def alert_counts_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
     """How the update's save went: its counts summed over the installs that report them (latest report each), the
-    houses saved and not, and the alerts sent each way over the window."""
+    houses saved and not, and the alerts sent each way over the window. The kinds add up to the alerts (unseen and
+    update_unused are parts of one); the sends are real alerts, never a Send Test."""
     rows = [c for c in ((r.get("env") or {}).get("alert_counts") for r in latest.values()) if isinstance(c, dict)]
     def _n(v):
         return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
@@ -958,7 +961,7 @@ def alert_counts_section(latest: dict[str, dict], reports: list[dict]) -> list[s
             if k in dict(_ALERT_SENT):
                 sent[k] += int(v or 0)
                 who[k].add(r.get("install_id"))
-    out.append("  Follow alerts sent (events; installs)")
+    out.append("  Follow alerts sent, real alerts only, not Tests (events; installs)")
     return out + [f"    {label:<46} {sent[k]:>6}  {len(who[k]):>4} installs" for k, label in _ALERT_SENT]
 
 

@@ -440,6 +440,7 @@ presence:choice_setting
 presence:excluded_sources
 presence:floor_house
 presence:house_shape
+presence:alert_sent_count
 presence:follow_notify_guest
 presence:follow_notify_service
 presence:fusion_nudge

@@ -6981,7 +6981,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _quiet_error("presence:follow_notify_guest")
             pass
         from .alert_link import follow_page  # noqa: PLC0415
-        from .alert_recipients import async_send_alert  # noqa: PLC0415
+        from .alert_recipients import async_send_alert, send_way  # noqa: PLC0415
+        way = send_way(self.hass, cfg)      # read before the send, counted after it: counting never touches a send
         sent = False
         for target, address, label, err in await async_send_alert(
                 self.hass, cfg, title, message, link=follow_page(self.hass, key)):
@@ -6991,12 +6992,17 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if sent:
             self._alert_last_sent[f"{key}:{cooldown_suffix}"] = now
         # The opt-in report's view of Follow alerts (0.38.108-110 fixed where
-        # they go and when they fire): one count per alert, sent or not.
+        # they go and when they fire): one count per alert, sent or not; and
+        # which way it went (ALERT_SENT_EVENTS), real alerts only, never a Test.
         from .telemetry import bump  # noqa: PLC0415
         if sent:
             bump(self.hass, "follow_alert_sent")
         else:
             bump(self.hass, "follow_alert_failed")
+        try:
+            bump(self.hass, f"alert_sent:{way}")
+        except Exception:  # noqa: BLE001 — a count, after the send
+            _quiet_error("presence:alert_sent_count")
         return sent
 
     def clear_scanner(self, source: str) -> int:

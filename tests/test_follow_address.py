@@ -1291,25 +1291,35 @@ async def test_the_report_counts_how_the_update_saved_the_alerts_numbers_only(mo
     house with no alert, nothing; a house waiting; saved with places (one with an address nothing could mail); saved
     to nobody; the owner's picks. Every value a small integer or a yes/no, and the report passes its privacy check."""
     from custom_components.padspan_ha import telemetry as T
-    zero = dict.fromkeys(("update_placed", "update_none", "update_unused", "owner", "owner_none", "waiting", "unseen"), 0)
+    zero = dict.fromkeys(("update_placed", "update_none", "update_unused", "owner", "owner_none", "waiting", "unseen",
+                          "chosen_before", "set_back"), 0)
+    kinds = ("update_placed", "update_none", "owner", "owner_none", "waiting", "chosen_before", "set_back")
+
+    def counts(hass):
+        got = AR.report_counts(hass)
+        assert sum(got[k] for k in kinds) == got["total"], ("the kinds add up to the alerts", got)
+        return got
     h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}},
                                   {TAG: {"on_arrive": True, "email": ME}, "a": {"on_arrive": True, "notify_service": "notify.pushover"}})
     alerts = h.hass.data[DOMAIN].pop(DATA_ALERTS)
     assert AR.report_counts(h.hass) is None, "alerts not loaded: not known"
     h.hass.data[DOMAIN][DATA_ALERTS] = alerts
-    assert AR.report_counts(h.hass) == {**zero, "total": 2, "waiting": 1, "unseen": 1, "house_saved": False}
+    assert counts(h.hass) == {**zero, "total": 2, "waiting": 1, "unseen": 1, "chosen_before": 1, "house_saved": False}
     await _settle(monkeypatch, h)
     assert store.data[TAG]["address_not_used"] == ME, "nothing here mails it"
-    assert AR.report_counts(h.hass) == {**zero, "total": 2, "update_placed": 1, "update_unused": 1, "house_saved": True}
+    assert counts(h.hass) == {**zero, "total": 2, "update_placed": 1, "update_unused": 1, "chosen_before": 1, "house_saved": True}
     await _owner_saves(h, store, "a", {**store.data["a"], "recipients": [["notify.pushover", ""]]})
     await _owner_saves(h, store, "new", {"recipients": []})
-    assert AR.report_counts(h.hass) == {**zero, "total": 3, "update_placed": 1, "update_unused": 1, "owner": 1, "owner_none": 1,
-                                        "house_saved": True}
+    assert counts(h.hass) == {**zero, "total": 3, "update_placed": 1, "update_unused": 1, "owner": 1, "owner_none": 1,
+                              "house_saved": True}
     store.data["r"] = {"on_arrive": True}                                  # from before the update, restored
-    assert AR.report_counts(h.hass)["unseen"] == AR.report_counts(h.hass)["waiting"] == 1
+    store.data["back"] = {"on_arrive": True, "notify_service": "", "email": "", "recipients": [["notify.pushover", ""]],
+                          "recipients_of": ["notify.pushover", ""]}        # set back to Auto-detect in 0.38.360
+    got = counts(h.hass)
+    assert got["unseen"] == got["waiting"] == got["set_back"] == 1 and got["total"] == 5
     nobody, nstore = await _saved_house(monkeypatch, {}, {TAG: {"on_arrive": True}})
     await _settle(monkeypatch, nobody)
-    got = AR.report_counts(nobody.hass)
+    got = counts(nobody.hass)
     assert got == {**zero, "total": 1, "update_none": 1, "house_saved": True}, "a house with no notify target: nobody"
     nstore.data.clear()
     assert AR.report_counts(nobody.hass) is None, "saved, no Follow alert: nothing to say"
@@ -1355,6 +1365,23 @@ async def test_the_report_counts_which_way_each_alert_went(monkeypatch):
     await _arrive(h, store.data[TAG])
     await _arrive(h, AR.with_recipients({"on_arrive": True}, []))
     assert [e for e in h.counted if e.startswith("alert_sent:")] == ["alert_sent:old_rule", "alert_sent:places", "alert_sent:nobody"]
+    # A Send Test is not an alert: counted on neither side (a waiting alert's goes the old rule's way, a saved one's to
+    # its places).
+    h.counted.clear()
+    _r, err = await _test_of(h, TAG)
+    conn = MagicMock()
+    await ws_notify.ws_notify_test(h.hass, conn, {"id": 3, "recipients": [["notify.pushover", ""]], "addr": TAG})
+    assert not [e for e in h.counted if e.startswith("alert_sent:")], h.counted
+    # Counted after the send, and a count that fails never costs the alert (the re-check's s6b).
+    h.calls.clear()
+
+    def _fails(_h, word, n=1):
+        if word.startswith("alert_sent:"):
+            raise RuntimeError("no report")
+        return True
+    monkeypatch.setattr(T, "bump", _fails)
+    await _arrive(h, store.data[TAG])
+    assert _sent(h) == [("pushover", {})], "sent, then counted: the count can't cost it"
     spec = importlib.util.spec_from_file_location("telemetry_summary", _ROOT / "server" / "telemetry_summary.py")
     summ = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(summ)
