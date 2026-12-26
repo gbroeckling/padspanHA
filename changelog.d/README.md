@@ -62,3 +62,10 @@ read (under about 6,000 characters).
 A release with no notes here uses `CHANGELOG.md` as it is (an entry written by
 hand still works). Having both a hand-written section for the version and notes
 stops the release, so nothing is written twice.
+
+If a stable's checks go red (exit 4), `stable.md` has already been used in that
+version's section. Prefer finishing that version: run the failed check again and
+then `python -u scripts/release.py X.Y.Z --finish --no-bright`. If the next
+version must go out instead, bring the note back first, so it leads again:
+`git show vX.Y.Z~1:changelog.d/stable.md > changelog.d/stable.md`, and take its
+lines out of the red version's section in `CHANGELOG.md`.

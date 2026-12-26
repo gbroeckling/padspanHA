@@ -47,8 +47,8 @@ browser only, so the map has the whole screen; **Show HA** on the Atlas page (wi
 brings it back.
 
 The plain wall mode is free, with no key.
-With PadSpan Pro it needs the Atlas's new layout, the one with the rail (**Mapping → Atlas builder →
-▦ New layout**); with the classic layout, `?kiosk=1` only drops the header. Without PadSpan Pro, a
+With PadSpan Pro it needs the Atlas's new layout, the one with the rail (**Settings → Atlas →
+Atlas layout → Icon rail**); with the classic layout, `?kiosk=1` only drops the header. Without PadSpan Pro, a
 wall always draws the new layout's map.
 
 ### Sizing a wall for its room

@@ -154,7 +154,7 @@ for the room. **Dim at night**, **Calmer 3D at night**, **Protect against burn-i
 The **new layout** is the Atlas with a rail beside the map and **⋯** (Show on this screen). There,
 each screen (a phone, a wall, a laptop) ticks what it shows: people, Audio, whether a tap switches a
 light, and **Edgecut**, which zooms until the rooms fill the screen edge to edge. It's
-**Mapping → Atlas builder → ▦ New layout**, on by default with Pro.
+**Settings → Atlas → Atlas layout → Icon rail**, on by default with Pro.
 
 **Needs:** the new layout. The screen stays awake while the page is open when Home Assistant is
 reached over HTTPS; **Dim at night** needs Home Assistant's Sun. The free version has
