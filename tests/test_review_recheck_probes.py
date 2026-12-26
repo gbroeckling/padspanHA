@@ -18,8 +18,9 @@ import pytest
 from custom_components.padspan_ha import tag_integration as TI
 from custom_components.padspan_ha import ws_common as C
 from custom_components.padspan_ha.const import DATA_OBJECTS, DOMAIN
+from tests.ha_connections import FakeConnection, _connection_form  # noqa: F401 — each test runs with both forms
 from tests.test_phone_keys_admin_only import (  # noqa: F401 — the two autouse fixtures apply here too
-    K, FakeConnection, _forget_the_houses, _home_assistant_modules, _house, call, leaks, registered,
+    K, _forget_the_houses, _home_assistant_modules, _house, call, leaks, registered,
 )
 
 

@@ -40,6 +40,9 @@ from custom_components.padspan_ha.const import (
 )
 from homeassistant.components import websocket_api
 from tests.conftest import background_task, executor_job
+from tests.ha_connections import (  # noqa: F401 — _connection_form: every test here runs with both forms
+    FakeConnection, SlottedFakeConnection, _ConnectionBody, _connection_form, _json, _Unauthorized,
+)
 from tests.test_enhanced_security import _commands
 from tests.test_telemetry import _hass as _telemetry_house
 
@@ -211,97 +214,21 @@ def leaks(sent: list[bytes]) -> list[str]:
 
 # ── Home Assistant's side ────────────────────────────────────────────────────
 
-class _Unauthorized(Exception):
-    pass
-
-
-def _json(value) -> bytes:
-    return json.dumps(value, default=repr).encode()
-
-
-class _ConnectionBody:
-    """What Home Assistant's ActiveConnection does with a message, in both its forms below: every message, made by
-    send_result, send_event, send_error or async_handle_exception, goes out through self.send_message."""
-
-    __slots__ = ()
-
-    def _send(self, message) -> None:
-        self.sent.append(message if isinstance(message, bytes) else
-                         message.encode() if isinstance(message, str) else _json(message))
-
-    def context(self, msg):
-        return SimpleNamespace(user_id=self.user.id)
-
-    def send_result(self, msg_id, result=None) -> None:
-        self.send_message(_json({"id": msg_id, "type": "result", "success": True, "result": result}))
-
-    def send_event(self, msg_id, event=None) -> None:
-        self.send_message(_json({"id": msg_id, "type": "event", "event": event}))
-
-    def send_error(self, msg_id, code, message, translation_key=None, translation_domain=None,
-                   translation_placeholders=None) -> None:
-        self.send_message(_json({"id": msg_id, "type": "result", "success": False, "error": {
-            "code": code, "message": message, "translation_placeholders": translation_placeholders}}))
-
-    def async_handle_exception(self, msg, err) -> None:
-        from homeassistant.exceptions import HomeAssistantError
-        if isinstance(err, _Unauthorized):
-            code, text = "unauthorized", "Unauthorized"
-        elif isinstance(err, vol.Invalid):
-            from voluptuous.humanize import humanize_error
-            code, text = "invalid_format", humanize_error(msg, err)
-        elif isinstance(err, TimeoutError):
-            code, text = "timeout", "Timeout"
-        elif isinstance(err, HomeAssistantError):
-            code, text = "home_assistant_error", str(err)
-        else:
-            code, text = "unknown_error", ""
-        self.send_message({"id": msg["id"], "type": "result", "success": False,
-                           "error": {"code": code, "message": text or "Unknown error"}})
-
-
-class FakeConnection(_ConnectionBody):
-    """Home Assistant's ActiveConnection as 2024.8 to 2026.10 have it: send_message is an attribute (a slot there)
-    holding the socket's writer, so anything could replace it."""
-
-    def __init__(self, admin: bool) -> None:
-        self.user = SimpleNamespace(is_admin=admin, id="u-member", name="member")
-        self.sent: list[bytes] = []
-        self.subscriptions: dict = {}
-        self.send_message = self._send
-
-
-class SlottedFakeConnection(_ConnectionBody):
-    """Home Assistant's ActiveConnection as 2026.11 and later have it (the owner's 2026.12.2): slotted, its
-    send_message a METHOD that hands the message to the _send_message slot, so nothing can replace send_message on the
-    instance. The guard did, and every member's answer failed there (2026-12-25)."""
-
-    __slots__ = ("_send_message", "user", "sent", "subscriptions")
-
-    def __init__(self, admin: bool) -> None:
-        self.user = SimpleNamespace(is_admin=admin, id="u-member", name="member")
-        self.sent = []
-        self.subscriptions = {}
-        self._send_message = self._send
-
-    def send_message(self, message) -> None:
-        self._send_message(message)
-
-
-_CONNECTION_FORMS = {"ha-2024.8-to-2026.10": FakeConnection, "ha-2026.11-and-later": SlottedFakeConnection}
-
-
-@pytest.fixture(autouse=True, params=sorted(_CONNECTION_FORMS))
-def _connection_form(request, monkeypatch):
-    """Every test in this file runs with Home Assistant's connection in both its forms: the 2026.11 and later one
-    fails the moment anything replaces a method on the connection."""
-    monkeypatch.setitem(globals(), "FakeConnection", _CONNECTION_FORMS[request.param])
-
-
 def test_the_2026_11_and_later_connection_refuses_a_replaced_send_message_as_home_assistant_does():
     conn = SlottedFakeConnection(admin=False)
     with pytest.raises(AttributeError):
         conn.send_message = lambda message: None
+
+
+def test_a_fake_connection_is_made_only_in_a_test_that_runs_both_forms():
+    from tests.ha_connections import _FORM
+    held = list(_FORM)
+    _FORM.clear()                                          # as in a test without _connection_form
+    try:
+        with pytest.raises(RuntimeError):
+            FakeConnection(admin=False)
+    finally:
+        _FORM.extend(held)
 
 
 _ADMIN_ONLY = {c for c, (_m, adm, _g) in _commands().items() if adm}
@@ -763,11 +690,10 @@ class _OtherWayConnection(_ConnectionBody):
     """A Home Assistant that may come: send_result writes through the connection's own private sender instead of
     self.send_message. The guard runs Home Assistant's methods with a self that has no such sender."""
 
-    __slots__ = ("_send_message", "user", "sent", "subscriptions")
+    __slots__ = ("_send_message", "user", "sent", "subscriptions", "logger")
 
     def __init__(self) -> None:
-        self.user = SimpleNamespace(is_admin=False, id="u-member", name="member")
-        self.sent, self.subscriptions = [], {}
+        self._start(admin=False)
         self._send_message = self._send
 
     def send_message(self, message) -> None:
@@ -800,6 +726,8 @@ async def test_a_home_assistant_that_sends_some_other_way_fails_closed():
         conn.send_result(msg["id"], {"key": f"irk:{K[0]}"})
     C.keys_guarded(sync_answer)(hass, out, msg)
     assert not leaks(out.sent) and all(b'"success": true' not in m for m in out.sent), out.sent
+    # Its log line, through the connection's own logger and get_description, as Home Assistant writes it.
+    assert out.logger.lines == [("exception", "Error handling message: Unknown error (unknown_error) member")]
 
 
 # ── entities, services, tag ids ──────────────────────────────────────────────
