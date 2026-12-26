@@ -348,6 +348,70 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     s._dropHouseCaches();
     res.dropped = { config: s.state.followAlertConfig, error: s.state.followAlertReadError };
   }
+  {  // C-k: a change of house (_newHouse, then _dropHouseCaches as _syncSampleHass does) draws the views again from
+     // what is known of the new house, with nothing read (the alerts' Reading card), and reads its alerts, also when
+     // no refresh follows and when the change cut a read off; a form's change answered after it is not taken.
+    const withHouse = (p) => {
+      p.$content = {};
+      p.drawnWith = [];
+      p._scheduleRender = () => { p.drawn++; p.drawnWith.push(p.state.followAlertConfig ?? null); };
+      p._newHouse = new Function(`return function${method("  _newHouse(){")}`)();
+      p._alertsChange = new Function(`return async function${method("  async _alertsChange(payload){")}`)();
+      const del = src.slice(src.indexOf("followAlertDelete: async (addr)=>{") + "followAlertDelete: ".length);
+      let end = del.indexOf("{"), depth = 0;
+      for (; end < del.length; end++) { if (del[end] === "{") depth++; else if (del[end] === "}" && --depth === 0) break; }
+      p.followAlertDelete = new Function(`return function(){ return ${del.slice(0, end + 1)}; }`)().call(p);
+      return p;
+    };
+    const tick = () => new Promise(r => globalThis._realSetTimeout(r, 0));
+    const house = {};
+    {  // another tab's choice, found by the poll: no refresh follows
+      const p = withHouse(make());
+      p.state = { followAlertConfig: { x: { on_arrive: true } }, followAlertReadError: null, live: {} };
+      p.answer = () => ({ configs: read });
+      p._newHouse(); p._dropHouseCaches();
+      const at = { asked: p.asked, config: p.state.followAlertConfig ?? null };
+      await tick();
+      house.noRefresh = { atChange: at, drawnWith: p.drawnWith, asked: p.asked, config: p.state.followAlertConfig === read };
+    }
+    {  // a read out when the house changes: its answer is not taken, and the new house is asked
+      const p = withHouse(make());
+      let release;
+      p._callWS = async () => { p.asked++; return p.asked === 1 ? new Promise((r) => { release = () => r({ configs: { old: {} } }); }) : { configs: read }; };
+      const out1 = p._loadAlertConfigs();
+      p._newHouse(); p._dropHouseCaches();
+      await tick();
+      release();
+      await out1;
+      await tick();
+      house.cutOff = { asked: p.asked, config: p.state.followAlertConfig === read, timers: p.timers.length };
+    }
+    {  // a Delete (and a Save) whose answer comes after a change of house: done on the server, not taken into the new
+       // house's read, and no error for a change that was made
+      const p = withHouse(make());
+      p.state = { followAlertConfig: { x: { on_arrive: true } }, followAlertReadError: null, live: {} };
+      let release;
+      p._callWS = async (m) => (m.type === "padspan_ha/follow_alert_get" ? { configs: { x: { on_arrive: true }, y: {} } }
+        : new Promise((r) => { release = () => r({ ok: true, addr: "x", deleted: true, config: { on_arrive: false } }); }));
+      const del = p.followAlertDelete("x");
+      p._newHouse(); p._dropHouseCaches();
+      await tick();
+      release();
+      let threw = null;
+      try { await del; } catch (e) { threw = String(e); }
+      const save = p._alertsChange({ type: "padspan_ha/follow_alert_save" });
+      p._newHouse();
+      release();
+      house.change = { threw, kept: Object.keys(p.state.followAlertConfig || {}), saveAnswer: await save,
+                       savedAs: REC.savedAs(p.state, "x", await save) };
+      const q = withHouse(make());
+      q.state = { followAlertConfig: { x: {} } };
+      q._callWS = async () => ({ ok: true, deleted: true });
+      await q.followAlertDelete("x");
+      house.sameHouse = Object.keys(q.state.followAlertConfig);
+    }
+    res.house = house;
+  }
   out.panelRead = res;
 }
 // The card while the read fails: the server's words and what to do (its not_loaded words say it themselves).

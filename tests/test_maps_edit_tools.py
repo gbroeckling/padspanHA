@@ -77,8 +77,11 @@ def test_sample_mode_has_no_forced_render_to_collapse_open_cards() -> None:
 def test_which_house_an_answer_is_for_is_not_the_hass_object() -> None:
     """Home Assistant hands over a new hass on every state change: comparing those
     would throw good answers away on every Live home. The generation moves only when
-    the house does."""
+    the house does, in one place (_newHouse), which every change of house calls."""
     panel = _text(_WWW / "panel.js")
-    assert panel.count("this._houseGen = (this._houseGen || 0) + 1;") == 2
+    assert panel.count("this._houseGen = (this._houseGen || 0) + 1;") == 1
+    i = panel.index("  _newHouse(){")
+    assert panel.index("this._houseGen = (this._houseGen || 0) + 1;") in range(i, panel.index("\n  }\n", i))
+    assert panel.count("this._newHouse();") == 2
     i = panel.index("  async _getModel(){")
     assert "this._hass" not in panel[i:panel.index("this.state.model = { ...defaults", i)]

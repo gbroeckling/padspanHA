@@ -1232,6 +1232,19 @@ def test_c_c_an_answer_counts_only_for_the_house_it_was_asked_of(run):
     assert got["dropped"] == {"config": None, "error": None}
 
 
+def test_c_k_a_form_belongs_to_the_house_it_was_drawn_for(run):
+    """A change of house (Sample mode on or off, the sample house loaded) draws the views again at once from the new
+    house's state, nothing read (so the alerts' Reading card, no form of the old house's left to write), and reads the
+    new house's alerts, also when no refresh follows (another tab's choice) and when the change cut a read off. A
+    Delete or Save answered after the change was made on the server: no error, and nothing of it goes into the new
+    house's read."""
+    got = run["panelRead"]["house"]
+    assert got["noRefresh"] == {"atChange": {"asked": 0, "config": None}, "drawnWith": [None], "asked": 1, "config": True}, got
+    assert got["cutOff"] == {"asked": 2, "config": True, "timers": 0}, got
+    assert got["change"] == {"threw": None, "kept": ["x", "y"], "saveAnswer": None, "savedAs": False}, got
+    assert got["sameHouse"] == [], "in the same house, Delete takes the alert off the read as before"
+
+
 @pytest.mark.parametrize("form", ["follow-basic", "follow-advanced", "manage"])
 def test_b_new_2_a_read_that_fails_says_the_servers_words_and_what_to_do(run, form):
     got = run[form]["failing"]

@@ -2895,7 +2895,7 @@ class PadSpanHaApp extends HTMLElement {
         .then(m => {
           if (this._sampleGateOn() && !this._sampleHouse) {
             this._sampleHouse = m.createSampleHouse();
-            this._houseGen = (this._houseGen || 0) + 1;
+            this._newHouse();
             // The settings already read are the real house's: its Vacation
             // Mode, flood latches and so on are not the sample house's.
             if (this.state.settings) { this._realSettings = this.state.settings; this.state.settings = this._sampleHouse.settingsFor(this.state.settings); }
@@ -3055,7 +3055,7 @@ class PadSpanHaApp extends HTMLElement {
     const on = this._sampleGateOn();
     if (on !== !!this._sampleOn) {
       this._sampleOn = on;
-      this._houseGen = (this._houseGen || 0) + 1;
+      this._newHouse();
       this._dropHouseCaches();
       if (!on) {
         this._sampleHouse = null; this._sampleWrap = null;
@@ -3073,6 +3073,30 @@ class PadSpanHaApp extends HTMLElement {
       this._hass = h;
       if (this.state._overviewAtlas) this.state._overviewAtlas.hass = h;
     }
+  }
+
+  /** The house on screen changes (Sample mode on or off, the sample house loaded): the one place that says so. A read
+   *  of the other house still out is not taken (_houseGen), nor the answer to a change made from its forms
+   *  (_alertsChange). Once the change is made (the caller sets the hass the views get after this, _syncSampleHass),
+   *  the views are drawn again from what is known of this house now, so no form drawn for the other one stays on
+   *  screen to write (the alerts: the "Reading" card until this house answers), and this house's alerts are read: a
+   *  change of house is not always followed by a refresh (another tab's choice, found by the poll), and a read the
+   *  change cut off is not asked again by itself. */
+  _newHouse(){
+    this._houseGen = (this._houseGen || 0) + 1;
+    Promise.resolve().then(() => {
+      this._loadAlertConfigs().catch(() => {});
+      if(this.$content) this._scheduleRender();
+    });
+  }
+
+  /** A change a Follow alert form sends (Save, Delete): made, and its answer given back only while the house the form
+   *  was drawn for is still on screen (_houseGen, as every read's answer); after a change of house, null: the form is
+   *  gone (_newHouse), and the answer must not go into the other house's read. A refusal is thrown as ever. */
+  async _alertsChange(payload){
+    const gen = this._houseGen;
+    const res = await this._callWS(payload);
+    return gen === this._houseGen ? res : null;
   }
 
   /** What the panel and its views hold of one house, dropped when the
@@ -4926,10 +4950,12 @@ class PadSpanHaApp extends HTMLElement {
         refreshSnapshot: async (opts)=>{ await this._getLiveSnapshot(opts); this._scheduleRender(); },
         refreshSnapshotQuiet: async (opts)=>{ await this._getLiveSnapshot(opts); },
         clearSessionEvents: ()=>{ this.state._sessionEvents.length = 0; this._scheduleRender(); },
-        followAlertSave: async (payload)=>await this._callWS({ type:"padspan_ha/follow_alert_save", ...payload }),
+        // A form's change to the alerts: its answer is for the form's house only (_alertsChange), null after a change
+        // of house; the change itself was made. REC.savedAs takes a Save's answer into the read; Delete's is here.
+        followAlertSave: async (payload)=>await this._alertsChange({ type:"padspan_ha/follow_alert_save", ...payload }),
         followAlertDelete: async (addr)=>{
-          await this._callWS({ type:"padspan_ha/follow_alert_delete", addr });
-          delete this.state.followAlertConfig[addr];
+          if(await this._alertsChange({ type:"padspan_ha/follow_alert_delete", addr }) && this.state.followAlertConfig)
+            delete this.state.followAlertConfig[addr];
         },
         followAlertGet: async ()=>await this._loadAlertConfigs(),
         showHelp: (key)=>this._showHelp(key),
