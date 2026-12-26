@@ -460,6 +460,30 @@ def test_a_house_with_nothing_on_record_restoring_an_old_backup_is_on_not_hidden
     assert _entity("PadSpanScannerDistanceSensor", h).available is True
 
 
+def test_a_house_that_kept_it_on_is_not_undone_by_an_old_backup_with_it_off(monkeypatch, tmp_path):
+    """The mirror of the above: a backup's "off" with nothing on record never undoes this home's recorded choice."""
+    kept = {"enhanced_security": True, "enhanced_security_ask": "kept",
+            "enhanced_security_presses": [{"at": 1_798_000_000, "on": True, "by": "card"}]}
+    h, n = _restored(monkeypatch, tmp_path, kept, {**OLD_BACKUP, "enhanced_security": False})
+    data = h.data[DOMAIN][DATA_SETTINGS].data
+    assert data["enhanced_security"] is True and data["enhanced_security_ask"] == "kept"
+    assert data["enhanced_security_presses"] == kept["enhanced_security_presses"] and n == 0
+    for name in EXPECTED:
+        assert _cut(name, h), name
+    assert _entity("PadSpanScannerDistanceSensor", h).available is False
+
+
+def test_a_due_house_restoring_an_old_backup_with_it_off_goes_off_unanswered(monkeypatch, tmp_path):
+    """Off, as the backup has it, but the one question stays unanswered: nobody pressed the card."""
+    h, n = _restored(monkeypatch, tmp_path, {"enhanced_security": True, "enhanced_security_ask": "due"},
+                     {**OLD_BACKUP, "enhanced_security": False})
+    data = h.data[DOMAIN][DATA_SETTINGS].data
+    assert data["enhanced_security"] is False and data["enhanced_security_ask"] == "due" and n == 0
+    assert data["enhanced_security_presses"][-1]["by"] == "restore"
+    for name in EXPECTED:
+        assert _as_off(name, h), name
+
+
 def test_a_backup_that_kept_it_on_brings_that_choice_hidden_at_once(monkeypatch, tmp_path):
     h, n = _restored(monkeypatch, tmp_path, {}, {**OLD_BACKUP, "enhanced_security_ask": "kept",
                                                  "enhanced_security_presses": [{"at": 1_798_000_000, "on": True,

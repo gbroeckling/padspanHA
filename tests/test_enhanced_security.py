@@ -603,7 +603,9 @@ def test_a_restore_or_a_reset_keeps_this_install_s_record_and_notes_its_change()
     from custom_components.padspan_ha.settings_store import security_record_kept
     live = {"enhanced_security": True, "enhanced_security_ask": "kept",
             "enhanced_security_presses": [{"at": 1, "on": True, "by": "card"}]}
-    backup = {"enhanced_security": False, "enhanced_security_ask": "due", "enhanced_security_presses": []}
+    # A backup that records its own "off" carries that choice: it turns it off, noted as the restore's.
+    backup = {"enhanced_security": False, "enhanced_security_ask": "off",
+              "enhanced_security_presses": [{"at": 1, "on": False, "by": "card"}]}
     out = security_record_kept(live, backup, "restore", 1_798_000_000)
     assert out == {"enhanced_security_ask": "kept", "enhanced_security_presses": [
         {"at": 1, "on": True, "by": "card"}, {"at": 1_798_000_000, "on": False, "by": "restore"}]}

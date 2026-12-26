@@ -656,9 +656,15 @@ def security_record_kept(live: dict[str, Any] | None, other: dict[str, Any], by:
         if not security_choice_recorded(mine) and not out["enhanced_security_ask"]:
             out["enhanced_security_ask"] = "due"
         return {**out, "enhanced_security": True}
+    if (by == "restore" and not on and not security_choice_recorded(other)
+            and live.get("enhanced_security") is True and security_choice_recorded(mine)):
+        return {**out, "enhanced_security": True}   # this home chose it, on record; the backup's "off" was nobody's
     # A backup's own recorded choice to keep it on comes back with it: on record here too, so never asked.
     answer = "kept" if by == "restore" and on and not security_choice_recorded(mine) else ""
-    return {**out, **security_pressed(mine, on, by, now_ts, answer)}
+    pressed = security_pressed(mine, on, by, now_ts, answer)
+    if by == "restore" and not security_choice_recorded(other):
+        pressed.pop("enhanced_security_ask", None)   # the switch went off, but nobody answered the one question
+    return {**out, **pressed}
 
 
 def purpose_ask_kept(live: dict[str, Any] | None, other: dict[str, Any] | None) -> str:
