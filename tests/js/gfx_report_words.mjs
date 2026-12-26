@@ -142,7 +142,9 @@ first.untouched_before = FO.untouched();
 globalThis.__padspanTouched = true;
 first.untouched_after = FO.untouched();
 delete globalThis.__padspanTouched;
-first.words = [FO.loadWord("atlas_flat"), FO.loadWord("atlas_flat"), FO.loadWord("kitchen")];
+// Drawn 500 ms after the earliest start, on the harness's own clock: the real one passed T0 on 2027-01-15 and made
+// it "6up".
+first.words = [FO.loadWord("atlas_flat", T0 + 800), FO.loadWord("atlas_flat", T0 + 800), FO.loadWord("kitchen", T0 + 800)];
 
 // ── live_aboard_house.js: the 3D counters' runs and words ───────────────────
 const said = [];
