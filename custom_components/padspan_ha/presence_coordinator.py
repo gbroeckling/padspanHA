@@ -120,6 +120,7 @@ from .const import (
 from . import fabric_truth as _fabric_truth, still_watch as _still_watch
 from . import house_shape as _house_shape, stairs_gate as _stairs_gate
 from .beacon_drift import compute_drift_m, drift_severity
+from .entity_identity import device_words
 from .merge_guard import kept_keys, looked_after
 from .perf_sampler import record_duration
 from .settings_store import low_power_refresh_s
@@ -6568,6 +6569,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         continue
                     if (now - self._alert_last_sent.get(f"{key}:{suffix}", 0.0)) < 60:
                         continue
+                    label = device_words(self.hass, key, label)     # the alert's words: never a phone's key
                     word = "arrived" if event == "arrive" else "left"
                     if event == "arrive":
                         room = (result.get(key) or {}).get("room", "")
@@ -6903,7 +6905,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
                 # Get display label
                 obj = result.get(key) or self._known_objs.get(key) or {}
-                label = obj.get("user_label") or obj.get("name") or key
+                # Words that go to the alert's places: never a phone's key (entity_identity.device_words).
+                label = device_words(self.hass, key, obj.get("user_label") or obj.get("name") or key)
 
                 message = f"{label} moved from {old_room or 'unknown'} to {new_room}"
                 sent = await self._send_follow_notify(

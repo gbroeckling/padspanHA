@@ -33,7 +33,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN, DATA_SETTINGS
 from .geo_bridge import accuracy_from_confidence, metres_to_latlon
 from .presence_coordinator import PresenceCoordinator
-from .entity_identity import (NamedHere, alternates_of, kept_device_info, pick_uid_key, registry_ready,
+from .entity_identity import (NamedHere, alternates_of, ha_device_name, kept_device_info, pick_uid_key, registry_ready,
                               stable_uid_key, uid_safe)
 from .entity_attributes import shown_to_everyone
 from .presence_rules import device_away_timeout_s, is_away, room_or_outside
@@ -264,7 +264,8 @@ class PadSpanDeviceTracker(NamedHere, CoordinatorEntity["PresenceCoordinator"], 
         identifiers, _connections = kept_device_info(getattr(self, "hass", None), "device_tracker", self.unique_id, uid)
         return {
             "identifiers": identifiers,
-            "name": self._label(),
+            # Everyone signed in reads it: a new device is never named by a phone's key (entity_identity).
+            "name": ha_device_name(getattr(self, "hass", None), self._key, self._label(), identifiers),
             "manufacturer": "PadSpan HA",
             "model": "BLE Presence Tracker",
         }

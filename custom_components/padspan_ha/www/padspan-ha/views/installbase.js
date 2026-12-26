@@ -1117,7 +1117,7 @@ Object.assign(W_EVENT, {
   "reading_reported:shown": "A steady temperature shown: its sensor still reports",
 });
 for (const [k, kw] of [["alarm", "An alarm's notice"], ["robovac", "The robovac's beacon notice"], ["vacation", "Vacation Mode's notice"]]) {
-  for (const [r, rw] of [["sent", "reached a target"], ["shown", "shown only in Home Assistant"], ["none", "shown nowhere"], ["later", "waited for the start"]]) {
+  for (const [r, rw] of [["sent", "reached a target"], ["shown", "shown only in Home Assistant at first"], ["none", "shown nowhere"], ["later", "waited for the start"]]) {
     W_EVENT[`house_notice:${k}:${r}`] = `${kw} ${rw}`;
   }
 }

@@ -123,6 +123,44 @@ def padspan_id_of(dev_reg: Any, key: str) -> str:
     return str(pid) if pid and dev_reg.get(pid) else key_padspan_id(key)
 
 
+def device_words(hass: Any, key: str, label: Any) -> str:
+    """How a device is named in words that leave the administrators' own screens (a Follow alert's title and message,
+    a device's name in Home Assistant): `label` as it is, unless the phone-key rule (ws_common.key_in) finds a key in
+    it, or it is the bare key of a moved kind: then the device's PadSpan ID (padspan_id_of), the name its link, entities
+    and tag id go by. An ESPresense phone with no alias is named by its key (irk:<hex>), and a held room change can have
+    only the key. On an error, the PadSpan ID worked out from the key: never the words that might hold one."""
+    text = str(label or key or "")
+    try:
+        from .ws_common import key_in  # noqa: PLC0415 - the phone-key rule (ws_common imports this module)
+        if not key_in(hass, text) and not (key and text == key and moved(key)):
+            return text
+        return padspan_id_of((getattr(hass, "data", None) or {}).get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY), key) if key else ""
+    except Exception:  # noqa: BLE001 - not the label then
+        _quiet_error("entity_identity:device_words")
+        return key_padspan_id(key) if key else ""
+
+
+def ha_device_name(hass: Any, key: str, label: Any, identifiers: Any) -> str:
+    """A PadSpan device's name in Home Assistant (device_info "name"), which everyone signed in reads: device_words,
+    so a new device is never named by a phone's key. A device an older version already named by the key keeps that
+    name in this version (its owner may go by it): Home Assistant takes the name sent at every start, so it is sent
+    as it is."""
+    text = str(label or key or "")
+    words = device_words(hass, key, text)
+    if words == text:
+        return text
+    try:
+        from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+        from .util import ha_devices  # noqa: PLC0415 - the one place the device list is read
+        idents = set(identifiers or ())
+        for dev in ha_devices(dr.async_get(hass)):
+            if idents & set(getattr(dev, "identifiers", ()) or ()) and getattr(dev, "name", None) == text:
+                return text
+    except Exception:  # noqa: BLE001 - not known: a new device's name
+        _quiet_error("entity_identity:ha_device_name")
+    return words
+
+
 def running_entities(hass: Any) -> set[str]:
     """The entity_ids PadSpan's platforms run now (none before they are set up)."""
     try:

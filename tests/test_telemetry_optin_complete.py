@@ -334,7 +334,8 @@ def test_the_readme_names_every_env_key_a_report_carries():
 _KINDS = {
     "README.md": ("`channel`", "graphics chip's maker", "what positioning did, as counts", "in dB bands", "how far off the plan was",
                   "`security_ask`", "key reader", "Walk for true positions", "per layout", "how many alerts the house has and how they are addressed", "how many were sent",
-                  "how many old phone tags were replaced at the update", "how many automations or scripts still name an old one",
+                  "how many old phone tags were replaced at the update (once)", "how many automations or scripts still name an old phone tag",
+                  "had to wait for Home Assistant or PadSpan's alerts to start", "which way, as numbers (in `usage`)",
                   "how long a reading stays shown",
                   "reached anyone", "phone, watch and tablet"),
     "docs/manual/24-privacy.md": ("stable or beta", "graphics chip's maker", "what\nPadSpan's positioning did, as counts",

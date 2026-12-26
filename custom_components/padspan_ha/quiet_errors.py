@@ -311,6 +311,8 @@ energy:stop
 energy:tick
 energy:trace
 entity_attributes:rewrite
+entity_identity:device_words
+entity_identity:ha_device_name
 entity_identity:kept_device_info
 entity_identity:live
 entity_identity:pick_uid_key

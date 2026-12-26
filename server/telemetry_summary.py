@@ -2465,7 +2465,8 @@ def optin_complete_section(latest: dict[str, dict], reports: list[dict]) -> list
            + _labelled("The iPhone app: its page, Walk for true positions (events; installs)", reports, _IPHONE_APP)
            + cal_backup_section(reports)
            + _labelled("Phones' entities moved off ids made from their keys, once (counts; installs)", reports, _ID_RENAME)
-           + _labelled("Notices about the house: what came of each, once a notice (shown and none: it reached nobody; "
+           + _labelled("Notices about the house: what came of each, once a notice (shown: only Home Assistant's notification at its "
+                       "first say (an alarm's may reach its places later); none: nobody; "
                        "later: it waited, and what came of it is counted too) (events; installs)",
                        reports, _HOUSE_NOTICE))
     dropped = [(iid, r) for iid, r in latest.items() if _num((r.get("health") or {}).get("usage_dropped"))]
