@@ -1,5 +1,8 @@
 # Follow alerts: reading them through a restart and a change of house
 
+### Changed
+- **Your alerts are used as soon as they have loaded.** After Home Assistant starts, PadSpan no longer waits for its other files, such as calibration, before it uses your Follow alerts. An alarm in those first seconds goes out a little sooner, to the places that apply then.
+
 ### Fixed
 - **A restart of Home Assistant no longer says your Follow alerts could not be read.** When the connection dropped while Follow or Manage → Events read the alerts, the card said at once that they could not be read and told you to restart Home Assistant, and tried again only a minute later. Now it keeps saying "Reading your alerts" and reads them again every 5 seconds, so they show within seconds of Home Assistant being back. A toast for a lost connection now says the connection was lost, not "Something went wrong".
 - **PadSpan says at once when its alerts failed to load.** The panel waited 5 minutes before it said so. Now Home Assistant tells it: still loading, or failed to load at this start. A load that failed says so in those words, with what to do (restart Home Assistant), instead of "hasn't finished loading". Delete waits for the alerts as the read, Save and Send Test already did, so it never answers "nothing deleted" while they are not loaded.
