@@ -4903,7 +4903,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                             _fl_dwell = _change_mono - self._floor_dwell_start.get(key, _change_mono)
                             self._floor_dwell_start[key] = _change_mono
                             self._device_floor[key] = _new_fl
-                            # Recorded to the adaptive store below, once this poll's hold is known (_learns_here).
+                            # Recorded to the adaptive store below, once this poll's hold is known (_adaptive_on).
                             _floor_moved = (_old_fl, _new_fl, _fl_dwell)
                         elif _new_fl:
                             self._device_floor[key] = _new_fl
@@ -4923,8 +4923,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # ...and nothing is learned of a room while what is heard says another: whatever held the move (_learns_here).
         if (_still is not None and _said and _said != confirmed) or not self._learns_here(key):
             _adaptive_on = False
-        # The floor change the vote let through is learned only now: a shut door may still hold this poll (above).
-        if _floor_moved is not None and self._learns_here(key):
+        # The floor change the vote let through is learned only now: a shut door may still hold this poll (above). It
+        # obeys what all adaptive learning here obeys (_adaptive_on): the switch off, databases suspended, a parked
+        # thing, a room heard elsewhere or any held move (_learns_here, folded in above) records nothing.
+        if _floor_moved is not None and _adaptive_on:
             try:
                 _ad = self.hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
                 if _ad:
