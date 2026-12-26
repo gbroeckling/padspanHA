@@ -56,14 +56,18 @@ bis ein Administrator sie einschaltet, auch bei einer neuen Installation; ein Ha
 an ist, behält sie an.
 
 PadSpan 0.38.270 bis 0.38.367 hat sie beim ersten Start einer neuen Installation von selbst
-eingeschaltet. In einem Haus, das damals zum ersten Mal eingerichtet wurde, in dem sie noch an ist und
-seitdem niemand sie geändert hat, sieht der Administrator auf der Übersicht eine Karte, **Erweiterte
-Sicherheit wurde bei der Einrichtung eingeschaltet**, mit **An lassen** und **Ausschalten**. Beide
-Antworten bleiben gespeichert, und die Karte kommt nicht wieder; den Schalter in den Einstellungen zu
-ändern, beantwortet sie auch. Von jetzt an notiert PadSpan jede Änderung des Schalters: wann, an oder
-aus, und wie (die Karte in den Einstellungen, diese Frage, eine wiederhergestellte Sicherung oder ein
-Zurücksetzen auf Werkseinstellungen). Mit eingeschaltetem Nutzungsbericht sagt der Bericht nur, wie
-die Frage beantwortet wurde (`kept`, `off` oder noch nicht).
+eingeschaltet, und davor tat sie weniger (sie ließ die Entitäten in Ruhe). Seitdem notiert PadSpan
+jede Änderung des Schalters: wann, an oder aus, und wie (die Karte in den Einstellungen, die Frage
+unten, eine wiederhergestellte Sicherung oder ein Zurücksetzen auf Werkseinstellungen). Ein Haus, in
+dem sie an ist und keine Änderung notiert ist, hat keine Wahl getroffen, von der PadSpan weiß, egal
+wann es eingerichtet wurde. Sein Administrator sieht auf der Übersicht eine Karte, **Erweiterte
+Sicherheit ist an: an lassen?**, mit **An lassen** und **Ausschalten**, und bis sie beantwortet ist,
+wird in den Entitäten von PadSpan nichts ausgeblendet: Sie sind wie bei ausgeschaltetem Schalter.
+**An lassen** blendet ihre Funkdaten sofort aus, wie unten beschrieben; **Ausschalten** schaltet sie
+aus. Beide Antworten bleiben gespeichert, und die Karte kommt nicht wieder; den Schalter in den
+Einstellungen zu ändern, beantwortet sie auch, und ihn dort einzuschalten ist eine eigene Wahl, also
+folgen die Entitäten sofort. Mit eingeschaltetem Nutzungsbericht sagt der Bericht nur, wie die Frage
+beantwortet wurde (`kept`, `off` oder noch nicht).
 
 Solange sie an ist, kann nur ein Administrator ändern, wie PadSpan für das Haus eingerichtet ist:
 
@@ -86,7 +90,8 @@ Handy-Schlüssel. Diese erscheinen als `HIDDEN-` (`hidden-` bei einem Handy-Schl
 mit einem Code, überall derselbe, auch nach einem Neustart, und die Bildschirme, die rohe Signale
 auflisten, sagen, dass sie einem Administrator vorbehalten sind.
 
-Die Entitäten, die PadSpan in Home Assistant anlegt, folgen dem Schalter auch. Home Assistant zeigt die
+Die Entitäten, die PadSpan in Home Assistant anlegt, folgen dem Schalter auch, sobald die Wahl des
+Hauses notiert ist (oben). Home Assistant zeigt die
 Attribute einer Entität allen, die angemeldet sind, und jeder Automation und jedem Dashboard; solange
 er an ist, fehlen sie deshalb für alle, auch für einen Administrator: die Signalstärke (`rssi`), die
 Sendeleistung, die Empfänger, die ein Gerät hören, und der Messwert jedes einzelnen, seine

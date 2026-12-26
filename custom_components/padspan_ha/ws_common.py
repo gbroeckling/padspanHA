@@ -347,6 +347,16 @@ def enhanced_security_on(hass: HomeAssistant) -> bool:
     return isinstance(data, dict) and data.get("enhanced_security") is True
 
 
+def entities_hidden(hass: HomeAssistant) -> bool:
+    """Whether PadSpan's entities leave out their radio data and a distance sensor for one receiver is unavailable
+    (entity_attributes.py): Enhanced security on, and this home's choice of it on record
+    (settings_store.security_choice_recorded). On with nothing on record, the one question is due, and every entity
+    is as with the switch off until it is answered."""
+    from .settings_store import security_choice_recorded  # noqa: PLC0415
+    return enhanced_security_on(hass) and security_choice_recorded(
+        getattr(hass.data.get(DOMAIN, {}).get(DATA_SETTINGS), "data", None))
+
+
 def require_admin_if_enhanced(hass: HomeAssistant, connection, msg) -> bool:
     """True when the command may go on. With Enhanced security on and a
     caller who is not a Home Assistant admin, answers the command with the

@@ -1680,8 +1680,13 @@ function _settingsPresence(ctx, el){
       secBtn,
     ]),
     el("div", { class: "muted", style: "font-size:11px;margin-top:8px" },
-      // A new install starts off; from 0.38.270 to 0.38.367 the first run turned it on (settings_store.py).
-      secAdmin ? t("Off for a new install. A home first set up on PadSpan 0.38.270 to 0.38.367 (released from November 19, 2026) started with it on. Takes effect at once, no restart needed.") : t("Only an administrator can change this.")
+      // A new install starts off. What it does to the entities, and that a home with it on and no choice on record
+      // is asked first (settings_store.security_choice_recorded, ws_common.entities_hidden).
+      secAdmin
+        // i18n part: -   (tracking.json is at its budget)
+        ? t("Off for a new install. On, PadSpan's entities stop showing addresses, IDs and signal readings and the distance sensors for each receiver become unavailable, so automations or dashboards that use them stop working until it is off. A home that has it on without anyone choosing it is asked first, on the Overview, and nothing is hidden before that. Takes effect at once, no restart needed.")
+        // i18n part: tracking
+        : t("Only an administrator can change this.")
     ),
   ]));
 

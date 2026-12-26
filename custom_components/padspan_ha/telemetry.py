@@ -4351,7 +4351,8 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     from .onboarding import PURPOSE_ASK_WORDS as _ASK_WORDS  # noqa: PLC0415
     if settings.get("purpose_ask") in _ASK_WORDS:
         env["purpose_ask"] = settings["purpose_ask"]
-    # Enhanced security turned on by such a first run: its one question, only from a home asked it (settings_store).
+    # Enhanced security on with no choice on record: its one question, only from a home asked it (settings_store).
+    # "due" = on, not answered, nothing hidden in its entities; "kept" = on, chosen, hidden (ws_common.entities_hidden).
     from .settings_store import SECURITY_ASK_WORDS as _SEC_WORDS  # noqa: PLC0415
     if settings.get("enhanced_security_ask") in _SEC_WORDS:
         env["security_ask"] = settings["enhanced_security_ask"]

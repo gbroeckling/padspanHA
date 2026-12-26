@@ -197,7 +197,8 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
         cleared += 1
         store_obj = domain.get(DATA_SETTINGS)
         if store_obj and hasattr(store_obj, "data"):
-            _secure_before = (store_obj.data or {}).get("enhanced_security") is True
+            from .ws_common import entities_hidden  # noqa: PLC0415
+            _secure_before = entities_hidden(hass)
             store_obj.data = dict(_reset)
             # Enhanced security turned off by the reset: every PadSpan entity shows it at once, as for a press.
             from . import entity_attributes  # noqa: PLC0415

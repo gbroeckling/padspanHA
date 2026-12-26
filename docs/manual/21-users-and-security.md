@@ -66,13 +66,16 @@ For homes where other people have Home Assistant accounts.
 **Settings → Tracking → Privacy, updates and feedback → Enhanced security.** It is off until an
 administrator turns it on, a new install too; a home that already has it on keeps it on.
 
-PadSpan 0.38.270 to 0.38.367 turned it on by itself at a new install's first run. In a home first set
-up then, which still has it on and where nobody has changed it since, the administrator sees one card
-on the Overview, **Enhanced security was turned on at setup**, with **Keep it on** and **Turn it off**.
-Either answer is kept and the card does not come back; changing the switch in Settings answers it too.
-From now on PadSpan notes each change of the switch: when, on or off, and how (the Settings card, that
-question, a restored backup or a factory reset). With the usage report on, the report says only how
-the question was answered (`kept`, `off`, or not yet).
+PadSpan 0.38.270 to 0.38.367 turned it on by itself at a new install's first run, and before that it
+did less (it left the entities alone). Since then PadSpan notes each change of the switch: when, on or
+off, and how (the Settings card, the question below, a restored backup or a factory reset). A home
+that has it on with no change noted has made no choice PadSpan knows of, whenever it was set up. Its
+administrator sees one card on the Overview, **Enhanced security is on: keep it?**, with **Keep it
+on** and **Turn it off**, and until it is answered nothing is hidden in PadSpan's entities: they are
+as with the switch off. **Keep it on** hides their radio data at once, as below; **Turn it off** turns
+it off. Either answer is kept and the card does not come back; changing the switch in Settings
+answers it too, and turning it on there is a choice of its own, so the entities follow at once. With
+the usage report on, the report says only how the question was answered (`kept`, `off`, or not yet).
 
 While it is on, only an administrator can change how PadSpan is set up for the home:
 
@@ -94,9 +97,9 @@ receiver-by-receiver readings or distances, and no device addresses or phone key
 everywhere and after a restart, and the screens that list raw signals say they are for an
 administrator.
 
-The entities PadSpan makes in Home Assistant follow the switch too. Home Assistant shows an entity's
-attributes to everyone signed in, and to every automation and dashboard, so while it is on they are
-left out for everyone, an administrator too: the signal strength (`rssi`), the transmit power, the
+The entities PadSpan makes in Home Assistant follow the switch too, once the home's choice is noted
+(above). Home Assistant shows an entity's attributes to everyone signed in, and to every automation and
+dashboard, so while it is on they are left out for everyone, an administrator too: the signal strength (`rssi`), the transmit power, the
 receivers that hear a device and each one's reading, its Bluetooth addresses, its PadSpan ID, an
 iBeacon's UUID, major and minor, and in **Why This Room** the readings behind the step that chose the
 room. An administrator still sees all of it in PadSpan. Each entity keeps its state (the room, or the
