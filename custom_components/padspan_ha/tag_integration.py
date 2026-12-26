@@ -12,14 +12,16 @@ HA Tags integration — three features:
 3. Companion phone auto-linkage: auto-track scanning phone's BLE transmitter
 """
 
+import json
 import logging
 import re
 import time
+from types import SimpleNamespace
 from typing import Any
 
 from homeassistant.core import HomeAssistant, Event, callback, CALLBACK_TYPE
 
-from .const import DOMAIN, DATA_SETTINGS, DATA_OBJECTS
+from .const import DOMAIN, DATA_DEVICE_REGISTRY, DATA_SETTINGS, DATA_OBJECTS
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -54,17 +56,153 @@ def _followed_by(key: str, obj: dict[str, Any]) -> set[str]:
     return ids - {""}
 
 
-def followed_tag_ids(followed: str, objects: dict[str, Any]) -> list[str]:
+def room_change_tag_id(hass: HomeAssistant, key: str) -> str:
+    """The tag id a thing's room changes are sent under (_emit_room_change): its key made a tag id, unless that would
+    hold a phone's key: a phone known by its key (entity_identity.moved, in any spelling: irk:, IRK:, ESPresense's
+    ble:IRK:), or any key the phone-key rule finds in the tag id (ws_common.key_in). Those go by their PadSpan ID,
+    padspan_ps_<12 hex digits>: the one their entities are named after (entity_identity.padspan_id_of: the saved
+    device's, else the one worked out one way from the key), whatever ID that is today: this changes no ID. The card
+    works a phone not heard now out from the spelling its source will give it (_heard_as), through this same function.
+    Home Assistant keeps each tag scanned in its tag list, and its tag entity carries the id, which everyone signed in
+    reads. Every other key as it always was."""
+    from .entity_identity import moved, padspan_id_of  # noqa: PLC0415 - the one rule for which keys name nothing
+    from .ws_common import key_in  # noqa: PLC0415 - the phone-key rule
+    tag = _sanitize_tag_id(key)
+    if not moved(str(key)) and not key_in(hass, tag):
+        return tag
+    return "padspan_" + padspan_id_of(hass.data.get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY), str(key))
+
+
+# The tag ids earlier versions sent a phone's room changes under: its key made a tag id (padspan_irk_<key>, and
+# ESPresense's padspan_ble_irk_<key>; a tag id is lower case with "_" for anything else, so only the key's hex is
+# left of any spelling). PadSpan's own, and each holds the key: removed at start (remove_key_tags).
+_OLD_KEY_TAG_RE = re.compile(r"(?i)padspan_(?:ble_)?irk_[0-9a-f]{32}(?![0-9a-f])")
+OLD_TAG_ISSUE = "old_tag_ids"
+
+
+def is_old_key_tag(hass: HomeAssistant, tag_id: Any) -> bool:
+    """A room-change tag an earlier version made for a phone: padspan_irk_ (or ESPresense's padspan_ble_irk_) and its
+    key, in any spelling the phone-key rule knows. Nothing else is: not a user's tag, not another kind's."""
+    from .ws_common import key_in  # noqa: PLC0415
+    t = str(tag_id or "")
+    return t.lower().startswith(("padspan_irk_", "padspan_ble_irk_")) and key_in(hass, t)
+
+
+def _key_of_old_tag(hass: HomeAssistant, old: str) -> str:
+    """The key an old phone tag id was made from, as PadSpan's own objects spell it: the one heard now whose tag id
+    it was, else the resolver's spelling (irk:<hex>, ESPresense's ble:IRK:<HEX>)."""
+    coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
+    data = getattr(coord, "data", None)
+    for k in (data if isinstance(data, dict) else {}):
+        if isinstance(k, str) and _sanitize_tag_id(k) == old.lower():
+            return k
+    tail = old.lower().split("irk_", 1)[1]
+    return f"ble:IRK:{tail.upper()}" if old.lower().startswith("padspan_ble_irk_") else f"irk:{tail}"
+
+
+async def remove_key_tags(hass: HomeAssistant) -> int:
+    """PadSpan's own room-change tags that hold a phone's key (is_old_key_tag), taken out of Home Assistant's tag list
+    through its own tag collection, whose removal takes each tag's entity and registry entry with it: they showed the
+    key to everyone signed in. How many went; 0 where Home Assistant's tag component is not loaded."""
+    store = hass.data.get("tag")             # homeassistant.components.tag.TAG_DATA: its TagStorageCollection
+    if store is None or not hasattr(store, "async_items") or not hasattr(store, "async_delete_item"):
+        return 0
+    gone = 0
+    for item in list(store.async_items()):
+        tag_id = item.get("id") if isinstance(item, dict) else None
+        if is_old_key_tag(hass, tag_id):
+            try:
+                await store.async_delete_item(tag_id)
+                gone += 1
+            except Exception:  # noqa: BLE001 - the next start tries again
+                _quiet_error("tag_integration:remove_key_tag")
+    if gone:
+        from .ws_common import _key_stats  # noqa: PLC0415 - phone_keys_stats
+        _key_stats(hass)["phone_tags_removed"] += gone
+        _LOGGER.info("Removed %d of PadSpan's old room-change tags that held a phone's key", gone)
+    return gone
+
+
+def waiting_for_old_tags(hass: HomeAssistant) -> list[tuple[str, str]]:
+    """Every automation and script that still names an old phone tag id (a Tag trigger's tag_id, a condition, a
+    template: anywhere in its own config), each with the tag ids to put in it instead: [(entity_id and name, the new
+    ids)], in entity_id order. The old ids themselves are never written out: each holds a key."""
+    out: list[tuple[str, str]] = []
+    for domain in ("automation", "script"):
+        component = hass.data.get(domain)
+        for entity in list(getattr(component, "entities", None) or []):
+            raw = getattr(entity, "raw_config", None)
+            if not raw:
+                continue
+            try:
+                text = json.dumps(raw, default=str)
+            except (TypeError, ValueError):
+                continue
+            new = sorted({room_change_tag_id(hass, _key_of_old_tag(hass, m.group(0)))
+                          for m in _OLD_KEY_TAG_RE.finditer(text) if is_old_key_tag(hass, m.group(0))})
+            if new:
+                name = str(getattr(entity, "name", None) or "")
+                eid = str(getattr(entity, "entity_id", "") or "")
+                out.append((f"{eid} ({name})" if name and name != eid else eid, ", ".join(new)))
+    return sorted(out)
+
+
+def check_old_tag_ids(hass: HomeAssistant) -> list[tuple[str, str]]:
+    """The Repairs notice (Settings → Repairs) for a house where an automation or script still waits for an old
+    phone tag id: each one named, with the tag id to put in it. Taken down once none does. Not fixable from the
+    notice (the change is in the owner's own automation), a warning, worked out again at every start and after
+    automations reload."""
+    from homeassistant.helpers import issue_registry as ir  # noqa: PLC0415
+    from .ws_common import _key_stats, keys_hidden_everywhere  # noqa: PLC0415 - Repairs is read by everyone signed in
+    waiting = waiting_for_old_tags(hass)
+    _key_stats(hass)["phone_tag_waiting"] = len(waiting)          # phone_keys_stats: the notice shows while > 0
+    if waiting:
+        # An automation's id or name may itself spell the old tag id, and with it the key: the rule's stand-in there.
+        text = keys_hidden_everywhere(hass, "\n".join(f"- {who}: `{new}`" for who, new in waiting))
+        ir.async_create_issue(
+            hass, DOMAIN, OLD_TAG_ISSUE, is_fixable=False, is_persistent=False, severity=ir.IssueSeverity.WARNING,
+            translation_key=OLD_TAG_ISSUE, translation_placeholders={"waiting": text})
+    else:
+        ir.async_delete_issue(hass, DOMAIN, OLD_TAG_ISSUE)
+    return waiting
+
+
+def followed_tag_ids(hass: HomeAssistant, followed: str, objects: dict[str, Any]) -> list[str]:
     """The tag ids a followed entry's room changes are sent under (async_emit_room_changes): the key of each object
-    heard now that it follows, made a tag id. Heard nowhere now: the entry itself when it is a key (an iBeacon's, an
-    IRK's, a "ble:" one), the one its room changes are sent under; none for a bare address, which may be a BLE
-    device's (ble:<address>) or a phone's (its IRK): known once it is heard."""
+    heard now that it follows, made a tag id (room_change_tag_id). Heard nowhere now: the entry itself when it is a
+    key (an iBeacon's, an IRK's, a "ble:" one), the one its room changes are sent under; none for a bare address,
+    which may be a BLE device's (ble:<address>) or a phone's (its IRK): known once it is heard."""
     want = str(followed).upper()
     keys = [k for k, o in (objects or {}).items() if isinstance(o, dict) and want in _followed_by(k, o)]
     if not keys:
         from .entity_identity import key_kind  # noqa: PLC0415 - the one rule for a key's spelling
-        keys = [str(followed)] if key_kind(followed) not in ("mac", "") else []
-    return list(dict.fromkeys(_sanitize_tag_id(k) for k in keys))
+        keys = _heard_as(hass, str(followed)) if key_kind(followed) not in ("mac", "") else []
+    return list(dict.fromkeys(room_change_tag_id(hass, k) for k in keys))
+
+
+_PHONE_ENTRY_RE = re.compile(r"(?i)(ble:)?irk:([0-9a-f]{32})")
+
+
+def _heard_as(hass: HomeAssistant, followed: str) -> list[str]:
+    """The object keys a followed entry's thing goes by when it is heard, so its tag ids are worked out from the same
+    spelling its room changes will be (for matching only: nothing in the device list changes). A phone's key as Follow
+    keeps it (upper case, IRK:<HEX> or BLE:IRK:<HEX>) is spelt as each source that can report it writes it: the
+    resolver irk:<hex>, in the byte order it holds the key in (private_ble_resolver); ESPresense ble:IRK:<HEX> when
+    ESPresense is read or the entry is in its spelling (espresense_mqtt: the device id upper-cased). Neither known: the
+    resolver's spelling. Any other entry as it is."""
+    m = _PHONE_ENTRY_RE.fullmatch(followed.strip())
+    if not m:
+        return [followed]
+    from .private_ble_resolver import resolver_held  # noqa: PLC0415
+    from .ws_common import _key_orders  # noqa: PLC0415 - every byte order the resolver tries
+    hexs = m.group(2).lower()
+    orders = set(_key_orders(bytes.fromhex(hexs)))
+    res = resolver_held(hass)
+    out = [f"irk:{k.hex()}" for k in (res.key_bytes() if res is not None else []) if bytes(k) in orders]
+    settings = (hass.data.get(DOMAIN, {}).get(DATA_SETTINGS) or SimpleNamespace(data={})).data or {}
+    if m.group(1) or settings.get("espresense_mqtt_enabled"):
+        out.append(f"ble:IRK:{hexs.upper()}")
+    return list(dict.fromkeys(out)) or [f"irk:{hexs}"]
 
 
 def _ha_tag_name(hass: HomeAssistant, tag_id: str) -> str:
@@ -109,14 +247,36 @@ class TagIntegration:
         self._nfc_pending: dict[str, float] = {}  # tag_id → ts of pending NFC identify
 
     async def async_setup(self) -> None:
-        """Start listening for tag_scanned events."""
+        """Start listening for tag_scanned events. Once Home Assistant has started (its tags and automations
+        loaded): the old phone tags removed and the Repairs notice worked out (_old_tags); again after automations
+        reload."""
         self._unsub = self.hass.bus.async_listen("tag_scanned", self._handle_tag_scanned)
+        from homeassistant.helpers import start as ha_start  # noqa: PLC0415
+        self._unsubs = [ha_start.async_at_started(self.hass, self._old_tags_at_start),
+                        self.hass.bus.async_listen("automation_reloaded", self._old_tags_again)]
         _LOGGER.debug("TagIntegration: listening for tag_scanned events")
+
+    async def _old_tags_at_start(self, _hass: HomeAssistant) -> None:
+        try:
+            await remove_key_tags(self.hass)
+            check_old_tag_ids(self.hass)
+        except Exception:  # noqa: BLE001 - the next start tries again
+            _quiet_error("tag_integration:old_tags")
+
+    async def _old_tags_again(self, _event: Event) -> None:
+        try:
+            check_old_tag_ids(self.hass)
+        except Exception:  # noqa: BLE001
+            _quiet_error("tag_integration:old_tags_again")
 
     def unload(self) -> None:
         if self._unsub:
             self._unsub()
             self._unsub = None
+        for unsub in getattr(self, "_unsubs", None) or []:
+            if callable(unsub):
+                unsub()
+        self._unsubs = []
 
     # ── Feature 1: Room-change tag events ────────────────────────────────────
 
@@ -204,7 +364,7 @@ class TagIntegration:
         self._room_tag_last[key] = now
         self._room_tag_sent[key] = new_room
 
-        tag_id = _sanitize_tag_id(key)
+        tag_id = room_change_tag_id(self.hass, key)
 
         # Get display label
         obj = result.get(key) or {}

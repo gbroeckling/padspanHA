@@ -199,6 +199,14 @@ view can read it again; it writes nothing. Refused: <code>no_scan_world</code>.<
 copy whenever it is asked (the phones and every placed thing, without unknown Bluetooth addresses or raw
 advertisements); the panels ask for it only with Optimize for scale on. A phone heard by its Bluetooth identity
 is an object of kind <code>private_ble</code> with its <code>padspan_id</code>.</li>
+<li><b>Who is followed and who carries what, by PadSpan ID:</b> every object in <code>live_snapshot</code> (full or slim) has
+<code>followed: true</code> when <code>settings.followed_addrs</code> names it (by its key, address, canonical id or entity id, case
+aside; no such field otherwise), and <code>carried_by: ["person.…", …]</code>, the people whose <code>settings.atlas_3d_carries</code>
+lists its key or canonical id, in id order (no such field when nobody carries it). Go by these and the object's
+<code>padspan_id</code>, not by the keys in the settings: a phone's Bluetooth key goes to administrators only
+(<code>ws_common</code>'s phone-key rule, Enhanced security on or off), and anyone else gets each key, in the settings and
+everywhere else, as a stand-in (<code>irk:hidden-</code> and 12 hex digits) that PadSpan turns back into the key when it is
+sent back.</li>
 <li><b>Walk for true positions</b> (<code>lidar_walk.py</code>):
 <ul>
 <li><code>padspan_ha/walk_start {map_id, device_id}</code>: a placed scan's map and the phone: <code>device_id</code> is the

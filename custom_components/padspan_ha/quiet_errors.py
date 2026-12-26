@@ -731,6 +731,7 @@ snapshot:view_entries
 snapshot:view_states
 snapshot:ws_away
 snapshot:ws_calibration_status
+snapshot:ws_followed_carried
 snapshot:ws_guest_overlay
 snapshot:ws_label_links
 snapshot:ws_objects_envelope
@@ -747,6 +748,9 @@ tag_integration:emit_room_change
 tag_integration:get_phone_room
 tag_integration:ha_tag_name_registry
 tag_integration:ha_tag_name_store
+tag_integration:old_tags
+tag_integration:old_tags_again
+tag_integration:remove_key_tag
 tag_integration:try_autolink_phone
 tasmota_ble:maybe_request
 tasmota_ble:on_message
@@ -915,6 +919,8 @@ ws_common:es_secret_load
 ws_common:es_secret_save
 ws_common:init
 ws_common:is_rpa_addr
+ws_common:keys_guard
+ws_common:keys_refresh
 ws_common:object_history_ttl_s
 ws_common:pro_expiry_state
 ws_common:store_file_written

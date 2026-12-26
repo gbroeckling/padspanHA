@@ -499,7 +499,11 @@ kommen nur für Geräte, die du benannt hast.</p>
 Auslöser <b>Tag</b> von Home Assistant: PadSpan meldet einen Tag-Scan mit der Tag-ID <code>padspan_…</code> für
 dieses Gerät. Die IDs stehen auf der Karte dazu unter Einstellungen → Ortung → Home Assistant und
 Integrationen, bei HA-Tags-Integration. Home Assistant nimmt jeden solchen Tag in seine Liste der
-Tags auf.</p>
+Tags auf. Diese Liste sehen alle Angemeldeten, deshalb geht ein Handy, das PadSpan an seinem Schlüssel kennt,
+unter seiner PadSpan-ID, <code>padspan_ps_</code> und 12 Zeichen (die ID, nach der seine Entitäten heißen), nie mit seinem
+Schlüssel. Frühere Versionen schickten es als <code>padspan_irk_</code> und seinen Schlüssel: PadSpan entfernt diese alten
+Tags samt ihren Tag-Entitäten beim Start, und wartet noch eine Automation oder ein Skript auf eine solche ID, nennt
+Einstellungen → Reparaturen sie und die neue ID, die hineingehört.</p>
 <h2 id="assist-in-welchem-raum-ist-alex">Assist: „In welchem Raum ist Alex?“</h2>
 <p>Das eigene Assist von Home Assistant beantwortet „Wo ist Alex?“ für eine Person, und eine Person
 übernimmt den Raum von einem PadSpan-Tracker nur, wenn kein anderer Tracker dieser Person mehr sagt:

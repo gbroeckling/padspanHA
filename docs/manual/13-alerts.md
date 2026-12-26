@@ -17,6 +17,7 @@ to turn it on or off.
 | Yesterday at home: who came and went, guests, the rooms empty longest, lights left on | Your phone, or a Home Assistant notification, each morning | **Settings → Tracking → Phones and guest tags → Yesterday at home** (off unless you turn it on) |
 | A message for one person, typed on the map (Tell a person) | A speaker in the room they are in, or else their phone | **Settings → Tracking → Phones and guest tags → Tell a person** (off unless you turn it on; PadSpan Pro) |
 | PadSpan couldn't confirm a save | Home Assistant's **Settings → Repairs** | Always on |
+| An automation or script still waits for a phone's old tag id | Home Assistant's **Settings → Repairs** | Always on |
 | A new stable version | A Home Assistant notification | On by default; see [chapter 3](03-install-update-uninstall.md) |
 | Claude's reads pass your monthly limit | A Home Assistant notification | **Settings → AI** (off unless you set it) |
 
@@ -416,7 +417,7 @@ wall screen that opens Home Assistant over http needs Chrome started with
 
 ## Repairs
 
-PadSpan raises one kind of Home Assistant repair, under **Settings → Repairs**:
+PadSpan raises two kinds of Home Assistant repair, under **Settings → Repairs**:
 
 > **PadSpan could not confirm a save (…)**: PadSpan saved its data, but the file on disk does not
 > hold what was saved, or could not be read back.
@@ -424,6 +425,15 @@ PadSpan raises one kind of Home Assistant repair, under **Settings → Repairs**
 The latest changes may then be only in memory, and lost at the next restart. Check that the disk
 Home Assistant runs on isn't full or read-only, and look for the error in Home Assistant's log. The
 notice goes away by itself the next time a save is confirmed. It is kept over a restart.
+
+> **Automations wait for old PadSpan tag ids**: an automation or script still waits for the tag id an
+> earlier version sent a phone's room changes under (`padspan_irk_` and the phone's key).
+
+A phone's room changes now go under its PadSpan ID ([chapter 14](14-home-assistant-reference.md)), and
+PadSpan removed the old tags, which showed the key to everyone signed in. The notice names each
+automation and script and the new tag id to put in it. It is worked out again at every start and
+whenever automations are reloaded, and goes away once none waits for an old id. A script you change is
+checked at the next start or automation reload: Home Assistant says nothing when scripts reload.
 
 ## Other Home Assistant notifications
 

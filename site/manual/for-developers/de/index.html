@@ -213,6 +213,15 @@ gibt die schlanke Kopie, wann immer sie gefragt wird (die Handys und alles Platz
 Bluetooth-Adressen und rohe Advertisements); die Panels fragen nur bei eingeschaltetem „Für viele Bildschirme
 optimieren“ danach. Ein Handy, das an seiner Bluetooth-Identität erkannt wird, ist ein Objekt der Art
 <code>private_ble</code> mit seiner <code>padspan_id</code>.</li>
+<li><b>Wer verfolgt wird und wer was trägt, nach PadSpan-ID:</b> Jedes Objekt in <code>live_snapshot</code> (voll oder schlank) hat
+<code>followed: true</code>, wenn <code>settings.followed_addrs</code> es nennt (nach seinem Schlüssel, seiner Adresse, seiner
+kanonischen ID oder seiner Entitäts-ID, Groß- und Kleinschreibung gleich; sonst fehlt das Feld), und
+<code>carried_by: ["person.…", …]</code>, die Personen, deren <code>settings.atlas_3d_carries</code> seinen Schlüssel oder seine
+kanonische ID nennt, nach ID geordnet (das Feld fehlt, wenn niemand es trägt). Richte dich nach diesen Feldern und
+der <code>padspan_id</code> des Objekts, nicht nach den Schlüsseln in den Einstellungen: Der Bluetooth-Schlüssel eines Handys
+geht nur an Administratoren (die Handy-Schlüssel-Regel in <code>ws_common</code>, ob „Erweiterte Sicherheit“ an ist oder
+nicht), und alle anderen bekommen jeden Schlüssel, in den Einstellungen und überall sonst, als Platzhalter
+(<code>irk:hidden-</code> und 12 Hex-Ziffern), den PadSpan wieder in den Schlüssel verwandelt, wenn er zurückkommt.</li>
 <li><b>Gehen für echte Positionen</b> (<code>lidar_walk.py</code>):
 <ul>
 <li><code>padspan_ha/walk_start {map_id, device_id}</code>: die Karte eines platzierten Scans und das Handy: <code>device_id</code> ist

@@ -287,6 +287,7 @@
 "That radar isn't there any more.": "Dieses Radar gibt es nicht mehr.",
 "A radar's sensors can't be PadSpan's own sensors.": "Die Sensoren eines Radars können keine eigenen Sensoren von PadSpan sein.",
 "That device is no longer known here: reload the page": "Dieses Gerät ist hier nicht mehr bekannt: lade die Seite neu",
+"Only an administrator can send a phone's key": "Nur ein Administrator kann den Schlüssel eines Handys senden",
 "Only the Radio verifier's own checks of these receivers are removed here.": "Hier werden nur die eigenen Prüfungen des Empfänger-Checks an diesen Empfängern entfernt.",
 "That change is no longer kept, so it can't be undone.": "Diese Änderung ist nicht mehr gespeichert, daher lässt sie sich nicht rückgängig machen.",
 "That change was undone already.": "Diese Änderung wurde schon rückgängig gemacht.",

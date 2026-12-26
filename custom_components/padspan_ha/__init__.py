@@ -458,6 +458,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     except Exception as err:  # defensive: do not break HA startup
         _LOGGER.exception("Store init failed: %s", err)
 
+    # This install's secret for the phone keys' stand-ins (ws_common's phone-key rule), read before any command or
+    # entity can answer anyone.
+    try:
+        from .ws_common import _hidden_ready  # noqa: PLC0415
+        await _hidden_ready(hass)
+    except Exception as err:  # defensive: a command reads it itself when it is missing
+        _LOGGER.exception("Reading PadSpan's own secret failed: %s", err)
+
     # Websockets for the panel (must be registered even if entry isn't created yet)
     try:
         async_register_websockets(hass)
@@ -589,6 +597,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             "timestamp": dt_util.utcnow().isoformat(),
         }
 
+        # A phone's key never to a caller who is not an administrator (ws_common's phone-key rule).
+        from .ws_common import keys_hidden_for_call  # noqa: PLC0415
+        result = await keys_hidden_for_call(hass, call, result)
+
         # Also create a persistent notification for easy human inspection
         # (unless the call said notify: false - it was never read).
         try:
@@ -604,7 +616,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     age = obj.get("age_s")
                     age_str = f"{round(age)}s ago" if isinstance(age, (int, float)) else ""
                     lines.append(f"- **{name}** → {room} ({kind}) {age_str}".strip())
-            summary = "\n".join(lines) or "No identified devices tracked yet."
+            # Everyone signed in sees a notification: no phone's key in it.
+            from .ws_common import keys_hidden_everywhere  # noqa: PLC0415
+            summary = keys_hidden_everywhere(hass, "\n".join(lines) or "No identified devices tracked yet.")
             async_create(
                 hass,
                 f"**PadSpan HA — {len(data)} device(s)** (v{BUILD_VERSION})\n\n{summary}",

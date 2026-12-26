@@ -82,6 +82,10 @@
     "save_not_written": {
       "title": "PadSpan konnte ein Speichern nicht bestätigen ({store})",
       "description": "PadSpan hat seine Daten ({store}) gespeichert, aber die Datei auf dem Datenträger enthält nicht das Gespeicherte oder ließ sich nicht wieder lesen. Die letzten Änderungen sind möglicherweise nur im Arbeitsspeicher und gingen bei einem Neustart von Home Assistant verloren. Bitte prüfen, ob der Datenträger von Home Assistant voll oder schreibgeschützt ist, und im Home-Assistant-Protokoll nach dem Fehler suchen. Dieser Hinweis verschwindet von selbst, sobald ein Speichern wieder bestätigt wird."
+    },
+    "old_tag_ids": {
+      "title": "Automationen warten auf alte Tag-IDs von PadSpan",
+      "description": "PadSpan schickt die Raumwechsel eines Handys jetzt unter seiner PadSpan-ID, nicht mehr unter einer Tag-ID, die den Schlüssel des Handys enthielt, und hat diese alten Tags aus der Tag-Liste von Home Assistant entfernt, wo alle Angemeldeten den Schlüssel lesen konnten. Diese Automationen und Skripte warten noch auf eine alte Tag-ID. Trag in jede die neue Tag-ID ein:\n\n{waiting}\n\nDieser Hinweis verschwindet von selbst, sobald keine mehr auf eine alte ID wartet."
     }
   }
 }

@@ -82,6 +82,10 @@
     "save_not_written": {
       "title": "PadSpan kon een opslag niet bevestigen ({store})",
       "description": "PadSpan heeft zijn gegevens ({store}) opgeslagen, maar het bestand op de schijf bevat niet wat er is opgeslagen, of kon niet worden teruggelezen. De laatste wijzigingen staan mogelijk alleen in het geheugen en gaan dan verloren wanneer Home Assistant opnieuw start. Controleer of de schijf van Home Assistant niet vol of alleen-lezen is, en zoek de fout in het logboek van Home Assistant. Deze melding verdwijnt vanzelf zodra een opslag weer wordt bevestigd."
+    },
+    "old_tag_ids": {
+      "title": "Automatiseringen wachten op oude tag-ID's van PadSpan",
+      "description": "PadSpan stuurt de kamerwissels van een telefoon nu onder zijn PadSpan-ID, niet meer onder een tag-ID waarin de sleutel van de telefoon stond, en heeft die oude tags uit de taglijst van Home Assistant gehaald, waar iedereen die is aangemeld de sleutel kon lezen. Deze automatiseringen en scripts wachten nog op een oude tag-ID. Zet in elk de nieuwe tag-ID:\n\n{waiting}\n\nDeze melding verdwijnt vanzelf zodra geen ervan nog op een oude ID wacht."
     }
   }
 }

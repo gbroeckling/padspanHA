@@ -425,7 +425,11 @@ The iPhone key reader: PadSpan starts or stops waiting for a phone to pair with 
 With **Room-change tag events** on, each `padspan_room_change` also comes as Home Assistant's own
 **Tag** trigger: PadSpan reports a tag scan with the tag id `padspan_…` for that device. The ids are
 listed on that card in Settings → Tracking → Home Assistant and integrations, under HA Tags
-Integration. Home Assistant adds each such tag to its Tags list.
+Integration. Home Assistant adds each such tag to its Tags list. Everyone signed in can see that list, so a
+phone known by its key goes by its PadSpan ID, `padspan_ps_` and 12 characters (the ID its entities are named
+after), never with its key. Earlier versions sent a phone's as `padspan_irk_` and its key: PadSpan removes those
+old tags, with their tag entities, when it starts, and if an automation or script still waits for one, Settings →
+Repairs names it and the new id to put in it.
 
 ## Assist: "which room is Alex in?"
 

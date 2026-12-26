@@ -82,6 +82,10 @@
     "save_not_written": {
       "title": "O PadSpan não conseguiu confirmar uma gravação ({store})",
       "description": "O PadSpan guardou os seus dados ({store}), mas o ficheiro no disco não contém o que foi guardado, ou não pôde ser lido de novo. As últimas alterações podem estar apenas na memória e perder-se-iam quando o Home Assistant reiniciar. Verifique se o disco do Home Assistant não está cheio nem só de leitura e procure o erro no registo do Home Assistant. Este aviso desaparece sozinho na próxima vez que uma gravação for confirmada."
+    },
+    "old_tag_ids": {
+      "title": "Há automações à espera de IDs de etiqueta antigos do PadSpan",
+      "description": "O PadSpan envia agora as mudanças de divisão de um telemóvel com o seu ID PadSpan, e já não com um ID de etiqueta que continha a chave do telemóvel, e retirou essas etiquetas antigas da lista de etiquetas do Home Assistant, onde qualquer pessoa com sessão iniciada podia ler a chave. Estas automações e scripts ainda esperam um ID antigo. Coloque o novo ID de etiqueta em cada um:\n\n{waiting}\n\nEste aviso desaparece sozinho quando nenhum deles esperar por um ID antigo."
     }
   }
 }

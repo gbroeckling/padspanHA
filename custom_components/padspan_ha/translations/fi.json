@@ -82,6 +82,10 @@
     "save_not_written": {
       "title": "PadSpan ei voinut vahvistaa tallennusta ({store})",
       "description": "PadSpan tallensi tietonsa ({store}), mutta levyllä oleva tiedosto ei sisällä tallennettua sisältöä, tai sitä ei voitu lukea takaisin. Viimeisimmät muutokset voivat olla vain muistissa, ja ne katoaisivat, kun Home Assistant käynnistyy uudelleen. Tarkista, ettei Home Assistantin levy ole täynnä tai vain luku -tilassa, ja etsi virhe Home Assistantin lokista. Tämä ilmoitus poistuu itsestään, kun tallennus seuraavan kerran vahvistetaan."
+    },
+    "old_tag_ids": {
+      "title": "Automaatiot odottavat PadSpanin vanhoja tunnisteiden tunnuksia",
+      "description": "PadSpan lähettää nyt puhelimen huoneenvaihdot sen PadSpan-tunnuksella eikä enää tunnisteen tunnuksella, joka sisälsi puhelimen avaimen, ja se poisti nuo vanhat tunnisteet Home Assistantin tunnisteluettelosta, jossa jokainen sisäänkirjautunut näki avaimen. Nämä automaatiot ja skriptit odottavat yhä vanhaa tunnusta. Vaihda kuhunkin uusi tunnisteen tunnus:\n\n{waiting}\n\nTämä ilmoitus poistuu itsestään, kun mikään niistä ei enää odota vanhaa tunnusta."
     }
   }
 }

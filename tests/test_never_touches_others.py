@@ -166,6 +166,12 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
          "'Delete from HA' + two-step confirm (issue #57): removes the one Private BLE entry picked"),
     # The owner's ask, 2026-12-23: a phone's key from the iPhone key reader is saved with its person, "creates the HA
     # person if new_person_name is given, and adds the key's device_tracker to the person".
+    # The owner's choice (2026-12-25, "Notice with new names"): room-change tags earlier versions made for a phone held
+    # its key in their id, and Home Assistant shows every tag and its entity to everyone signed in.
+    ("tag_integration.py", "remove_key_tags", "collection.async_delete_item"):
+        (OWN, "if is_old_key_tag(hass, tag_id):",
+         "at start, removes only PadSpan's own room-change tags whose id holds a phone's key (padspan_irk_<key>, "
+         "padspan_ble_irk_<key>) from Home Assistant's tag list; their entities go with them"),
     ("ws_key_reader.py", "ws_irk_offer_save", "collection.async_create_item"):
         (OTHER, "if new_person:",
          "Save of an offered key (admin) with a new person's name typed: makes that one Home Assistant person, "

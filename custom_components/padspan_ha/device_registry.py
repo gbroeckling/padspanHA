@@ -18,6 +18,7 @@ Storage: ``.storage/padspan_ha.devices``
 """
 
 import hashlib
+import re
 import secrets
 import logging
 from collections import OrderedDict
@@ -78,6 +79,10 @@ def key_padspan_id(key: str) -> str:
     """The PadSpan ID a key's device has while it is not saved: what resolve_or_create gives it, the same every time
     for the same key. Worked out one way from the key, so it never spells the key (an IRK, an iBeacon's id)."""
     return _ephemeral_padspan_id(_normalize_key(key))
+
+
+# A phone's key, as the resolver (irk:<hex>), Follow (IRK:<HEX>) or ESPresense (ble:IRK:<HEX>) writes it.
+_PHONE_KEY_RE = re.compile(r"(?i)(?:ble:)?irk:[0-9a-f]{32}")
 
 
 def _normalize_key(key: str) -> str:
@@ -206,9 +211,18 @@ class DeviceRegistry:
         nk = _normalize_key(volatile_key)
 
         # Create new padspan_id: an ephemeral one is the key's own (see
-        # _ephemeral_padspan_id), a persisted one random.
-        pid = _gen_padspan_id() if persist else _ephemeral_padspan_id(nk)
-        while pid in self._devices:
+        # _ephemeral_padspan_id), a persisted one random. A phone's key saved for
+        # the first time keeps the ID it had unsaved, the one worked out from it:
+        # one from 128 secret bits never leads back to them, and its tag id and
+        # entities are named after it (entity_identity.padspan_id_of), so saving it
+        # moves nothing (a random one did when its unsaved entry had left the
+        # cache). Only a key not saved yet: every saved device keeps its ID. Not
+        # marked random: Enhanced security treats it as a promoted one
+        # (_promote_ephemeral).
+        derived = _ephemeral_padspan_id(nk)
+        own = persist and bool(_PHONE_KEY_RE.fullmatch(str(volatile_key).strip())) and derived not in self._devices
+        pid = derived if own or not persist else _gen_padspan_id()
+        while pid in self._devices and not own:
             pid = _gen_padspan_id()
 
         if persist:
@@ -221,7 +235,7 @@ class DeviceRegistry:
                 "identities": [{"kind": kind, "value": volatile_key}],
                 "merged_from": [],
                 "meta": meta or {},
-                RANDOM_ID: True,
+                **({} if own else {RANDOM_ID: True}),
             }
             self._index[nk] = pid
             self._index[volatile_key] = pid

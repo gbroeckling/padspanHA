@@ -82,6 +82,10 @@
     "save_not_written": {
       "title": "PadSpan kunne ikke bekræfte en lagring ({store})",
       "description": "PadSpan gemte sine data ({store}), men filen på disken indeholder ikke det, der blev gemt, eller kunne ikke læses igen. De seneste ændringer findes måske kun i hukommelsen og går så tabt, når Home Assistant genstarter. Kontrollér, at disken, som Home Assistant kører på, ikke er fuld eller skrivebeskyttet, og se efter fejlen i Home Assistant-loggen. Denne besked forsvinder af sig selv, næste gang en lagring bliver bekræftet."
+    },
+    "old_tag_ids": {
+      "title": "Automatiseringer venter på gamle PadSpan-tag-id'er",
+      "description": "PadSpan sender nu en telefons rumskift under dens PadSpan-ID og ikke længere under et tag-id, der indeholdt telefonens nøgle, og den har fjernet de gamle tags fra Home Assistants tagliste, hvor alle, der er logget ind, kunne læse nøglen. Disse automatiseringer og scripts venter stadig på et gammelt tag-id. Sæt det nye tag-id ind i hver af dem:\n\n{waiting}\n\nDenne meddelelse forsvinder af sig selv, når ingen af dem længere venter på et gammelt id."
     }
   }
 }

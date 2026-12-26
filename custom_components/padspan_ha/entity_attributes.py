@@ -15,7 +15,8 @@ x through holding only its key y (a dict by room, say). An attribute holding dic
 added to them later stays out the same way.
 
 The state is never touched (a room, or a distance), and with the switch off every attribute goes out as it always
-did. Attributes are worked out again at each write, so an entity follows the switch at its next update; the
+did, but for a phone's key: none is in any entity's attributes, switch on or off (ws_common.keys_hidden_everywhere,
+the rule every answer to someone who is not an administrator goes by). Attributes are worked out again at each write, so an entity follows the switch at its next update; the
 owner's press, a restore or a factory reset that changes the switch writes every PadSpan entity at once
 (rewrite_if_switched).
 """
@@ -26,7 +27,7 @@ from typing import Any, Callable
 
 from .const import DOMAIN
 from .quiet_errors import note as _quiet_error
-from .ws_common import enhanced_security_on
+from .ws_common import enhanced_security_on, keys_hidden_everywhere
 
 
 def shown_to_everyone(*names: str) -> Callable[[Callable[[Any], dict[str, Any]]], Callable[[Any], dict[str, Any]]]:
@@ -39,7 +40,11 @@ def shown_to_everyone(*names: str) -> Callable[[Callable[[Any], dict[str, Any]]]
         def attributes(self: Any) -> dict[str, Any]:
             attrs = fn(self)
             hass = getattr(self, "hass", None) or getattr(getattr(self, "coordinator", None), "hass", None)
-            if not attrs or (hass is not None and not enhanced_security_on(hass)):
+            if not attrs:
+                return attrs
+            # A phone's key in no entity, switch on or off: everyone signed in reads them (ws_common's phone-key rule).
+            attrs = keys_hidden_everywhere(hass, attrs)
+            if hass is not None and not enhanced_security_on(hass):
                 return attrs
             return only(attrs, allowed)
         attributes.shown_to_everyone = allowed   # type: ignore[attr-defined]  # read by the test

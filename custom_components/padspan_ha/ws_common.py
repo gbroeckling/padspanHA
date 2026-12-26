@@ -9,6 +9,7 @@ Split out of websocket.py; registration stays there.
 
 from __future__ import annotations
 
+import base64
 import functools
 import hashlib
 import hmac
@@ -21,6 +22,7 @@ from collections import OrderedDict
 from typing import Any, NamedTuple
 
 import voluptuous as vol
+from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from .const import (
@@ -70,6 +72,7 @@ from .const import (
 )
 from . import low_memory as _low_memory
 from .device_registry import DEVICE_REGISTRY_STORE_KEY
+from .merge_guard import KEYED_SETTINGS
 from .tester import SETTINGS_KEY as _TESTER_KEY
 from .util import ha_devices
 from .quiet_errors import note as _quiet_error
@@ -433,7 +436,6 @@ _TRIM_MAC_RE = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2
 _TRIM_MAC_BARE_RE = re.compile(r"(?:^|(?<=[:'\"(\[{<]))[0-9A-Fa-f]{12}(?=$|[\s:.,;!?'\")\]}>])")
 _TRIM_MAC_SPELLED_RE = re.compile(r"(?<![0-9A-Fa-f])(?:[0-9A-Fa-f]{2}_){5}[0-9A-Fa-f]{2}(?![0-9A-Fa-f])"
                                   r"|(?<![0-9A-Za-z])(?<![Hh][Ii][Dd][Dd][Ee][Nn]-)(?<![Pp][Ss]_)[0-9A-Fa-f]{12}(?![0-9A-Za-z])")
-_TRIM_IRK_RE = re.compile(r"(?i)(?<=irk[:_])[0-9a-f]{32}(?![0-9a-f])")
 _TRIM_IBEACON_RE = re.compile(r"(?i)(?<=ibeacon[:_])" + _UUID + r"(?![0-9a-f])")
 _TRIM_UUID_RE = re.compile(r"(?i)(?<![0-9a-f])" + _UUID + r"(?![0-9a-f])")
 # Bermuda's iBeacon key: the UUID bare, then _major_minor (fda50693a4e2…_100_1).
@@ -451,6 +453,8 @@ _TRIM_MAC_TAIL_RE = re.compile(r"(?<=\()[0-9A-Fa-f]{2}([:-])[0-9A-Fa-f]{2}\1[0-9
 # With a letter a-f among them: twelve digits alone in text are more often a phone or order number than an address
 # (a digits-only address is still hidden as a whole value or after a colon, _TRIM_MAC_BARE_RE).
 _TRIM_MAC_WORD_RE = re.compile(r"(?<![0-9A-Za-z_.-])(?=[0-9]{0,11}[A-Fa-f])[0-9A-Fa-f]{12}(?![0-9A-Za-z_-])")
+# A run a phone's key could be (32 hex digits, 22 base64 characters): the quick look (_plain) leaves it to the key rule.
+_KEY_RUN_RE = re.compile(r"[A-Za-z0-9+/]{22}")
 _HIDDEN_MAX = 50000          # stand-ins kept for the way back and memoised; the least used go first
 _DATA_HIDDEN = "_enhanced_security_hidden"
 _DATA_HIDDEN_LOCK = "_enhanced_security_hidden_lock"
@@ -470,7 +474,7 @@ async def _hidden_ready(hass: HomeAssistant) -> dict:
         if h is None:
             h = dom[_DATA_HIDDEN] = {"salt": await _secret(hass), "fwd": OrderedDict(), "back": OrderedDict(),
                                      "text": OrderedDict(), "safe": frozenset(), "builds": {},
-                                     "learned_at": None, "learned_build": None}
+                                     "learned_at": None, "learned_build": None, "keys": frozenset()}
     return h
 
 
@@ -503,12 +507,12 @@ def _hide(h: dict, norm: str, kind: str, mint: bool = True) -> str:
     """The stand-in for a value in its usual spelling (a MAC upper case with colons, an IRK's hex and a UUID lower
     case, a PadSpan ID): upper case for a MAC, as screens compare addresses. `mint` False: worked out only, nothing
     remembered (checking what a caller sent: raw values in it never push real stand-ins out of memory)."""
-    tok = h["fwd"].get(norm)
+    tok = h["fwd"].get((kind, norm))       # by its kind too: a key's bare hex has stand-ins of its own (_key_norm)
     if tok is None:
         digest = hmac.new(h["salt"], f"{kind}:{norm}".encode(), hashlib.sha256).hexdigest()[:12]
         tok = "HIDDEN-" + digest.upper() if kind == "mac" else "ps_" + digest if kind == "ps" else "hidden-" + digest
     if mint:
-        _lru_put(h["fwd"], norm, tok)
+        _lru_put(h["fwd"], (kind, norm), tok)
         _lru_put(h["back"], tok.lower(), norm)
     return tok
 
@@ -537,7 +541,7 @@ def _plain(s: str, ctx: str | None) -> bool:
         return True
     if ":" in s or "_" in s or "-" in s or "ibeacon " in s.lower():
         return False
-    return not (_TRIM_MAC_WORD_RE.search(s) or _TRIM_MAC_BARE_RE.search(s))
+    return not (_TRIM_MAC_WORD_RE.search(s) or _TRIM_MAC_BARE_RE.search(s) or (len(s) >= _KEY_MIN and _KEY_RUN_RE.search(s)))
 
 
 def _would_hide(h: dict, s: str, ctx: str | None = None) -> bool:
@@ -548,7 +552,7 @@ def _would_hide(h: dict, s: str, ctx: str | None = None) -> bool:
         return False
     if any(m.group(0).lower() not in h["safe"] for m in _TRIM_PS_TEXT_RE.finditer(s)):
         return True
-    return bool(_TRIM_IRK_RE.search(s) or (_TRIM_UUID_RE if ctx in _TRIM_BARE_UUID else _TRIM_IBEACON_RE).search(s)
+    return bool(_keys_in(h, s) or (_TRIM_UUID_RE if ctx in _TRIM_BARE_UUID else _TRIM_IBEACON_RE).search(s)
                 or _TRIM_UUID_MM_RE.search(s)
                 or _TRIM_MAC_RE.search(s) or _TRIM_MAC_BARE_RE.search(s)
                 or _TRIM_IB_FRAG_RE.search(s) or _TRIM_MAC_TAIL_RE.search(s)
@@ -582,7 +586,7 @@ def _hide_text(h: dict, s: str, ctx: str | None = None, mint: bool = True) -> st
     # A PadSpan ID inside longer text (a refusal's words) too, as the whole-value one above.
     done = _TRIM_PS_TEXT_RE.sub(lambda m: m.group(0) if m.group(0).lower() in h["safe"]
                                 else _one(m.group(0).lower(), "ps"), s)
-    done = _TRIM_IRK_RE.sub(lambda m: _one(m.group(0).lower(), "hex"), done)
+    done = _hide_keys(h, done, mint, used)      # a phone's key: the one rule every answer to a non-admin goes by
     done = (_TRIM_UUID_RE if ctx in _TRIM_BARE_UUID else _TRIM_IBEACON_RE).sub(
         lambda m: _one(_uuid(m.group(0)), "hex"), done)
     # (Kept as written, lower case: Bermuda's key has no dashes, and sent back it must be that key again.)
@@ -678,12 +682,21 @@ async def trimmed_for(hass: HomeAssistant, connection, payload: Any) -> Any:
         return payload
     h = await _hidden_ready(hass)
     _refresh_safe_ids(hass, h)
+    _refresh_keys(hass, h)
     return _trim(h, payload)
 
 
-def _unhide(h: dict, value: Any, strict: bool = True) -> tuple[Any, bool, bool]:
+def _unhide(h: dict, value: Any, strict: bool = True, member: bool = False, ctx: str | None = None) -> tuple[Any, bool, bool]:
     """Stand-ins in what a caller sent, back to the real values. Returns (value, every stand-in was known,
     something was forged).
+
+    A phone key's stand-in comes back as the key only as a whole value in key form ("irk:hidden-…", ESPresense's
+    "ble:irk:hidden-…") in a place that names a device by its key (_KEY_PLACES, or anything inside one), and only
+    when hiding the key again gives exactly what was sent (case aside). Anywhere else (a label, a name, a message)
+    it stays the stand-in: plain text, never the key, so no text a caller writes can carry a key to where it is
+    read unhidden. One out of its own shape (without its "irk:", a hex digit glued on) is forged for a trimmed
+    caller, as any stand-in is. `member` (keys_guarded, for someone who is not an administrator): a key they typed
+    themselves outside such a place counts as forged too. `ctx`: the field a lone value came from.
 
     `strict` (a trimmed caller): a PadSpan ID that is neither a remembered stand-in nor a saved device's random ID
     is one this caller cannot have been given otherwise, so it counts as unknown. And a string is turned back only
@@ -697,12 +710,14 @@ def _unhide(h: dict, value: Any, strict: bool = True) -> tuple[Any, bool, bool]:
         # An IRK's or a UUID's hex comes back in the case its key had it: ESPresense writes ble:IRK:EC02…, ble:IBEACON:
         # FDA5…; the stand-in is the same either way (worked out from the lower case), the key itself is not.
         before = v[max(0, at - 9):at].rstrip(":_-")
-        if real != real.upper() and before[-3:] == "IRK" or before[-7:] == "IBEACON":
+        # (A key's hex only: base64 has a case of its own.)
+        if real != real.upper() and before[-3:] == "IRK" and re.fullmatch(r"[0-9a-f]+", real) or before[-7:] == "IBEACON":
             return real.upper()
         return real
 
-    def _walk(v, ctx=None):
+    def _walk(v, ctx=None, place=False):
         nonlocal known, forged
+        place = place or ctx in _KEY_PLACES
         if isinstance(v, str):
             if len(v) == 15 and _TRIM_PS_RE.fullmatch(v):
                 low = v.lower()
@@ -721,19 +736,30 @@ def _unhide(h: dict, value: Any, strict: bool = True) -> tuple[Any, bool, bool]:
                 # hidden, it would tell them which stand-in a guess has. Refused.
                 if strict and any(_would_hide(h, t, c) for t, c in _respellings(v, ctx)):
                     forged = True
+                elif member and not place and _keys_in(h, v):
+                    forged = True
                 return v
-            missing = False
+            missing, key = False, False
 
             def _one(m):
-                nonlocal missing
-                real = back.get(m.group(0).lower())
+                nonlocal missing, key
+                tok = m.group(0).lower()
+                real = back.get(tok)
                 if real is None:
                     missing = True
                     return m.group(0)
+                key = key or _is_key_token(h, tok)
                 return _cased(real, v, m.start())
             out = _TRIM_HIDDEN_RE.sub(_one, v)
             if missing:
                 known = False
+                return v
+            if key:
+                itself = _hide_keys(h, out, mint=False).lower() == v.lower()
+                if place and itself and _KEY_WHOLE_RE.fullmatch(v):
+                    return out
+                if strict and not itself:
+                    forged = True
                 return v
             if strict and (any(_hide_text(h, t, c, mint=False).lower() != tv.lower()
                                for (t, c), (tv, _c) in zip(_respellings(out, ctx)[:5], _respellings(v, ctx)[:5]))
@@ -742,22 +768,22 @@ def _unhide(h: dict, value: Any, strict: bool = True) -> tuple[Any, bool, bool]:
                 return v
             return out
         if isinstance(v, dict):
-            return {_walk(k): _walk(x, k if isinstance(k, str) else None) for k, x in v.items()}
+            return {_walk(k, None, place): _walk(x, k if isinstance(k, str) else None, place) for k, x in v.items()}
         if isinstance(v, list):
-            return [_walk(x, ctx) for x in v]
+            return [_walk(x, ctx, place) for x in v]
         return v
-    return _walk(value), known, forged
+    return _walk(value, ctx), known, forged
 
 
-async def _resolved(hass: HomeAssistant, h: dict, value: Any) -> tuple[Any, bool]:
+async def _resolved(hass: HomeAssistant, h: dict, value: Any, ctx: str | None = None) -> tuple[Any, bool]:
     """A trimmed caller's message with its stand-ins turned back, and whether it may go on: every stand-in known
     (after the search for ones not remembered) and nothing forged."""
-    out, known, forged = _unhide(h, value)
+    out, known, forged = _unhide(h, value, ctx=ctx)
     if forged:
         return value, False
     if not known:
         await _learn(hass, h)
-        out, known, forged = _unhide(h, value)
+        out, known, forged = _unhide(h, value, ctx=ctx)
     return out, known and not forged
 
 
@@ -806,25 +832,27 @@ async def _search(hass: HomeAssistant, h: dict) -> None:
         _quiet_error("ws_common:es_learn")
 
 
-async def unhidden_for(hass: HomeAssistant, connection, value: Any) -> tuple[Any, bool]:
+async def unhidden_for(hass: HomeAssistant, connection, value: Any, ctx: str | None = None) -> tuple[Any, bool]:
     """(value with this caller's stand-ins turned back, every one was known). As it came, and known, for an
     administrator or with the switch off. For a command that is not trimmed but takes what a trimmed screen
-    shows (the radio Assign's receiver, Follow's Test link); the trimmed ones get it from their wrapper."""
+    shows (the radio Assign's receiver, Follow's Test link); the trimmed ones get it from their wrapper. `ctx`:
+    the message field the value came from (a phone key's stand-in comes back as the key only in one for a key)."""
     if not trims_for(hass, connection):
-        return _unhide_any(hass, value), True
+        return _unhide_any(hass, value, ctx), True
     h = await _hidden_ready(hass)
     _refresh_safe_ids(hass, h)
-    return await _resolved(hass, h, value)
+    _refresh_keys(hass, h)
+    return await _resolved(hass, h, value, ctx)
 
 
-def _unhide_any(hass: HomeAssistant, value: Any) -> Any:
+def _unhide_any(hass: HomeAssistant, value: Any, ctx: str | None = None) -> Any:
     """For a caller who is not trimmed: the stand-ins this house remembers turned back, the rest as sent. A page
     still showing stand-ins after the switch went off, or after its user was made an administrator, then never
     saves one (into followed_addrs, say). No real address or key has a `hidden-` stand-in's shape; a real
     PadSpan ID does share a `ps_` one, but only a remembered stand-in is turned back, so an administrator's real
     IDs go as sent."""
     h = hass.data.get(DOMAIN, {}).get(_DATA_HIDDEN)
-    return value if h is None else _unhide(h, value, strict=False)[0]
+    return value if h is None else _unhide(h, value, strict=False, ctx=ctx)[0]
 
 
 async def hider_for(hass: HomeAssistant, connection):
@@ -834,6 +862,7 @@ async def hider_for(hass: HomeAssistant, connection):
         return None
     h = await _hidden_ready(hass)
     _refresh_safe_ids(hass, h)
+    _refresh_keys(hass, h)
     return lambda text: _hide_text(h, text)
 
 
@@ -933,6 +962,7 @@ def trim_if_enhanced_security(func):
             return
         h = await _hidden_ready(hass)
         _refresh_safe_ids(hass, h)
+        _refresh_keys(hass, h)
         msg, known = await _resolved(hass, h, msg)
         if not known:
             connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)
@@ -948,6 +978,574 @@ def trim_if_enhanced_security(func):
             raise hidden from None
     _trimmed.enhanced_security_trimmed = True
     return _trimmed
+
+
+# ── Phone keys: an administrator's alone ─────────────────────────────────────
+# A phone's Bluetooth identity key (IRK) picks that phone out of every address it sends: whoever holds it can follow
+# the phone wherever it goes. So no key goes to a Home Assistant user who is not an administrator: not in an answer,
+# a refusal, an exception's words or a pushed update of any padspan_ha/* command, nor in an entity's attributes
+# (entity_attributes.py) or a service's answer (keys_hidden_for_call), whatever Enhanced security says. Enhanced
+# security hides more on top of it; an administrator's answers are exactly what they were. This is the one place that
+# says what a key looks like (_key_spans, _key_norm):
+#   (a) a key this house holds (its own saved ones, the resolver's from Home Assistant, the key reader's offers, and
+#       every key its settings write as one: _refresh_keys), in any spelling the code uses: hex in either case, plain
+#       or with ":", "-" or " " between its bytes, in either byte order or with its halves swapped, or base64
+#       (standard or URL-safe, padded or not); anywhere in a string or a dict's key;
+#   (b) anything written as a key: 32 hex digits (plain or with separators) or the base64 of 16 bytes right after
+#       "irk:", "irk_" or "irk=" in any case (an object key, ESPresense's ble:IRK:, a tag id's padspan_irk_), held
+#       here or not; and part of one there, 8 hex digits or more (a log line shortens a key to its first 30
+#       characters, 26 of its 32 digits).
+# A bare 32-hex string that is not one of this house's keys stays as it is: Home Assistant's device and entity ids
+# look the same. Each key becomes the stand-in Enhanced security gives it (_hide, with this install's own secret):
+# the same in every answer and after a restart, so a screen's lists still match up (the panel compares keys without
+# case, and a key's stand-in is the same in either case), and one sent back is turned into the key again
+# (keys_guarded), so a page that saves what it was given never loses a key.
+# The search runs over the answer as Home Assistant has already made it JSON, at C speed: each byte read as its kind
+# (bytes.translate), whole runs of hex digits or base64 characters found with bytes.find; only a run of a key's
+# length is looked at more closely. (A regular expression over a big snapshot took about 15 times its JSON making.)
+_KEY_MIN = 22                       # the shortest spelling of a key: base64 without its padding
+_KEY_SHORTEST = 12                  # the shortest text the rule hides: "irk:" and 8 hex digits of one
+# What every spelling the rule hides holds (32 hex digits, "irk:" and 8 of them, 22 base64 characters, or 16
+# separated bytes): a string without any is passed over at once (an entity's attributes are looked at at every write).
+_KEY_QUICK_RE = re.compile(r"[0-9A-Fa-f]{32}|(?i:irk)[:_=][0-9A-Fa-f]{8}|[A-Za-z0-9+/_-]{22}"
+                           r"|(?:[0-9A-Fa-f]{2}[:\- ]){15}[0-9A-Fa-f]{2}")
+_KEY_WRITTEN_AS = (b"irk:", b"irk_", b"irk=")
+
+
+def _byte_kinds(groups: dict[bytes, bytes]) -> bytes:
+    table = bytearray(b"." * 256)
+    for chars, kind in groups.items():
+        for c in chars:
+            table[c] = kind[0]
+    return bytes(table)
+
+
+_HEX_KINDS = _byte_kinds({b"0123456789abcdefABCDEF": b"h", b":- ": b"s"})
+_B64_KINDS = _byte_kinds({b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/-_": b"b", b"=": b"="})
+_HEX_RUN, _HEX_SEPARATED, _B64_RUN = b"h" * 32, b"hhs" * 15 + b"hh", b"b" * 22
+_NOT_HEX, _NOT_B64 = re.compile(rb"[^h]"), re.compile(rb"[^b]")
+# A key written as one in a store (b): what _refresh_keys learns from them.
+_KEY_WRITTEN_RE = re.compile(r"(?i)irk[:_=]([0-9a-f]{32})(?![0-9a-f])")
+_KEYS_GUARD_TASK = "padspan_ha keys guard"
+# Where a message names a device by its key: the fields a command takes a device's key in, the follow lists, and every
+# setting keyed or listed by device (merge_guard.KEYED_SETTINGS, the one list of those), with all that is inside
+# them. Only there does a key's stand-in come back as the key (_unhide).
+_KEY_PLACES = frozenset({"key", "keys", "address", "addr", "device", "devices", "obj_key", "object_key",
+                         "canonical_id", "ibeacon_key", "heights_set", "followed_addrs", "follow_add", "follow_remove",
+                         "excluded_objects"}) | frozenset(KEYED_SETTINGS)
+# A key's stand-in as a whole value: an object key with it ("irk:hidden-…", ESPresense's "ble:irk:hidden-…").
+_KEY_WHOLE_RE = re.compile(r"(?i)(?:ble:)?irk:hidden-[0-9a-f]{12}")
+KEY_TEXT_MESSAGE = "Only an administrator can send a phone's key"
+_DATA_GUARDS = "_keys_guards"
+
+
+def _key_norm(h: dict, raw: bytes | None, text: str, kind: str, written_as_key: bool) -> tuple[str, str] | None:
+    """(what the stand-in is made from, its kind) when a spelling of 16 bytes (`raw`, as `text` writes them) is a
+    phone's key, else None: one of this house's keys in any byte order (h["keys"]), or one written as a key. A key
+    written as one: its hex as written in lower case, as Enhanced security always made an IRK's (the same stand-in
+    in either case). Bare hex has stand-ins of its own, so one taken from "irk:" and sent back alone is never read as
+    a key (_unhide's strict test); base64 is kept as written."""
+    if raw is None or len(raw) != 16 or (raw not in (h.get("keys") or ()) and not written_as_key):
+        return None
+    if kind == "hex":
+        return text.lower(), "hex" if written_as_key else "bare"
+    return text, "b64"
+
+
+def _key_spans(h: dict, b: bytes) -> list[tuple[int, int, str, str]]:
+    """Where in `b` a phone's key is: [(start, end, what its stand-in is made from, its kind)], in order."""
+    n = len(b)
+    if n < _KEY_SHORTEST:
+        return []
+    out: list[tuple[int, int, str, str]] = []
+
+    def take(i: int, j: int, raw: bytes | None, kind: str) -> None:
+        found = _key_norm(h, raw, b[i:j].decode("ascii"), kind, b[max(0, i - 4):i].lower() in _KEY_WRITTEN_AS)
+        if found is not None:
+            out.append((i, j, *found))
+
+    keys = h.get("keys") or frozenset()
+    if h.get("keys_hex_of") is not keys:                # each key's hex, in every byte order, for the quick look
+        h["keys_hex"], h["keys_hex_of"] = frozenset(raw.hex().encode() for raw in keys), keys
+    keys_hex = h["keys_hex"]
+    t = b.translate(_HEX_KINDS)
+    at = 0
+    while (i := t.find(_HEX_RUN, at)) >= 0:              # 32 hex digits and no more on either side
+        m = _NOT_HEX.search(t, i + 32)
+        j = m.start() if m else n
+        if j == i + 32 and (b[i:j].lower() in keys_hex or b[max(0, i - 4):i].lower() in _KEY_WRITTEN_AS):
+            take(i, j, bytes.fromhex(b[i:j].decode("ascii")), "hex")
+        at = j
+    at = 0
+    while (i := t.find(_HEX_SEPARATED, at)) >= 0:        # bytes of hex with one separator between each
+        # The whole row of two-digit groups in that spelling, then each 16 bytes of it: a key may follow a word
+        # ending in two hex letters ("Saved aa bb ..."), or be part of a longer row.
+        sep, start, end = b[i + 2:i + 3], i, i + 47
+        if b[i + 2:end:3] != sep * 15:                     # separators of two kinds: look again from the next group
+            at = i + 3
+            continue
+        while start >= 3 and b[start - 1:start] == sep and t[start - 3:start - 1] == b"hh" and (start == 3 or t[start - 4] != 0x68):
+            start -= 3
+        while b[end:end + 1] == sep and t[end + 1:end + 3] == b"hh" and (end + 3 >= n or t[end + 3] != 0x68):
+            end += 3
+        if (start == 0 or t[start - 1] != 0x68) and (end == n or t[end] != 0x68) and b[start + 2:end:3] == sep * ((end - start - 2) // 3):
+            text = sep.decode("ascii")
+            for w in range(start, end - 46, 3):
+                take(w, w + 47, bytes.fromhex(b[w:w + 47].decode("ascii").replace(text, "")), "hex")
+        at = end
+    low = b.lower()
+    for w in _KEY_WRITTEN_AS:                          # part of a key written as one ("irk:" and 8 to 31 hex digits)
+        at = 0
+        while (p := low.find(w, at)) >= 0:
+            i = p + 4
+            m = _NOT_HEX.search(t, i)
+            j = m.start() if m else n
+            if 8 <= j - i < 32:
+                out.append((i, j, b[i:j].decode("ascii").lower(), "hex"))
+            at = i
+    if h.get("keys") or any(w in low for w in _KEY_WRITTEN_AS):
+        k = b.translate(_B64_KINDS)
+        at = 0
+        while (i := k.find(_B64_RUN, at)) >= 0:            # 22 base64 characters, then its padding or nothing
+            m = _NOT_B64.search(k, i + 22)
+            j = m.start() if m else n
+            at = j
+            if j != i + 22 or b[j - 1:j] not in (b"A", b"Q", b"g", b"w"):
+                continue
+            pad = 2 if k[j:j + 2] == b"==" else 0
+            if k[j + pad:j + pad + 1] in (b"=", b"b") or (b"+" in b[i:j] or b"/" in b[i:j]) and (b"-" in b[i:j] or b"_" in b[i:j]):
+                continue
+            try:
+                raw = base64.b64decode(b[i:j] + b"==", altchars=b"-_" if b"-" in b[i:j] or b"_" in b[i:j] else None,
+                                       validate=True)
+            except ValueError:
+                raw = None
+            take(i, j + pad, raw, "b64")
+    out.sort()
+    return out
+
+
+def _hide_keys_bytes(h: dict, b: bytes, mint: bool = True, used: list | None = None) -> bytes:
+    """`b` with every phone key in it as its stand-in (a key is ASCII, and so is its stand-in); `b` itself when it
+    holds none. A message Home Assistant has already made JSON goes through here as it is. `used` collects what each
+    stand-in was made from (_hide_text's memory)."""
+    spans = _key_spans(h, b)
+    if not spans:
+        return b
+    parts, at = [], 0
+    for i, j, norm, kind in spans:
+        if i < at:
+            continue
+        if used is not None:
+            used.append((norm, kind))
+        tok = _hide(h, norm, kind, mint)
+        if mint:
+            _key_token(h, tok)                 # a key's stand-in: _unhide turns it back by place only
+        parts += (b[at:i], tok.encode("ascii"))
+        at = j
+    parts.append(b[at:])
+    return b"".join(parts)
+
+
+_KEY_TOKENS_MAX = 5000         # stand-ins of keys this house does not hold (and of parts of keys) kept at most
+
+
+def _key_token(h: dict, tok: str) -> None:
+    """A stand-in made for a key that is not one of this house's own, kept as a key's (_is_key_token). At most
+    _KEY_TOKENS_MAX, the least recently made going first, and with it its way back (h["back"]): a stand-in no longer
+    known as a key's can then never come back as anything, so a caller sending parts of keys only pushes out their
+    own. The house's own keys' stand-ins are kept apart, always (h["house_tokens"], _refresh_keys)."""
+    low = tok.lower()
+    if low in h.get("house_tokens", ()):
+        return
+    kept = h.get("key_tokens")
+    if not isinstance(kept, OrderedDict):
+        kept = h["key_tokens"] = OrderedDict((t, None) for t in (kept or ()))
+    kept[low] = None
+    kept.move_to_end(low)
+    while len(kept) > _KEY_TOKENS_MAX:
+        gone, _ = kept.popitem(last=False)
+        h["back"].pop(gone, None)
+
+
+def _is_key_token(h: dict, tok: str) -> bool:
+    low = tok.lower()
+    return low in h.get("house_tokens", ()) or low in (h.get("key_tokens") or ())
+
+
+def _hide_keys(h: dict, s: str, mint: bool = True, used: list | None = None) -> str:
+    """_hide_keys_bytes for a string."""
+    if len(s) < _KEY_SHORTEST or not _KEY_QUICK_RE.search(s):
+        return s
+    b = s.encode("utf-8", "surrogatepass")
+    out = _hide_keys_bytes(h, b, mint, used)
+    return s if out is b else out.decode("utf-8", "surrogatepass")
+
+
+def _keys_in(h: dict, s: str) -> bool:
+    """Whether _hide_keys would change `s` (worked out without making or remembering a stand-in)."""
+    return len(s) >= _KEY_SHORTEST and bool(_KEY_QUICK_RE.search(s)) and bool(_key_spans(h, s.encode("utf-8", "surrogatepass")))
+
+
+def _keys_hidden(h: dict, value: Any) -> Any:
+    """`value` with every phone key in it as its stand-in: in strings (a dict's keys too), and in bytes or text
+    Home Assistant has already made JSON. The same object wherever there was none, so nothing else changes."""
+    if isinstance(value, str):
+        return _hide_keys(h, value) if len(value) >= _KEY_SHORTEST else value
+    if isinstance(value, (bytes, bytearray)):
+        return _hide_keys_bytes(h, bytes(value))
+    if isinstance(value, dict):
+        changed = None
+        for i, (k, v) in enumerate(value.items()):
+            nk = _hide_keys(h, k) if isinstance(k, str) else k
+            nv = _keys_hidden(h, v)
+            if changed is None:
+                if nk is k and nv is v:
+                    continue
+                changed = list(value.items())[:i]
+            changed.append((nk, nv))
+        return value if changed is None else dict(changed)
+    if isinstance(value, (list, tuple)):
+        changed = None
+        for i, v in enumerate(value):
+            nv = _keys_hidden(h, v)
+            if changed is None:
+                if nv is v:
+                    continue
+                changed = list(value[:i])
+            changed.append(nv)
+        return value if changed is None else (changed if isinstance(value, list) else tuple(changed))
+    if isinstance(value, (set, frozenset)):
+        out = [_keys_hidden(h, v) for v in value]
+        return value if all(a is b for a, b in zip(out, value)) else type(value)(out)
+    return value
+
+
+def _key_orders(raw: bytes) -> tuple[bytes, ...]:
+    """A key in every byte order the resolver tries (private_ble_resolver._address_matches_irk)."""
+    swap = raw[8:] + raw[:8]
+    return raw, raw[::-1], swap, swap[::-1]
+
+
+def _written_keys(value: Any, out: set[bytes]) -> None:
+    """Every key a store's data writes as one (_KEY_WRITTEN_RE), in its strings and its dicts' keys."""
+    stack = [value]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, str):
+            if len(v) >= 36:
+                out.update(bytes.fromhex(m.group(1)) for m in _KEY_WRITTEN_RE.finditer(v))
+        elif isinstance(v, dict):
+            stack.extend(v.keys())
+            stack.extend(v.values())
+        elif isinstance(v, (list, tuple, set, frozenset)):
+            stack.extend(v)
+
+
+def _key_sources(hass: HomeAssistant) -> tuple[Any, Any, tuple]:
+    """What _held_keys and _store_keys read, as it is now (the settings' dict, the resolver's list, the key
+    reader's offers): each a new object, or new offers, once something in it changed. Asked at every entity's
+    write, so it reads three things and no more."""
+    dom = hass.data.get(DOMAIN, {}) if isinstance(getattr(hass, "data", None), dict) else {}
+    if not dom:
+        return None, None, ()
+    if not _KEY_SOURCE_FNS:
+        from .private_ble_resolver import resolver_held  # noqa: PLC0415
+        from .ws_key_reader import DATA_KEY_READER  # noqa: PLC0415
+        _KEY_SOURCE_FNS.extend((resolver_held, DATA_KEY_READER))
+    resolver_held, data_key_reader = _KEY_SOURCE_FNS
+    res = resolver_held(hass)
+    kr = dom.get(data_key_reader)
+    offers = kr.get("offers") if isinstance(kr, dict) else None
+    return (getattr(dom.get(DATA_SETTINGS), "data", None), getattr(res, "_devices", None),
+            tuple(offers) if isinstance(offers, dict) else ())
+
+
+_KEY_SOURCE_FNS: list = []
+
+
+def _held_keys(hass: HomeAssistant) -> set[bytes]:
+    """The keys PadSpan holds as keys: its own saved ones (settings.irk_devices), the resolver's (every source it
+    reads: Home Assistant's Private BLE Device, the system's bonds, the Companion App, PadSpan's own) and the key
+    reader's offers."""
+    from .private_ble_resolver import _parse_irk, resolver_held  # noqa: PLC0415
+    from .ws_key_reader import DATA_KEY_READER  # noqa: PLC0415
+    dom = hass.data.get(DOMAIN, {}) if isinstance(getattr(hass, "data", None), dict) else {}
+    out: set[bytes] = set()
+    data = getattr(dom.get(DATA_SETTINGS), "data", None)
+    for d in (data.get("irk_devices") or []) if isinstance(data, dict) else ():
+        raw = _parse_irk(d.get("irk_hex")) if isinstance(d, dict) else None
+        if raw:
+            out.add(raw)
+    res = resolver_held(hass) if dom else None
+    if res is not None:
+        out.update(bytes(k) for k in res.key_bytes() if len(k) == 16)
+    kr = dom.get(DATA_KEY_READER)
+    for rec in ((kr.get("offers") or {}) if isinstance(kr, dict) else {}).values():
+        raw = rec.get("irk") if isinstance(rec, dict) else None
+        if isinstance(raw, (bytes, bytearray)) and len(raw) == 16:
+            out.add(bytes(raw))
+    return out
+
+
+def _store_keys(hass: HomeAssistant) -> set[bytes]:
+    """The keys the settings write as keys: followed, who carries what, every setting by device, a key waiting for
+    its person. (Every other store writes a key only as an object key, "irk:<hex>", which (b) hides wherever it is.)"""
+    dom = hass.data.get(DOMAIN, {}) if isinstance(getattr(hass, "data", None), dict) else {}
+    data = getattr(dom.get(DATA_SETTINGS), "data", None)
+    mine: set[bytes] = set()
+    if isinstance(data, dict):
+        _written_keys(data, mine)
+    return mine
+
+
+def _refresh_keys(hass: HomeAssistant, h: dict) -> None:
+    """This house's phone keys into h["keys"], each in every byte order, for _key_norm: the ones it holds and the
+    ones its settings write, read again only once one of their sources changed (_key_sources; every command and
+    every entity's write ask). A key known once stays known until the restart: a log line or an open page may still
+    hold it after it was removed. Each one's stand-in is made once, ready for the way back (keys_guarded)."""
+    try:
+        sources = _key_sources(hass)
+        kept = h.get("keys_sources")
+        if kept is not None and kept[0] is sources[0] and kept[1] is sources[1] and kept[2] == sources[2]:
+            return
+        found = _held_keys(hass) | _store_keys(hass)
+        h["keys_sources"] = sources
+    except Exception:  # noqa: BLE001 — the keys known so far still count, and (b) holds without any
+        _quiet_error("ws_common:keys_refresh")
+        return
+    ever = h.setdefault("keys_ever", set())
+    if found - ever:
+        ever |= found
+        h["keys"] = frozenset(o for raw in ever for o in _key_orders(raw))
+        h["text"].clear()             # what was remembered as hidden was hidden without them
+        h["house_tokens"] = frozenset(_hide(h, raw.hex(), "hex").lower() for raw in h["keys"])
+
+
+def _is_admin(connection) -> bool:
+    user = getattr(connection, "user", None)
+    return user is not None and getattr(user, "is_admin", False) is True
+
+
+def _member_message(h: dict, msg: dict, trimmed: bool) -> dict | str | None:
+    """A message from someone who is not an administrator, as its command may have it: the key stand-ins in it
+    turned back by place (_unhide); itself when Enhanced security trims this caller (its own way back does that,
+    refusing what this caller cannot have been given). "key" when it holds a key they typed outside a place for one
+    (refused). None while a stand-in in it is not one this install remembers (the search, then a refusal: kept as it
+    is, a stand-in would be saved where the real value was)."""
+    out, known, forged = _unhide(h, msg, strict=False, member=True)
+    if forged:
+        return "key"
+    if not known:
+        return None
+    return msg if trimmed else out
+
+
+def _guard_for(hass: HomeAssistant, connection, h: dict) -> "_KeyGuard":
+    """The one guard of a caller's connection, the same for every command on it: a command that knows its caller by
+    the connection (a screen's own entry, a subscription's key) finds it again. Let go when the connection closes
+    (Home Assistant calls each of a connection's subscriptions then)."""
+    guards = hass.data.setdefault(DOMAIN, {}).setdefault(_DATA_GUARDS, {})
+    kept = guards.get(id(connection))
+    if kept is not None and kept[0] is connection:
+        kept[1]._h = h
+        return kept[1]
+    stats = _key_stats(hass)
+    guard = _KeyGuard(connection, h, stats)
+    guards[id(connection)] = (connection, guard)
+    user_id = getattr(getattr(connection, "user", None), "id", None)
+    if user_id:                                    # once per connection: who opened PadSpan, as a hash only
+        stats["members"].add(hashlib.sha256(f"padspan-member:{user_id}".encode()).hexdigest()[:16])
+    subs = getattr(connection, "subscriptions", None)
+    if isinstance(subs, dict):
+        subs[(_DATA_GUARDS, id(connection))] = lambda: guards.pop(id(connection), None)
+    return guard
+
+
+# The phone-key rule's own counts since this start (phone_keys_stats): whole numbers, and a set of hashed user ids
+# kept in memory only.
+_DATA_KEY_STATS = "_phone_keys_stats"
+
+
+def _key_stats(hass: HomeAssistant) -> dict:
+    dom = hass.data.setdefault(DOMAIN, {}) if isinstance(getattr(hass, "data", None), dict) else {}
+    return dom.setdefault(_DATA_KEY_STATS, {"phone_tags_removed": 0, "phone_tag_waiting": 0, "keys_hidden_member": 0,
+                                            "keys_member_refused": 0, "members": set()})
+
+
+def phone_keys_stats(hass: HomeAssistant) -> dict[str, int]:
+    """What the phone-key rule did since this start, as whole numbers for the opt-in usage report (no id, no name, no
+    room):
+      phone_tags_removed   PadSpan's old padspan_irk_ / padspan_ble_irk_ tags taken out of Home Assistant's tag list
+                           (tag_integration.remove_key_tags)
+      phone_tag_waiting    automations and scripts naming an old phone tag id now (the Repairs notice shows while
+                           more than 0; tag_integration.check_old_tag_ids)
+      keys_hidden_member   answers and updates to someone who is not an administrator in which a key was hidden
+      keys_member_refused  messages from someone who is not an administrator refused for a key they typed or a
+                           stand-in this install never made
+      panel_members        Home Assistant users who are not administrators whose screen sent PadSpan anything (each
+                           counted once, by a hash of their user id kept in memory, never sent)"""
+    st = _key_stats(hass)
+    return {"phone_tags_removed": int(st["phone_tags_removed"]), "phone_tag_waiting": int(st["phone_tag_waiting"]),
+            "keys_hidden_member": int(st["keys_hidden_member"]), "keys_member_refused": int(st["keys_member_refused"]),
+            "panel_members": len(st["members"])}
+
+
+class _KeyGuard:
+    """The caller's connection for one command, for someone who is not an administrator: every message that goes
+    out through it (an answer, a refusal, an exception's words, a pushed update, now or later) goes with each phone
+    key as its stand-in. Home Assistant's own methods make each message, sending it through here."""
+
+    def __init__(self, connection, h: dict, stats: dict | None = None) -> None:
+        self._conn, self._h, self._held = connection, h, None
+        self._stats = stats if stats is not None else {"keys_hidden_member": 0}
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+    def send_message(self, message) -> None:
+        out = self._held if self._held is not None else self._conn.send_message
+        hidden = _keys_hidden(self._h, message)
+        if hidden is not message:                  # a key was hidden: _keys_hidden gives the same object otherwise
+            self._stats["keys_hidden_member"] += 1
+        out(hidden)
+
+    def _sent_through_me(self, name: str, *args, **kwargs) -> None:
+        conn = self._conn
+        self._held = conn.send_message
+        conn.send_message = self.send_message
+        try:
+            getattr(conn, name)(*args, **kwargs)
+        finally:
+            conn.send_message, self._held = self._held, None
+
+    def send_result(self, msg_id, result=None) -> None:
+        self._sent_through_me("send_result", msg_id, result)
+
+    def send_event(self, msg_id, event=None) -> None:
+        self._sent_through_me("send_event", msg_id, event)
+
+    def send_error(self, msg_id, code, message, *args, **kwargs) -> None:
+        self._sent_through_me("send_error", msg_id, code, message, *args, **kwargs)
+
+    def async_handle_exception(self, msg, err) -> None:
+        self._sent_through_me("async_handle_exception", msg, err)
+
+
+def _guarded_run(hass: HomeAssistant, handler, connection, msg: dict, h: dict) -> None:
+    guard = _guard_for(hass, connection, h)
+    try:
+        handler(hass, guard, msg)
+    except Exception as err:  # noqa: BLE001 — answered as Home Assistant answers it (async_handle), through the guard
+        guard.async_handle_exception(msg, err)
+
+
+def _guarded_go(hass: HomeAssistant, handler, connection, msg: dict, h: dict, verdict) -> None:
+    if isinstance(verdict, dict):
+        _guarded_run(hass, handler, connection, verdict, h)
+        return
+    _key_stats(hass)["keys_member_refused"] += 1
+    if verdict == "key":
+        connection.send_error(msg["id"], "unauthorized", KEY_TEXT_MESSAGE)
+    else:
+        connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)
+
+
+async def _guarded_later(hass: HomeAssistant, handler, connection, msg: dict) -> None:
+    try:
+        h = await _hidden_ready(hass)
+        _refresh_keys(hass, h)
+        trimmed = trims_for(hass, connection)
+        verdict = _member_message(h, msg, trimmed)
+        if verdict is None:
+            await _learn(hass, h)                  # a stand-in not remembered: the search, once
+            verdict = _member_message(h, msg, trimmed) or "stale"
+    except Exception:  # noqa: BLE001 — never an answer that was not hidden; never no answer
+        _quiet_error("ws_common:keys_guard")
+        connection.async_handle_exception(msg, RuntimeError())      # Home Assistant's own "Unknown error"
+        return
+    _guarded_go(hass, handler, connection, msg, h, verdict)
+
+
+def keys_guarded(handler):
+    """A padspan_ha/* command's handler as Home Assistant runs it (guard_every_command): for an administrator, the
+    handler itself with the caller's own connection and message. For anyone else it is given its connection's guard,
+    which hides every phone key in what goes out (_KeyGuard), and a message with the key stand-ins in it turned back
+    where a device is named by its key (_member_message), so a page that sends back what it was shown (Follow, a key
+    in a saved list) saves the key, and no text they write (a label, a name, a message) can carry one: there a
+    stand-in stays the stand-in, and a key they typed is refused. With Enhanced security on, the turning back is
+    Enhanced security's own (trim_if_enhanced_security, unhidden_for), which refuses what a caller cannot have been
+    given."""
+    if getattr(handler, "keys_guarded", False):
+        return handler
+
+    @functools.wraps(handler)
+    def guarded(hass: HomeAssistant, connection, msg) -> None:
+        if _is_admin(connection):
+            handler(hass, connection, msg)
+            return
+        h = hass.data.get(DOMAIN, {}).get(_DATA_HIDDEN)
+        if h is not None:                          # decided at once unless a stand-in needs the search
+            _refresh_keys(hass, h)
+            verdict = _member_message(h, msg, trims_for(hass, connection))
+            if verdict is not None:
+                _guarded_go(hass, handler, connection, msg, h, verdict)
+                return
+        hass.async_create_background_task(_guarded_later(hass, handler, connection, msg), _KEYS_GUARD_TASK,
+                                          eager_start=True)
+    guarded.keys_guarded = True
+    return callback(guarded)
+
+
+@callback
+def guard_every_command(hass: HomeAssistant) -> None:
+    """Every padspan_ha/* command registered so far, registered again behind keys_guarded, with its own schema: the
+    last step of websocket.async_register_websockets, so it holds for each command however it was registered."""
+    handlers = hass.data.get(websocket_api.DOMAIN)
+    for command, (handler, schema) in list((handlers or {}).items()):
+        if isinstance(command, str) and command.startswith(f"{DOMAIN}/") and not getattr(handler, "keys_guarded", False):
+            websocket_api.async_register_command(hass, command, keys_guarded(handler), schema)
+
+
+def key_in(hass: HomeAssistant, text: str) -> bool:
+    """Whether the phone-key rule finds a key in `text` (this house's, or one written as a key): nothing is made or
+    remembered."""
+    dom = hass.data.get(DOMAIN, {}) if isinstance(getattr(hass, "data", None), dict) else {}
+    h = dom.get(_DATA_HIDDEN) or _EARLY_HIDDEN
+    _refresh_keys(hass, h)
+    return _keys_in(h, str(text))
+
+
+def keys_hidden_everywhere(hass: HomeAssistant, value: Any) -> Any:
+    """`value` with every phone key in it as its stand-in, for what everyone signed in can read whoever they are: an
+    entity's attributes (entity_attributes.shown_to_everyone). Before this install's secret is read (it is read
+    before anything is set up), with a secret of this run's own."""
+    dom = hass.data.get(DOMAIN, {}) if isinstance(getattr(hass, "data", None), dict) else {}
+    h = dom.get(_DATA_HIDDEN)
+    if h is None:
+        h = _EARLY_HIDDEN
+    _refresh_keys(hass, h)
+    return _keys_hidden(h, value)
+
+
+_EARLY_HIDDEN: dict = {"salt": os.urandom(32), "fwd": OrderedDict(), "back": OrderedDict(), "text": OrderedDict(),
+                       "safe": frozenset(), "builds": {}, "learned_at": None, "learned_build": None,
+                       "keys": frozenset()}
+
+
+async def keys_hidden_for_call(hass: HomeAssistant, call, value: Any) -> Any:
+    """A Home Assistant service's answer (padspan_ha.*) as its caller may have it: as it is for an administrator and
+    for a call with no user (an automation, a script, Home Assistant itself), else with every phone key in it as its
+    stand-in."""
+    user_id = getattr(getattr(call, "context", None), "user_id", None)
+    if not user_id:
+        return value
+    user = await hass.auth.async_get_user(user_id)
+    if user is not None and getattr(user, "is_admin", False) is True:
+        return value
+    h = await _hidden_ready(hass)
+    _refresh_keys(hass, h)
+    return _keys_hidden(h, value)
 
 
 # Days a lapsed or unverifiable licence keeps working. Covers a house that is

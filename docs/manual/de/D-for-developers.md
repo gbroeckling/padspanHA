@@ -156,6 +156,15 @@ PadSpan. Ihre Befehle sind nur für Administratoren, wie ein Raumscan.
   Bluetooth-Adressen und rohe Advertisements); die Panels fragen nur bei eingeschaltetem „Für viele Bildschirme
   optimieren“ danach. Ein Handy, das an seiner Bluetooth-Identität erkannt wird, ist ein Objekt der Art
   `private_ble` mit seiner `padspan_id`.
+- **Wer verfolgt wird und wer was trägt, nach PadSpan-ID:** Jedes Objekt in `live_snapshot` (voll oder schlank) hat
+  `followed: true`, wenn `settings.followed_addrs` es nennt (nach seinem Schlüssel, seiner Adresse, seiner
+  kanonischen ID oder seiner Entitäts-ID, Groß- und Kleinschreibung gleich; sonst fehlt das Feld), und
+  `carried_by: ["person.…", …]`, die Personen, deren `settings.atlas_3d_carries` seinen Schlüssel oder seine
+  kanonische ID nennt, nach ID geordnet (das Feld fehlt, wenn niemand es trägt). Richte dich nach diesen Feldern und
+  der `padspan_id` des Objekts, nicht nach den Schlüsseln in den Einstellungen: Der Bluetooth-Schlüssel eines Handys
+  geht nur an Administratoren (die Handy-Schlüssel-Regel in `ws_common`, ob „Erweiterte Sicherheit“ an ist oder
+  nicht), und alle anderen bekommen jeden Schlüssel, in den Einstellungen und überall sonst, als Platzhalter
+  (`irk:hidden-` und 12 Hex-Ziffern), den PadSpan wieder in den Schlüssel verwandelt, wenn er zurückkommt.
 - **Gehen für echte Positionen** (`lidar_walk.py`):
   - `padspan_ha/walk_start {map_id, device_id}`: die Karte eines platzierten Scans und das Handy: `device_id` ist
     die `padspan_id`, die der Live-Snapshot ihm gibt (`ps_` und 12 Hex-Zeichen), so schickt die App nie einen
