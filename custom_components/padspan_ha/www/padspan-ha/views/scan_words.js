@@ -15,8 +15,13 @@ const V = new URL(import.meta.url).search;
 const I18N = await import(`./i18n.js${V}`);
 const { t } = I18N;
 
-// A plan with no name, as a sentence names it where its name would be (scan_correct.NAMELESS).
-const NAMELESS = () => ({ this_plan: t("this plan"), that_map: t("That map"), a_plan: t("a plan"), the_plan: t("the plan") });
+// A plan with no name, as a sentence names it where its name would be (scan_correct.NAMELESS). Each is asked for under
+// a key of its own, "{nameless}" after the English (filled with nothing, so untranslated it reads as the English):
+// i18n.js merges every group into one table by the English, and other screens ask for "a plan" too, so a word under
+// the plain English would change theirs as well.
+const BARE = { nameless: "" };
+const NAMELESS = () => ({ this_plan: t("this plan{nameless}", BARE), that_map: t("That map{nameless}", BARE), a_plan: t("a plan{nameless}", BARE),
+  the_plan: t("the plan{nameless}", BARE) });
 const ONE_DECIMAL = new Set(["gap_m"]);       // said to a tenth, as the server's English has it
 
 /** The values a sentence names, for the page: a number written the language's way, a plan with no name worded. */
