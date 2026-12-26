@@ -40,8 +40,10 @@ Where what is learned is used (presence_coordinator.py), all of it:
                       fading by LATELY_KEEP a day: shown as rooms that get
                       mixed up in System Critics, so a house put right reads
                       right again within a couple of weeks.
-  floor_transitions   nothing reads it (floor_transition_prior, floor_confidence
-                      have no caller).
+  floor_transitions   positioning does not read it (floor_transition_prior,
+                      floor_confidence have no caller); Health's "Floor
+                      Transition Learning" check shows its counts. Recorded
+                      only while Adaptive learning is on.
 The panel also draws the fingerprints (ws_adaptive.py).
 
 Since 2026-12-14 it counts only where PadSpan is right (location_truth.py, once

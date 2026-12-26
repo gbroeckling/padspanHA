@@ -1,6 +1,7 @@
 {
 "Not one of the emergency lights": "Ce n’est pas un des éclairages de secours",
 "PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and look for PadSpan in its log.": "PadSpan n’a pas fini de se charger. Réessayez dans une minute ; si cela se reproduit, redémarrez Home Assistant et cherchez PadSpan dans son journal.",
+"PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log.": "PadSpan n’a pas pu charger cela au démarrage de Home Assistant. Redémarrez Home Assistant ; si cela se reproduit, cherchez PadSpan dans son journal.",
 "That light is not a power team": "Cette lumière n’est pas une équipe Power",
 "A real email address is required": "Une vraie adresse e-mail est nécessaire",
 "Nothing to change: give a height, a floor raise, a surface or a space.": "Rien à modifier : indiquez une hauteur, une surélévation du sol, une surface ou un espace.",

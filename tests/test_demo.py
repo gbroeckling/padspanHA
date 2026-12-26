@@ -73,10 +73,42 @@ def test_the_alerts_are_answered_as_the_server_answers_them():
     """follow_alert_get answers {configs: {...}} (ws_follow.py); the panel reads anything else as no answer and says the
     alerts cannot be read (panel.js _loadAlertConfigs). Both demo houses answer so: the classic one itself, the estate
     through the sample house, which answers as Sample mode does (the fifth re-check's C-d: {} left Follow and Manage
-    waiting for good)."""
-    fake = _text(_DEMO / "fake_hass.js")
-    assert re.search(r'case "padspan_ha/follow_alert_get": return finished \? finished\.route\(m\) : \{ configs: \{\} \};', fake)
-    assert 'case "padspan_ha/follow_alert_get": return { configs: {} };' in _text(_WWW / "sample_house.js")
+    waiting for good). Every fake that answers it (a `case` for it, found in the demo, the panel and the JS tests) is
+    run, with each house it can have, and its answer has the shape of the server's own answer, run too: {configs:
+    {key: alert}} and nothing else (C-p: this pinned one source line)."""
+    import asyncio
+    import shutil
+    import subprocess
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from custom_components.padspan_ha import ws_follow
+    from custom_components.padspan_ha.const import DATA_ALERTS, DOMAIN
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    # The server's answer, for a house with no alert and for one with one.
+    answers = []
+    for configs in ({}, {"AA:BB": {"on_arrive": True, "recipients": [], "recipients_of": ["", ""]}}):
+        conn = MagicMock()
+        hass = SimpleNamespace(data={DOMAIN: {DATA_ALERTS: SimpleNamespace(all=lambda c=configs: dict(c))}})
+        asyncio.run(ws_follow.ws_follow_alert_get(hass, conn, {"id": 1}))
+        answers.append(conn.send_result.call_args.args[1])
+    assert {tuple(a) for a in answers} == {("configs",)}, answers
+    label = 'case "padspan_ha/follow_alert_get":'
+    fakes = sorted(str(p.relative_to(_ROOT)).replace("\\", "/")
+                   for d in (_DEMO, _WWW, _ROOT / "tests" / "js") for p in d.rglob("*.*js")
+                   if p.suffix in (".js", ".mjs") and label in _text(p))
+    assert "tools/demo/fake_hass.js" in fakes and "custom_components/padspan_ha/www/padspan-ha/sample_house.js" in fakes, fakes
+    r = subprocess.run([node, str(_ROOT / "tests" / "js" / "demo_alerts_answer.mjs"), str(_ROOT), *fakes],
+                       capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    for name, value in got.items():
+        for answer in value if isinstance(value, list) else [value]:
+            assert isinstance(answer, dict) and set(answer) == {"configs"} and isinstance(answer["configs"], dict), (name, answer)
+            assert all(isinstance(k, str) for k in answer["configs"]), (name, answer)
 
 
 def test_writes_stay_in_the_page_and_the_banner_shows():

@@ -26,7 +26,6 @@
 "Alarms go to {places} through this alert.": "Les alarmes vont à {places} par cette alerte.",
 "Reading your alerts. They show here once PadSpan has loaded them.": "Lecture de vos alertes. Elles s'affichent ici dès que PadSpan les a chargées.",
 "Your alerts could not be read: {why}": "Vos alertes n’ont pas pu être lues : {why}",
-"PadSpan tries again every minute.": "PadSpan réessaie chaque minute.",
 "PadSpan tries again every minute. If this stays, restart Home Assistant and look for PadSpan in its log.": "PadSpan réessaie chaque minute. Si cela persiste, redémarrez Home Assistant et cherchez PadSpan dans son journal.",
 "Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it goes where Auto-detect sent it.": "Tant que PadSpan n’a pas enregistré où part cette alerte (dès que Home Assistant a fini de se configurer), elle part là où la détection auto l’envoyait.",
 "Its room changes were never sent: nobody to tell for them. Save to send them to these places too.": "Ses changements de pièce n’ont jamais été envoyés : personne à prévenir pour eux. Enregistrez pour les envoyer aussi à ces destinations.",

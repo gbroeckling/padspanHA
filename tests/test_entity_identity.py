@@ -485,10 +485,13 @@ def test_the_device_list_loads_right_after_the_objects_store_never_after_the_oth
         encoding="utf-8")
     body = src[src.index("async def _ensure_stores"):src.index("async def _ensure_deferred_stores")]
     first = body.index("((DATA_OBJECTS, _init_objects), (DATA_DEVICE_REGISTRY, _init_device_registry))")
-    assert first < body.index("asyncio.gather(*deferred")
+    assert first < body.index("await _load_all(deferred)")
     assert body.count("_init_objects") == body.count("_init_device_registry") == 2       # its definition, the loop
     loop = body[first:body.index("# ── Deferred stores")]
-    assert "except Exception as err:" in loop and "raise" not in loop
+    assert "await _load(_key, _init)" in loop
+    # Each load catches its own failure (_load, every store's): one failing stops neither the other nor the rest.
+    load = body[body.index("async def _load(key, _init)"):body.index("async def _load_all")]
+    assert "except Exception as err:" in load and "raise" not in load
 
 
 def test_a_key_saved_twice_in_two_cases_goes_by_the_device_the_snapshot_names_it_after(monkeypatch):
@@ -779,11 +782,13 @@ def test_entities_wait_for_the_device_list_however_late():
 
 
 def test_a_device_list_that_could_not_load_lets_the_entities_be_made_without_it(monkeypatch):
-    """The start says so (DEVICE_LIST_FAILED) rather than wait for ever: the entities are made under the IDs worked
-    out from their keys, never a key; one already under the PadSpan ID the snapshot gives the thing is found."""
+    """The start says so (ws_common.store_state: failed once its loading is over) rather than wait for ever: the
+    entities are made under the IDs worked out from their keys, never a key; one already under the PadSpan ID the
+    snapshot gives the thing is found."""
     import custom_components.padspan_ha as pkg
     from custom_components.padspan_ha.device_registry import key_padspan_id
-    from custom_components.padspan_ha.entity_identity import DEVICE_LIST_FAILED, registry_ready
+    from custom_components.padspan_ha.entity_identity import registry_ready
+    from custom_components.padspan_ha.ws_common import store_state
 
     async def fails(hass, critical_only=False):
         raise OSError("could not read .storage/padspan_ha.devices")
@@ -792,7 +797,7 @@ def test_a_device_list_that_could_not_load_lets_the_entities_be_made_without_it(
     hass.data = {DOMAIN: {}}
     assert not registry_ready(hass)
     asyncio.run(pkg._ensure_deferred_stores(hass))
-    assert hass.data[DOMAIN][DEVICE_LIST_FAILED] is True and registry_ready(hass)
+    assert store_state(hass, DATA_DEVICE_REGISTRY) == "failed" and registry_ready(hass)
     # Loaded, it is never set.
     async def loads(hass, critical_only=False):
         hass.data[DOMAIN][DATA_DEVICE_REGISTRY] = MagicMock()
@@ -800,7 +805,7 @@ def test_a_device_list_that_could_not_load_lets_the_entities_be_made_without_it(
     ok = MagicMock()
     ok.data = {DOMAIN: {}}
     asyncio.run(pkg._ensure_deferred_stores(ok))
-    assert DEVICE_LIST_FAILED not in ok.data[DOMAIN]
+    assert store_state(ok, DATA_DEVICE_REGISTRY) == "loaded"
     # Made without it.
     from custom_components.padspan_ha import device_tracker as T, sensor as S
     coord = MagicMock()
@@ -829,7 +834,7 @@ def test_a_device_list_that_fails_is_said_at_once_not_after_the_slower_stores(mo
     import custom_components.padspan_ha as pkg
     from custom_components.padspan_ha import const as C
     from custom_components.padspan_ha import traceback_store
-    from custom_components.padspan_ha.entity_identity import DEVICE_LIST_FAILED
+    from custom_components.padspan_ha.ws_common import store_state
 
     class Unreadable:
         def __init__(self, hass):
@@ -846,7 +851,7 @@ def test_a_device_list_that_fails_is_said_at_once_not_after_the_slower_stores(mo
             pass
 
         async def async_load(self):
-            seen.append(hass.data[DOMAIN].get(DEVICE_LIST_FAILED))
+            seen.append(store_state(hass, C.DATA_DEVICE_REGISTRY))
     monkeypatch.setattr(pkg, "DeviceRegistry", Unreadable)
     monkeypatch.setattr(traceback_store, "TracebackStore", SlowStore)
     hass = MagicMock()
@@ -855,7 +860,7 @@ def test_a_device_list_that_fails_is_said_at_once_not_after_the_slower_stores(mo
         C.DATA_LOST_AND_FOUND, C.DATA_FORENSICS, C.DATA_CAPTURE, C.DATA_ADAPTIVE, C.DATA_CALIBRATION,
         C.DATA_TAG_INTEGRATION, C.DATA_WLED_LOOKS, "vacuum_import")}}
     asyncio.run(pkg._ensure_stores(hass, critical_only=False))
-    assert seen == [True] and hass.data[DOMAIN][DEVICE_LIST_FAILED] is True
+    assert seen == ["failed"] and store_state(hass, C.DATA_DEVICE_REGISTRY) == "failed"
 
 
 def test_after_a_start_without_the_device_list_the_next_one_sets_the_second_set_aside(monkeypatch):

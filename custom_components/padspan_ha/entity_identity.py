@@ -49,8 +49,6 @@ _LABEL_UID = re.compile(r"padspan_ha__(.+?)__(area|distance|tracker|dist__.+)")
 # (an entity id has no ":", " " or "/"); in the others every ":" was.
 _SPELT_KEY = re.compile(r"(?i)(irk|ibeacon|ble|entity)_(.+)|[0-9a-f]{2}(?:_[0-9a-f]{2}){5}")
 _MAC = re.compile(r"(?i)[0-9a-f]{2}(?::[0-9a-f]{2}){5}")
-# In hass.data[DOMAIN] when PadSpan's device list could not be loaded at this start (registry_ready).
-DEVICE_LIST_FAILED = "device_list_failed"
 # In hass.data[DOMAIN] while label entities wait for the device list: since when, and whether that was logged.
 _WAITING_SINCE, _WAIT_LOGGED = "device_list_waited_since", "device_list_wait_logged"
 _WAIT_LOGGED_AFTER_S = 60.0
@@ -368,14 +366,15 @@ def alternates_of(hass: Any, key: str, obj: dict[str, Any]) -> list[str]:
 
 def registry_ready(hass: Any) -> bool:
     """Whether a label's entities may be made: PadSpan's device list has loaded (its saved IDs name them), however
-    late; past a minute's wait, that is logged once. Or it could not be loaded at this start (DEVICE_LIST_FAILED, set
-    by __init__._ensure_deferred_stores): then they are made without it rather than not at all, and nothing is
+    late; past a minute's wait, that is logged once. Or it could not be loaded at this start (ws_common.store_state,
+    as the start marks every store's load): then they are made without it rather than not at all, and nothing is
     renamed that start. An entity an older version named after a phone's IRK is found under it and keeps it until a
     start that loads the list; a phone's new entities go by the ID worked out from its key; and a phone already on its
     saved PadSpan ID gets a second set under that worked-out ID, which the next start with the list loaded sets
     aside."""
     dom = hass.data.get(DOMAIN, {})
-    if DATA_DEVICE_REGISTRY in dom or dom.get(DEVICE_LIST_FAILED):
+    from .ws_common import store_state  # noqa: PLC0415
+    if DATA_DEVICE_REGISTRY in dom or store_state(hass, DATA_DEVICE_REGISTRY) == "failed":
         return True
     since = dom.setdefault(_WAITING_SINCE, time.monotonic())
     if time.monotonic() - since > _WAIT_LOGGED_AFTER_S and not dom.get(_WAIT_LOGGED):

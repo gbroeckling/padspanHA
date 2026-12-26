@@ -39,6 +39,7 @@ import voluptuous as vol
 from .const import DOMAIN
 from . import vacuum_import as vi
 from .quiet_errors import note as _quiet_error
+from .safe_store import async_load_once
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -86,14 +87,13 @@ def rid_of(vs: Any) -> str:
 # ── the stores ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 async def first(hass) -> vi.VacuumStore:
-    """Robot 1's store, loaded on first use (as ws_vacuum._store always did)."""
-    dom = hass.data.setdefault(DOMAIN, {})
-    vs = dom.get(vi.DATA_VACUUM)
-    if vs is None:
+    """Robot 1's store, loaded once by whoever asks first (safe_store.async_load_once): a call in the first seconds of
+    a start and the start's own load (__init__._init_vacuum) get the same one."""
+    async def make() -> vi.VacuumStore:
         vs = vi.VacuumStore(hass)
         await vs.async_load()
-        dom[vi.DATA_VACUUM] = vs
-    return vs
+        return vs
+    return await async_load_once(hass, vi.DATA_VACUUM, make)
 
 
 def entries_of(vs1: Any) -> list[dict]:
@@ -130,14 +130,14 @@ def loaded(hass) -> list[vi.VacuumStore]:
 
 
 async def _load(hass, rid: str) -> vi.VacuumStore:
-    fleet = hass.data.setdefault(DOMAIN, {}).setdefault(DATA_FLEET, {})
-    vs = fleet.get(rid)
-    if vs is None:
+    """An added robot's store, loaded and reading, once by whoever asks first (the start's async_start_all, a call of
+    the panel's): one instance, and one reading it."""
+    async def make() -> vi.VacuumStore:
         vs = vi.VacuumStore(hass, rid)
         await vs.async_load()
-        fleet[rid] = vs
         vs.start()
-    return vs
+        return vs
+    return await async_load_once(hass, rid, make, within=DATA_FLEET)
 
 
 async def store_for(hass, rid: str | None = None) -> vi.VacuumStore:

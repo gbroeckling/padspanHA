@@ -180,6 +180,49 @@ async function resave(which) {
            second: saves[1] && { state: saves[1]._places_state ?? null, recipients: saves[1].recipients } };
 }
 
+// C-m: an alert with one field of a type the form does not read it as (a hand-edited file), beside the house's rooms:
+// the form and Manage's list still draw, the field shows as its default, a room can be ticked, and Save sends the
+// rest of the alert as it was, without the odd field.
+async function oddField(which, field, value) {
+  const saves = [];
+  const key = which === "manage" ? "AA:00" : "ble:x";
+  const tag = { key: "ble:x", address: "AA:00", user_label: "Keys", room: "Hall", kind: "ble" };
+  const good = { on_room_change: true, notify_service: "notify.pushover", recipients: [["notify.pushover", ""]],
+                 recipients_of: ["notify.pushover", ""] };
+  const state = { dataMode: "live", complexity: which === "follow-basic" ? "basic" : "advanced", followedAddrs: new Set(), settings: {},
+    model: { areas: [{ id: "den", name: "Den" }, { id: "hall", name: "Hall" }], floors: [] },
+    live: { snapshot: { objects: { list: [tag] }, ble: { radios: [], advertisements: [] } } },
+    followAddr: "ble:x", manageTab: "events", _objectLabelsLoaded: true,
+    followAlertConfig: { [key]: { ...good, [field]: value } } };
+  let root;
+  const draw = () => { root = (which === "manage" ? MANAGE : FOLLOW).render(ctx); };
+  const ctx = orAny({ state, toast() {}, hass: { states: {}, user: { is_admin: true } },
+    helpers: orAny({ el, esc: String, radioShortId: () => "", helpBtn: () => el("button"), errorText: (e) => e.message }),
+    actions: orAny({ wsCall: async (cmd) => (cmd === "padspan_ha/notify_services_list" ? SERVICES : {}), renderRooms: draw,
+                     followAlertSave: async (p) => { saves.push(p.config); return { ok: true }; },
+                     objectLabelList: async () => ({}), followAlertGet: async () => true }) });
+  try {
+    draw(); await wait();
+    const rooms = root._all().filter(n => n.localName === "input" && n.getAttribute("type") === "checkbox" && n.parentNode && n.parentNode.textContent === "Den");
+    if (rooms[0]) { rooms[0].checked = true; rooms[0].dispatchEvent({ type: "change" }); }
+    root._all().find(n => n.localName === "button" && (n.textContent === "Save" || n.textContent === "Save Alert")).click();
+    await wait();
+  } catch (e) { return { error: String(e) }; }
+  const row = root._all().find(n => n.localName === "tr" && n.children[0] && n.children[0].textContent === "Keys");
+  const sent = saves[0] || {};
+  return { listed: which === "manage" ? !!row : undefined, rooms: which === "manage" && row ? row.children[3].textContent : undefined,
+           rooms_sent: Array.isArray(sent.watch_rooms) ? sent.watch_rooms : null,
+           kept: ["on_room_change", "notify_service", "recipients"].every(k => JSON.stringify(sent[k]) === JSON.stringify(good[k])),
+           oddSent: field !== "watch_rooms" && field in sent };
+}
+
+// usage: follow_address.mjs <www dir> --lines '<alert as follow_alert_get answers it>': the lines Follow's form shows.
+if (process.argv[3] === "--lines") {
+  const got = await form("follow-advanced", JSON.parse(process.argv[4]));
+  process.stdout.write(JSON.stringify(got.lines) + "\n", () => process.exit(0));
+  await new Promise(() => {});
+}
+
 const out = {};
 for (const which of ["follow-basic", "follow-advanced", "manage"]) {
   out[which] = {
@@ -187,7 +230,7 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     changed: await form(which, { on_arrive: true, notify_service: "notify.pushover", email: "", recipients: [["notify.pushover", ""]],
                                  recipients_of: ["notify.pushover", ""], picked_at_update: FROZEN }),
     unused: await form(which, { on_arrive: true, notify_service: "notify.pushover", recipients: [["notify.pushover", ""]],
-                                recipients_of: ["notify.pushover", ""], address_not_used: TYPO }),
+                                recipients_of: ["notify.pushover", ""], address_not_used: TYPO, _unused_one_address: TYPO, _unused_mailboxes: [TYPO] }),
     waiting: await form(which, { on_arrive: true, email: ME, _places_state: "waiting" }),
     // Waiting, with what the automatic pick tells now (follow_alert_get's _places_now): shown, not rows.
     waitingNow: await form(which, { on_arrive: true, email: ME, _places_state: "waiting",
@@ -205,18 +248,28 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
                                     notice_places: [["notify.smtp_home", ""], ["", ME]] }),
     // An address nothing could mail at the update, now on a row of the owner's: nothing says it was never told.
     unusedNamed: await form(which, { on_arrive: true, email: ME, recipients: [["", ME]], recipients_of: ["notify.smtp_home", ME],
-                                     notify_service: "notify.smtp_home", address_not_used: ME }),
-    // Two addresses typed with a comma in the old field: not one email address, so never mailed (the server says so,
-    // _unused_not_one_address); and with one of them on a row, nothing under its "Goes to" says it was never told.
+                                     notify_service: "notify.smtp_home", address_not_used: ME, _unused_one_address: ME, _unused_mailboxes: [ME] }),
+    // Two addresses typed with a comma in the old field: not one email address, so never mailed (the server says so:
+    // _unused_one_address ""); with one of them on a row the line stays, as the server keeps its mark (C-o: one rule,
+    // alert_recipients.told_as). One address in another case and with spaces, on a row: told, so no line.
     notOne: await form(which, { on_arrive: true, notify_service: "notify.pushover", recipients: [["notify.pushover", ""]],
-                                recipients_of: ["notify.pushover", ""], address_not_used: `${ME}, alex@example.com`, _unused_not_one_address: true }),
+                                recipients_of: ["notify.pushover", ""], address_not_used: `${ME}, alex@example.com`, _unused_one_address: "",
+                                _unused_mailboxes: [ME, "alex@example.com"] }),
     notOneNamed: await form(which, { on_arrive: true, recipients: [["", ME]], recipients_of: ["", ""], address_not_used: `${ME}, alex@example.com`,
-                                     _unused_not_one_address: true }),
+                                     _unused_one_address: "", _unused_mailboxes: [ME, "alex@example.com"] }),
+    oneNamed: await form(which, { on_arrive: true, recipients: [["", ` ${ME.toUpperCase()} `]], recipients_of: ["", ""],
+                                  address_not_used: ME.toUpperCase(), _unused_one_address: ME, _unused_mailboxes: [ME] }),
     resave: await resave(which),
     unread: await unread(which),
     notAnAlert: {},
   };
   for (const v of [null, "x", 3, [], ["", ME]]) out[which].notAnAlert[JSON.stringify(v)] = await notAnAlert(which, v);
+  out[which].oddField = {};
+  for (const [field, value] of [["watch_rooms", "Hall"], ["watch_rooms", { a: 1 }], ["watch_rooms", 3], ["notice_places", "x"],
+                                ["picked_at_update", { a: 1 }], ["address_not_used", ["x"]], ["email", { a: 1 }],
+                                ["_places_now", { alert: "x" }], ["_label", 3]]) {
+    out[which].oddField[`${field}=${JSON.stringify(value)}`] = await oddField(which, field, value);
+  }
 }
 
 // panel.js _loadAlertConfigs and _dropHouseCaches on their own (their source, on a stand-in panel with its own clock
@@ -233,14 +286,21 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
   };
   const NOT_LOADED = "PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and look for PadSpan in its log.";
   const refused = () => Object.assign(new Error(NOT_LOADED), { code: "not_ready" });
+  // As home-assistant-js-websocket rejects a call a lost connection cut off (a restart of Home Assistant): the whole
+  // result message; and a number alone where no connection was made.
+  const LOST = { type: "result", success: false, error: { code: 3, message: "Connection lost" } };
+  const UIE = await view("ui_error.js");
   const make = () => {
     const p = { state: {}, _houseGen: 1, timers: [], clock: { now: 1_766_700_000_000 }, asked: 0, drawn: 0, answer: refused,
       _scheduleRender() { p.drawn++; }, _errorText: (e) => (e && e.message) || "Something went wrong. Try again.",
-      async _callWS() { p.asked++; const a = p.answer(); if (a instanceof Error) throw a; return a; } };
+      async _callWS() { p.asked++; const a = p.answer(); if (a instanceof Error || a === LOST || typeof a === "number") throw a; return a; } };
     const clock = { now: () => p.clock.now };
-    p._loadAlertConfigs = new Function("setTimeout", "Date", `return async function${method("  async _loadAlertConfigs(){")}`)(
-      (fn, ms) => { p.timers.push({ fn, ms }); return p.timers.length; }, clock);
+    p._refusedRead = new Function("UI_ERROR", `return function${method("  _refusedRead(e){")}`)(UIE);
+    p._loadAlertConfigs = new Function("setTimeout", "clearTimeout", "Date", `return async function${method("  async _loadAlertConfigs(){")}`)(
+      (fn, ms) => { const tm = { fn, ms }; p.timers.push(tm); return tm; },
+      (tm) => { p.timers = p.timers.filter(x => x !== tm); }, clock);
     p._dropHouseCaches = new Function(`return function${method("  _dropHouseCaches(){")}`)();
+    p._readAlertsAndDraw = new Function(`return async function${method("  async _readAlertsAndDraw(){")}`)();
     p.fire = async () => { const tm = p.timers.shift(); await tm.fn(); return tm.ms; };
     return p;
   };
@@ -269,23 +329,28 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     await p.fire();
     res.editing = { askedAgain: p.asked - asked, kept: p.state.followAlertConfig.x.recipients, drawn: p.drawn };
   }
-  {  // not_ready that does not end: reading for 300 s, then the server's words, read again every minute, then answered
+  {  // C-j: not_ready that does not end is still being read (the server says when its load failed: no clock here);
+     // not_loaded is failing at once, in the server's words, read again every minute, then answered
     const p = make();
     const states = [];
     await p._loadAlertConfigs();
     const t0 = p.clock.now;
-    while (!p.state.followAlertReadError && p.clock.now - t0 < 400000) { p.clock.now += 5000; states.push(await p.fire()); }
-    res.stuck = { failedAfter: p.clock.now - t0, error: p.state.followAlertReadError, nextIn: p.timers.map(t => t.ms), drawn: p.drawn,
-                  every5: states.every(ms => ms === 5000) };
+    while (p.clock.now - t0 < 1800000) { p.clock.now += 5000; states.push(await p.fire()); }   // half an hour
+    res.stuck = { reading: !p.state.followAlertReadError && !p.state.followAlertConfig, every5: states.every(ms => ms === 5000),
+                  timers: p.timers.length, drawn: p.drawn };
+    p.answer = () => Object.assign(new Error("PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log."), { code: "not_loaded" });
+    p.clock.now += 5000;
+    await p.fire();
+    res.stuck.failed = { error: p.state.followAlertReadError, nextIn: p.timers.map(t => t.ms), drawn: p.drawn };
     await p.fire();
     res.stuck.stillFailing = !!p.state.followAlertReadError && p.timers[0].ms === 60000 && p.drawn === 1;
     p.answer = () => ({ configs: read });
     await p.fire();
     res.stuck.healed = p.state.followAlertConfig === read && p.state.followAlertReadError === null && p.drawn === 2;
   }
-  {  // any other error: failing at once, in the server's words
+  {  // any other error: failing at once, in the server's words (ui_error.js errorText, as the panel's own)
     const p = make();
-    p.answer = () => Object.assign(new Error("Unknown error"), { code: "unknown_error" });
+    p.answer = () => Object.assign(new Error("The alerts file could not be read."), { code: "home_assistant_error" });
     await p._loadAlertConfigs();
     res.other = { error: p.state.followAlertReadError, nextIn: p.timers.map(t => t.ms) };
     p.answer = refused;                                            // Home Assistant back, loading: being read again
@@ -295,6 +360,31 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     q.answer = () => ({});                                         // an answer with no configs in it
     await q._loadAlertConfigs();
     res.other.empty = { config: q.state.followAlertConfig ?? null, failing: !!q.state.followAlertReadError };
+  }
+  {  // C-i: no answer reached the page (the connection lost on the first read, or none made): not read yet, read again
+     // in 5 s, however long it lasts, and read once the connection is back
+    res.lost = {};
+    for (const [name, lost] of [["result", LOST], ["number", 3]]) {
+      const p = make();
+      p.answer = () => lost;
+      await p._loadAlertConfigs();
+      const first = { error: p.state.followAlertReadError ?? null, nextIn: p.timers.map(t => t.ms) };
+      const every = [];
+      for (let i = 0; i < 80; i++) { p.clock.now += 5000; every.push(await p.fire()); }   // down for 400 s
+      const still = { error: p.state.followAlertReadError ?? null, every5: every.every(ms => ms === 5000), timers: p.timers.length };
+      p.answer = () => ({ configs: read });                                                  // back
+      p.clock.now += 5000;
+      await p.fire();
+      res.lost[name] = { first, still, back: p.state.followAlertConfig === read, drawn: p.drawn };
+    }
+    // A failing read's minute timer, then a refresh that finds the connection lost: the timer is the short one now
+    const p = make();
+    p.answer = () => Object.assign(new Error("Unknown error"), { code: "unknown_error" });
+    await p._loadAlertConfigs();
+    const was = p.timers.map(t => t.ms);
+    p.answer = () => LOST;
+    await p._loadAlertConfigs();
+    res.lost.shortened = { was, now: p.timers.map(t => t.ms), error: p.state.followAlertReadError ?? null };
   }
   {  // C-c: the house changes while a read is out (Sample mode -> Live): the answer was the other house's; and the
      // switch itself drops what was read, so Live forms wait for Live's own answer
@@ -309,16 +399,80 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     res.otherHouse = { config: p.state.followAlertConfig ?? null, error: p.state.followAlertReadError ?? null };
     const s = make();
     s.state = { followAlertConfig: {}, followAlertReadError: { code: "x", why: "y" }, live: {} };
-    s._alertsRefusedSince = 5;
     s._dropHouseCaches();
-    res.dropped = { config: s.state.followAlertConfig, error: s.state.followAlertReadError, since: s._alertsRefusedSince };
+    res.dropped = { config: s.state.followAlertConfig, error: s.state.followAlertReadError };
+  }
+  {  // C-k: a change of house (_newHouse, then _dropHouseCaches as _syncSampleHass does) draws the views again from
+     // what is known of the new house, with nothing read (the alerts' Reading card), and reads its alerts, also when
+     // no refresh follows and when the change cut a read off; a form's change answered after it is not taken.
+    const withHouse = (p) => {
+      p.$content = {};
+      p.drawnWith = [];
+      p._scheduleRender = () => { p.drawn++; p.drawnWith.push(p.state.followAlertConfig ?? null); };
+      p._newHouse = new Function(`return function${method("  _newHouse(){")}`)();
+      p._alertsChange = new Function(`return async function${method("  async _alertsChange(payload){")}`)();
+      const del = src.slice(src.indexOf("followAlertDelete: async (addr)=>{") + "followAlertDelete: ".length);
+      let end = del.indexOf("{"), depth = 0;
+      for (; end < del.length; end++) { if (del[end] === "{") depth++; else if (del[end] === "}" && --depth === 0) break; }
+      p.followAlertDelete = new Function(`return function(){ return ${del.slice(0, end + 1)}; }`)().call(p);
+      return p;
+    };
+    const tick = () => new Promise(r => globalThis._realSetTimeout(r, 0));
+    const house = {};
+    {  // another tab's choice, found by the poll: no refresh follows
+      const p = withHouse(make());
+      p.state = { followAlertConfig: { x: { on_arrive: true } }, followAlertReadError: null, live: {} };
+      p.answer = () => ({ configs: read });
+      p._newHouse(); p._dropHouseCaches();
+      const at = { asked: p.asked, config: p.state.followAlertConfig ?? null };
+      await tick(); await tick();
+      house.noRefresh = { atChange: at, drawnWith: p.drawnWith, asked: p.asked, config: p.state.followAlertConfig === read,
+                          lastDrawn: p.drawnWith[p.drawnWith.length - 1] === read };
+    }
+    {  // a read out when the house changes: its answer is not taken, and the new house is asked
+      const p = withHouse(make());
+      let release;
+      p._callWS = async () => { p.asked++; return p.asked === 1 ? new Promise((r) => { release = () => r({ configs: { old: {} } }); }) : { configs: read }; };
+      const out1 = p._loadAlertConfigs();
+      p._newHouse(); p._dropHouseCaches();
+      await tick();
+      release();
+      await out1;
+      await tick();
+      house.cutOff = { asked: p.asked, config: p.state.followAlertConfig === read, timers: p.timers.length };
+    }
+    {  // a Delete (and a Save) whose answer comes after a change of house: done on the server, not taken into the new
+       // house's read, and no error for a change that was made
+      const p = withHouse(make());
+      p.state = { followAlertConfig: { x: { on_arrive: true } }, followAlertReadError: null, live: {} };
+      let release;
+      p._callWS = async (m) => (m.type === "padspan_ha/follow_alert_get" ? { configs: { x: { on_arrive: true }, y: {} } }
+        : new Promise((r) => { release = () => r({ ok: true, addr: "x", deleted: true, config: { on_arrive: false } }); }));
+      const del = p.followAlertDelete("x");
+      p._newHouse(); p._dropHouseCaches();
+      await tick();
+      release();
+      let threw = null;
+      try { await del; } catch (e) { threw = String(e); }
+      const save = p._alertsChange({ type: "padspan_ha/follow_alert_save" });
+      p._newHouse();
+      release();
+      house.change = { threw, kept: Object.keys(p.state.followAlertConfig || {}), saveAnswer: await save,
+                       savedAs: REC.savedAs(p.state, "x", await save) };
+      const q = withHouse(make());
+      q.state = { followAlertConfig: { x: {} } };
+      q._callWS = async () => ({ ok: true, deleted: true });
+      await q.followAlertDelete("x");
+      house.sameHouse = Object.keys(q.state.followAlertConfig);
+    }
+    res.house = house;
   }
   out.panelRead = res;
 }
-// The card while the read fails: the server's words and what to do (its not_ready words say it themselves).
+// The card while the read fails: the server's words and what to do (its not_loaded words say it themselves).
 for (const which of ["follow-basic", "follow-advanced", "manage"]) {
   out[which].failing = {
-    notReady: await unread(which, { code: "not_ready", why: "PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and look for PadSpan in its log." }),
+    notLoaded: await unread(which, { code: "not_loaded", why: "PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log.", restart: true }),
     other: await unread(which, { code: "unknown_error", why: "Unknown error" }),
   };
 }

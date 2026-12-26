@@ -175,8 +175,9 @@ def test_a_floor_change_a_shut_door_then_holds_teaches_nothing():
         assert w.poll(V.AT_KITCHEN) == "Loft"
     assert w.poll(V.AT_PANTRY) == "Kitchen" and c._move_held.get("dev") == "door"
     assert got == [], got
-    # The same floor change on a poll nothing holds is learned, as it always was.
+    # The same floor change on a poll nothing holds is learned, as it always was (with adaptive learning on).
     c = D._coord(reads=D.OPEN)
+    c.hass.data[DOMAIN][DATA_SETTINGS].data["adaptive_learning_enabled"] = True
     c._room_centroids.pop("Loft")
     c.hass.data[DOMAIN][DATA_ADAPTIVE] = SimpleNamespace(record_floor_transition=lambda *a: got.append(a))
     w = V._Walk(c)
@@ -187,6 +188,45 @@ def test_a_floor_change_a_shut_door_then_holds_teaches_nothing():
         w.poll(V.AT_KITCHEN)
     assert w.poll(V.AT_PANTRY) == "Kitchen" and "dev" not in c._move_held
     assert [g[:2] for g in got] == [("u", "g")], got
+
+
+def _floor_change(c):
+    """The walk of the test above with nothing holding it: settled in the Loft, then the vote lets a move to the
+    Kitchen, on the other floor, through. What the adaptive store was asked to record, in a list."""
+    c._room_centroids.pop("Loft")
+    got: list[tuple] = []
+    c.hass.data[DOMAIN][DATA_ADAPTIVE] = SimpleNamespace(
+        record_floor_transition=lambda *a: got.append(a), observe=lambda *a: None, maturity=lambda: 0.0,
+        transition_prior=lambda a, b: {}, async_save_periodic=lambda: None)
+    w = V._Walk(c)
+    for _ in range(40):
+        w.poll(AT_LOFT)
+    c._room_dwell_start["dev"] = w.t + 5.0 - 105.0
+    for _ in range(3):
+        w.poll(V.AT_KITCHEN)
+    assert w.poll(V.AT_PANTRY) == "Kitchen" and "dev" not in c._move_held
+    return got
+
+
+@pytest.mark.parametrize("on", [False, True, None], ids=["off", "on", "never set"])
+def test_adaptive_learning_s_switch_off_records_no_floor_change(on):
+    """Adaptive learning's switch (adaptive_learning_enabled) off means nothing is learned or recorded: a floor change
+    too, through the one rule the rest of that learning obeys (_adaptive_on). Off by default, as the setting is. On,
+    it is recorded as it always was."""
+    c = D._coord(reads=D.OPEN)
+    if on is not None:
+        c.hass.data[DOMAIN][DATA_SETTINGS].data["adaptive_learning_enabled"] = on
+    got = _floor_change(c)
+    assert [g[:2] for g in got] == ([("u", "g")] if on else []), got
+
+
+def test_with_databases_suspended_no_floor_change_is_recorded():
+    """Suspend databases turns adaptive learning off for its time (suspend_databases): a floor change is not recorded
+    then either, as nothing else of adaptive learning is."""
+    c = D._coord(reads=D.OPEN)
+    c.hass.data[DOMAIN][DATA_SETTINGS].data["adaptive_learning_enabled"] = True
+    c._suspend_permanent = True
+    assert _floor_change(c) == []
 
 
 @pytest.mark.parametrize("seed", range(6))
@@ -978,3 +1018,25 @@ def test_no_learner_found_in_the_code_runs_while_a_move_is_held(name, monkeypatc
             tie_breaks += len(asked) > asks
             assert got[mark:] == [], (c._move_held["dev"], got[mark:])
     assert held and tie_breaks, (held, tie_breaks)
+
+
+@pytest.mark.parametrize("switch,suspended", [(False, False), (True, True), (True, False)],
+                         ids=["adaptive-off", "databases-suspended", "adaptive-on"])
+async def test_health_says_floor_changes_are_not_recorded_while_adaptive_learning_is_off(switch, suspended):
+    """Health's "Floor Transition Learning" check is the one reader of the counts. With Adaptive learning off (the
+    default) or databases suspended nothing is recorded, so it shows no figure as if it were measured (the counts kept
+    from before, or a zero that "learning starts automatically" would explain): it says they are not recorded."""
+    from unittest.mock import MagicMock
+    from custom_components.padspan_ha import ws_fabric
+    ad = SimpleNamespace(data={"floor_transitions": {"f1->f2": {"n": 7}}, "floor_pairs": {}})
+    hass = SimpleNamespace(data={DOMAIN: {DATA_ADAPTIVE: ad, DATA_SETTINGS: SimpleNamespace(data={"adaptive_learning_enabled": switch}),
+                                          "presence_coordinator": SimpleNamespace(suspended=suspended, data={})}})
+    conn = MagicMock()
+    conn.user = SimpleNamespace(is_admin=True)
+    await ws_fabric.ws_fabric_health(hass, conn, {"id": 1})
+    line = next(c for c in conn.send_result.call_args.args[1]["checks"] if c["name"] == "Floor Transition Learning")
+    if switch and not suspended:
+        assert line["value"] == "7 observations, 1 pairs" and "7 floor transitions recorded" in line["detail"], line
+    else:
+        assert line["value"] == "Off" and "not recorded while Adaptive learning is off" in line["detail"], line
+        assert "7" not in line["value"] + line["detail"], line

@@ -180,14 +180,15 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
             connection.send_error(msg["id"], "not_readable", "These alert settings could not be read.")
             return
         from .alert_recipients import _due, alert_places, left_as_stored, recipients  # noqa: PLC0415
-        from .const import DATA_ALERTS, DOMAIN  # noqa: PLC0415
-        store, addr = hass.data.get(DOMAIN, {}).get(DATA_ALERTS), str(msg.get("addr") or "").strip()
-        if store is None and addr:
+        from .const import DATA_ALERTS  # noqa: PLC0415
+        from .ws_common import loaded_or_refuse  # noqa: PLC0415
+        store, addr = None, str(msg.get("addr") or "").strip()
+        if addr:
             # Not loaded: what the alert was saved with can't be read, and is not taken to be nothing.
-            from .const import NOT_LOADED_MESSAGE  # noqa: PLC0415
-            connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
-            return
-        stored = store.get_config(addr) if store is not None and addr else None
+            store = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)
+            if store is None:
+                return
+        stored = store.get_config(addr) if store is not None else None
         kept = recipients(stored)
         # No rows the Save would leave as stored (left_as_stored, the one judgment Save makes): tested where the alert
         # goes as stored. Still waiting for the update's save (the house not saved yet, or an alert from before the

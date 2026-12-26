@@ -188,7 +188,7 @@ Ländern ist es verboten, eine Person ohne ihre Einwilligung zu orten.
 wann und die bisherige Zeit in jedem Raum. **Change** bearbeitet den Aufenthalt. **Traceback** öffnet
 den Verlauf des Tags für den Aufenthalt. In der Übersicht, im Atlas und in Live Aboard zeigt der Tag
 den Namen des Gastes mit einem Abzeichen **Gast**. Solange ein Tag verliehen ist, bleiben seine
-eigenen Alarme aus Folgen still; der Aufenthalt schickt seine eigenen.
+eigenen Hinweise aus Folgen still; der Aufenthalt schickt seine eigenen.
 
 Der Atlas zeigt unten links die Besucher, die gerade im Haus sind, jeweils mit dem Raum, in dem sie
 sind („im Haus“, bis der Tag einem Raum zugeordnet ist), unabhängig davon, ob **Personen zeigen** an

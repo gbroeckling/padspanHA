@@ -17,7 +17,6 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry, entity_registry
 from .const import (
-    NOT_LOADED_MESSAGE,
     refusal,
     DOMAIN,
     DATA_SETTINGS,
@@ -26,7 +25,7 @@ from .const import (
     DATA_DEVICE_REGISTRY,
 )
 from .snapshot_builder import _live_snapshot
-from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, _get_settings, _invalidate_snapshot_cache, id_text, shallow
+from .ws_common import admin_if_enhanced_security, loaded_or_refuse, trim_if_enhanced_security, _get_settings, _invalidate_snapshot_cache, id_text, shallow
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -78,13 +77,12 @@ async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
     _places_state (alert_recipients): "waiting", it goes by v0.38.374's rule until it is saved with its places (the
     house not saved yet, or an alert from before the update restored since), with _places_now, whom that rule tells
     now and the save will keep (alert_recipients.places_now); "nobody", changed back to Auto-detect after it was saved:
-    it goes to nobody until its places are picked. Never stored. While the alerts are not loaded it refuses
-    (not_ready), as the save and the Test do: an empty answer then would be drawn as no alert at all, and a Save
-    from that form would write a blank alert over the stored one."""
-    from .const import DATA_ALERTS
-    alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
+    it goes to nobody until its places are picked. Never stored. While the alerts are not loaded it refuses, as the
+    save, Delete and the Test do (ws_common.loaded_or_refuse: not_ready while loading, not_loaded once the load
+    failed): an empty answer then would be drawn as no alert at all, and a Save from that form would write a blank
+    alert over the stored one."""
+    alert_store = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)
     if alert_store is None:
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
         return
     configs = alert_store.all()
     configs = {k: _as_shown(hass, k, c) for k, c in configs.items()}
@@ -98,24 +96,27 @@ def _as_shown(hass: HomeAssistant, key: str, c: Any) -> Any:
     cannot show costs only its own words, never the read: a stored value that is not an alert (a damaged or
     hand-edited file) is returned as it is, as every other reader of the store skips it, so Manage can still list and
     delete it; a word that cannot be worked out is left unsaid (places_now, alarms_read). An address the update found
-    nothing to mail (address_not_used) that is not one email address at all (two with a comma, a word) carries
-    _unused_not_one_address, so the form gives that reason, the true one, by the rule every send uses."""
+    nothing to mail (address_not_used) carries, whatever kind of alert it is (decided, waiting, set back to nobody),
+    what its form's line is worked out from: _unused_one_address, the address as one mailbox (alert_recipients.told_as;
+    "" when the text is not one email address: two with a comma, a word), for the true reason; and _unused_mailboxes,
+    the mailboxes its rows must tell (alert_recipients.unused_mailboxes), so the form hides the line exactly when a
+    Save drops the mark (alert_recipients.unused_told)."""
     if not isinstance(c, dict):
         return c
-    from .alert_recipients import alarms_read, house_saved, places_now, unseen, waiting  # noqa: PLC0415
-    from .presence_coordinator import _typed_address  # noqa: PLC0415
+    from .alert_recipients import (  # noqa: PLC0415
+        alarms_read, house_saved, places_now, told_as, unseen, unused_mailboxes, waiting)
+    typed = c.get("address_not_used")
+    unused = ({"_unused_one_address": told_as(typed), "_unused_mailboxes": unused_mailboxes(typed)}
+              if isinstance(typed, str) and typed.strip() else {})
     read = alarms_read(hass, key)
     if not waiting(c):
-        typed = c.get("address_not_used")
-        not_one = isinstance(typed, str) and bool(typed.strip()) and not _typed_address(typed)
-        return {**c, **({} if read or not c.get("notice_places") else {"_alarms_read": False}),
-                **({"_unused_not_one_address": True} if not_one else {})}
+        return {**c, **({} if read or not c.get("notice_places") else {"_alarms_read": False}), **unused}
     if house_saved(hass) and not unseen(c):
-        return {**c, "_places_state": "nobody"}
+        return {**c, "_places_state": "nobody", **unused}
     now = places_now(hass, c)
     if now is not None and not read:
         now = {**now, "alarms": []}
-    return {**c, "_places_state": "waiting", **({"_places_now": now} if now is not None else {})}
+    return {**c, "_places_state": "waiting", **({"_places_now": now} if now is not None else {}), **unused}
 
 
 @websocket_api.websocket_command(
@@ -149,10 +150,9 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     from .alert_recipients import (  # noqa: PLC0415
         OLD_PAGE, clean, left_as_stored, problem, recipients, send_problem, stored_tells, with_recipients)
     ticked = any(config.get(k) for k in ("on_room_change", "on_arrive", "on_depart"))
-    alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
+    alert_store = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)
     if alert_store is None:
         # Not loaded: the places it was saved with can't be read, and nothing must be judged as if it had none.
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
         return
     stored = alert_store.get_config(addr) if addr else None
     kept = recipients(stored)
@@ -176,7 +176,8 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     config.pop("_places_state", None)
     config.pop("_places_now", None)
     config.pop("_alarms_read", None)
-    config.pop("_unused_not_one_address", None)
+    config.pop("_unused_one_address", None)
+    config.pop("_unused_mailboxes", None)
     # Persist to AlertStore (disk-backed) — resolve padspan_id for stable identity
     from .const import DATA_DEVICE_REGISTRY
     _pid = None
@@ -190,11 +191,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
         # (addr still is) — a resolve failure here must not block saving the
         # alert config the user actually asked to save.
         pass
-    if alert_store:
-        await alert_store.async_save_config(addr, config, padspan_id=_pid)
-    else:
-        # Fallback: session-only (shouldn't happen if stores loaded)
-        hass.data.setdefault(DOMAIN, {}).setdefault("follow_alerts", {})[addr] = config
+    await alert_store.async_save_config(addr, config, padspan_id=_pid)
     _LOGGER.debug("PadSpan HA follow_alert_save: addr=%s keys=%s", addr, list(config.keys()) if isinstance(config, dict) else "?")
     connection.send_result(msg["id"], {"ok": True, "addr": addr, "config": _as_shown(hass, addr, config)})
 
@@ -208,21 +205,16 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.async_response
 @admin_if_enhanced_security
 async def ws_follow_alert_delete(hass: HomeAssistant, connection, msg) -> None:
-    """Delete a follow-alert configuration for a tracked object."""
+    """Delete a follow-alert configuration for a tracked object. Refused while the alerts are not loaded, as the read is
+    (ws_common.loaded_or_refuse): "nothing deleted" would not be true of the alert stored."""
     addr = str(msg.get("addr") or "").strip()
     if not addr:
         connection.send_error(msg["id"], "missing_addr", "Pick a device first.")
         return
-    from .const import DATA_ALERTS
-    alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
-    deleted = False
-    if alert_store:
-        deleted = await alert_store.async_delete_config(addr)
-    else:
-        alerts = hass.data.get(DOMAIN, {}).get("follow_alerts", {})
-        if addr in alerts:
-            del alerts[addr]
-            deleted = True
+    alert_store = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)
+    if alert_store is None:
+        return
+    deleted = await alert_store.async_delete_config(addr)
     _LOGGER.debug("PadSpan HA follow_alert_delete: addr=%s deleted=%s", addr, deleted)
     connection.send_result(msg["id"], {"ok": True, "addr": addr, "deleted": deleted})
 

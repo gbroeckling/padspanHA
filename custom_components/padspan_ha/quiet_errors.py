@@ -791,6 +791,9 @@ tasmota_ble:maybe_request
 tasmota_ble:on_message
 tasmota_ble:stop
 telemetry:ai_task_word
+telemetry:bump
+telemetry:count_house_notice
+telemetry:enabled
 telemetry:ensure_hw
 telemetry:ensure_plan_ai
 telemetry:ensure_ripple

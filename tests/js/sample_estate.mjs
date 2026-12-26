@@ -80,7 +80,7 @@ const method = (n) => extractBlock(new RegExp(`^\\s{2}(?:async\\s+)?${n}\\s*\\(`
 const METHODS = ["_wsCount", "_logEvent", "_callWS", "_fetchSettings", "_loadSettings", "_applyDataMode", "_setDataMode",
   "_recomputeDerived", "_getRoomTags", "_getLiveSnapshot", "_refreshAll", "_getMapsList", "_getModel", "_getStatus",
   "_getVersionInfo", "_runAutoDiag", "_loadAlertConfigs", "_getSetupPhones",
-  "_retryDataMode", "_sampleGateOn", "_modeUnknown", "_modeAnswered", "_ensureSampleHouse", "_sampleBlocked", "_sampleCall", "_viewHass", "_syncSampleHass", "_dropHouseCaches",
+  "_retryDataMode", "_sampleGateOn", "_modeUnknown", "_modeAnswered", "_ensureSampleHouse", "_sampleBlocked", "_sampleCall", "_viewHass", "_syncSampleHass", "_newHouse", "_readAlertsAndDraw", "_dropHouseCaches", "_refusedRead",
   "_keepLiveFollow", "_restoreLiveFollow", "_takeServerFollows", "_followSet", "_telemetryEvent", "_telemetryFlush", "_sampleSettingsTick", "_updateEmergencyBanner"];
 let bodies = METHODS.map(method).join("\n\n");
 // The one import of the sample house: counted, and pointed at the file.
@@ -122,6 +122,8 @@ const BUILD_ID = "t", APP_VERSION = "0.0.0";
 let ALARM = null;
 // Nor its feature tips (views/tips.js): _telemetryEvent's word for them is never asked.
 let TIPS = null;
+// Nor its error words (views/ui_error.js): _refusedRead then takes a failed read as not read yet, as panel.js does until it loads.
+let UI_ERROR = null;
 let _mapImageUrls = {};
 ${KIND}
 return class Panel {

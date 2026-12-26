@@ -1,6 +1,7 @@
 {
 "Not one of the emergency lights": "Keins der Notlichter",
 "PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and look for PadSpan in its log.": "PadSpan ist noch nicht fertig geladen. Versuch es in einer Minute noch einmal; passiert das immer wieder, starte Home Assistant neu und such im Protokoll nach PadSpan.",
+"PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log.": "PadSpan konnte das beim Start von Home Assistant nicht laden. Starte Home Assistant neu; passiert das wieder, such im Protokoll nach PadSpan.",
 "That light is not a power team": "Dieses Licht ist kein Power-Team",
 "A real email address is required": "Eine echte E-Mail-Adresse ist nötig",
 "Nothing to change: give a height, a floor raise, a surface or a space.": "Nichts zu ändern: Gib eine Höhe, eine Bodenerhöhung, eine Fläche oder einen Raum an.",
@@ -128,7 +129,7 @@
 "RoomPlan import is off (Settings -> Features)": "Der RoomPlan-Import ist aus (Einstellungen → Funktionen)",
 "Could not decode the uploaded file": "Die hochgeladene Datei ließ sich nicht lesen",
 "File exceeds the {mb} MB limit": "Die Datei ist größer als die Grenze von {mb} MB",
-"These alert settings are too large to save.": "Diese Alarm-Einstellungen sind zu groß zum Speichern.",
+"These alert settings are too large to save.": "Diese Hinweis-Einstellungen sind zu groß zum Speichern.",
 "Pick an area first.": "Wähle zuerst einen Bereich.",
 "Area not found": "Bereich nicht gefunden",
 "{entity} isn't in Home Assistant any more.": "{entity} ist nicht mehr in Home Assistant.",

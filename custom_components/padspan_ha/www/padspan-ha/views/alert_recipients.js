@@ -13,13 +13,17 @@
 //   waitWords(list, where)      what a house not saved yet waits for, in words, and what ends it (an alert, the alarms)
 //   keepRows(cfg, rows)         the rows being edited, kept on the open form's alert until Save
 //   isAlert(cfg)                a stored value is an alert (one that is not is listed in Manage only to delete)
+//   alertOf(stored)             the alert as every form reads it: each field it reads of the type it reads it as, one
+//                               of another type left out (its default); null for a stored value that is not an alert
 //   alertsRead(state), readingAlerts(el, title, state)   no alert form until follow_alert_get has answered: the card
 //                               says they are being read, or why the read fails
 //   shownState(cfg)             what the form showed, for its Test (places_state)
 //   savedAs(state, addr, r)     after a Save, the alert as stored replaces the form's; justSaved(state, addr) once after
 //   recipientRows(el, ctx, opt) the editor: {node, rows()}. opt: {rows, picked (the rows PadSpan picked at the update,
-//                               or none), unused (an address typed before and never told; unusedNotOne:
-//                               it is not one address), nobody (the words for no
+//                               or none), unused (an address typed before and never told; unusedAs: it as one
+//                               mailbox, "" when it is not one address, for the reason; unusedBoxes: the mailboxes
+//                               the rows must tell for the line to go, as the server reads them: follow_alert_get's
+//                               _unused_one_address and _unused_mailboxes), nobody (the words for no
 //                               row; "" for none), waiting, now (a waiting alert's _places_now: what the update's save
 //                               would keep if it ran now), alarms (notice_places: what the house's alarms take from an
 //                               alert while its rows are the ones PadSpan picked), roomNever, onChange(rows)}. ctx: {state, ws} (state caches
@@ -84,6 +88,29 @@ export function isAlert(cfg) {
   return !!cfg && typeof cfg === "object" && !Array.isArray(cfg);
 }
 
+// The fields the forms read of an alert, by the type they read each as (a list, a text, the server's _places_now).
+const _list = Array.isArray;
+const _text = (v) => typeof v === "string";
+const _placesNow = (v) => isAlert(v) && (v.alert == null || _list(v.alert)) && (v.alarms == null || _list(v.alarms));
+const _FIELDS = { watch_rooms: _list, recipients: _list, recipients_of: _list, picked_at_update: _list, notice_places: _list,
+                  notify_service: _text, email: _text, address_not_used: _text, _unused_one_address: _text, _label: _text,
+                  _unused_mailboxes: (v) => _list(v) && v.every(_text), _places_state: _text,
+                  _places_now: _placesNow };
+
+/** The alert as the forms read it (Follow's and Manage's, one way): each field they read, of the type they read it as,
+ *  as alert_recipients.py reads stored fields through their types. A field of another type (a hand-edited file) is
+ *  left out, so it is shown as its default (no rooms ticked: all rooms) and a Save writes what was shown: one bad field
+ *  costs that field, never the form or the list. The stored alert itself when nothing is off (the form keeps its edits
+ *  on it, as ever); a copy without the odd fields otherwise; null for a value that is not an alert (isAlert). */
+export function alertOf(stored) {
+  if (!isAlert(stored)) return null;
+  const odd = Object.keys(_FIELDS).filter((k) => stored[k] != null && !_FIELDS[k](stored[k]));
+  if (!odd.length) return stored;
+  const out = { ...stored };
+  for (const k of odd) delete out[k];
+  return out;
+}
+
 /** Whether the Follow alerts have been read (follow_alert_get answered): until then no alert form is drawn. */
 export function alertsRead(state) {
   return !!state && !!state.followAlertConfig && typeof state.followAlertConfig === "object";
@@ -91,13 +118,14 @@ export function alertsRead(state) {
 
 /** The card shown in place of the alerts until they are read, as the panel's read stands (panel.js _loadAlertConfigs,
  *  which reads them again by itself): still being read; or the read failing (state.followAlertReadError), in the
- *  server's own words and what to do. Its not_ready words say what to do themselves; any other error's do not. */
+ *  server's own words and what to do. A load that failed at this start (restart, ui_error.js refusedRead) has words
+ *  that say what to do themselves, and no try again helps it; any other error's do not say it. */
 export function readingAlerts(el, title, state) {
   const failed = state && state.followAlertReadError;
   const lines = !failed ? [t("Reading your alerts. They show here once PadSpan has loaded them.")]
     : [t("Your alerts could not be read: {why}", { why: failed.why }),
-       failed.code === "not_ready" ? t("PadSpan tries again every minute.")
-         : t("PadSpan tries again every minute. If this stays, restart Home Assistant and look for PadSpan in its log.")];
+       ...(failed.restart ? []
+         : [t("PadSpan tries again every minute. If this stays, restart Home Assistant and look for PadSpan in its log.")])];
   return el("div", { class: "card", "data-alerts-reading": "", ...(failed ? { "data-alerts-failed": "" } : {}) }, [
     el("div", { style: "font-weight:700;font-size:14px;margin-bottom:4px" }, title),
     ...lines.map((line) => el("div", { class: "muted", style: "font-size:12px" }, line)),
@@ -212,13 +240,19 @@ export function recipientRows(el, ctx, opt) {
     // Saved at the update and not changed since: the alarms still take what they took from it then (notice_places),
     // also when it has no place of its own (alert_recipients._from_follow).
     if (!(opt.waiting && !now.length) && Array.isArray(opt.picked) && _same(now, opt.picked)) alarmsToo(now, opt.alarms);
-    // An address nothing here could mail at the update (alert_recipients.work_out), until a row tells it: the server
-    // drops the mark then (with_recipients), and the form says nothing that contradicts "Goes to", also while a row
-    // tells one of several addresses typed together. Its reason: not one email address at all (the server says so,
-    // _unused_not_one_address), or nothing here could mail it.
-    const typed = String(opt.unused || "").toLowerCase().split(/[\s,;]+/).filter(Boolean);
-    if (opt.unused && !now.some((p) => p[1] && typed.includes(p[1].trim().toLowerCase()))) {
-      note(opt.unusedNotOne
+    // An address nothing here could mail at the update (alert_recipients.work_out), until the owner's rows answer
+    // it: a Save with rows drops the mark once every mailbox found in the text is told by one of them
+    // (with_recipients, by alert_recipients.unused_told), and the form hides the line as the rows tell them, by the
+    // server's own reading (unusedBoxes, its _unused_mailboxes). A row's address is read as that rule reads one
+    // (trimmed, in lower case); one that is not an address can never equal a mailbox. Text with no mailbox in it (a
+    // word) no row can tell: its line stays until the owner's Save of rows, which drops the mark. The reason is the
+    // server's too (unusedAs): one address nothing here could mail, or text that is not one email address. Without
+    // the server's reading (an older answer) the line is not drawn: nothing true is known to say.
+    const as = typeof opt.unusedAs === "string" ? opt.unusedAs : null;
+    const boxes = Array.isArray(opt.unusedBoxes) ? opt.unusedBoxes : null;
+    const told = (box) => now.some((p) => typeof p[1] === "string" && p[1].trim().toLowerCase() === box);
+    if (opt.unused && as !== null && boxes && !(boxes.length && boxes.every(told))) {
+      note(!as
         ? t("{address} was typed here before, but it is not one email address, so it never got these.", { address: opt.unused })
         : t("{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.", { address: opt.unused }), "#94a3b8");
     }

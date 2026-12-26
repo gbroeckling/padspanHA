@@ -75,7 +75,7 @@ Solange sie an ist, kann nur ein Administrator ändern, wie PadSpan für das Hau
 - Kalibrierpunkte und das Kalibriermodell;
 - den Aufbau des Hauses: Räume, Empfänger, Lichter, Beacons, Wände, Etagenhöhen und Kartendetails;
 - die Signalanpassung der Empfänger, und Empfänger ausschalten oder als verloren markieren;
-- Folgen-Alarme, zur Ortung hinzugefügte Handys und Find-My-Verknüpfungen;
+- Follow-Hinweise, zur Ortung hinzugefügte Handys und Find-My-Verknüpfungen;
 - den Verlauf löschen, verlorene Objekte vergessen und das Lernen aussetzen;
 - Änderungen in Live Aboard, das Teilen in seine Bibliothek und seinen Fotoleser;
 - das Protokoll von PadSpan;
@@ -152,7 +152,7 @@ Blende auch den Knopf für den Notbeleuchtungstest aus, wenn ihn nicht jeder dr�
   ein Gerät, das wie ein Stück Code heißt, darin nicht ausgeführt werden kann.
 - Hochgeladene und importierte Karten sind in der Größe begrenzt, und der Grundriss-Import lehnt
   unsichere Dateien ab.
-- Folgen-Alarme und der Knopf Test schicken nur an Benachrichtigungsziele, und der Test schickt im
+- Follow-Hinweise und der Knopf Test schicken nur an Benachrichtigungsziele, und der Test schickt im
   Namen der Person, die ihn gedrückt hat.
 - Handy-Schlüssel (IRKs) bleiben in deinem Home Assistant und verlassen es nie. Der Lizenzschlüssel
   geht nie mit den Einstellungen an den Browser.

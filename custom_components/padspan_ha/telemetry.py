@@ -2904,8 +2904,13 @@ def _kept_last(k: str) -> bool:
 
 def count_house_notice(hass: HomeAssistant, kind: str, result: str) -> None:
     """One notice about the house and what came of it (HOUSE_NOTICE_EVENTS): result is the sender's answer, "sent",
-    "shown", "later", or "" for none. A kind or result off the lists counts nothing."""
-    bump(hass, f"house_notice:{kind}:{result or 'none'}")
+    "shown", "later", or "" for none. A kind or result off the lists counts nothing. Never raises, as bump."""
+    try:
+        event = f"house_notice:{kind}:{result or 'none'}"
+    except Exception:  # noqa: BLE001 — counting never changes what PadSpan does (bump)
+        _quiet_error("telemetry:count_house_notice")
+        return
+    bump(hass, event)
 
 # The switches whose ON/OFF is reported (booleans only, by name). Every name
 # here must be READ by something outside the settings plumbing — a switch
@@ -3324,9 +3329,14 @@ _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[
 # ── counting ─────────────────────────────────────────────────────────────────
 
 def enabled(hass: HomeAssistant) -> bool:
-    # No hass at all (a test's engine made without one): off, as a house that never opted in.
-    st = (getattr(hass, "data", None) or {}).get(DOMAIN, {}).get(DATA_SETTINGS)
-    return bool((st.data if st else {}).get("telemetry_enabled", False))
+    """Whether the house opted in. No hass at all (a test's engine made without one): off, as a house that never
+    opted in; and off when its settings cannot be read. Never raises (callers ask it beside real work, as bump)."""
+    try:
+        st = (getattr(hass, "data", None) or {}).get(DOMAIN, {}).get(DATA_SETTINGS)
+        return bool((st.data if st else {}).get("telemetry_enabled", False))
+    except Exception:  # noqa: BLE001 — not known to be on: off
+        _quiet_error("telemetry:enabled")
+        return False
 
 
 def event_allowed(name: str) -> bool:
@@ -3375,12 +3385,23 @@ def bump(hass: HomeAssistant, event: str, n: int = 1) -> bool:
 
     Cheap enough to call from any write path: a dict increment when on, one
     lookup when off. Returns whether it counted.
+
+    Never raises (2026-12-26): it is called right beside real work all over PadSpan (an alert's send, a tag's arrival,
+    a saved label), most often unwrapped, and a counter that raised could lose that work. Whatever it is given (a name
+    that is not a word, an amount that is not a number) and whatever state the counters are in (missing, damaged), a
+    failure counts nothing, leaves every count as it was and is noted (quiet_errors, telemetry:bump). The save after a
+    count never raises either (_persist_counters).
     """
-    if not event_allowed(event) or not enabled(hass):
+    try:
+        if not event_allowed(event) or not enabled(hass):
+            return False
+        add = max(1, int(n))
+        counters: dict[str, int] = hass.data.setdefault(DOMAIN, {}).setdefault(_DATA_COUNTERS, {})
+        total = int(counters.get(event, 0)) + add      # worked out first: a damaged count is never written over
+        counters[event] = total
+    except Exception:  # noqa: BLE001 — counting never changes what PadSpan does
+        _quiet_error("telemetry:bump")
         return False
-    dom = hass.data.setdefault(DOMAIN, {})
-    counters: dict[str, int] = dom.setdefault(_DATA_COUNTERS, {})
-    counters[event] = int(counters.get(event, 0)) + max(1, int(n))
     _persist_counters(hass)
     return True
 
@@ -3588,11 +3609,11 @@ def _persist_counters(hass: HomeAssistant, now: bool = False) -> None:
     # async_create_task are refused: the save was created and never run
     # (a real house, 2026-10-29: "calls hass.async_create_task from a thread
     # other than the event loop", telemetry.py _due, since 0.38.177).
-    tid = getattr(hass, "loop_thread_id", None)
-    if isinstance(tid, int) and threading.get_ident() != tid:
-        hass.loop.call_soon_threadsafe(_persist_counters, hass, now)
-        return
     try:
+        tid = getattr(hass, "loop_thread_id", None)
+        if isinstance(tid, int) and threading.get_ident() != tid:
+            hass.loop.call_soon_threadsafe(_persist_counters, hass, now)
+            return
         dom = hass.data.setdefault(DOMAIN, {})
         st = _counters_store(hass)
 

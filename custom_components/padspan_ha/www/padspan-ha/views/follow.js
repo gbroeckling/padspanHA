@@ -577,8 +577,9 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
   // addr → {on_room_change, on_arrive, on_depart, recipients, watch_rooms...}, as follow_alert_get answered. None read
   // yet (PadSpan's alerts still loading): no form, which would show a stored alert as a new one and save over it.
   if (!REC.alertsRead(ctx.state)) return REC.readingAlerts(el, t("Movement Alerts"), ctx.state);
-  const stored = ctx.state.followAlertConfig[addr];
-  const cfg = REC.isAlert(stored) ? stored : {};   // a stored value that is not an alert: a new alert's form (Manage deletes it)
+  // Each field as the form reads it (REC.alertOf); a stored value that is not an alert: a new alert's form (Manage
+  // deletes it).
+  const cfg = REC.alertOf(ctx.state.followAlertConfig[addr]) || {};
   const name = deviceName(chosen, addr || t("tag"));
   // Active: saved with somewhere to send it and something ticked (views/alert_recipients.js).
   const saved = !!((REC.alertRecipients(cfg).length || REC.waiting(cfg)) && (cfg.on_room_change || cfg.on_arrive || cfg.on_depart));
@@ -597,7 +598,7 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
   // Where it goes: the places chosen, one row each (a mail service and the address it mails, a phone); nothing is
   // picked for an alert when it is sent (presence_coordinator.py async_send_follow_alert, alert_recipients.py).
   const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
-    rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, unused: cfg.address_not_used, unusedNotOne: !!cfg._unused_not_one_address, waiting: REC.waiting(cfg), now: cfg._places_now,
+    rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, unused: cfg.address_not_used, unusedAs: cfg._unused_one_address, unusedBoxes: cfg._unused_mailboxes, waiting: REC.waiting(cfg), now: cfg._places_now,
     alarms: cfg._alarms_read === false ? [] : cfg.notice_places,   // only what the alarms read (alarms_read)
     roomNever: !!cfg.on_room_change && !String(cfg.notify_service || "").trim() && !String(cfg.email || "").trim(),
     onChange: (rows) => { REC.keepRows(cfg, rows); ctx.state.followAlertConfig[addr] = cfg; },
@@ -689,7 +690,7 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
       const chk = el("input", { type: "checkbox" });
       if (watchRooms.includes(room)) chk.checked = true;
       chk.addEventListener("change", () => {
-        const wr = ctx.state.followAlertConfig[addr]?.watch_rooms || [];
+        const wr = cfg.watch_rooms || [];
         if (chk.checked) { if (!wr.includes(room)) wr.push(room); }
         else { const i = wr.indexOf(room); if (i >= 0) wr.splice(i, 1); }
         cfg.watch_rooms = wr;

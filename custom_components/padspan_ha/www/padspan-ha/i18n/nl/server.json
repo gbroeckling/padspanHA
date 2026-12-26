@@ -1,6 +1,7 @@
 {
 "Not one of the emergency lights": "Geen van de noodlampen",
 "PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and look for PadSpan in its log.": "PadSpan is nog niet klaar met laden. Probeer het over een minuut opnieuw; blijft dit gebeuren, herstart dan Home Assistant en zoek PadSpan in het logboek.",
+"PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log.": "PadSpan kon dit niet laden toen Home Assistant startte. Herstart Home Assistant; gebeurt dit opnieuw, zoek dan PadSpan in het logboek.",
 "That light is not a power team": "Dit licht is geen powerteam",
 "A real email address is required": "Een echt e-mailadres is nodig",
 "Nothing to change: give a height, a floor raise, a surface or a space.": "Niets te wijzigen: geef een hoogte, een vloerverhoging, een oppervlak of een ruimte op.",

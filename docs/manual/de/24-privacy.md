@@ -18,7 +18,7 @@ Liste, Feld für Feld, steht im README unter [Updates & Privacy](../../../README
 | **Eine Einladung, die du einlöst** | `traks.ca` | Nur wenn du **Claim** oder **No thanks** drückst | Das Token der Einladung, und bei Claim die E-Mail-Adresse, die du eintippst, und die Instanz-ID von Home Assistant | Nichts tun |
 | **Gemeinsame Möbelbibliothek** | `padspan.traks.ca` | Nur solange sie an ist, wenn jemand sie nutzt | Suchen, die ID eines Stücks, das Rezept eines geteilten Stücks | Ab Werk aus |
 | **KI-Lesevorgänge** | Die KI hinter deinem eigenen AI Task | Nur wenn jemand einen startet | Ein Bild und PadSpans Anweisungen | Kein AI Task gewählt (die Voreinstellung) |
-| **Alarme** | Deine eigenen notify-Dienste (Handy-App, E-Mail) | Wenn ein Alarm auslöst | Den Text des Alarms und die Adresse der Seite, die er öffnet (bei einem Alarm aus Folgen mit der PadSpan-ID des Geräts, oder seiner Bluetooth-Adresse, wenn es keine ID hat; nie mit dem Bluetooth-Schlüssel eines Handys) | Keine Alarme einrichten |
+| **Hinweise und Alarme** | Deine eigenen notify-Dienste (Handy-App, E-Mail) | Wenn einer ausgelöst wird | Seinen Text und die Adresse der Seite, die er öffnet (bei einem Hinweis aus Folgen mit der PadSpan-ID des Geräts, oder seiner Bluetooth-Adresse, wenn es keine ID hat; nie mit dem Bluetooth-Schlüssel eines Handys) | Keine Hinweise einrichten |
 
 Wie bei jeder Webanfrage sieht jeder Server deine IP-Adresse.
 
@@ -80,7 +80,7 @@ wie gut ein Raumscan passte, die Dämpfung einer Wandart oder einer Etage in dB,
 nach dem eigenen Test des Hauses); wie die Frage zur Erweiterten Sicherheit beantwortet wurde; und bei
 den neueren Funktionen, welche ihrer Schaltflächen benutzt wurden und wie jede ausging (geklappt,
 abgelehnt oder ausgewichen): die eigenen Bedienelemente des Atlas je Layout, der Schlüsselleser, die
-Rundgänge der iPhone-App, die Alarme (wie viele das Haus hat und wie sie adressiert sind, und wie viele
+Rundgänge der iPhone-App, die Hinweise (wie viele das Haus hat und wie sie adressiert sind, und wie viele
 gesendet wurden, als Zahlen, nie wer oder wohin; und ob eine Mitteilung jemanden erreicht hat),
 wie viele alte Handy-Tags beim Update ersetzt wurden und wie viele Automatisierungen oder Skripte
 noch einen alten Handy-Tag nennen, und die Einstellung „wie lange eine Messung angezeigt bleibt“,

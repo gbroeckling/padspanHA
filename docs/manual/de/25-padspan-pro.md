@@ -3,7 +3,7 @@
 [Inhalt](README.md)
 
 PadSpan HA ist kostenlos, und die Anwesenheitserkennung bleibt kostenlos: Räume, Grundrisse,
-Kalibrierung, der Verlauf, die Sensoren in Home Assistant und die Alarme. Kostenlos sind auch das
+Kalibrierung, der Verlauf, die Sensoren in Home Assistant und die Hinweise. Kostenlos sind auch das
 genaue Platzieren von Lichtern und Geräten im Atlas, der einfache Wandbildschirm im Vollbild und die
 Grundfunktionen des 3D-Hauses (Live Aboard). **PadSpan Pro** ist ein freiwilliger
 Schlüssel, der die kostenpflichtigen Teile auf derselben Installation freischaltet, ohne dass du

@@ -12,7 +12,7 @@
 
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
-import { install } from "./dom_shim.mjs";
+import { install, flush } from "./dom_shim.mjs";
 
 // The shim queues timers; a real tick lets the card's promises settle.
 const tick = () => new Promise(r => globalThis._realSetTimeout(r, 0));
@@ -22,7 +22,7 @@ if (!WWW) { console.error("usage: whos_where.mjs <www/padspan-ha dir>"); process
 install(globalThis);
 
 const WW = await import(pathToFileURL(join(WWW, "views", "whos_where.js")).href);
-const { errorText } = await import(pathToFileURL(join(WWW, "views", "ui_error.js")).href);
+const { errorText, refusedRead } = await import(pathToFileURL(join(WWW, "views", "ui_error.js")).href);
 
 const failures = [];
 const cases = {};
@@ -186,9 +186,14 @@ check("Make it a map opens the guided Setup", calls.some(c => c[0] === "showView
 // A Track that fails says so and can be pressed again (Anna not followed yet here).
 followed.clear();
 const bad = mkCtx("live", snapOf(radios, objects));
-bad.actions.wsCall = async (type) => { if (type === "padspan_ha/object_label_set") throw new Error("unauthorized"); return {}; };
+bad.actions.wsCall = async (type) => {
+  if (type === "padspan_ha/object_label_set") throw new Error("unauthorized");
+  return type === "padspan_ha/object_label_list" ? { labels: {} } : {};
+};
 const card2 = WW.whosWhereCard(bad);
 document.body.appendChild(card2);
+await tick();
+await tick();
 const b2 = [...card2.querySelectorAll("button")].find(b => b.textContent === "Track");
 b2.click();
 await tick();
@@ -206,6 +211,8 @@ followed.clear();
 const ctx4 = mkCtx("live", snapOf(radios, objects));
 const card4 = WW.whosWhereCard(ctx4);
 document.body.appendChild(card4);
+await tick();
+await tick();
 const btn4 = [...card4.querySelectorAll("button")].find(b => b.textContent === "Track");
 const more = objects.concat([{ kind: "ble", address: "34:34", room: "Kitchen", age_s: 1 }]);
 ctx4.state.live.snapshot = snapOf(radios, more);
@@ -223,7 +230,10 @@ check("no Track for a non-admin under Enhanced security, and the reason",
 const ctx6 = mkCtx("live", snapOf(radios, objects));
 ctx6.state.settings = { enhanced_security: true };
 ctx6.hass = { user: { is_admin: true } };
-check("an administrator still has Track", [...WW.whosWhereCard(ctx6).querySelectorAll("button")].some(b => b.textContent === "Track"));
+const card6 = WW.whosWhereCard(ctx6);
+await tick();
+await tick();
+check("an administrator still has Track", [...card6.querySelectorAll("button")].some(b => b.textContent === "Track"));
 
 // A phone the snapshot still holds but shows as away is "not heard right now".
 followed.clear();
@@ -297,6 +307,119 @@ check("guess: from the display name too, accents aside", RR.guessArea({ name: "e
   const nz = WW.whosWhereCard(cz);
   check("card: no Home Assistant areas yet: says where to add them", !!nz.querySelector('[data-receiver-room="no-areas"]') && /Areas, labels & zones/.test(nz.textContent));
   RR._resetRooms();
+}
+
+// ── 2026-12-26: PadSpan's names not loaded yet (a start): nothing offered, nothing written from a non-answer ────────
+// object_label_list refuses not_ready while they load (ws_common.loaded_or_refuse). Its blank answer had shown every
+// phone the owner named as one nobody tracks, and Track wrote Home Assistant's name over the owner's.
+{
+  // ui_error.js refusedRead, the one rule this read and the alerts' keep: the server names the state, the page keeps
+  // no clock. No answer (a lost connection) or not_ready: not read yet, read again in 5 s, however long it lasts.
+  // not_loaded (the start ended without the store) or any other error: failing, in the server's words, every minute.
+  const LOST = { type: "result", success: false, error: { code: 3, message: "Connection lost" } };
+  const MSG = "PadSpan hasn't finished loading. Try again in a minute.";
+  const FAILED = "PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log.";
+  const R = (e) => JSON.stringify(refusedRead(e));
+  check("refusedRead: no answer, or not_ready, is not read yet, read again in 5 s",
+    [LOST, 3, { code: "not_ready", message: MSG }].every(e => R(e) === JSON.stringify({ failed: null, againMs: 5000 })),
+    [LOST, 3].map(R));
+  check("refusedRead: not_loaded, or any other error, is failing in the server's words, read again every minute",
+    R({ code: "not_loaded", message: FAILED }) === JSON.stringify({ failed: { code: "not_loaded", why: errorText({ message: FAILED }), restart: true }, againMs: 60000 })
+    && refusedRead({ code: "unknown_error" }).failed.restart === false
+    && refusedRead({ code: "unknown_error" }).failed.code === "unknown_error" && refusedRead({ code: "unknown_error" }).againMs === 60000
+    && refusedRead(null).failed.code === "" && refusedRead({}).againMs === 60000, R({ code: "not_loaded", message: MSG }));
+
+  followed.clear();
+  followed.add("IRK:EE");                           // as above: a followed phone is never offered
+  await flush(4);                                   // nothing of the cards above left to run
+  let answer = "refuse";
+  const sent = [];
+  const cr = mkCtx("live", snapOf(radios, objects));
+  cr.actions.wsCall = async (type, data) => {
+    sent.push([type, data]);
+    if (type === "padspan_ha/private_ble_status") return { devices };
+    if (type === "padspan_ha/object_label_list") {
+      if (answer === "refuse") throw { code: "not_ready", message: "PadSpan hasn't finished loading. Try again in a minute." };
+      if (answer === "fail") throw { code: "home_assistant_error", message: "The names file could not be read." };
+      if (answer === "not_loaded") throw { code: "not_loaded", message: "PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log." };
+      if (answer === "lost") throw LOST;
+      return { labels: { "IRK:BB": "Alex", "IRK:AA": "The owner's name for it" } };
+    }
+    return {};
+  };
+  const cardR = WW.whosWhereCard(cr);
+  document.body.appendChild(cardR);
+  await tick(); await tick();
+  const tracks = () => [...cardR.querySelectorAll("button")].filter(b => b.textContent === "Track");
+  const asked = () => sent.filter(c => c[0] === "padspan_ha/object_label_list").length;
+  check("names not loaded: no Track, for a phone heard or not", tracks().length === 0 && /Anna's iPhone/.test(cardR.textContent)
+    && !/Jordan's Watch/.test(cardR.textContent), cardR.textContent);
+  check("names not loaded: the card says it is reading them", !!cardR.querySelector('[data-names-reading="reading"]')
+    && /Reading your device names/.test(cardR.textContent), cardR.textContent);
+  cardR._padspanPoll();
+  check("names not loaded: nothing written, and no second read before its time", !sent.some(c => c[0] === "padspan_ha/object_label_set")
+    && asked() === 1, sent);
+  answer = "ok";
+  await flush(1);                                   // its 5 s
+  await tick(); await tick();
+  check("it reads them again by itself, once", asked() === 2, sent);
+  const after = tracks();
+  check("read: a phone the owner named is not offered though the snapshot has no name for it; one never named is",
+    after.length === 1 && after[0].parentNode && /Jordan's Watch/.test(cardR.textContent)
+    && !cardR.querySelector("[data-names-reading]"), cardR.textContent);
+  after[0].click();
+  await tick();
+  const set = sent.filter(c => c[0] === "padspan_ha/object_label_set");
+  check("a Track then names only the phone it was pressed for", set.length === 1 && set[0][1].address === "irk:cc", set);
+
+  // Another error: the server's words and the minute, and no read again before it.
+  followed.clear();
+  followed.add("IRK:EE");
+  answer = "fail";
+  const cf = mkCtx("live", snapOf(radios, objects));
+  cf.actions.wsCall = cr.actions.wsCall;
+  const cardF = WW.whosWhereCard(cf);
+  document.body.appendChild(cardF);
+  await tick(); await tick();
+  check("names failing: why, and that it tries again every minute; still no Track",
+    !!cardF.querySelector('[data-names-reading="failed"]') && /could not be read: The names file could not be read\./.test(cardF.textContent)
+    && /tries again every minute/.test(cardF.textContent) && ![...cardF.querySelectorAll("button")].some(b => b.textContent === "Track"), cardF.textContent);
+  const n = asked();
+  await flush(1, 5000);
+  check("names failing: not asked again within 5 s", asked() === n, sent.length);
+  answer = "ok";
+  await flush(1);
+  await tick(); await tick();
+  check("names failing: asked again after the minute, and then offered", asked() === n + 1
+    && [...cardF.querySelectorAll("button")].some(b => b.textContent === "Track"), cardF.textContent);
+
+  // The server says its start ended without the names (not_loaded): failing at once, in its words, every minute.
+  // No answer at all (the connection lost): not read yet, asked again in 5 s, then failing once the server says so.
+  for (const [first, state, ms] of [["not_loaded", "failed", 60000], ["lost", "reading", 5000]]) {
+    await flush(4);
+    followed.clear();
+    followed.add("IRK:EE");
+    answer = first;
+    const cx = mkCtx("live", snapOf(radios, objects));
+    let mine = 0;                                   // this card's reads of the names only
+    cx.actions.wsCall = (type, data) => { if (type === "padspan_ha/object_label_list") mine++; return cr.actions.wsCall(type, data); };
+    const cardX = WW.whosWhereCard(cx);
+    document.body.appendChild(cardX);
+    await tick(); await tick();
+    const shown = cardX.querySelector("[data-names-reading]");
+    const m = mine;
+    await flush(1, ms - 1000);
+    const early = mine;
+    answer = "not_loaded";
+    await flush(1);
+    await tick(); await tick();
+    check(`names ${first}: ${state}, no Track, asked again after ${ms / 1000} s and not before`,
+      shown && shown.getAttribute("data-names-reading") === state
+      && (state === "failed" ? /could not be read: PadSpan could not load this when Home Assistant started\. Restart Home Assistant/.test(cardX.textContent)
+          && !/tries again/.test(cardX.textContent) : /Reading your device names/.test(shown.textContent))
+      && ![...cardX.querySelectorAll("button")].some(b => b.textContent === "Track") && early === m && mine === m + 1
+      && (first !== "lost" || !!cardX.querySelector('[data-names-reading="failed"]')), [cardX.textContent, m, early, mine]);
+  }
 }
 
 console.log(JSON.stringify({ cases, failures }));

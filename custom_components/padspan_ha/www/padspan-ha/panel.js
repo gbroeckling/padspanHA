@@ -2895,7 +2895,7 @@ class PadSpanHaApp extends HTMLElement {
         .then(m => {
           if (this._sampleGateOn() && !this._sampleHouse) {
             this._sampleHouse = m.createSampleHouse();
-            this._houseGen = (this._houseGen || 0) + 1;
+            this._newHouse();
             // The settings already read are the real house's: its Vacation
             // Mode, flood latches and so on are not the sample house's.
             if (this.state.settings) { this._realSettings = this.state.settings; this.state.settings = this._sampleHouse.settingsFor(this.state.settings); }
@@ -3055,7 +3055,7 @@ class PadSpanHaApp extends HTMLElement {
     const on = this._sampleGateOn();
     if (on !== !!this._sampleOn) {
       this._sampleOn = on;
-      this._houseGen = (this._houseGen || 0) + 1;
+      this._newHouse();
       this._dropHouseCaches();
       if (!on) {
         this._sampleHouse = null; this._sampleWrap = null;
@@ -3073,6 +3073,38 @@ class PadSpanHaApp extends HTMLElement {
       this._hass = h;
       if (this.state._overviewAtlas) this.state._overviewAtlas.hass = h;
     }
+  }
+
+  /** The house on screen changes (Sample mode on or off, the sample house loaded): the one place that says so. A read
+   *  of the other house still out is not taken (_houseGen), nor the answer to a change made from its forms
+   *  (_alertsChange). Once the change is made (the caller sets the hass the views get after this, _syncSampleHass),
+   *  the views are drawn again from what is known of this house now, so no form drawn for the other one stays on
+   *  screen to write (the alerts: the "Reading" card until this house answers), and this house's alerts are read: a
+   *  change of house is not always followed by a refresh (another tab's choice, found by the poll), and a read the
+   *  change cut off is not asked again by itself. */
+  _newHouse(){
+    this._houseGen = (this._houseGen || 0) + 1;
+    Promise.resolve().then(() => {
+      this._readAlertsAndDraw().catch(() => {});
+      if(this.$content) this._scheduleRender();
+    });
+  }
+
+  /** The alerts read again, and the views drawn again when that changed what is known of them (an answer came, or the
+   *  read's state changed): the one rule for a read no refresh draws after (the read's own timer, a change of house,
+   *  _newHouse, which no refresh may follow). */
+  async _readAlertsAndDraw(){
+    const was = JSON.stringify(this.state.followAlertReadError || null);
+    if(await this._loadAlertConfigs() || JSON.stringify(this.state.followAlertReadError || null) !== was) this._scheduleRender(true);
+  }
+
+  /** A change a Follow alert form sends (Save, Delete): made, and its answer given back only while the house the form
+   *  was drawn for is still on screen (_houseGen, as every read's answer); after a change of house, null: the form is
+   *  gone (_newHouse), and the answer must not go into the other house's read. A refusal is thrown as ever. */
+  async _alertsChange(payload){
+    const gen = this._houseGen;
+    const res = await this._callWS(payload);
+    return gen === this._houseGen ? res : null;
   }
 
   /** What the panel and its views hold of one house, dropped when the
@@ -3110,7 +3142,6 @@ class PadSpanHaApp extends HTMLElement {
     // house's {}), and Live forms drawn from it would save over the stored alerts. Not read until this house answers.
     st.followAlertConfig = null;
     st.followAlertReadError = null;
-    this._alertsRefusedSince = 0;
   }
 
   /**
@@ -3261,15 +3292,18 @@ class PadSpanHaApp extends HTMLElement {
   // The Follow alerts, read whole: the one place that decides which of three states the alert forms are drawn from
   // (views/alert_recipients.js alertsRead, readingAlerts; Follow and Manage):
   //   READ          state.followAlertConfig is follow_alert_get's answer for the house on screen: forms.
-  //   NOT READ YET  the server said not_ready (PadSpan's alerts load at a start): "Reading your alerts", read again
-  //                 every 5 s.
-  //   FAILING       any other error, or not_ready that has not ended in 300 s: state.followAlertReadError holds the
-  //                 server's own words ({code, why}), which the card shows with what to do; read again every minute
-  //                 (the server's words for not_ready say to try again in a minute) and at every refresh (reconnect,
-  //                 wake, the sidebar, Refresh: the restart of Home Assistant those words name brings one).
-  // 300 s: Home Assistant gives one integration's setup that long (SLOW_SETUP_MAX_WAIT, homeassistant/setup.py) before
-  // it goes on without it; PadSpan's alerts are read from a file in the same start, so not_ready still after that is
-  // not a slow start but a load that failed. Only an answer is kept, and only one asked of the house still on screen
+  //   NOT READ YET  nothing is known about the alerts: the server said not_ready (it is still loading them at a start),
+  //                 or no answer reached the page (the connection lost: a restart of Home Assistant, a dropped socket).
+  //                 "Reading your alerts", read again every 5 s, so within 5 s of the connection coming back.
+  //   FAILING       the server answered and refused or failed: not_loaded (its start finished without the alerts:
+  //                 their load failed, ws_common.loaded_or_refuse), any other error, or an answer with no configs in
+  //                 it. state.followAlertReadError holds the server's own words ({code, why}), which the card shows with
+  //                 what to do; read again every minute and at every refresh (reconnect, wake, the sidebar, Refresh:
+  //                 the restart of Home Assistant those words name brings one).
+  // Which of the two, and when to read again, is views/ui_error.js refusedRead, the rule Who's where's names read
+  // keeps too. The server says which: the panel keeps no clock of its own on not_ready (the server's start either is
+  // still loading the alerts or has said it failed). The one timer always has the delay of the state it reads again
+  // in: a pending one of the other state's is set anew. Only an answer is kept, and only one asked of the house still on screen
   // (_houseGen: Sample mode or another house answered for another one, _dropHouseCaches). A refusal after an answer
   // keeps the answer. One timer at a time, and it does nothing once an answer has come meanwhile (a refresh), so it can
   // never draw the configs again under an owner who is editing them.
@@ -3280,7 +3314,7 @@ class PadSpanHaApp extends HTMLElement {
       const res = await this._callWS({ type: "padspan_ha/follow_alert_get" });
       if(gen !== this._houseGen) return false;
       if(res && res.configs && typeof res.configs === "object"){
-        st.followAlertConfig = res.configs; st.followAlertReadError = null; this._alertsRefusedSince = 0;
+        st.followAlertConfig = res.configs; st.followAlertReadError = null;
         return true;
       }
       err = {};                                   // an answer that is not one: no configs in it
@@ -3289,23 +3323,16 @@ class PadSpanHaApp extends HTMLElement {
       err = e || {};
     }
     if(st.followAlertConfig) return false;
-    // not_ready counts from the first of an unbroken run of them: after any other error (a restart drops the
-    // connection) the next start gets its own 300 s, and its not_ready means "being read" again.
-    const now = Date.now(), failed = { code: String(err.code || ""), why: this._errorText(err) };
-    if(err.code === "not_ready"){
-      if(!this._alertsRefusedSince) this._alertsRefusedSince = now;
-      st.followAlertReadError = now - this._alertsRefusedSince >= 300000 ? failed : null;
-    } else {
-      this._alertsRefusedSince = 0;
-      st.followAlertReadError = failed;
-    }
+    const { failed, againMs: wait } = this._refusedRead(err);
+    st.followAlertReadError = failed;
+    if(this._alertConfigsAgain && this._alertConfigsAgainMs !== wait){ clearTimeout(this._alertConfigsAgain); this._alertConfigsAgain = null; }
     if(!this._alertConfigsAgain){
+      this._alertConfigsAgainMs = wait;
       this._alertConfigsAgain = setTimeout(async ()=>{
         this._alertConfigsAgain = null;
         if(this.state.followAlertConfig) return;
-        const was = JSON.stringify(this.state.followAlertReadError || null);
-        if(await this._loadAlertConfigs() || JSON.stringify(this.state.followAlertReadError || null) !== was) this._scheduleRender(true);
-      }, st.followAlertReadError ? 60000 : 5000);
+        await this._readAlertsAndDraw();
+      }, wait);
     }
     return false;
   }
@@ -4929,10 +4956,12 @@ class PadSpanHaApp extends HTMLElement {
         refreshSnapshot: async (opts)=>{ await this._getLiveSnapshot(opts); this._scheduleRender(); },
         refreshSnapshotQuiet: async (opts)=>{ await this._getLiveSnapshot(opts); },
         clearSessionEvents: ()=>{ this.state._sessionEvents.length = 0; this._scheduleRender(); },
-        followAlertSave: async (payload)=>await this._callWS({ type:"padspan_ha/follow_alert_save", ...payload }),
+        // A form's change to the alerts: its answer is for the form's house only (_alertsChange), null after a change
+        // of house; the change itself was made. REC.savedAs takes a Save's answer into the read; Delete's is here.
+        followAlertSave: async (payload)=>await this._alertsChange({ type:"padspan_ha/follow_alert_save", ...payload }),
         followAlertDelete: async (addr)=>{
-          await this._callWS({ type:"padspan_ha/follow_alert_delete", addr });
-          delete this.state.followAlertConfig[addr];
+          if(await this._alertsChange({ type:"padspan_ha/follow_alert_delete", addr }) && this.state.followAlertConfig)
+            delete this.state.followAlertConfig[addr];
         },
         followAlertGet: async ()=>await this._loadAlertConfigs(),
         showHelp: (key)=>this._showHelp(key),
@@ -6836,6 +6865,13 @@ class PadSpanHaApp extends HTMLElement {
   _errorText(e){
     if (UI_ERROR && UI_ERROR.errorText) return UI_ERROR.errorText(e);
     return (e && typeof e.message === "string" && e.message) || (typeof e === "string" && e) || t("Something went wrong. Try again.");
+  }
+
+  /** views/ui_error.js refusedRead: a failed read of a store PadSpan loads late, as not read yet or failing (in the
+   *  server's words), and when to read it again. Until that module has loaded, not known, so taken as not read yet:
+   *  the alerts' read then tries again soon and never calls a guess a refusal. */
+  _refusedRead(e){
+    return UI_ERROR && UI_ERROR.refusedRead ? UI_ERROR.refusedRead(e) : { failed: null, againMs: 5000 };
   }
 
   /** Enhanced security on and a viewer who is not an administrator: the backend sends them no signal

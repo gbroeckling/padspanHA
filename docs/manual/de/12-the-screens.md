@@ -183,7 +183,7 @@ Unter der Karte:
   **Du trägst:** dein eigenes Handy. Im selben Raum zeigt es die Entfernung in Metern, und ob du
   näher kommst oder dich entfernst. In einem anderen Raum sagt es, in welchen Raum du als Nächstes
   gehst, und ob eine Etage hinauf oder hinunter. Kein Kompass, keine Kamera.
-- **Bewegungsalarme**: sagen dir, wenn es den Raum wechselt, ankommt oder geht, auf dem Handy oder
+- **Bewegungshinweise**: sagen dir, wenn es den Raum wechselt, ankommt oder geht, auf dem Handy oder
   per E-Mail. Siehe [Kapitel 13](13-alerts.md).
 
 ## Belegung
@@ -336,7 +336,7 @@ Auf der Seite:
 - **Einstellungen**: Jede Einstellung steht in [Kapitel 20](20-settings-reference.md). In Einfach
   haben sie keine Reiter.
 - **Verwalten**: **Data** (Aufräumen, Löschen, Backup & Restore), **HA Entities**, **Beacon
-  Characteristics**, **History**, **Events** (Alarme per E-Mail oder aufs Handy), **Logs** und
+  Characteristics**, **History**, **Events** (Hinweise per E-Mail oder aufs Handy), **Logs** und
   **Factory Reset**. Siehe [Kapitel 22](22-backup-restore-moving.md) und [Kapitel 13](13-alerts.md).
 - **Training**: animierte Anleitungen und das Full Manual im Panel. Ein Teil davon ist noch nur auf
   Englisch.

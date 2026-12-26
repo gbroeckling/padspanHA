@@ -167,14 +167,13 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
     async def _init_vacuum():
         # Robot-vacuum import (vacuum_import.py): reads a robot only while
         # the user has turned its link on — start() is a no-op otherwise.
-        from .vacuum_import import DATA_VACUUM, VacuumStore
-        vs = VacuumStore(hass)
-        await vs.async_load()
+        from .vacuum_import import DATA_VACUUM
+        # Loaded once, whoever asks first (robot_fleet.first): a robovac call in these seconds gets this same store.
+        # It is in hass.data from then on, which the robots added after it need (it keeps their list).
+        from .robot_fleet import async_start_all, first
+        vs = await first(hass)
         vs.start()
-        # The robots added after it (robot_fleet.py), each its own store, loaded and reading too. Robot 1 must be in
-        # hass.data for that (it keeps the list): put there now, as the gather below would.
-        hass.data[DOMAIN][DATA_VACUUM] = vs
-        from .robot_fleet import async_start_all
+        # The robots added after it (robot_fleet.py), each its own store, loaded and reading too.
         await async_start_all(hass)
         return (DATA_VACUUM, vs, "VacuumStore ready")
 
@@ -198,28 +197,10 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
         return (DATA_ADAPTIVE, ad_store, f"AdaptiveStore ready ({obs} observations)")
 
     async def _init_calibration():
-        from .calibration_store import CalibrationStore
-        cal_store = CalibrationStore(hass)
-        # Phase 3: wire ModelStore for metre conversions
-        _mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
-        if _mdl:
-            cal_store.set_model_store(_mdl)
-        # Load data but defer RF training to background
-        await cal_store.async_setup_fast()
-        # Walk a room on by default, once, now that the saved walks can be
-        # seen (settings_store.room_walk_default_stamp).
-        _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-        if _st is not None:
-            try:   # a failed settings save must not keep calibration from loading; it runs again next start
-                await _st.async_room_walk_default_once(cal_store.data.get("points", []))
-            except Exception:  # noqa: BLE001
-                _quiet_error("setup:room_walk_default")
-            # And whether this house has points from pinned beacons (settings_store.auto_points_stamp): one that never
-            # did never starts taking them, one that does goes on as it was.
-            try:
-                await _st.async_auto_points_once(cal_store.data.get("points", []))
-            except Exception:  # noqa: BLE001
-                _quiet_error("setup:auto_points")
+        # The one loader, whoever asks first (calibration_store.async_get_store): a Calibration call in these seconds
+        # waits for this load, or this one for its, and both have the same instance.
+        from .calibration_store import async_get_store as _cal_store
+        cal_store = await _cal_store(hass)
         _pt_count = len(cal_store.data.get("points", []))
         return (DATA_CALIBRATION, cal_store, f"CalibrationStore ready ({_pt_count} points)")
 
@@ -270,25 +251,39 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
         await tag_int.async_setup()
         return (DATA_TAG_INTEGRATION, tag_int, "TagIntegration ready")
 
+    # Every store's load ends here, loaded or not: the store put in hass.data as soon as its load returns (nothing
+    # awaited between), or its failure marked as it happens (ws_common.store_state, which a read of it goes by:
+    # ws_common.loaded_or_refuse).
+    from .ws_common import STORES_NOT_LOADED  # noqa: PLC0415
+    not_loaded = hass.data[DOMAIN].setdefault(STORES_NOT_LOADED, set())
+
+    async def _load(key, _init) -> None:
+        try:
+            data_key, store, msg = await _init()
+        except Exception as err:  # noqa: BLE001 - one store that cannot be read must not cost the others theirs
+            _LOGGER.error("PadSpan store failed to load: %s", err)
+            not_loaded.add(key)
+            return
+        hass.data[DOMAIN][data_key] = store
+        not_loaded.discard(key)
+        _LOGGER.debug(msg)
+
+    async def _load_all(loads) -> None:
+        # Together; one failing stops none of the others (a plain gather raised the first failure and dropped every
+        # result: each load catches its own).
+        await asyncio.gather(*(_load(key, init) for key, init in loads))
+
     # ── Critical stores (block startup) ──────────────────────────────────────
     critical = []
     if DATA_SETTINGS not in hass.data[DOMAIN]:
-        critical.append(_init_settings())
+        critical.append((DATA_SETTINGS, _init_settings))
     if DATA_MAPS not in hass.data[DOMAIN]:
-        critical.append(_init_maps())
+        critical.append((DATA_MAPS, _init_maps))
     if DATA_MODEL not in hass.data[DOMAIN]:
-        critical.append(_init_model())
+        critical.append((DATA_MODEL, _init_model))
 
     if critical:
-        # One store that cannot be read must not cost the others theirs
-        # (a plain gather raised the first failure and dropped every result).
-        for res in await asyncio.gather(*critical, return_exceptions=True):
-            if isinstance(res, BaseException):
-                _LOGGER.error("PadSpan store failed to load: %s", res)
-                continue
-            data_key, store, msg = res
-            hass.data[DOMAIN][data_key] = store
-            _LOGGER.debug(msg)
+        await _load_all(critical)
 
     if critical_only:
         return
@@ -296,52 +291,39 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
     # The objects store, then PadSpan's device list: the label entities wait for the list (entity_identity
     # .registry_ready), and its migration from the objects store reads that store. Neither waits for the stores below,
     # and one failing stops none of them (the start says so, _ensure_deferred_stores).
+    # A failure is marked as it happens, not once the slower stores below are in: the label entities stop waiting for
+    # the list then (entity_identity.registry_ready).
     for _key, _init in ((DATA_OBJECTS, _init_objects), (DATA_DEVICE_REGISTRY, _init_device_registry)):
         if _key not in hass.data[DOMAIN]:
-            try:
-                data_key, store, msg = await _init()
-                hass.data[DOMAIN][data_key] = store
-                _LOGGER.debug(msg)
-            except Exception as err:  # noqa: BLE001 - as any store that fails to load
-                _LOGGER.error("PadSpan store failed to load: %s", err)
-                if _key == DATA_DEVICE_REGISTRY:
-                    # Said now, not once the slower stores below are in: the label entities stop waiting for it.
-                    from .entity_identity import DEVICE_LIST_FAILED  # noqa: PLC0415
-                    hass.data[DOMAIN][DEVICE_LIST_FAILED] = True
+            await _load(_key, _init)
 
     # ── Deferred stores (panel/API features) ─────────────────────────────────
     deferred = []
     if DATA_ALERTS not in hass.data[DOMAIN]:
-        deferred.append(_init_alerts())
+        deferred.append((DATA_ALERTS, _init_alerts))
     if DATA_MOVEMENT not in hass.data[DOMAIN]:
-        deferred.append(_init_movement())
+        deferred.append((DATA_MOVEMENT, _init_movement))
     if DATA_LOST_AND_FOUND not in hass.data[DOMAIN]:
-        deferred.append(_init_lost_and_found())
+        deferred.append((DATA_LOST_AND_FOUND, _init_lost_and_found))
     if DATA_FORENSICS not in hass.data[DOMAIN]:
-        deferred.append(_init_forensics())
+        deferred.append((DATA_FORENSICS, _init_forensics))
     if DATA_CAPTURE not in hass.data[DOMAIN]:
-        deferred.append(_init_capture())
+        deferred.append((DATA_CAPTURE, _init_capture))
     if DATA_ADAPTIVE not in hass.data[DOMAIN]:
-        deferred.append(_init_adaptive())
+        deferred.append((DATA_ADAPTIVE, _init_adaptive))
     if DATA_CALIBRATION not in hass.data[DOMAIN]:
-        deferred.append(_init_calibration())
+        deferred.append((DATA_CALIBRATION, _init_calibration))
     if DATA_TRACEBACK not in hass.data[DOMAIN]:
-        deferred.append(_init_traceback())
+        deferred.append((DATA_TRACEBACK, _init_traceback))
     if DATA_TAG_INTEGRATION not in hass.data[DOMAIN]:
-        deferred.append(_init_tag())
+        deferred.append((DATA_TAG_INTEGRATION, _init_tag))
     if DATA_WLED_LOOKS not in hass.data[DOMAIN]:
-        deferred.append(_init_wled_looks())
+        deferred.append((DATA_WLED_LOOKS, _init_wled_looks))
     if "vacuum_import" not in hass.data[DOMAIN]:   # vacuum_import.DATA_VACUUM
-        deferred.append(_init_vacuum())
+        deferred.append(("vacuum_import", _init_vacuum))
 
     if deferred:
-        for res in await asyncio.gather(*deferred, return_exceptions=True):
-            if isinstance(res, BaseException):
-                _LOGGER.error("PadSpan store failed to load: %s", res)
-                continue
-            data_key, store, msg = res
-            hass.data[DOMAIN][data_key] = store
-            _LOGGER.debug(msg)
+        await _load_all(deferred)
 
     # Kick off deferred RF training in background (non-blocking), only when
     # the positioning setting uses the forest (calibration_store.rf_state)
@@ -359,9 +341,12 @@ async def _ensure_deferred_stores(hass: HomeAssistant) -> None:
     # The label entities wait for PadSpan's device list, however late (entity_identity.registry_ready). It did not
     # load: they are made without it this start, rather than not at all.
     dom = hass.data.setdefault(DOMAIN, {})
+    # The start's loading is over: a store still missing now did not load, however that came about (ws_common
+    # .store_state). Its reads and changes say not_loaded from now on, no longer not_ready, so a view says so instead
+    # of waiting to read it.
+    from .ws_common import STORE_LOADING_OVER  # noqa: PLC0415
+    dom[STORE_LOADING_OVER] = True
     if DATA_DEVICE_REGISTRY not in dom:
-        from .entity_identity import DEVICE_LIST_FAILED  # noqa: PLC0415
-        dom[DEVICE_LIST_FAILED] = True
         _LOGGER.warning("PadSpan's device list could not be loaded. Its entities are made without it until the next "
                         "start: a device already named after its PadSpan ID gets a second set of entities, which "
                         "the next start sets aside")

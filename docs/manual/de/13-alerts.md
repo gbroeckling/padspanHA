@@ -7,7 +7,7 @@ wie du es ein- oder ausschaltest.
 
 | Was | Wo es erscheint | Einschalten |
 |---|---|---|
-| Ein Gerät wechselt den Raum, kommt nach Hause oder geht | Dein Handy oder deine E-Mail | Folgen → **Bewegungsalarme** |
+| Ein Gerät wechselt den Raum, kommt nach Hause oder geht | Dein Handy oder deine E-Mail | Folgen → **Bewegungshinweise** |
 | Ein Alarm wegen eines Wasserlecks, Rauch, Gas oder Kohlenmonoxid | Ein rotes Banner auf jedem PadSpan-Bildschirm; der Raum bekommt im Atlas einen roten Ring | Immer an |
 | Deine Alarmanlage löst aus (die Alarmzentrale in Home Assistant) | Dasselbe rote Banner auf jedem PadSpan-Bildschirm, und auf dem Notfallknopf im Atlas | Immer an, in jeder Ausgabe |
 | Eine offen gelassene Tür, oder ein offenes Fenster im Regen | Der Raum bekommt im Atlas einen gelben Ring; ein Banner auf einem Wandbildschirm | **Einstellungen → Atlas → Atlas — Mapped Light Control → Alert pulse** |
@@ -63,13 +63,13 @@ deine Übersicht ist der Atlas: **Den Atlas als Übersicht zeigen**).
 Lehnt Home Assistant eine Nachricht mit ihrem Link ab, schickt PadSpan sie sofort noch einmal ohne den
 Link. Was danach geschieht, auf dem Weg zum Handy, kann PadSpan nicht sehen.
 
-## Bewegungsalarme (Folgen)
+## Bewegungshinweise (Folgen)
 
 Sie sagen dir, wenn ein Gerät von Raum zu Raum geht, nach Hause kommt oder geht.
 
 1. Öffne **Folgen** und wähle das Gerät unter **Tag zum Folgen wählen**.
-2. Unter der Karte des Geräts findest du **Bewegungsalarme**.
-3. Wähle unter **Senden an**, wohin die Alarme gehen. Jede Zeile ist ein Ziel:
+2. Unter der Karte des Geräts findest du **Bewegungshinweise**.
+3. Wähle unter **Senden an**, wohin die Hinweise gehen. Jede Zeile ist ein Ziel:
    - **Dein Handy** (oder ein anderes notify-Ziel): Wähle es in der Liste. Eine Adresse ist nicht
      nötig.
    - **Eine E-Mail-Adresse**: Lass die Liste auf **Wähle, wohin gesendet wird** und tippe die Adresse
@@ -78,20 +78,20 @@ Sie sagen dir, wenn ein Gerät von Raum zu Raum geht, nach Hause kommt oder geht
      der sie annimmt. Die Adresse bekommt den Hinweis, nicht der Dienst; ist ein Maildienst weg und ein
      anderer da, wird sie trotzdem gemailt. Ohne jeden Maildienst sagt das Speichern das.
    - **Ein Ziel mit einer Adresse daneben** gibt diesem Ziel die Adresse, wie früher gespeicherte
-     Alarme. Für eine neue Zeile braucht das einen Maildienst oder eine Gruppe mit einem darin; für
+     Hinweise. Für eine neue Zeile braucht das einen Maildienst oder eine Gruppe mit einem darin; für
      ein Handy sagt das Speichern, die Adresse in eine eigene Zeile zu setzen. Eine Zeile von vor dem
      Update bleibt, wie sie ist.
    - **Noch ein Ziel hinzufügen** sendet an mehrere. Eine Adresse ist ein Ziel mehr, zusätzlich zu
      den anderen, nie stattdessen.
 
-   Unter den Zeilen nennt **Geht an:** jedes Ziel. Nichts wird für dich gewählt: Ein Alarm ohne
+   Unter den Zeilen nennt **Geht an:** jedes Ziel. Nichts wird für dich gewählt: Ein Hinweis ohne
    gewähltes Ziel wird nicht gesendet, und **Speichern** sagt das. Dabei wird das Ziel vorgeschlagen,
    das Automatisch früher genommen hat, mit einem Knopf, um es zu nehmen.
 4. Hak an, worüber du informiert werden willst. In Einfach: **Melde mir, wenn … sich bewegt**,
    **… nach Hause kommt**, **… geht**. In Erweitert: **Bei jedem Raumwechsel von „…“ melden**,
    **Melden, wenn „…“ nach Hause kommt**, **Melden, wenn „…“ geht**, und
    **Nur für diese Räume melden (nichts angehakt = alle):**, um nur einige Räume zu beobachten (ein
-   Alarm kommt dann, wenn das Gerät einen davon betritt).
+   Hinweis kommt dann, wenn das Gerät einen davon betritt).
 5. Wähle **Speichern**. Nichts ist aktiv, bevor du speicherst; die Karte zeigt dann **Aktiv**.
 6. **Test senden** schickt sofort einen, genau an die gezeigten Ziele, und sagt für jedes, das ihn
    nicht bekam, warum (nicht verfügbar, in Home Assistant nicht gefunden).
@@ -186,26 +186,26 @@ nur, dass ein Administrator wählt, wohin Alarme gehen, und worauf PadSpan warte
 
 Ein paar Regeln:
 
-- **Höchstens ein Raumwechsel-Alarm pro Minute für jedes Gerät.** Ein Wechsel innerhalb dieser
-  Minute geht nicht verloren: Wenn die Minute um ist, sagt ein Alarm, wohin es gegangen ist,
+- **Höchstens ein Raumwechsel-Hinweis pro Minute für jedes Gerät.** Ein Wechsel innerhalb dieser
+  Minute geht nicht verloren: Wenn die Minute um ist, sagt ein Hinweis, wohin es gegangen ist,
   ausgehend vom zuletzt gemeldeten Raum.
 - **Kommen und Gehen** nutzen dasselbe Abwesenheits-Timeout wie das Abzeichen **Weg**, 5 Minuten,
   wenn du es nicht unter **Einstellungen → Ortung → Räume und Zeiten → Zuhause/Abwesend-Timeout**
   änderst.
-- **Kein Alarm nach einem Neustart.** Der erste Raum eines Geräts nach dem Start von Home Assistant
+- **Kein Hinweis nach einem Neustart.** Der erste Raum eines Geräts nach dem Start von Home Assistant
   ist kein Wechsel.
 - **Ein verliehener Gast-Tag** schickt stattdessen die Hinweise seines Aufenthalts (unten), nicht
   diese.
 
-**Verwalten → Ereignisse** hat dieselben Alarme für alle Geräte an einem Ort: **Saved Alerts** listet
-jeden, wohin er geht, mit einem Löschknopf, und **Configure Alerts** richtet Raumwechsel-Alarme für
-jedes verfolgte Gerät mit denselben Zeilen ein, mit **Test Notification**.
+**Verwalten → Ereignisse** hat dieselben Hinweise für alle Geräte an einem Ort: **Gespeicherte Hinweise** listet
+jeden, wohin er geht, mit einem Löschknopf, und **Hinweise einrichten** richtet Raumwechsel-Hinweise für
+jedes verfolgte Gerät mit denselben Zeilen ein, mit **Testbenachrichtigung**.
 
 Kommen, Gehen und Raumwechsel lösen auch Ereignisse in Home Assistant aus (`padspan_device_arrived`,
 `padspan_device_departed`, `padspan_room_change`), für deine eigenen Automationen: siehe
 [Kapitel 14](14-home-assistant-reference.md).
 
-**Kommt kein Alarm an?** Nimm zuerst **Test senden**: Es sagt für jedes Ziel, was schiefgegangen ist. Steht gar kein
+**Kommt kein Hinweis an?** Nimm zuerst **Test senden**: Es sagt für jedes Ziel, was schiefgegangen ist. Steht gar kein
 notify-Dienst in der Liste, füg in Home Assistant die Companion App (für ein Handy) oder eine
 Mail-Integration hinzu. Mehr in [Kapitel 26](26-troubleshooting.md).
 
@@ -416,7 +416,7 @@ Administrator).
 - **Senden um**: die Uhrzeit, in der Zeitzone von Home Assistant (am Anfang 08:00). Ist Home
   Assistant dann aus, geht die Nachricht, sobald es wieder läuft, am selben Tag. Nach der heutigen
   Uhrzeit eingeschaltet, kommt die erste Nachricht morgen.
-- **Senden an**: ein Handy oder ein anderes notify-Ziel (die Liste, die auch die Alarme aus Folgen
+- **Senden an**: ein Handy oder ein anderes notify-Ziel (die Liste, die auch die Hinweise aus Folgen
   nutzen), oder **Eine Benachrichtigung in Home Assistant** (die Voreinstellung).
 - **Was sie sagt**: hake die Zeilen an, die du willst.
 

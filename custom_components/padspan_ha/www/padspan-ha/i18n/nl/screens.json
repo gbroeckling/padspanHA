@@ -645,5 +645,8 @@
 "Reset for every screen": "Terugzetten voor elk scherm",
 "This puts Gap, L/R and the floor back to the start and saves that for every screen of the house.": "Dit zet Afstand, L/R en de verdieping terug naar het begin en slaat dat op voor elk scherm in huis.",
 "The Atlas opens on the same saved view, so it changes there too.": "De Atlas opent met dezelfde opgeslagen weergave, dus daar verandert die ook.",
-"Send to": "Versturen naar"
+"Send to": "Versturen naar",
+"Reading your device names. Track shows here once PadSpan has loaded them.": "Je apparaatnamen worden gelezen. ‘Volgen’ verschijnt hier zodra PadSpan ze heeft geladen.",
+"Your device names could not be read: {why}": "Je apparaatnamen konden niet worden gelezen: {why}",
+"PadSpan tries again every minute.": "PadSpan probeert het elke minuut opnieuw."
 }

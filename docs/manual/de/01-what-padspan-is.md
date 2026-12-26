@@ -83,7 +83,7 @@ in jedem Raum, den du unterscheiden willst, gibt dir Räume.
   Ereignisse werden ausgelöst, wenn ein benanntes Gerät ankommt, geht oder den Raum wechselt, und
   Assist beantwortet „In welchem Raum ist Alex?“, sobald du seine Sätze hinzufügst. Siehe
   [Kapitel 14](14-home-assistant-reference.md).
-- **Folgen**, für ein Gerät: sein Raum jetzt und seine Wege, mit Alarmen aufs Handy oder per E-Mail,
+- **Folgen**, für ein Gerät: sein Raum jetzt und seine Wege, mit Hinweisen aufs Handy oder per E-Mail,
   wenn es den Raum wechselt, ankommt oder geht.
 - **Live-Tracker**, eine Live-Karte über den ganzen Bildschirm, und **Belegung**, eine Schätzung, wie
   viele Leute im Gebäude sind.
@@ -259,7 +259,7 @@ gut, und viele nutzen sie. Hier steht, was jedes kann, nach ihren eigenen Dokume
 | Tags, die ihre Adresse wechseln (AirTag, SmartTag) | Experimentell | Nein | Nein (AirTags lassen sich nur zählen) |
 | Entitäten für Raum, Entfernung und Tracker | Ja | Ja | Ein Raumsensor mit Entfernung; ein Tracker von Companion |
 | Bewegungsverlauf | Abspielen in Traceback | Der eigene Verlauf von HA | Pfadansicht in Companion |
-| Alarme, wenn ein Gerät den Raum wechselt | Eingebaut (Folgen) | Mit deinen eigenen Automationen | Mit deinen eigenen Automationen |
+| Hinweise, wenn ein Gerät den Raum wechselt | Eingebaut (Folgen) | Mit deinen eigenen Automationen | Mit deinen eigenen Automationen |
 | Wo du es einrichtest | Eine PadSpan-Seite in der HA-Seitenleiste | Die Einrichtungsdialoge von Home Assistant | Die Webseite des Knotens und die Companion-App |
 
 **Du nutzt schon Bermuda?** Behalte es. PadSpan läuft daneben auf denselben Proxys und lässt es, wie
