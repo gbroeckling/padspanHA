@@ -337,6 +337,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "overview_atlas": False,              # Pro: Overview shows the Atlas; Pure Live gets a switch to the classic Overview (Settings → Atlas → Overview — the Atlas as your main map)
     "atlas_live_colours": False,          # the working Atlas draws a lit light in the colour it reports (Settings → Atlas → Atlas — Mapped Light Control); off: amber, as ever
     "atlas_emergency_button": True,       # show the Atlas "Test emergency lighting" button (Settings → Atlas → Atlas — Mapped Light Control)
+    "atlas_reading_fresh_h": 1,           # a temperature or humidity shows this many hours after it was last given, 1, 2, 4 or 6 (sensor_reports.py, the one window; Settings → Atlas → Atlas — Mapped Light Control)
     "atlas_heatmap_enabled": False,       # Atlas: offer the ♨ Heatmap chip (temperature / humidity / CO2); off: no chip, the Atlas as ever (Settings → Atlas → Atlas — Mapped Light Control)
     "atlas_audio_enabled": False,         # Atlas, the classic layout: Audio (views/room_controls.js) house-wide, as the ⋯ list's Audio line does per screen on Pro's display layout: a speaker beside a playing room's name, the room sheet's Audio; off: none (Settings → Atlas → Atlas — Mapped Light Control)
     "atlas_shades_enabled": False,        # Atlas, the classic layout: Shades in a room's card (room_controls.js), as the ⋯ list's Shades line does

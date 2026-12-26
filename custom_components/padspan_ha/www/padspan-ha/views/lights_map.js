@@ -19,7 +19,7 @@ const { assignLightCodes, resolveLightShape, LIGHT_SHAPES, LIGHT_TYPE_OVERRIDES,
         TEMP_BORDER, healthOf,
         AIR_QUALITY_CLASSES, AIR_BORDER, airQualityBadness, airQualityWord, isAirQualityEntity,
         classBorder, isControllable, hasFixedGlyph, isAtlasEntity, inWholeHousePresets, castsLight, deviceClassOf, emergencyWord, emergencyKind, openingOpen, coverPercent,
-        floodLatchActive, floodAlarming, reportedAt, readingFresh } =
+        floodLatchActive, floodAlarming, reportedAt, readingFresh, readingWindowMs } =
   await import(`./light_codes.js${new URL(import.meta.url).search}`);
 const { tierAtLeast, addonAllowed, addonGate, addonPrice, addonOfferSeen, ADDONS_URL, vacuumAllowed, placementTier, house3dTier, tipUsed,
         ATLAS_LAYOUTS, atlasLayoutOf } =
@@ -3758,7 +3758,8 @@ function _realLastChanged(lc, r){
 // blip in the state it had before — see _realLastChanged.
 // reports = the host's sensor_reports subscription (sensor_reports.py):
 // {entity_id: ISO time} when each temperature or humidity sensor's device last
-// gave anything, for a reading that holds steady (light_codes.js readingFresh).
+// gave anything, for a reading that holds steady (light_codes.js readingFresh),
+// [ISO time, of] for one older than its state says, and window_s, the window.
 /** gatherLights' devices without a Zigbee device's duplicate copy (zigbee_twins.js:
  *  the same unit in ZHA and Zigbee2MQTT, the Zigbee2MQTT one kept), unless that
  *  copy is in use (inUse(eid): placed, or linked to a wall): {lights, twins}.
@@ -3856,6 +3857,8 @@ export function gatherLights(states, areaMap, shapeOverrides, tier, platformMap,
       last_changed:  eid.startsWith("sensor.") ? reportedAt(states[eid], reports && reports[eid])
                      : eid.startsWith("binary_sensor.") || eid.startsWith("cover.") ? _realLastChanged(states[eid].last_changed, reconnects && reconnects[eid])
                      : null,
+      // The house's window for that reading (light_codes.js readingFresh: Settings → Atlas, sent with the reports).
+      fresh_ms:      eid.startsWith("sensor.") ? readingWindowMs(reports) : null,
       // The reading itself, rounded — "inside is simply the temperature, 3
       // digit, and larger". Only sensor.* entities carry one; everything
       // else is null, same gating convention as the fan card's own fields.

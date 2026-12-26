@@ -357,12 +357,31 @@ const MOTION_STUCK_MS = 6 * 60 * 60 * 1000;
 // padspan_ha/sensor_reports); gatherLights stamps a reading's record with the
 // newest it has (reportedAt) as its last_changed, and every view asks
 // readingFresh, never a clock of its own (tests/test_reading_fresh.py walks
-// the panel for one).
+// the panel for one). The window is the house's (Settings → Atlas,
+// atlas_reading_fresh_h): the same subscription sends it as window_s, and
+// gatherLights stamps each sensor's record with it (fresh_ms, readingWindowMs);
+// READING_FRESH_MS is only the default's, until the integration has said
+// (sample data, the page's first moment).
 export const READING_FRESH_MS = 60 * 60 * 1000;
+/** The window a gathered sensor's reading counts for, in ms: the
+ *  integration's report's window_s, else the default's. */
+export function readingWindowMs(reports){
+  const s = reports ? Number(reports.window_s) : NaN;
+  return Number.isFinite(s) && s > 0 ? s * 1000 : READING_FRESH_MS;
+}
 /** When a sensor last gave its reading (its ISO time): the newest of its
  *  state's last_reported and last_updated and the integration's report for
- *  it (an ISO time, or null). Null with none of them. */
+ *  it (an ISO time, or null). Null with none of them. A report [time, of]
+ *  says the reading is OLDER than its state's time `of` (its device was last
+ *  heard then: a state restored at a restart): that time, while the state has
+ *  not been written since. */
 export function reportedAt(st, reported){
+  if (Array.isArray(reported)) {
+    const of = Date.parse(reported[1]);
+    const wrote = Math.max(Date.parse(st && st.last_updated) || -Infinity, Date.parse(st && st.last_reported) || -Infinity);
+    if (Number.isFinite(of) && wrote <= of + 1000) return reported[0];
+    reported = null;
+  }
   let best = null, bestMs = -Infinity;
   for (const v of [st && st.last_reported, reported, st && st.last_updated]) {
     const ms = v ? Date.parse(v) : NaN;
@@ -370,19 +389,21 @@ export function reportedAt(st, reported){
   }
   return best;
 }
-/** Does a gathered reading count now: given within the hour (gatherLights'
- *  record, whose last_changed is reportedAt)? A time ahead of this browser's
- *  clock is a report just made, by up to an hour: a browser whose clock lags
- *  Home Assistant's by more never shows a reading live for those hours. */
+/** Does a gathered reading count now: given within its window (gatherLights'
+ *  record, whose last_changed is reportedAt and fresh_ms the window)? A time
+ *  ahead of this browser's clock is a report just made, by up to the window: a
+ *  browser whose clock lags Home Assistant's by more never shows a reading
+ *  live for those hours. */
 export function readingFresh(l, nowMs){
+  const w = l && Number(l.fresh_ms) > 0 ? Number(l.fresh_ms) : READING_FRESH_MS;
   const age = l && l.last_changed ? Number(nowMs) - Date.parse(l.last_changed) : NaN;
-  return Number.isFinite(age) && age < READING_FRESH_MS && age > -READING_FRESH_MS;
+  return Number.isFinite(age) && age < w && age > -w;
 }
 /** Is a reading shown only because its sensor reported though its number held
- *  (fresh, while its state's own last_updated is over the hour)? The usage
+ *  (fresh, while its state's own last_updated is past the window)? The usage
  *  report's reading_reported:shown. */
 export function freshByReportOnly(l, st, nowMs){
-  return readingFresh(l, nowMs) && !readingFresh({ last_changed: st && st.last_updated }, nowMs);
+  return readingFresh(l, nowMs) && !readingFresh({ last_changed: st && st.last_updated, fresh_ms: l && l.fresh_ms }, nowMs);
 }
 
 // `inverted`: the door's barrier reads backwards (invert_state) — "left open"

@@ -206,6 +206,7 @@
 "The ESPresense Companion URL must start with http:// or https://": "De URL van ESPresense Companion moet beginnen met http:// of https://",
 "Each receiver's signal adjustment must be a number of dB.": "De signaalaanpassing van elke ontvanger moet een aantal dB zijn.",
 "Keep finished stays for 0, 7, 30 or 90 days": "Afgelopen verblijven 0, 7, 30 of 90 dagen bewaren",
+"Show a reading for 1, 2, 4 or 6 hours": "Een waarde 1, 2, 4 of 6 uur tonen",
 "The end date must be in the next year": "De einddatum moet binnen het komende jaar vallen",
 "Bedtime must be HH:MM between 17:00 and 03:00": "Bedtijd moet HH:MM zijn tussen 17:00 en 03:00",
 "The usage report stays on while you use a free licence (until {date}). It can be turned off once it ends, or with a bought key.": "Het gebruiksrapport blijft aan zolang je een gratis licentie gebruikt (tot {date}). Het kan uit zodra die afloopt, of met een gekochte sleutel.",
