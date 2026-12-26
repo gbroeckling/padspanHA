@@ -8,6 +8,7 @@ new one or none. The key is in no answer, no event and no log line."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -81,17 +82,23 @@ class _Reg:
 
 class _Files:
     """Home Assistant's .storage for the stores made while a test runs (the asks' own, ws_key_reader.PENDING_STORE_KEY):
-    {key: data}, kept across a restart. `fail` makes every write fail as a full disk does."""
+    {key: data}, kept across a restart. `fail` makes every write fail as a full disk does, `unreadable` every read as
+    a file that cannot be opened, and `slow` gives the loop that many turns inside each write, as the executor's write
+    and its read-back do."""
 
     def __init__(self) -> None:
         self.data: dict = {}
         self.fail = False
+        self.unreadable = False
+        self.slow = 0
 
     def store(self, hass, version, key):
         files = self
 
         class _Store:
             async def async_load(self):
+                if files.unreadable:
+                    raise OSError(5, "Input/output error")
                 return json.loads(json.dumps(files.data[key])) if key in files.data else None
 
             async def async_save(self, data):
@@ -101,6 +108,8 @@ class _Files:
                     return                                 # Home Assistant logs a failed write and returns
 
             async def _async_write_data(self, envelope):   # Home Assistant's own name: SafeStore watches it
+                for _ in range(files.slow):
+                    await asyncio.sleep(0)
                 if files.fail:
                     raise OSError(28, "No space left on device")
                 files.data[key] = json.loads(json.dumps(envelope["data"]))
@@ -408,7 +417,8 @@ async def test_save_with_an_existing_person(rig, caplog):
     assert c.result == {"saved_as": "Kim's iPhone", "padspan_id": "ps_visitor", "person_entity_id": "person.sam",
                         "verified": True, "already": False, "tracker": "added", "could_not": []}
     # PadSpan's settings (its key store) backed up first, in a slot of their own.
-    assert rig.backups == [("Before saving a phone's key from the key reader", ["padspan_ha.settings"],
+    assert rig.backups == [("Before saving a phone's key from the key reader",
+                            ["padspan_ha.settings", "padspan_ha.key_reader_pending"],
                             {"slot": "key_reader", "slot_keep": 3})]
     # Into PadSpan's own key store, followed, named, carried: as the key reader's steps save one.
     assert rig.settings.data["irk_devices"] == [{"name": "Kim's iPhone", "irk_hex": _KEY, "via": "key_reader"}]
@@ -581,22 +591,72 @@ async def test_an_upgrade_moves_the_asks_out_of_settings_and_the_tracker_still_g
     assert _asks(rig) == {} and KR.PENDING_TRACKERS not in rig.settings.data
 
 
-async def test_the_move_loses_nothing_when_its_write_fails_and_keeps_what_the_store_has(rig):
+async def test_the_move_loses_nothing_when_its_write_fails_and_the_latest_save_decides(rig):
     """The asks are saved in their own store before settings lose them: a write that fails leaves settings as they
-    were, and the next start moves them. An ask the store already holds (an upgrade after going back to 0.38.378)
-    stays as it is; the one settings held besides is added."""
-    key, other = f"irk:{_KEY}", f"irk:{_OTHER}"
+    were, and the next start moves them. A key in both (an update after going back to 0.38.378, which saved the phone
+    again for someone else) goes to the one in settings, the latest Save; the store's others stay."""
+    key, other, third = f"irk:{_KEY}", f"irk:{_OTHER}", "irk:" + "cd" * 16
     rig.settings.data[KR.PENDING_TRACKERS] = {key: "person.sam", other: "person.kim"}
     rig.files.fail = True
     await KR.async_load_pending(rig.hass)
     assert rig.settings.data[KR.PENDING_TRACKERS] == {key: "person.sam", other: "person.kim"}, "lost on a failed write"
     assert KR.PENDING_STORE_KEY not in rig.files.data
     rig.files.fail = False
-    rig.files.data[KR.PENDING_STORE_KEY] = {key: "person.pat"}
+    rig.files.data[KR.PENDING_STORE_KEY] = {key: "person.pat", third: "person.lee"}
     _restart(rig)
     await KR.async_load_pending(rig.hass)
-    assert _asks(rig) == {other: "person.kim", key: "person.pat"}
+    assert _asks(rig) == {key: "person.sam", third: "person.lee", other: "person.kim"}
     assert KR.PENDING_TRACKERS not in rig.settings.data
+
+
+class _NewEachTime:
+    """PadSpan's settings as SettingsStore keeps them: every change makes a new dict and saves it."""
+
+    def __init__(self, data: dict) -> None:
+        self.data, self.saved = data, []
+
+    async def async_set(self, **kw):
+        self.data = {**self.data, **kw}
+        await asyncio.sleep(0)
+        self.saved.append(dict(self.data))
+        return self.data
+
+
+async def test_a_setting_saved_while_the_move_saves_is_kept(rig):
+    """The move waits for its own store's save (the write and its read-back). A setting saved meanwhile (a stamp at
+    start, the panel, a key reader Save) stays, in memory and in what settings save last: only the asks' key goes
+    (the review's probe, 2026-12-26)."""
+    st = _NewEachTime({"followed_addrs": [], KR.PENDING_TRACKERS: {f"irk:{_KEY}": "person.sam"}})
+    rig.hass.data[DOMAIN][DATA_SETTINGS] = st
+    rig.files.slow = 3
+
+    async def the_owner_saves_a_setting():
+        await asyncio.sleep(0)
+        await st.async_set(vacation_mode_enabled=True)
+
+    await asyncio.gather(KR.async_load_pending(rig.hass), the_owner_saves_a_setting())
+    assert _asks(rig) == {f"irk:{_KEY}": "person.sam"}, "moved into their own store"
+    assert KR.PENDING_TRACKERS not in st.data and st.data.get("vacation_mode_enabled") is True, st.data
+    assert KR.PENDING_TRACKERS not in st.saved[-1] and st.saved[-1].get("vacation_mode_enabled") is True
+
+
+async def test_an_ask_settings_got_again_while_the_move_saved_is_left_for_the_next_start(rig):
+    """Settings whose asks changed while the move saved (a restore of a 0.38.378 backup, say) keep them: taken out
+    only while they hold what was moved, and moved at the next start."""
+    st = _NewEachTime({KR.PENDING_TRACKERS: {f"irk:{_KEY}": "person.sam"}})
+    rig.hass.data[DOMAIN][DATA_SETTINGS] = st
+    rig.files.slow = 3
+
+    async def a_restore():
+        await asyncio.sleep(0)
+        await st.async_set(**{KR.PENDING_TRACKERS: {f"irk:{_OTHER}": "person.kim"}})
+
+    await asyncio.gather(KR.async_load_pending(rig.hass), a_restore())
+    assert st.data[KR.PENDING_TRACKERS] == {f"irk:{_OTHER}": "person.kim"}
+    _restart(rig)
+    await KR.async_load_pending(rig.hass)
+    assert _asks(rig) == {f"irk:{_KEY}": "person.sam", f"irk:{_OTHER}": "person.kim"}
+    assert KR.PENDING_TRACKERS not in st.data
 
 
 async def test_a_factory_reset_takes_every_ask(rig):
@@ -605,6 +665,39 @@ async def test_a_factory_reset_takes_every_ask(rig):
     assert c.result["tracker"] == "when_heard" and _asks(rig) == {f"irk:{_KEY}": "person.sam"}
     assert await KR.async_clear_pending(rig.hass) is True
     assert _asks(rig) == {}
+
+
+async def test_a_factory_reset_empties_a_file_it_cannot_read_and_says_when_it_cannot_empty_one(rig):
+    """A file that could not be read is written over (the reset erases it, keys and people with it); one that cannot
+    be written raises, so the Factory Reset lists it among its errors instead of saying all went well."""
+    rig.files.data[KR.PENDING_STORE_KEY] = {f"irk:{_KEY}": "person.sam"}
+    rig.files.unreadable = True
+    await KR.async_load_pending(rig.hass)                    # this start could not read it
+    assert await KR.async_clear_pending(rig.hass) is True
+    assert rig.files.data[KR.PENDING_STORE_KEY] == {}
+    rig.files.data[KR.PENDING_STORE_KEY] = {f"irk:{_KEY}": "person.sam"}
+    rig.files.fail = True
+    with pytest.raises(OSError):
+        await KR.async_clear_pending(rig.hass)
+    reset = (_CC / "ws_factory_reset.py").read_text(encoding="utf-8").replace("\r\n", "\n")
+    step = reset[reset.index("from .ws_key_reader import async_clear_pending"):]
+    step = step[:step.index("# ── 9a'.")]
+    assert 'errors.append("padspan_ha.key_reader_pending")' in step and "except Exception" in step
+
+
+def test_padspans_backups_carry_the_asks_and_a_restore_puts_them_back():
+    """In every backup of PadSpan's stores, the automatic ones too, once its file exists; a restore writes the file and
+    gives the asks held to what it restored (ws_backup: .data)."""
+    from custom_components.padspan_ha import ws_common as C
+    assert KR.PENDING_STORE_KEY in C._ALL_STORE_KEYS and KR.PENDING_STORE_KEY in C._BACKUP_ONLY_ONCE_WRITTEN
+    assert C._DATA_KEY_MAP[KR.PENDING_STORE_KEY] == KR._DATA_PENDING
+    p = KR._Pending.__new__(KR._Pending)
+    p.asks, p.loaded, p.readable = {}, False, True
+    assert not hasattr(p, "data"), "not read yet: a backup reads the file itself"
+    p.loaded, p.readable = True, False
+    assert not hasattr(p, "data"), "a file that could not be read is never backed up as no asks"
+    p.data = {f"irk:{_KEY}": "person.sam", "": "person.x", "irk:x": None}
+    assert p.data == {f"irk:{_KEY}": "person.sam"} and p.loaded and p.readable
 
 
 def test_people_from_either_way_home_assistant_keeps_them():

@@ -41,7 +41,9 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from .const import DATA_SETTINGS, DOMAIN, SETTINGS_STORE_KEY, refusal
+from .const import (
+    DATA_KEY_READER_PENDING, DATA_SETTINGS, DOMAIN, KEY_READER_PENDING_STORE_KEY, SETTINGS_STORE_KEY, refusal,
+)
 from .quiet_errors import note as _quiet_error
 from .safe_store import async_load_readable, wrap_store
 from .ws_common import id_text, name_text
@@ -62,12 +64,13 @@ PERSON = "person"            # Home Assistant's person integration (_people)
 # The asks, {tracked key: person.x}: a key whose latest Save picked a person before its phone was heard, whose
 # tracker that person gets once PadSpan makes it, while they still carry the key (tracker_made); take_pending_trackers
 # takes an ask off. Kept in their own store, so a restart in between keeps them; PENDING_MAX at most. Never in
-# settings: they hold phone keys, and settings are what every version sends and backs up. 0.38.378 and before kept
-# them in settings under PENDING_TRACKERS, moved out once at start (_moved_from_settings).
-PENDING_STORE_KEY = "padspan_ha.key_reader_pending"
+# settings: they hold phone keys, and settings are what every version sends. Backed up with PadSpan's own stores
+# (ws_common._DATA_KEY_MAP). 0.38.378 and before kept them in settings under PENDING_TRACKERS, moved out once at
+# start (_moved_from_settings).
+PENDING_STORE_KEY = KEY_READER_PENDING_STORE_KEY
 PENDING_TRACKERS = "key_reader_person_trackers"
 PENDING_MAX = 20
-_DATA_PENDING = "key_reader_pending"
+_DATA_PENDING = DATA_KEY_READER_PENDING
 BACKUP_SLOT = "key_reader"   # the backup before a save (ws_backup._auto_backup), apart from the shared list
 BACKUPS_KEPT = 3
 
@@ -322,10 +325,18 @@ async def _add_tracker(hass: HomeAssistant, person: str, tracker: str) -> bool:
     return True
 
 
+def _asks_of(value: Any) -> dict[str, str]:
+    return {str(k): str(v) for k, v in value.items() if k and v} if isinstance(value, dict) else {}
+
+
 class _Pending:
     """The asks as this start holds them, from their own store (PENDING_STORE_KEY), loaded once (_pending).
     `readable` is False when their file could not be read: then none is asked for or written this start, and the file
-    is left as it is (safe_store)."""
+    is left as it is (safe_store). `.data` is what a backup saves and a restore replaces (ws_common._DATA_KEY_MAP):
+    none before the file is read, or when it could not be, so a backup reads the file itself then (and says so when
+    it cannot) rather than keep an empty list for it. `lock` is held while they are read, and while one is changed
+    and saved (async_change), and a restore holds it while it writes them (ws_backup._store_lock): a change never
+    lands under another."""
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.store = wrap_store(Store(hass, 1, PENDING_STORE_KEY), hass, "key_reader_pending")
@@ -334,10 +345,25 @@ class _Pending:
         self.readable = True
         self.lock = asyncio.Lock()
 
-    async def async_set(self, asks: dict[str, str]) -> bool:
-        """These asks from now on, saved. Whether the file holds them (safe_store)."""
+    @property
+    def data(self) -> dict[str, str]:
+        if not (self.loaded and self.readable):
+            raise AttributeError("data")
+        return self.asks
+
+    @data.setter
+    def data(self, value: Any) -> None:          # a restore wrote its file: these are the asks now
+        self.asks, self.loaded, self.readable = _asks_of(value), True, True
+
+    async def _save(self, asks: dict[str, str]) -> bool:
+        """These asks from now on, saved; `lock` held. Whether the file holds them (safe_store)."""
         self.asks = asks
         return await self.store.async_save(dict(asks))
+
+    async def async_change(self, change: Any) -> bool:
+        """The asks as `change` makes them from the ones held now, saved, under `lock`."""
+        async with self.lock:
+            return await self._save(change(dict(self.asks)))
 
 
 async def _pending(hass: HomeAssistant) -> _Pending:
@@ -359,7 +385,7 @@ async def _pending(hass: HomeAssistant) -> _Pending:
                             type(err).__name__)
             p.readable, p.loaded = False, True
             return p
-        p.asks = {str(k): str(v) for k, v in (raw or {}).items() if k and v}
+        p.asks = _asks_of(raw)
         p.loaded = True
         await _moved_from_settings(hass, p)
     return p
@@ -367,18 +393,27 @@ async def _pending(hass: HomeAssistant) -> _Pending:
 
 async def _moved_from_settings(hass: HomeAssistant, p: _Pending) -> None:
     """The asks 0.38.378 and before kept in settings (PENDING_TRACKERS), moved into their own store and then taken
-    out of settings, once. Saved there first: a save that fails leaves them in settings, moved at the next start. An
-    ask the store holds already stays as it is (the store is what this version keeps up to date)."""
+    out of settings, once; `p.lock` held. Saved there first: a save that fails leaves them in settings, moved at the
+    next start. For a key in both, the one in settings is kept: settings still holding an ask after this version ran
+    means an older version wrote it since, the latest Save (going back to 0.38.378 and saving the phone again). The
+    one way it is not: this version's own move whose settings write failed, then a Save of the same key here.
+
+    The settings are read again once the asks are saved, and only that key is taken out: anything saved in settings
+    while this waited (a stamp at start, the panel, a key reader Save) stays. Taken out only while it still holds what
+    was moved; anything else there is left for the next start."""
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     data = getattr(st, "data", None)
     if not isinstance(data, dict) or PENDING_TRACKERS not in data:
         return
     old = data.get(PENDING_TRACKERS)
-    moved = {str(k): str(v) for k, v in (old.items() if isinstance(old, dict) else ()) if k and v}
-    asks = {**{k: v for k, v in moved.items() if k not in p.asks}, **p.asks}
-    if asks != p.asks and not await p.async_set(asks):
+    moved = _asks_of(old)
+    asks = {**p.asks, **moved}
+    if asks != p.asks and not await p._save(asks):
         return
-    st.data = {k: v for k, v in data.items() if k != PENDING_TRACKERS}
+    now = getattr(st, "data", None)
+    if not isinstance(now, dict) or now.get(PENDING_TRACKERS) != old:
+        return
+    st.data = {k: v for k, v in now.items() if k != PENDING_TRACKERS}
     await st.async_set()
     if moved:
         _LOGGER.info("Key reader: %d ask(s) waiting for a tracker moved out of settings into their own file", len(moved))
@@ -391,16 +426,21 @@ async def async_load_pending(hass: HomeAssistant) -> None:
 
 
 async def async_clear_pending(hass: HomeAssistant) -> bool:
-    """Every ask goes, the file's too (only a file that exists is written): a factory reset. True when a file was
-    emptied."""
+    """Every ask goes, the file's too (only a file that exists is written, and one that could not be read is written
+    over): a factory reset. True when a file was emptied, False when there is none; raises when the file is there and
+    could not be emptied (the save did not reach the disk, safe_store), so the reset says so."""
     from .ws_common import _store_file_written  # noqa: PLC0415
-    held = hass.data.get(DOMAIN, {}).get(_DATA_PENDING)
-    if held is not None:
-        held.asks = {}
-    if not await _store_file_written(hass, PENDING_STORE_KEY):
-        return False
-    p = await _pending(hass)
-    return p.readable and await p.async_set({})
+    dom = hass.data.setdefault(DOMAIN, {})
+    p = dom.get(_DATA_PENDING)
+    if p is None:
+        p = dom[_DATA_PENDING] = _Pending(hass)
+    async with p.lock:
+        p.asks, p.loaded, p.readable = {}, True, True
+        if not await _store_file_written(hass, PENDING_STORE_KEY):
+            return False
+        if not await p._save({}):
+            raise OSError("the key reader's asks waiting for a tracker could not be emptied")
+    return True
 
 
 async def take_pending_trackers(hass: HomeAssistant, keys: list[str]) -> dict[str, str]:
@@ -412,9 +452,13 @@ async def take_pending_trackers(hass: HomeAssistant, keys: list[str]) -> dict[st
     if not p.readable or not p.asks:
         return {}
     gone = {str(k or "").lower() for k in keys}
-    taken = {k: v for k, v in p.asks.items() if k in gone}
-    if taken:
-        await p.async_set({k: v for k, v in p.asks.items() if k not in gone})
+    taken: dict[str, str] = {}
+
+    def _take(asks: dict[str, str]) -> dict[str, str]:
+        taken.update({k: v for k, v in asks.items() if k in gone})
+        return {k: v for k, v in asks.items() if k not in gone}
+    if any(k in gone for k in p.asks):
+        await p.async_change(_take)
     return taken
 
 
@@ -456,10 +500,12 @@ async def _give_tracker(hass: HomeAssistant, person: str, key: str) -> str:
     p = await _pending(hass)
     if not p.readable:
         return ""
-    pending = dict(p.asks)
-    while len(pending) >= PENDING_MAX:
-        pending.pop(next(iter(pending)))
-    await p.async_set({**pending, key: person})
+
+    def _ask(asks: dict[str, str]) -> dict[str, str]:
+        while len(asks) >= PENDING_MAX:
+            asks.pop(next(iter(asks)))
+        return {**asks, key: person}
+    await p.async_change(_ask)
     return "when_heard"
 
 
@@ -504,7 +550,7 @@ async def ws_irk_offer_save(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "invalid", "Give the phone a name.")
         return
     from .ws_backup import _auto_backup  # noqa: PLC0415
-    if not await _auto_backup(hass, "Before saving a phone's key from the key reader", [SETTINGS_STORE_KEY],
+    if not await _auto_backup(hass, "Before saving a phone's key from the key reader", [SETTINGS_STORE_KEY, PENDING_STORE_KEY],
                               slot=BACKUP_SLOT, slot_keep=BACKUPS_KEPT):
         _count(hass, "save_backup_failed")
         connection.send_error(msg["id"], "backup_failed",

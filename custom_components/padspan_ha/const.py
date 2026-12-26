@@ -127,6 +127,8 @@ SUBZONES_STORE_KEY = "padspan_ha.subzones"       # subzones.py — sub-zones (be
 PLAN_AI_STORE_KEY = "padspan_ha.plan_ai"         # plan_ai.py — what the plan AI suggested and what was said of it; no file until a session runs
 LOCATION_TRUTH_STORE_KEY = "padspan_ha.location_truth"   # location_truth_store.py — the daily location checks; no file until there is a check to keep
 SCAN_HISTORY_STORE_KEY = "padspan_ha.scan_history"   # scan_history.py — the room scans' records and their places' answers; no file until a scan is added
+KEY_READER_PENDING_STORE_KEY = "padspan_ha.key_reader_pending"   # ws_key_reader.py — a key reader Save's person, waiting for the phone's tracker; no file until one waits
+DATA_KEY_READER_PENDING = "key_reader_pending"   # hass.data[DOMAIN]: ws_key_reader._Pending
 
 # ── Filesystem / map defaults ─────────────────────────────────────────────────
 DEFAULT_FLOOR_ID = "main"

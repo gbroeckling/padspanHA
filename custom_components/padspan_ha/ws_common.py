@@ -68,6 +68,8 @@ from .const import (
     SHARED_BEACONS_STORE_KEY,
     DATA_LOST_AND_FOUND,
     LOST_AND_FOUND_STORE_KEY,
+    DATA_KEY_READER_PENDING,
+    KEY_READER_PENDING_STORE_KEY,
     LIGHT_SHAPE_KINDS,
 )
 from . import low_memory as _low_memory
@@ -1740,6 +1742,7 @@ _ALL_STORE_KEYS = [
     SCAN_HISTORY_STORE_KEY,
     SHARED_BEACONS_STORE_KEY,
     "padspan_ha.vacuum",          # vacuum_import.VACUUM_STORE_KEY: the robot link, walker and review pile
+    KEY_READER_PENDING_STORE_KEY,
 ]
 
 
@@ -1792,6 +1795,9 @@ _DATA_KEY_MAP = {
     SHARED_BEACONS_STORE_KEY: DATA_SHARED_BEACONS,
     # The robot vacuum's link, walker and review pile (vacuum_import.py): no file until an import.
     "padspan_ha.vacuum": "vacuum_import",
+    # The key reader's asks: a Save's person waiting for the phone's tracker (ws_key_reader._Pending), no file until
+    # one waits. A settings backup from 0.38.378 carries them in settings instead, moved at the next start.
+    KEY_READER_PENDING_STORE_KEY: DATA_KEY_READER_PENDING,
 }
 
 
@@ -1800,7 +1806,7 @@ _DATA_KEY_MAP = {
 # no entry for it, or a later restore would create the file, or empty one that
 # has furniture in it by then (house3d_store.py).
 _BACKUP_ONLY_ONCE_WRITTEN = frozenset({HOUSE3D_STORE_KEY, SUBZONES_STORE_KEY, PLAN_AI_STORE_KEY, LOCATION_TRUTH_STORE_KEY, SCAN_HISTORY_STORE_KEY,
-                                       SHARED_BEACONS_STORE_KEY, "padspan_ha.vacuum"})
+                                       SHARED_BEACONS_STORE_KEY, "padspan_ha.vacuum", KEY_READER_PENDING_STORE_KEY})
 
 # "There was no file": what a safety backup taken right before an operation
 # that may CREATE one of those stores records for it (the Bright import's;
