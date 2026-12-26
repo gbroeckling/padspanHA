@@ -151,8 +151,9 @@ def ha_device_name(hass: Any, key: str, label: Any, identifiers: Any) -> str:
         return text
     try:
         from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+        from .util import ha_devices  # noqa: PLC0415 - the one place the device list is read
         idents = set(identifiers or ())
-        for dev in list(dr.async_get(hass).devices.values()):
+        for dev in ha_devices(dr.async_get(hass)):
             if idents & set(getattr(dev, "identifiers", ()) or ()) and getattr(dev, "name", None) == text:
                 return text
     except Exception:  # noqa: BLE001 - not known: a new device's name
