@@ -74,9 +74,9 @@ house's own test); how the Enhanced security question was answered; and, for the
 which of their buttons were used and how each ended (worked, refused or fell back): the Atlas's own
 controls by layout, the key reader, the iPhone app's walks, the alerts (how many the house has and
 how they are addressed, and how many were sent, as numbers, never who or where; and whether a notice
-reached anyone), phone keys withheld from someone who is not an
-administrator, and the "how long a reading stays shown" setting when changed. Every field is listed
-in the README.
+reached anyone), how many old phone tags were replaced at the update and how many automations or
+scripts still name an old one, and the "how long a reading stays shown" setting when changed.
+Every field is listed in the README.
 
 **Never**: Bluetooth addresses, phone keys or licence keys, any device, room, floor or entity name or
 ID, IP addresses, coordinates, or times finer than the day. Before every send, PadSpan checks every
