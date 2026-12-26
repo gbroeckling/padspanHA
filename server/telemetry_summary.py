@@ -675,15 +675,15 @@ _SECURITY_ASK_WORDS = ("due", "kept", "off")
 
 
 def security_ask_section(latest: dict[str, dict]) -> list[str]:
-    """Homes asked about Enhanced security, and what their administrators said (each install's latest report): kept it
-    on (its entities hidden), turned it off, or not answered yet (on, nothing hidden in its entities); beside it how
-    many installs have it on at all."""
+    """Homes asked about Enhanced security, and what their administrators said (each install's latest report):
+    answered keep it on (hidden then; features.enhanced_security says whether it still is), turned it off, or not
+    answered yet (on, nothing hidden in its entities); beside it how many installs have it on at all."""
     said = [(r.get("env") or {}).get("security_ask") for r in latest.values()]
     said = [w for w in said if w in _SECURITY_ASK_WORDS]
     on = sum(1 for r in latest.values() if (r.get("features") or {}).get("enhanced_security") is True)
     return [f"Enhanced security asked once ({len(said)} installs asked; on in {on} installs):",
             "  " + ", ".join(f"{label} {sum(1 for w in said if w == word)}"
-                             for word, label in (("kept", "kept it on, entities hidden"), ("off", "turned it off"),
+                             for word, label in (("kept", "answered keep it on"), ("off", "turned it off"),
                                                  ("due", "not answered yet, entities not hidden")))]
 
 

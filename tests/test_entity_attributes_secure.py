@@ -403,10 +403,9 @@ def test_settings_set_writes_the_entities_when_the_switch_changes(monkeypatch, s
     assert len(calls) == rewrites and all(c is h for c in calls)
 
 
-@pytest.mark.parametrize("start,restored,rewrites", [(False, True, 1), (True, False, 1), (True, True, 0)])
-def test_a_restore_that_changes_the_switch_writes_the_entities_at_once(monkeypatch, tmp_path, start, restored,
-                                                                        rewrites):
-    """As a press does: a distance sensor for one receiver is unavailable from that moment, not from its next poll."""
+def _restored(monkeypatch, tmp_path, live: dict, backup: dict) -> tuple:
+    """`backup`'s settings restored through the real ws_store_backup_restore into a house whose settings are `live`:
+    the house, and how often every entity was written again."""
     import homeassistant.helpers.storage as hs
     from custom_components.padspan_ha import ws_backup
     from custom_components.padspan_ha.const import SETTINGS_STORE_KEY
@@ -418,11 +417,59 @@ def test_a_restore_that_changes_the_switch_writes_the_entities_at_once(monkeypat
     calls = []
     monkeypatch.setattr(EA, "rewrite_all", lambda hass: calls.append(hass))
     h = _house(tmp_path)
-    h.data[DOMAIN][DATA_SETTINGS].data.update(_chosen(start))
-    asyncio.run(ws_backup.ws_store_backup_restore(h, MagicMock(), _restore_msg(
-        monkeypatch, {SETTINGS_STORE_KEY: {"enhanced_security": restored}})))
+    h.data[DOMAIN][DATA_SETTINGS].data.update(live, room_reason_attribute=True)
+    asyncio.run(ws_backup.ws_store_backup_restore(h, MagicMock(), _restore_msg(monkeypatch, {SETTINGS_STORE_KEY: backup})))
+    assert all(c is h for c in calls)
+    return h, len(calls)
+
+
+@pytest.mark.parametrize("start,restored,rewrites", [(False, True, 1), (True, False, 1), (True, True, 0)])
+def test_a_restore_that_changes_the_switch_writes_the_entities_at_once(monkeypatch, tmp_path, start, restored,
+                                                                        rewrites):
+    """As a press does: a distance sensor for one receiver is unavailable from that moment, not from its next poll.
+    The backup's switch was set by a recorded press, so it is a choice on record."""
+    h, n = _restored(monkeypatch, tmp_path, _chosen(start), _chosen(restored))
     assert h.data[DOMAIN][DATA_SETTINGS].data["enhanced_security"] is restored
-    assert len(calls) == rewrites and all(c is h for c in calls)
+    assert n == rewrites
+
+
+# A restore puts a choice on record only when the backup has one: a backup's "on" with nothing on record (every
+# backup from a stable 0.38.274 to 0.38.360 first run) hides nothing (settings_store.security_record_kept).
+OLD_BACKUP = {"enhanced_security": True, "onboarding": {"setup_ts": 1_796_126_400}}     # set up 2026-12-01 12:00 UTC
+
+
+def test_a_house_that_turned_it_off_restoring_an_old_backup_keeps_it_off(monkeypatch, tmp_path):
+    h, n = _restored(monkeypatch, tmp_path, {"enhanced_security": False, "enhanced_security_ask": "off",
+                                             "enhanced_security_presses": [{"at": 1_798_000_000, "on": False,
+                                                                            "by": "card"}]}, OLD_BACKUP)
+    data = h.data[DOMAIN][DATA_SETTINGS].data
+    assert data["enhanced_security"] is False and data["enhanced_security_ask"] == "off"
+    assert len(data["enhanced_security_presses"]) == 1 and n == 0
+    for name in EXPECTED:
+        assert _as_off(name, h), name
+
+
+def test_a_house_with_nothing_on_record_restoring_an_old_backup_is_on_not_hidden_and_asked(monkeypatch, tmp_path):
+    from custom_components.padspan_ha.ws_common import entities_hidden
+    h, n = _restored(monkeypatch, tmp_path, {}, OLD_BACKUP)
+    data = h.data[DOMAIN][DATA_SETTINGS].data
+    assert data["enhanced_security"] is True and data["enhanced_security_ask"] == "due"
+    assert not data.get("enhanced_security_presses") and n == 0 and entities_hidden(h) is False
+    for name in EXPECTED:
+        assert _as_off(name, h), name
+    assert _entity("PadSpanScannerDistanceSensor", h).available is True
+
+
+def test_a_backup_that_kept_it_on_brings_that_choice_hidden_at_once(monkeypatch, tmp_path):
+    h, n = _restored(monkeypatch, tmp_path, {}, {**OLD_BACKUP, "enhanced_security_ask": "kept",
+                                                 "enhanced_security_presses": [{"at": 1_798_000_000, "on": True,
+                                                                                "by": "card"}]})
+    data = h.data[DOMAIN][DATA_SETTINGS].data
+    assert data["enhanced_security"] is True and data["enhanced_security_ask"] != "due"
+    assert data["enhanced_security_presses"][-1]["by"] == "restore" and n == 1
+    for name in EXPECTED:
+        assert _cut(name, h), name
+    assert _entity("PadSpanScannerDistanceSensor", h).available is False
 
 
 @pytest.mark.parametrize("start,rewrites", [(True, 1), (False, 0)])

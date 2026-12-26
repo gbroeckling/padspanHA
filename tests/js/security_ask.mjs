@@ -63,10 +63,11 @@ for (const compact of [false, true]) {
   check(`shown: ${compact ? "compact" : "full"}: its title, what it asks, Keep it on and Turn it off`,
     card && card.getAttribute("data-security-ask") === "1"
     && /^Enhanced security is on: keep it\?/.test(card.textContent)
-    && /PadSpan 0\.38\.270 to 0\.38\.367 turned it on by itself/.test(card.textContent)
-    && /Nothing is hidden in your entities until you answer\./.test(card.textContent)
-    && /If you keep it on, PadSpan's entities stop showing addresses, IDs and signal readings/.test(card.textContent)
-    && /the distance sensors for each receiver become unavailable/.test(card.textContent)
+    && /PadSpan 0\.38\.270 to 0\.38\.367 turned it on at setup/.test(card.textContent)
+    && /in PadSpan everyone else sees where people and things are, without signal strengths/.test(card.textContent)
+    && /Your entities stay as they are until you answer\./.test(card.textContent)
+    && /Keep it on, and PadSpan's entities also drop addresses, IDs and signal readings/.test(card.textContent)
+    && /each receiver's distance sensor becomes unavailable/.test(card.textContent)
     && /automations or dashboards that use them stop working until it is turned off\./.test(card.textContent)
     && keep && keep.textContent === "Keep it on" && off && off.textContent === "Turn it off"
     && /border-top/.test(card.getAttribute("style")) === compact && p.calls.length === 0,
