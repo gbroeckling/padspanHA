@@ -180,6 +180,11 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         (env.alert_counts); which way each alert was sent: by the old rule,
         to its places, or to nobody (ALERT_SENT_EVENTS); never an alert, a
         target or an address
+    old phone tags: how many PadSpan's update took out of Home Assistant's
+        tag list, at the start that did it (PHONE_TAGS_EVENTS), and, only
+        while some do, how many automations and scripts name an old tag id
+        now (env.phone_tag_waiting, in bands: PHONE_TAG_BANDS); never a tag,
+        an id, a key or an automation
     parked things outside, only while it is on: how many things the owner
         chose as parked things (env.parked_things), and how often one was
         moved to the house's Outside area, or to no room in a house with none
@@ -3325,7 +3330,7 @@ def enabled(hass: HomeAssistant) -> bool:
 
 
 def event_allowed(name: str) -> bool:
-    if name in OPTIN_COMPLETE_EVENTS:
+    if name in OPTIN_COMPLETE_EVENTS or name in PHONE_TAGS_EVENTS:
         return True
     return (name in EVENTS or name in TAB_EVENTS or name in UI_ERRORS or ui_error_at_allowed(name) or name in OFFER_EVENTS
             or name in ROBOT_ATLAS_EVENTS
@@ -4539,6 +4544,17 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
             env["alert_counts"] = _ac
     except Exception:
         _quiet_error("telemetry:payload_alert_counts")
+    # Automations and scripts naming an old phone tag id now (ws_common.phone_keys_stats), only above 0, in bands
+    # (heldout.count_bucket); never a tag, an id or an automation. The tags replaced are a saved usage count
+    # (PHONE_TAGS_EVENTS); the rule's other counts are not sent.
+    try:
+        from .heldout import count_bucket as _band  # noqa: PLC0415
+        from .ws_common import phone_keys_stats  # noqa: PLC0415
+        _pw = phone_keys_stats(hass)["phone_tag_waiting"]
+        if _pw > 0:
+            env["phone_tag_waiting"] = _band(_pw)
+    except Exception:
+        _quiet_error("telemetry:payload_phone_tags")
     # Parked things outside, only while it is on and something is chosen: how many things the owner chose
     # (parked_things.clean), a count, never which.
     if settings.get("positioning_parked_outside") is True:
@@ -5149,6 +5165,13 @@ def assert_shareable(payload: dict[str, Any]) -> None:
         raise ValueError("payload too large")
 
 
+# env.phone_tag_waiting: heldout.count_bucket's bands above 0 (it is sent only above 0).
+PHONE_TAG_BANDS: tuple[str, ...] = ("1_2", "3_5", "6_10", "gt10")
+# PadSpan's old phone tags taken out of Home Assistant's tag list at the start that did it (tag_integration
+# .remove_key_tags), by their number; later starts find none and count none.
+PHONE_TAGS_EVENTS: frozenset[str] = frozenset({"phone_tags:replaced"})
+
+
 def _check_load_sections(payload: dict[str, Any]) -> None:
     """env.hw and health.perf carry only the keys and words listed in
     HW_VALUES / PERF_METRICS / PERF_OVER, and only finite, non-negative
@@ -5181,6 +5204,8 @@ def _check_load_sections(payload: dict[str, Any]) -> None:
         for key in ("radars_linked", "parked_things", "nested_rooms", "inverted_walls"):
             if key in env and (isinstance(env[key], bool) or not isinstance(env[key], int) or env[key] < 0):
                 raise ValueError(f"env.{key} is not a count")
+        if "phone_tag_waiting" in env and env["phone_tag_waiting"] not in PHONE_TAG_BANDS:
+            raise ValueError("env.phone_tag_waiting not in the vocabulary")
     if isinstance(env, dict) and "quiet_hidden" in env and env["quiet_hidden"] not in QUIET_HIDDEN_BUCKETS:
         raise ValueError("env.quiet_hidden not in the vocabulary")
     if isinstance(env, dict) and "heldout" in env:

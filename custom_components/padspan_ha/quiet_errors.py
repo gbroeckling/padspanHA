@@ -227,6 +227,7 @@ presence:alert_send_way
 presence:alert_link_phone
 presence:notice_picked
 presence:notice_send
+presence:notice_count
 presence:notice_shown
 presence:notice_told
 ai_usage:bump
@@ -782,6 +783,7 @@ tag_integration:ha_tag_name_store
 tag_integration:old_tags
 tag_integration:old_tags_again
 tag_integration:remove_key_tag
+tag_integration:replaced_count
 tag_integration:try_autolink_phone
 tasmota_ble:maybe_request
 tasmota_ble:on_message
@@ -830,6 +832,7 @@ telemetry:payload_power_teams
 telemetry:payload_presence_cfg
 telemetry:payload_alerts_waiting
 telemetry:payload_alert_counts
+telemetry:payload_phone_tags
 telemetry:payload_radars
 telemetry:payload_room_footprints
 telemetry:payload_room_walk

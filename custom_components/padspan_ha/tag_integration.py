@@ -119,6 +119,13 @@ async def remove_key_tags(hass: HomeAssistant) -> int:
     if gone:
         from .ws_common import _key_stats  # noqa: PLC0415 - phone_keys_stats
         _key_stats(hass)["phone_tags_removed"] += gone
+        # The opt-in report's saved count, only while it is on (telemetry.PHONE_TAGS_EVENTS): at the start that
+        # replaces them, so a restart before the next report keeps it. A count, never a tag.
+        try:
+            from .telemetry import bump  # noqa: PLC0415
+            bump(hass, "phone_tags:replaced", gone)
+        except Exception:  # noqa: BLE001 - a count, never the removal
+            _quiet_error("tag_integration:replaced_count")
         _LOGGER.info("Removed %d of PadSpan's old room-change tags that held a phone's key", gone)
     return gone
 

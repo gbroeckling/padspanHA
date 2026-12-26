@@ -322,7 +322,8 @@ def test_the_readme_names_every_env_key_a_report_carries():
     h.data[DOMAIN][DATA_SETTINGS].data.update(atlas_layout_homes=True)
     keys = set(T.build_payload(h)["env"]) | {"wall_classes", "linked_walls", "inverted_walls", "nested_rooms", "outdoor_rooms",
                                              "room_connections", "radars_linked", "parked_things", "ripple", "room_walk",
-                                             "heldout", "location_truth", "guest", "vacation", "channel"}
+                                             "heldout", "location_truth", "guest", "vacation", "channel",
+                                             "phone_tag_waiting"}
     missing = sorted(k for k in keys - _TOLD_IN_WORDS if f"`{k}`" not in listed)
     assert missing == [], missing
     assert "every `*_EVENTS` list in `telemetry.py`" in listed

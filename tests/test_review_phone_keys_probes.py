@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 from custom_components.padspan_ha import ws_common as C
@@ -60,15 +61,22 @@ async def test_probe_a_member_notify_test_link_carries_no_key(monkeypatch):
     sent: dict = {}
     from custom_components.padspan_ha import presence_coordinator as PC
 
-    async def _alert(_hass, chosen, email, title, message, context=None, *, link=""):
+    # The sender as it is since the alerts' places (fix/auto-detect-frozen): each (target, address) pair, one answer
+    # each. The Test's other way, an alert still on v0.38.374's rule (alert_recipients.async_send_alert), is handed
+    # the same link: ws_notify builds it once, below.
+    async def _alert(_hass, pairs, title, message, context=None, *, link=""):
         sent["link"] = link
-        return (chosen, False, "")
+        return [(t, a, t, None) for t, a in pairs]
     monkeypatch.setattr(PC, "async_send_follow_alert", _alert)
     conn = FakeConnection(admin=False)
     msg = {"id": 8, "type": "padspan_ha/notify_test", "service": "notify.mobile_app_members_phone", "key": tok}
     assert await call(hass, table[msg["type"]][0], conn, msg)
     assert "link" in sent, "the test was not sent"
     assert not leaks([sent["link"].encode()]), "the Test's link, sent to the member's own phone, carries a key"
+    src = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "ws_notify.py").read_text(encoding="utf-8")
+    body = src[src.index("async def ws_notify_test("):]
+    body = body[:body.index("\n@websocket_api") if "\n@websocket_api" in body else len(body)]
+    assert body.count("link=follow_page(hass, key, hide)") == 2 and body.count("link=") == 2, "both ways get the one link"
 
 
 async def test_probe_a_stand_in_without_its_prefix_is_not_a_key(monkeypatch):
