@@ -3031,8 +3031,6 @@ def _overview_features(settings: dict[str, Any]) -> dict[str, Any]:
         atlas.append("classic")
     elif g("atlas_layout_homes") is True:          # editions.js atlasLayoutOf: regrouped only on the rail layout
         atlas.append("homes")
-    if g("atlas_reading_fresh_h") in (2, 4, 6) and not isinstance(g("atlas_reading_fresh_h"), bool):
-        atlas.append(f"reading_{g('atlas_reading_fresh_h')}h")
     if g("atlas_emergency_button") is False:
         atlas.append("no_emergency")
     if g("atlas_weather_enabled") is False:
@@ -3041,6 +3039,9 @@ def _overview_features(settings: dict[str, Any]) -> dict[str, Any]:
         ws = _num_or(g("atlas_weather_strength"), 1.0)
         if ws != 1.0:
             atlas.append("weather_lt1" if ws < 1.0 else "weather_gt1")
+    # The house's window for readings (sensor_reports.py): reading_reported:shown reads by it.
+    if g("atlas_reading_fresh_h") in (2, 4, 6) and not isinstance(g("atlas_reading_fresh_h"), bool):
+        atlas.append(f"reading_{int(g('atlas_reading_fresh_h'))}h")
     d3 = []
     if g("atlas_3d_enabled") is True:
         q = g("atlas_3d_quality")

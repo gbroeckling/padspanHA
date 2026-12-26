@@ -25,7 +25,7 @@ const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill }));
 export const HEATMAP_KINDS = ["temp", "humidity", "co2"];
 export const HEATMAP_LABELS = { temp: "Temperature", humidity: "Humidity", co2: "CO₂" };
-// Reported within the hour: the Atlas's one rule (light_codes.js readingFresh).
+// Reported within the house's window: the Atlas's one rule (light_codes.js readingFresh).
 const { readingFresh } = await import(`./light_codes.js${new URL(import.meta.url).search}`);
 
 // Colour stops per kind, in the units drawn (°C, %, ppm). Temperature and
@@ -39,7 +39,7 @@ export const HEAT_SCALES = {
 const STEPS = 24;
 
 // One device's reading for a kind, or NaN: the right class, a number, and
-// reported within the hour. Temperature is drawn in °C whatever HA reports.
+// reported within the house's window. Temperature is drawn in °C whatever HA reports.
 export function heatReadingOf(li, kind, nowMs) {
   if (!li) return NaN;
   let v = NaN;

@@ -1404,6 +1404,8 @@ class PadSpanLightsApp extends HTMLElement {
       // The covers that open a door or a gate, never a room sheet's shades: a wall's opener on the map (its own link a
       // cover, or its linked opener) and Devices → Door Openers' marked ones.
       openers: ()=>this._doorOpeners(),
+      // When each reading was given and the house's window (sensor_reports.py): the status line's one rule.
+      reports: ()=>this.state._sensorReports,
       // The opt-in report's room_controls:<word> (telemetry.py ROOM_CONTROLS_EVENTS), only while it is on.
       count: (word)=>{
         this._tipNote("room_controls:" + word);

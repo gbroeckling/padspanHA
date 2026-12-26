@@ -618,7 +618,8 @@ export function renderHouseFrame(ctx, hs, frames, frameIdx, beaconOpts, onRegist
   // Until history is in (or when it failed), no device states at all —
   // never today's states under a past timestamp.
   const states = devices && hs.timeline ? statesAt(hs.timeline, live, hs.eids, tMs) : {};
-  const lights = gatherLights(states, reg.areaMap, shapeOverrides, { tier: settings.tier, addons: settings.addons_licensed }, reg.platformMap, typeOverrides, reg.pairMap, reg.manufacturerMap, tMs, true, null, _linkedCovers(ctx));
+  const lights = gatherLights(states, reg.areaMap, shapeOverrides, { tier: settings.tier, addons: settings.addons_licensed }, reg.platformMap, typeOverrides, reg.pairMap, reg.manufacturerMap, tMs, true, null, _linkedCovers(ctx),
+    { window_s: (ctx.state._sensorReports || {}).window_s });   // the house's window only: a replay's times are its own
   const lightsByEid = {};
   for (const l of lights) lightsByEid[l.entity_id] = l;
   const hidden = new Set(Array.isArray(settings.lights_hidden) ? settings.lights_hidden : []);
