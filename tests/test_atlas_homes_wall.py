@@ -163,7 +163,31 @@ def test_the_keyboard_goes_rail_panel_map_column_and_escape_gives_back_the_rail_
         ctx.close()
 
 
-_LOADED_LA = "() => performance.getEntriesByType('resource').some(e => /\\/views\\/live_aboard\\.js/.test(e.name))"
+_EMERG_HELD = "(cls) => { " + _DEEP + r""" const b = all.find(n => n.classList && n.classList.contains(cls)); if (!b) return false;
+  window.__psOldAnchor = b.closest('.lv-emerg-anchor'); b.focus(); return true; }"""
+_EMERG_NOW = r"""(cls) => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  return { rebuilt: !window.__psOldAnchor.isConnected, held: !!(a && a.classList && a.classList.contains(cls) && a.isConnected) }; }"""
+
+
+def test_the_poll_building_the_alarm_button_again_keeps_the_keyboard_on_it(gfx_demo):
+    """The flake behind the keyboard case above: the poll builds the alarm and emergency button again (lights_panel.js
+    _emergencyOverlay, every render), and a keyboard on its ring or its centre fell to the page, so the next Shift+Tab
+    left the map without the rail. The same control is focused again in the new button, in every layout."""
+    ctx = gfx_demo.browser.new_context(viewport={"width": 1600, "height": 900}, locale="en-US")
+    pg = ctx.new_page()
+    try:
+        for query in ("index.html?page=atlas&layout=homes", "index.html?page=atlas"):
+            pg.goto(gfx_demo.base + query)
+            pg.wait_for_selector("html[data-demo-ready]", timeout=30000)
+            for cls in ("lv-emerg-ring", "lv-emerg-btn"):
+                assert pg.evaluate(_EMERG_HELD, cls), (query, cls, "no alarm button in the demo")
+                pg.wait_for_function("() => window.__psOldAnchor && !window.__psOldAnchor.isConnected", timeout=20000)   # a poll built it again
+                assert pg.evaluate(_EMERG_NOW, cls) == {"rebuilt": True, "held": True}, (query, cls)
+    finally:
+        ctx.close()
+
+
+_LOADED_LA ="() => performance.getEntriesByType('resource').some(e => /\\/views\\/live_aboard\\.js/.test(e.name))"
 _LOOK_3D = "() => { " + _DEEP + r""" const b = all.find(n => n.matches && n.matches('[data-homes-look] > button:last-child'));
   const box = b && b.closest('.lv-homes-box'); return b ? { disabled: b.getAttribute('aria-disabled'), pressed: b.getAttribute('aria-pressed'),
   why: !!(box && box.querySelector('.lv-homes-why')) } : null; }"""
