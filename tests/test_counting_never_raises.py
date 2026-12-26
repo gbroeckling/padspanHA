@@ -51,10 +51,13 @@ class _Raises:
 
 
 BAD_NAMES = [None, 7, 2.5, ["wall_placed"], {"wall_placed": 1}, {"wall_placed"}, b"wall_placed", _Raises(), ""]
+# Fixed ids, never a value's repr: an object's has its address in it, which differs per xdist worker.
+BAD_NAME_IDS = ["None", "int", "float", "list", "dict", "set", "bytes", "raises", "empty"]
 BAD_AMOUNTS = ["abc", None, float("nan"), float("inf"), -float("inf"), object(), [1], {"n": 1}, _Raises(), "1e999"]
+BAD_AMOUNT_IDS = ["text", "None", "nan", "inf", "minus_inf", "object", "list", "dict", "raises", "huge_text"]
 
 
-@pytest.mark.parametrize("name", BAD_NAMES, ids=repr)
+@pytest.mark.parametrize("name", BAD_NAMES, ids=BAD_NAME_IDS)
 def test_a_bad_name_counts_nothing_and_never_raises(name):
     h = _house()
     assert T.bump(h, name) is False
@@ -63,7 +66,7 @@ def test_a_bad_name_counts_nothing_and_never_raises(name):
     assert T.bump(h, GOOD) is True and _counters(h) == {GOOD: 1}, "a good count still counts after it"
 
 
-@pytest.mark.parametrize("n", BAD_AMOUNTS, ids=repr)
+@pytest.mark.parametrize("n", BAD_AMOUNTS, ids=BAD_AMOUNT_IDS)
 def test_a_bad_amount_counts_nothing_and_never_raises(n):
     h = _house()
     assert T.bump(h, GOOD, 2) is True
