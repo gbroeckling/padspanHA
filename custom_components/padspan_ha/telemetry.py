@@ -2831,9 +2831,14 @@ OPTIN_COMPLETE_EVENTS: frozenset[str] = (ATLAS_LAYOUT_SRC_EVENTS | OVERVIEW_TURN
 # Which channel the installed build is (build_info.CHANNEL, stamped by scripts/release.py at each release: "stable" for a
 # stable, "beta" for a beta), env.channel, one word: so the stable's houses are read apart from the testers'.
 CHANNEL_WORDS: tuple[str, ...] = ("stable", "beta")
-# On a day too full for every usage counter, the rarest go first, but these endings last (build_payload): a refusal, a
-# failure, a backup that could not be made are what a fix's field signal is.
-_KEPT_LAST: tuple[str, ...] = ("refused", "_failed", ":failed", ":fail", "not_backed_up", "backup_failed")
+# On a day too full for every usage counter, the rarest go first, but a word with one of these anywhere in it last
+# (build_payload, _kept_last): a refusal, a failure, a backup that could not be made are what a fix's field signal is.
+_KEPT_LAST: tuple[str, ...] = ("refused", "fail", "not_backed_up")
+
+
+def _kept_last(k: str) -> bool:
+    """A refusal or failure word (the reason may follow it), or a house notice that reached no one."""
+    return any(w in k for w in _KEPT_LAST) or (k.startswith("house_notice:") and k.endswith((":none", ":shown")))
 
 
 def count_house_notice(hass: HomeAssistant, kind: str, result: str) -> None:
@@ -5001,7 +5006,7 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     if len(json.dumps(payload)) > _MAX_BYTES and usage:
         dropped = 0
         # A refusal or a failure is rare and the field signal itself (the audit's C13): those go last.
-        for k in sorted(usage, key=lambda k: (k.endswith(_KEPT_LAST) or ":refused" in k, usage[k], k)):
+        for k in sorted(usage, key=lambda k: (_kept_last(k), usage[k], k)):
             del usage[k]
             dropped += 1
             health["usage_dropped"] = dropped

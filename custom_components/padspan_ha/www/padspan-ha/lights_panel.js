@@ -1125,8 +1125,9 @@ class PadSpanLightsApp extends HTMLElement {
     if(this._layoutSaid || !this.state._telemetryOn || !this._hass) return;
     this._layoutSaid = true;
     Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:`atlas_layout:${layout}` })).catch(()=>{});
-    // Where it came from (ATLAS_LAYOUT_SRC_EVENTS): this screen's own ?layout= (kept by this browser), or the house's.
-    Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:`atlas_layout_src:${this._layoutAsked() ? "link" : "house"}` })).catch(()=>{});
+    // Where it came from (ATLAS_LAYOUT_SRC_EVENTS): this screen's own ?layout= (kept by this browser) when it is the one
+    // drawn, else the house's (a ?layout= the tier does not have draws the house's).
+    Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:`atlas_layout_src:${this._layoutAsked() === layout ? "link" : "house"}` })).catch(()=>{});
   }
   // This screen's doors out in the regrouped arrangement (views/atlas_homes.js, This screen's foot): the header's own
   // buttons and the ⋯ list's Settings → Atlas ›, each with the gate it has there. A wall leaves the page by none

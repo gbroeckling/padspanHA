@@ -2120,6 +2120,7 @@ def phones_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
 # says by its version, against the versions released as stable (each release's stamped channel, read from its tag).
 _CHANNELS = ("stable", "beta")
 _STABLE_BEFORE_CHANNEL = frozenset({
+    "0.35.0", "0.37.0",
     "0.38.5", "0.38.11", "0.38.12", "0.38.13", "0.38.20", "0.38.21", "0.38.22", "0.38.27", "0.38.28", "0.38.29",
     "0.38.36", "0.38.38", "0.38.40", "0.38.48", "0.38.82", "0.38.85", "0.38.104", "0.38.105", "0.38.122", "0.38.124",
     "0.38.135", "0.38.144", "0.38.157", "0.38.166", "0.38.199", "0.38.224", "0.38.231", "0.38.274", "0.38.303",
@@ -2235,6 +2236,14 @@ def cal_backup_section(reports: list[dict]) -> list[str]:
 _HELDOUT_BANDS = ("0", "1_2", "3_5", "6_10", "gt10")
 
 
+# Its bands in their own order (heldout.py ROOM_BUCKETS, MEDIAN_BUCKETS, COUNT_BUCKETS), not as strings.
+_HELD_BANDS = ("lt50", "50_70", "70_85", "85_95", "ge95", "0", "lt1", "1_2", "2_3", "3_5", "ge5", "6_10", "gt10")
+
+
+def _held_band(kv: tuple[str, int]) -> tuple[int, str]:
+    return (_HELD_BANDS.index(kv[0]) if kv[0] in _HELD_BANDS else len(_HELD_BANDS), kv[0])
+
+
 def heldout_section(latest: dict[str, dict]) -> list[str]:
     told = [h for h in ((r.get("env") or {}).get("heldout") for r in latest.values()) if isinstance(h, dict) and h]
     out = [f"The house's own held-out test: {len(told)} installs (env.heldout, latest report per install)"]
@@ -2247,7 +2256,7 @@ def heldout_section(latest: dict[str, dict]) -> list[str]:
                       ("disagree", "spots against their drawing")):
         c = Counter(str(h[key]) for h in told if key in h)
         if c:
-            out.append(f"  {name:<28} " + ", ".join(f"{b} {n}" for b, n in sorted(c.items())))
+            out.append(f"  {name:<28} " + ", ".join(f"{b} {n}" for b, n in sorted(c.items(), key=_held_band)))
     return out
 
 
@@ -2307,7 +2316,8 @@ def main() -> int:
     ap.add_argument("--tips-out", metavar="FILE",
                     help="also write the feature tips' ranking here, as {\"tips\": [ids]} (server/version.php merges it)")
     ap.add_argument("--channel", choices=_CHANNELS,
-                    help="only the installs on this channel (stable or beta; channel_of): every section, the headline too")
+                    help="only the installs on this channel (stable or beta; channel_of): every section, the headline and the --tips-out "
+                         "ranking too, but not the new installs (all history)")
     a = ap.parse_args()
     rows, reports = load(Path(a.dir), a.days)
     if a.channel:

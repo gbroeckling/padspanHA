@@ -164,9 +164,16 @@ def test_on_a_day_too_full_refusals_and_failures_are_the_last_counts_to_go(monke
         T.bump(h, e, 5 + i % 7)
     T.bump(h, "cal_backup:refused")
     T.bump(h, "key_reader:save_backup_failed")
+    # The reason after the word (the review's B2) and a notice that reached no one count as refusals and failures too.
+    late = ("key_reader:offer_refused_invalid", "lidar_walk:stop_refused_not_ready", "house_notice:alarm:none",
+            "house_notice:robovac:shown")
+    for e in late:
+        T.bump(h, e)
     p = T.build_payload(h)
     assert p["health"].get("usage_dropped")
     assert "cal_backup:refused" in p["usage"] and "key_reader:save_backup_failed" in p["usage"]
+    assert all(e in p["usage"] for e in late), [e for e in late if e not in p["usage"]]
+    assert T._kept_last("lidar_walk:start_refused_no_scan") and not T._kept_last("house_notice:alarm:sent")
 
 
 # ── counted where it happens ────────────────────────────────────────────────────────────────────────────────────────
@@ -278,7 +285,7 @@ def test_the_panels_new_words_are_sent_from_their_places_and_allowed():
     sent = {
         "views/overview.js": ('telemetryEvent("overview_turn:pressed")', 'telemetryOnce("overview_turn:opened_turned")'),
         "views/purelive.js": ('telemetryOnce("overview_turn:tracker_turned")',),
-        "lights_panel.js": ('event:"app_page:opened"', 'event:`atlas_layout_src:${this._layoutAsked() ? "link" : "house"}`'),
+        "lights_panel.js": ('event:"app_page:opened"', 'event:`atlas_layout_src:${this._layoutAsked() === layout ? "link" : "house"}`'),
     }
     for f, calls in sent.items():
         src = (_WWW / f).read_text(encoding="utf-8")
@@ -326,17 +333,20 @@ def test_the_readme_names_every_env_key_a_report_carries():
 _KINDS = {
     "README.md": ("`channel`", "graphics chip's maker", "what positioning did, as counts", "in dB bands", "how far off the plan was",
                   "`security_ask`", "key reader", "Walk for true positions", "per layout", "how many alerts the house has and how they are addressed", "how many were sent",
-                  "withheld from someone who is not an administrator", "how long a reading stays shown",
+                  "how many old phone tags were replaced at the update", "how many automations or scripts still name an old one",
+                  "how long a reading stays shown",
                   "reached anyone", "phone, watch and tablet"),
     "docs/manual/24-privacy.md": ("stable or beta", "graphics chip's maker", "what\nPadSpan's positioning did, as counts",
                                   "as bands, never a size or a place", "Enhanced security question", "the key reader",
-                                  "by layout", "whether a notice\nreached anyone", "how many were sent, as numbers", "not an\nadministrator",
+                                  "by layout", "whether a notice\nreached anyone", "how many were sent, as numbers", "old phone tags were replaced at the update",
                                   "how long a reading stays shown", "for phones, watches and tablets"),
     "custom_components/padspan_ha/www/padspan-ha/views/settings.js": (
         "phones, watches and tablets by kind", "graphics chip's maker", "how smoothly its pages draw", "what positioning did, as counts",
         "as bands", "security question asked once at the first run", "stable release or a beta", "by layout", "the key reader",
         "how many alerts the house has and how they are addressed, and how many were sent, as numbers (never who or where)",
-        "whether a notice reached anyone", "not administrators", "how long a reading stays shown"),
+        "whether a notice reached anyone",
+        "how many old phone tags were replaced at the update and how many automations or scripts still name an old one",
+        "how long a reading stays shown"),
     "custom_components/padspan_ha/www/padspan-ha/panel.js": ("phones by kind and how well each is followed",
                                                              "browser and graphics chip maker"),
 }
@@ -347,6 +357,8 @@ def test_every_told_list_says_each_kind(path):
     text = (_ROOT / path).read_text(encoding="utf-8")
     for words in _KINDS[path]:
         assert words in text, (path, words)
+    # The phone-key rule's withheld-key counts are not sent in this stable (the review's A1): no told list says so.
+    assert "withheld from" not in text and "not administrators" not in text and "not an\nadministrator" not in text, path
 
 
 def test_the_readmes_phrases_are_its_own():
@@ -364,9 +376,12 @@ def test_the_site_page_is_the_manual_s_and_the_settings_text_is_in_four_language
     src = (_WWW / "views" / "settings.js").read_text(encoding="utf-8")
     key = json.loads(re.search(r'\n      t\(("Opt in to send the developer an anonymous usage report(?:[^"\\]|\\.)*")\)', src).group(1))
     assert "// i18n part: tracking3" in src[src.index("Opt in to send the developer") - 200:src.index("Opt in to send the developer")]
-    for lang, words in (("de", ("Grafikchips", "Erweiterten Sicherheit", "Schlüsselleser", "stabile Version oder eine Beta")),
-                        ("fr", ("puce graphique", "Sécurité renforcée", "lecteur de clés", "version stable ou une bêta")),
-                        ("nl", ("grafische chip", "Verbeterde beveiliging", "sleutellezer", "stabiele versie of een bèta"))):
+    for lang, words in (("de", ("Grafikchips", "Erweiterten Sicherheit", "Schlüsselleser", "stabile Version oder eine Beta",
+                                "wie sie adressiert sind", "alte Handy-Tags")),
+                        ("fr", ("puce graphique", "Sécurité renforcée", "lecteur de clés", "version stable ou une bêta",
+                                "comment elles sont adressées", "anciens tags de téléphone")),
+                        ("nl", ("grafische chip", "Verbeterde beveiliging", "sleutellezer", "stabiele versie of een bèta",
+                                "hoe ze geadresseerd zijn", "oude telefoontags"))):
         three = json.loads((_WWW / "i18n" / lang / "tracking3.json").read_text(encoding="utf-8"))
         one = json.loads((_WWW / "i18n" / lang / "tracking.json").read_text(encoding="utf-8"))
         assert key in three and not any(k.startswith("Opt in to send the developer") for k in one), lang
