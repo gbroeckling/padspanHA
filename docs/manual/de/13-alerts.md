@@ -123,8 +123,8 @@ Alarm einmal mit den Zielen, an die er ging:
   Warten sofort: Die automatische Wahl bekommt ihn nicht mehr. Für Alarme des Hauses bekommen die unter
   **Wohin Alarme gehen** hinzugefügten Ziele sie zusätzlich zur automatischen Wahl, nicht statt ihr, bis
   das Haus gespeichert ist; gibst du deinen Follow-Hinweisen ihre Ziele, ändert das sofort, wohin Alarme
-  gehen. **Test senden** bei einem noch wartenden Alarm geht dorthin, wohin der Alarm geht, und sagt das.
-  Solange ein Alarm wartet, zeigt sein Formular die automatische Wahl, die PadSpan als seine Ziele
+  gehen. **Test senden** bei einem noch wartenden Hinweis geht dorthin, wohin der Hinweis geht, und sagt das.
+  Solange ein Hinweis wartet, zeigt sein Formular die automatische Wahl, die PadSpan als seine Ziele
   speichert, und die Ziele, an die Alarme über ihn gehen. Speichern, ohne ein Ziel zu wählen, lässt seine
   Ziele, wie sie sind, auch wenn PadSpan sie gespeichert hat, während das Formular offen war, und ändert nur,
   was du sonst geändert hast; nach dem Speichern zeigt das Formular, was gespeichert ist.
@@ -134,16 +134,16 @@ Alarm einmal mit den Zielen, an die er ging:
   einmal an alle seine Ziele, sobald sie geladen sind. Zwei Dinge sieht
   es nicht: eine in YAML eingerichtete Mail-Plattform, die beim Start einmal scheiterte und es nie erneut
   versucht, und eine eigene Integration, die ihre notify-Dienste lange nach dem Start anmeldet.
-- **Dann für immer.** Nach dem Speichern sendet die alte Wahl nur noch für einen Alarm von vor dem Update,
-  der später zurückkommt (siehe unten), bis auch er gespeichert ist. Ein Alarm, der später kein Ziel
+- **Dann für immer.** Nach dem Speichern sendet die alte Wahl nur noch für einen Hinweis von vor dem Update,
+  der später zurückkommt (siehe unten), bis auch er gespeichert ist. Ein Hinweis, der später kein Ziel
   hat (etwa in 0.38.360 wieder auf Automatisch gestellt), geht an niemanden, und das Formular sagt das;
-  ein neuer Alarm braucht immer ein Ziel. Das Formular zeigt die Ziele mit **PadSpan hat das beim Update gewählt: Dorthin
+  ein neuer Hinweis braucht immer ein Ziel. Das Formular zeigt die Ziele mit **PadSpan hat das beim Update gewählt: Dorthin
   gingen sie bis dahin. Du kannst es ändern.** Niemand Neues bekommt ihn, und niemand verliert ihn.
-  Ein Alarm, der ohne eigenes Ziel gespeichert ist und dessen Adresse noch die Alarme des Hauses bekommt,
+  Ein Hinweis, der ohne eigenes Ziel gespeichert ist und dessen Adresse noch die Alarme des Hauses bekommt,
   sagt das: **Alarme gehen über diesen Hinweis an ….**
   Eine dazu eingetippte Adresse, an die beim Update nichts im Haus mailen konnte, bekam nie etwas, und das
   Formular sagt das, bis du sie in eine Zeile setzt. Ein Haus ganz
-  ohne notify-Ziel wird auf niemanden gespeichert: Seine Alarme senden wie zuvor nichts, und ein
+  ohne notify-Ziel wird auf niemanden gespeichert: Seine Hinweise senden wie zuvor nichts, und ein
   später hinzugefügtes Ziel wird nie für sie gewählt. Du wählst.
 - **Nie gesendete Raumwechsel bleiben ungesendet.** Ein Alarm ohne Adresse und ohne Ziel schickte
   seine Raumwechsel nie. **Bei jedem Raumwechsel melden** bleibt angehakt, das Formular sagt, dass
