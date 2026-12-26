@@ -3110,7 +3110,6 @@ class PadSpanHaApp extends HTMLElement {
     // house's {}), and Live forms drawn from it would save over the stored alerts. Not read until this house answers.
     st.followAlertConfig = null;
     st.followAlertReadError = null;
-    this._alertsRefusedSince = 0;
   }
 
   /**
@@ -3261,19 +3260,18 @@ class PadSpanHaApp extends HTMLElement {
   // The Follow alerts, read whole: the one place that decides which of three states the alert forms are drawn from
   // (views/alert_recipients.js alertsRead, readingAlerts; Follow and Manage):
   //   READ          state.followAlertConfig is follow_alert_get's answer for the house on screen: forms.
-  //   NOT READ YET  nothing is known about the alerts: the server said not_ready (PadSpan's alerts load at a start),
+  //   NOT READ YET  nothing is known about the alerts: the server said not_ready (it is still loading them at a start),
   //                 or no answer reached the page (the connection lost: a restart of Home Assistant, a dropped socket;
   //                 ui_error.js noAnswer, the rule the panel's error words use too). "Reading your alerts", read again
   //                 every 5 s, so within 5 s of the connection coming back.
-  //   FAILING       the server answered and refused or failed: any other error, or not_ready that has not ended in
-  //                 300 s: state.followAlertReadError holds the
-  //                 server's own words ({code, why}), which the card shows with what to do; read again every minute
-  //                 (the server's words for not_ready say to try again in a minute) and at every refresh (reconnect,
-  //                 wake, the sidebar, Refresh: the restart of Home Assistant those words name brings one).
-  // The one timer always has the delay of the state it reads again in: a pending one of the other state's is set anew.
-  // 300 s: Home Assistant gives one integration's setup that long (SLOW_SETUP_MAX_WAIT, homeassistant/setup.py) before
-  // it goes on without it; PadSpan's alerts are read from a file in the same start, so not_ready still after that is
-  // not a slow start but a load that failed. Only an answer is kept, and only one asked of the house still on screen
+  //   FAILING       the server answered and refused or failed: not_loaded (its start finished without the alerts:
+  //                 their load failed, alert_store.loaded_or_refuse), any other error, or an answer with no configs in
+  //                 it. state.followAlertReadError holds the server's own words ({code, why}), which the card shows with
+  //                 what to do; read again every minute and at every refresh (reconnect, wake, the sidebar, Refresh:
+  //                 the restart of Home Assistant those words name brings one).
+  // The server says which: the panel keeps no clock of its own on not_ready (the server's start either is still loading
+  // the alerts or has said it failed). The one timer always has the delay of the state it reads again in: a pending one
+  // of the other state's is set anew. Only an answer is kept, and only one asked of the house still on screen
   // (_houseGen: Sample mode or another house answered for another one, _dropHouseCaches). A refusal after an answer
   // keeps the answer. One timer at a time, and it does nothing once an answer has come meanwhile (a refresh), so it can
   // never draw the configs again under an owner who is editing them.
@@ -3284,7 +3282,7 @@ class PadSpanHaApp extends HTMLElement {
       const res = await this._callWS({ type: "padspan_ha/follow_alert_get" });
       if(gen !== this._houseGen) return false;
       if(res && res.configs && typeof res.configs === "object"){
-        st.followAlertConfig = res.configs; st.followAlertReadError = null; this._alertsRefusedSince = 0;
+        st.followAlertConfig = res.configs; st.followAlertReadError = null;
         return true;
       }
       err = {};                                   // an answer that is not one: no configs in it
@@ -3293,19 +3291,8 @@ class PadSpanHaApp extends HTMLElement {
       err = e || {};
     }
     if(st.followAlertConfig) return false;
-    // not_ready counts from the first of an unbroken run of them: after any other error (a restart drops the
-    // connection) the next start gets its own 300 s, and its not_ready means "being read" again.
-    const now = Date.now(), failed = { code: String(err.code || ""), why: this._errorText(err) };
-    if(this._noAnswer(err)){
-      this._alertsRefusedSince = 0;
-      st.followAlertReadError = null;
-    } else if(err.code === "not_ready"){
-      if(!this._alertsRefusedSince) this._alertsRefusedSince = now;
-      st.followAlertReadError = now - this._alertsRefusedSince >= 300000 ? failed : null;
-    } else {
-      this._alertsRefusedSince = 0;
-      st.followAlertReadError = failed;
-    }
+    st.followAlertReadError = this._noAnswer(err) || err.code === "not_ready" ? null
+      : { code: String(err.code || ""), why: this._errorText(err) };
     const wait = st.followAlertReadError ? 60000 : 5000;
     if(this._alertConfigsAgain && this._alertConfigsAgainMs !== wait){ clearTimeout(this._alertConfigsAgain); this._alertConfigsAgain = null; }
     if(!this._alertConfigsAgain){

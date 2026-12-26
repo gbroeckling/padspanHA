@@ -275,14 +275,19 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     await p.fire();
     res.editing = { askedAgain: p.asked - asked, kept: p.state.followAlertConfig.x.recipients, drawn: p.drawn };
   }
-  {  // not_ready that does not end: reading for 300 s, then the server's words, read again every minute, then answered
+  {  // C-j: not_ready that does not end is still being read (the server says when its load failed: no clock here);
+     // not_loaded is failing at once, in the server's words, read again every minute, then answered
     const p = make();
     const states = [];
     await p._loadAlertConfigs();
     const t0 = p.clock.now;
-    while (!p.state.followAlertReadError && p.clock.now - t0 < 400000) { p.clock.now += 5000; states.push(await p.fire()); }
-    res.stuck = { failedAfter: p.clock.now - t0, error: p.state.followAlertReadError, nextIn: p.timers.map(t => t.ms), drawn: p.drawn,
-                  every5: states.every(ms => ms === 5000) };
+    while (p.clock.now - t0 < 1800000) { p.clock.now += 5000; states.push(await p.fire()); }   // half an hour
+    res.stuck = { reading: !p.state.followAlertReadError && !p.state.followAlertConfig, every5: states.every(ms => ms === 5000),
+                  timers: p.timers.length, drawn: p.drawn };
+    p.answer = () => Object.assign(new Error(NOT_LOADED), { code: "not_loaded" });
+    p.clock.now += 5000;
+    await p.fire();
+    res.stuck.failed = { error: p.state.followAlertReadError, nextIn: p.timers.map(t => t.ms), drawn: p.drawn };
     await p.fire();
     res.stuck.stillFailing = !!p.state.followAlertReadError && p.timers[0].ms === 60000 && p.drawn === 1;
     p.answer = () => ({ configs: read });
@@ -340,16 +345,15 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     res.otherHouse = { config: p.state.followAlertConfig ?? null, error: p.state.followAlertReadError ?? null };
     const s = make();
     s.state = { followAlertConfig: {}, followAlertReadError: { code: "x", why: "y" }, live: {} };
-    s._alertsRefusedSince = 5;
     s._dropHouseCaches();
-    res.dropped = { config: s.state.followAlertConfig, error: s.state.followAlertReadError, since: s._alertsRefusedSince };
+    res.dropped = { config: s.state.followAlertConfig, error: s.state.followAlertReadError };
   }
   out.panelRead = res;
 }
-// The card while the read fails: the server's words and what to do (its not_ready words say it themselves).
+// The card while the read fails: the server's words and what to do (its not_loaded words say it themselves).
 for (const which of ["follow-basic", "follow-advanced", "manage"]) {
   out[which].failing = {
-    notReady: await unread(which, { code: "not_ready", why: "PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and look for PadSpan in its log." }),
+    notLoaded: await unread(which, { code: "not_loaded", why: "PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and look for PadSpan in its log." }),
     other: await unread(which, { code: "unknown_error", why: "Unknown error" }),
   };
 }

@@ -359,6 +359,11 @@ async def _ensure_deferred_stores(hass: HomeAssistant) -> None:
     # The label entities wait for PadSpan's device list, however late (entity_identity.registry_ready). It did not
     # load: they are made without it this start, rather than not at all.
     dom = hass.data.setdefault(DOMAIN, {})
+    # The start is done and the Follow alerts are not in: their load failed. Said from now on (alert_store
+    # .loaded_or_refuse): not_loaded, no longer not_ready, so the panel says so instead of waiting to read them.
+    if DATA_ALERTS not in dom:
+        from .alert_store import ALERTS_NOT_LOADED  # noqa: PLC0415
+        dom[ALERTS_NOT_LOADED] = True
     if DATA_DEVICE_REGISTRY not in dom:
         from .entity_identity import DEVICE_LIST_FAILED  # noqa: PLC0415
         dom[DEVICE_LIST_FAILED] = True

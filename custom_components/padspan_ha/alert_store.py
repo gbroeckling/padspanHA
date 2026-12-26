@@ -67,6 +67,25 @@ class AlertStore:
         return dict(self.data)
 
 
+# Set in hass.data[DOMAIN] once PadSpan's start has finished loading its stores without the alerts (the load raised;
+# __init__._ensure_deferred_stores). Until then, no alert store means still loading.
+ALERTS_NOT_LOADED = "alerts_not_loaded"
+
+
+def loaded_or_refuse(hass: HomeAssistant, connection: Any, msg_id: Any) -> "AlertStore | None":
+    """The alert store, for a command that reads or changes the Follow alerts (follow_alert_get, save, delete, Send
+    Test of a saved alert); or None, refused in the server's own words (NOT_LOADED_MESSAGE) by what the server knows:
+    not_ready while it is still loading them (a start: the panel reads again soon), not_loaded once its start has
+    finished without them (their load failed: this start will not have them, and the log says why). Nothing is judged
+    from a store that is not there: what an alert was saved with is not taken to be nothing."""
+    from .const import DATA_ALERTS, DOMAIN, NOT_LOADED_MESSAGE  # noqa: PLC0415
+    dom = hass.data.get(DOMAIN) or {}
+    store = dom.get(DATA_ALERTS)
+    if store is None:
+        connection.send_error(msg_id, "not_loaded" if dom.get(ALERTS_NOT_LOADED) else "not_ready", NOT_LOADED_MESSAGE)
+    return store
+
+
 def follow_alert_targets(hass: HomeAssistant, limit: int = 5) -> list[tuple[str, str]]:
     """The phones and mail Follow alerts are set to send to: each distinct
     (notify target, email) pair, in order, at most `limit`. A Follow alert with

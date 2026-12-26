@@ -712,6 +712,69 @@ async def test_r14_save_and_test_wait_for_the_alerts_instead_of_judging_them_emp
     assert conn.send_error.call_args.args[1] == "not_ready" and h.calls == []
 
 
+async def _refusals(h):
+    """What the read, Save, Delete and Send Test of a saved alert answer: the refusal's code each, or None."""
+    out = []
+    for handler, msg in ((ws_follow.ws_follow_alert_get, {}),
+                         (ws_follow.ws_follow_alert_save, {"type": "padspan_ha/follow_alert_save", "addr": TAG,
+                                                           "config": {"on_arrive": True, "recipients": [["notify.mobile_app_pixel", ""]]}}),
+                         (ws_follow.ws_follow_alert_delete, {"type": "padspan_ha/follow_alert_delete", "addr": TAG}),
+                         (ws_notify.ws_notify_test, {"recipients": [], "addr": TAG})):
+        conn = MagicMock()
+        conn.user = NS(is_admin=True)
+        await handler(h.hass, conn, {"id": 1, **msg})
+        out.append(conn.send_error.call_args.args[1:] if conn.send_error.called else None)
+    return out
+
+
+async def test_c_j_the_server_says_whether_its_alerts_are_still_loading_or_failed_to_load(monkeypatch):
+    """C-j: the panel guessed (300 s) how long the server's load may take. The server knows: not_ready while its start
+    is still loading the alerts, not_loaded once it has finished without them (their load failed), each in the
+    server's words, for the read, Save, Delete and Send Test alike (alert_store.loaded_or_refuse); and nothing is sent
+    or deleted."""
+    from custom_components.padspan_ha.alert_store import ALERTS_NOT_LOADED
+    from custom_components.padspan_ha.const import NOT_LOADED_MESSAGE
+    h = house(monkeypatch, {"mobile_app_pixel": PHONE})
+    assert DATA_ALERTS not in h.hass.data[DOMAIN]
+    assert await _refusals(h) == [("not_ready", NOT_LOADED_MESSAGE)] * 4
+    h.hass.data[DOMAIN][ALERTS_NOT_LOADED] = True
+    assert await _refusals(h) == [("not_loaded", NOT_LOADED_MESSAGE)] * 4
+    assert h.calls == []
+
+
+@pytest.mark.parametrize("loads", [True, False], ids=["the alerts load", "their load fails"])
+def test_c_j_the_start_marks_alerts_that_did_not_load_and_only_those(monkeypatch, loads):
+    """Once the start's loading is done (__init__._ensure_deferred_stores), alerts that are not in are marked: their
+    load failed. Alerts that loaded are never marked; and nothing is marked while the start is still loading."""
+    import asyncio
+    import custom_components.padspan_ha as pkg
+    from custom_components.padspan_ha import const as C
+    from custom_components.padspan_ha.alert_store import ALERTS_NOT_LOADED
+    seen = []
+
+    class Alerts:
+        def __init__(self, hass):
+            self.data = {}
+
+        async def async_load(self):
+            seen.append(hass.data[DOMAIN].get(ALERTS_NOT_LOADED))    # while loading: not marked
+            if not loads:
+                raise OSError("could not read .storage/padspan_ha.alerts")
+
+        def all(self):
+            return {}
+    monkeypatch.setattr(pkg, "AlertStore", Alerts)
+    hass = MagicMock()
+    hass.data = {DOMAIN: {k: MagicMock() for k in (
+        C.DATA_SETTINGS, C.DATA_MAPS, C.DATA_MODEL, C.DATA_OBJECTS, C.DATA_DEVICE_REGISTRY, C.DATA_MOVEMENT,
+        C.DATA_LOST_AND_FOUND, C.DATA_FORENSICS, C.DATA_CAPTURE, C.DATA_ADAPTIVE, C.DATA_CALIBRATION, C.DATA_TRACEBACK,
+        C.DATA_TAG_INTEGRATION, C.DATA_WLED_LOOKS, "vacuum_import")}}
+    asyncio.run(pkg._ensure_deferred_stores(hass))
+    assert seen == [None]
+    assert (C.DATA_ALERTS in hass.data[DOMAIN]) is loads
+    assert hass.data[DOMAIN].get(ALERTS_NOT_LOADED, False) is (not loads)
+
+
 # ── the second review: B-1 to B-6 ───────────────────────────────────────────
 
 async def test_b1_an_alert_from_before_the_update_restored_into_a_saved_house_keeps_the_old_pick(monkeypatch):
@@ -1130,17 +1193,19 @@ def test_b_2_the_panel_keeps_what_it_read_and_reads_again_until_an_answer(run):
 
 
 def test_b_new_2_the_panel_tells_a_read_that_keeps_failing_from_one_not_done_yet(run):
-    """The read has three states, not two: not read yet (not_ready: read again every 5 s), read, and failing: any
-    other error at once, and not_ready still after the 300 s Home Assistant gives one integration's setup. Failing
-    keeps the server's own words, reads again every minute, and an answer then ends it."""
+    """The read has three states, not two: not read yet (not_ready: read again every 5 s), read, and failing: the
+    server's not_loaded (its start finished without the alerts) or any other error, at once. Failing keeps the server's
+    own words, reads again every minute, and an answer then ends it. C-j: the panel keeps no clock on not_ready, which
+    is still being read after half an hour: the server says when its load failed."""
     got = run["panelRead"]
     stuck = got["stuck"]
-    assert stuck["failedAfter"] == 300000 and stuck["every5"] and stuck["error"] == {"code": "not_ready", "why": NOT_LOADED}
-    assert stuck["nextIn"] == [60000] and stuck["drawn"] == 1 and stuck["stillFailing"] and stuck["healed"], stuck
+    assert stuck["reading"] and stuck["every5"] and stuck["timers"] == 1 and stuck["drawn"] == 0, stuck
+    assert stuck["failed"] == {"error": {"code": "not_loaded", "why": NOT_LOADED}, "nextIn": [60000], "drawn": 1}, stuck
+    assert stuck["stillFailing"] and stuck["healed"], stuck
     assert got["other"]["error"] == {"code": "unknown_error", "why": "Unknown error"} and got["other"]["nextIn"] == [60000]
     assert got["other"]["empty"] == {"config": None, "failing": True}, "an answer with no configs is no read"
     assert got["other"]["thenLoading"] == {"error": None, "nextIn": [5000], "drawn": 1}, \
-        "after another error, not_ready is a new start being read, with its own 300 s"
+        "after another error, not_ready is a new start being read"
 
 
 def test_c_i_no_answer_is_not_read_yet_and_read_again_soon(run):
@@ -1164,7 +1229,7 @@ def test_c_c_an_answer_counts_only_for_the_house_it_was_asked_of(run):
     switch drops what was read with the house's other caches, so Live forms wait for Live's own answer."""
     got = run["panelRead"]
     assert got["otherHouse"] == {"config": None, "error": None}
-    assert got["dropped"] == {"config": None, "error": None, "since": 0}
+    assert got["dropped"] == {"config": None, "error": None}
 
 
 @pytest.mark.parametrize("form", ["follow-basic", "follow-advanced", "manage"])
@@ -1173,7 +1238,7 @@ def test_b_new_2_a_read_that_fails_says_the_servers_words_and_what_to_do(run, fo
     for case in got.values():
         assert case["reading"] and case["failed"] and case["buttons"] == [] and case["saved"] == 0, case
         assert "They show here once" not in case["text"], "never a promise the failing read does not keep"
-    assert got["notReady"]["lines"] == [f"Your alerts could not be read: {NOT_LOADED}", "PadSpan tries again every minute."]
+    assert got["notLoaded"]["lines"] == [f"Your alerts could not be read: {NOT_LOADED}", "PadSpan tries again every minute."]
     assert got["other"]["lines"] == ["Your alerts could not be read: Unknown error",
                                      "PadSpan tries again every minute. If this stays, restart Home Assistant and look for "
                                      "PadSpan in its log."]
