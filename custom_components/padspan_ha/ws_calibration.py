@@ -14,7 +14,7 @@ import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
-from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security
+from .ws_common import STORE_LOADING_OVER, admin_if_enhanced_security, trim_if_enhanced_security
 from .telemetry import bump as _bump
 from .const import (
     DOMAIN,
@@ -30,7 +30,7 @@ from .const import (
 )
 from . import fabric_refresh
 from .ble_enrichment import with_model_maker as _with_model_maker
-from .calibration_store import CalibrationStore, PointsChangeRefused, distance_points, plan_quality
+from .calibration_store import CalibrationStore, PointsChangeRefused, async_get_store as async_get_calibration, distance_points, plan_quality
 from .snapshot_builder import _live_snapshot
 from .quiet_errors import note as _quiet_error
 from .shared_beacons import async_shared_beacons
@@ -190,21 +190,17 @@ async def ws_calibration_health_check(hass: HomeAssistant, connection, msg) -> N
 
 
 async def _get_cal_store(hass: HomeAssistant) -> CalibrationStore:
-    """Lazily initialize and return the CalibrationStore.
-
-    Creates and loads the store on first access.  Subsequent calls return
-    the cached instance from hass.data.
-    """
-    domain_data = hass.data.setdefault(DOMAIN, {})
-    if DATA_CALIBRATION not in domain_data:
-        store = CalibrationStore(hass)
-        # Phase 3: wire ModelStore for metre conversions
-        _mdl = domain_data.get(DATA_MODEL)
-        if _mdl:
-            store.set_model_store(_mdl)
-        await store.async_setup()
-        domain_data[DATA_CALIBRATION] = store
-    return domain_data[DATA_CALIBRATION]
+    """The CalibrationStore: the one in hass.data, or loaded by the one loader (calibration_store.async_get_store),
+    which a start's load under way shares: a call in its first seconds waits for it and gets the same instance. Loaded
+    here once the start's loading is over (its load of calibration failed), it is trained here as the start would
+    have (rf_train_if_used, only if the setting uses the forest); during a start, the start trains it."""
+    cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+    if cal is None:
+        over = hass.data.get(DOMAIN, {}).get(STORE_LOADING_OVER)
+        cal = await async_get_calibration(hass)
+        if over:
+            cal.rf_train_if_used()
+    return cal
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/calibration_get"})

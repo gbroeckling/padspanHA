@@ -279,6 +279,32 @@ async def async_load_readable(store: Store | SafeStore, readable: Callable[[Any]
     return await _set_aside(raw, f"{type(loaded).__name__}, not what this version keeps there")
 
 
+# hass.data[DOMAIN][_LOAD_LOCKS]: one lock per store loaded through async_load_once.
+_LOAD_LOCKS = "_store_load_locks"
+
+
+async def async_load_once(hass: HomeAssistant, key: str, make: Callable[[], Any], within: str | None = None) -> Any:
+    """The store kept at hass.data[DOMAIN][key] (or at hass.data[DOMAIN][within][key], a store of several kept
+    together: the robovacs added after the first), loaded once, by whoever asks first: `make` makes and loads it, and
+    every other asker meanwhile (the start's deferred load, a call of the panel's in its first seconds) waits for that
+    same load and gets that same instance. Two loads of one file made two instances, and the one put in hass.data
+    last had been read without what was saved into the other meanwhile: its next save wrote the file without it
+    (calibration points, 2026-12-26). A load that raises leaves nothing kept; the next asker loads again."""
+    dom = hass.data.setdefault(DOMAIN, {})
+
+    def held() -> dict:
+        return dom if within is None else dom.setdefault(within, {})
+    store = held().get(key)
+    if store is not None:
+        return store
+    async with dom.setdefault(_LOAD_LOCKS, {}).setdefault((within, key), asyncio.Lock()):
+        store = held().get(key)
+        if store is None:
+            store = await make()
+            held()[key] = store
+    return store
+
+
 def _not_a_store_document(path: str) -> str:
     """The kind of JSON the file holds when it is valid JSON but no Home
     Assistant store document ({"version": ..., "data": ...}); "" when it is

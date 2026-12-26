@@ -167,14 +167,13 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
     async def _init_vacuum():
         # Robot-vacuum import (vacuum_import.py): reads a robot only while
         # the user has turned its link on — start() is a no-op otherwise.
-        from .vacuum_import import DATA_VACUUM, VacuumStore
-        vs = VacuumStore(hass)
-        await vs.async_load()
+        from .vacuum_import import DATA_VACUUM
+        # Loaded once, whoever asks first (robot_fleet.first): a robovac call in these seconds gets this same store.
+        # It is in hass.data from then on, which the robots added after it need (it keeps their list).
+        from .robot_fleet import async_start_all, first
+        vs = await first(hass)
         vs.start()
-        # The robots added after it (robot_fleet.py), each its own store, loaded and reading too. Robot 1 must be in
-        # hass.data for that (it keeps the list): put there now, as the gather below would.
-        hass.data[DOMAIN][DATA_VACUUM] = vs
-        from .robot_fleet import async_start_all
+        # The robots added after it (robot_fleet.py), each its own store, loaded and reading too.
         await async_start_all(hass)
         return (DATA_VACUUM, vs, "VacuumStore ready")
 
@@ -198,28 +197,10 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
         return (DATA_ADAPTIVE, ad_store, f"AdaptiveStore ready ({obs} observations)")
 
     async def _init_calibration():
-        from .calibration_store import CalibrationStore
-        cal_store = CalibrationStore(hass)
-        # Phase 3: wire ModelStore for metre conversions
-        _mdl = hass.data.get(DOMAIN, {}).get(DATA_MODEL)
-        if _mdl:
-            cal_store.set_model_store(_mdl)
-        # Load data but defer RF training to background
-        await cal_store.async_setup_fast()
-        # Walk a room on by default, once, now that the saved walks can be
-        # seen (settings_store.room_walk_default_stamp).
-        _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-        if _st is not None:
-            try:   # a failed settings save must not keep calibration from loading; it runs again next start
-                await _st.async_room_walk_default_once(cal_store.data.get("points", []))
-            except Exception:  # noqa: BLE001
-                _quiet_error("setup:room_walk_default")
-            # And whether this house has points from pinned beacons (settings_store.auto_points_stamp): one that never
-            # did never starts taking them, one that does goes on as it was.
-            try:
-                await _st.async_auto_points_once(cal_store.data.get("points", []))
-            except Exception:  # noqa: BLE001
-                _quiet_error("setup:auto_points")
+        # The one loader, whoever asks first (calibration_store.async_get_store): a Calibration call in these seconds
+        # waits for this load, or this one for its, and both have the same instance.
+        from .calibration_store import async_get_store as _cal_store
+        cal_store = await _cal_store(hass)
         _pt_count = len(cal_store.data.get("points", []))
         return (DATA_CALIBRATION, cal_store, f"CalibrationStore ready ({_pt_count} points)")
 

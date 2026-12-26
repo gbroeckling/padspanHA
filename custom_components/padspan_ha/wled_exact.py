@@ -60,7 +60,7 @@ from . import ws_wled as W
 from .const import DATA_SETTINGS, DATA_WLED_LOOKS, DOMAIN, WLED_LOOKS_STORE_KEY, refusal
 from .util import ha_device_config_entries
 from .quiet_errors import note as _quiet_error
-from .safe_store import async_load_readable
+from .safe_store import async_load_once, async_load_readable
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -81,7 +81,6 @@ LIVE_ONLY_MSG = ("Sync is switched off until the device restarts; PadSpan switch
 _WORKERS = "_wled_exact_workers"
 _UNSUB = "_wled_exact_unsub"
 _REG_UNSUB = "_wled_exact_reg_unsub"
-_STORE_LOCK = "_wled_looks_lock"
 _PLAIN_SENT = "_wled_plain_sent"
 
 # Indirections the tests replace.
@@ -160,17 +159,12 @@ def _store(hass: HomeAssistant) -> WledLooksStore | None:
 
 
 async def async_get_store(hass: HomeAssistant) -> WledLooksStore:
-    st = _store(hass)
-    if st is not None:
+    """The WLED looks, loaded once whoever asks first (safe_store.async_load_once)."""
+    async def make() -> WledLooksStore:
+        st = WledLooksStore(hass)
+        await st.async_load()
         return st
-    lock = hass.data.setdefault(DOMAIN, {}).setdefault(_STORE_LOCK, asyncio.Lock())
-    async with lock:
-        st = _store(hass)
-        if st is None:
-            st = WledLooksStore(hass)
-            await st.async_load()
-            hass.data[DOMAIN][DATA_WLED_LOOKS] = st
-    return st
+    return await async_load_once(hass, DATA_WLED_LOOKS, make)
 
 
 # ── Devices, entities, teams ─────────────────────────────────────────────────
