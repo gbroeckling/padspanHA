@@ -1596,9 +1596,9 @@ async def test_c_e_the_form_gives_the_true_reason_an_address_was_never_told(monk
     await _settle(monkeypatch, h)
     assert store.data[TAG].get("address_not_used") == typed
     page = await _page(h, TAG)
-    assert page.get("_unused_not_one_address", False) is (typed not in (TYPO, ME)), page
+    assert page["_unused_one_address"] == (typed if typed in (TYPO, ME) else ""), page
     _a, err = await _try_save(h, store, TAG, {**page, "recipients": [["notify.mobile_app_pixel", ""]]})
-    assert err is None and "_unused_not_one_address" not in store.data[TAG], "the form's word, never stored"
+    assert err is None and "_unused_one_address" not in store.data[TAG], "the form's word, never stored"
 
 
 async def test_the_report_counts_which_way_each_alert_went(monkeypatch):
@@ -2149,8 +2149,40 @@ def test_c5_a_saved_alert_with_no_place_says_the_alarms_it_still_gives(run, form
 def test_c_e_text_that_is_not_one_address_is_said_so_and_never_under_its_own_row(run, form):
     two = f"{ME}, alex@example.com"
     assert run[form]["notOne"]["lines"][-1] == f"{two} was typed here before, but it is not one email address, so it never got these."
-    named = run[form]["notOneNamed"]["lines"]
-    assert f"Goes to: {ME} by mail." in named and not any("typed here before" in l for l in named), named
+    named = run[form]["oneNamed"]["lines"]
+    assert f"Goes to: {ME.upper()} by mail." in named and not any("typed here before" in l for l in named), named
+
+
+@pytest.mark.parametrize("typed,row", [(f"{ME}, {ALEX}", ME), (f"{ME} {ALEX}", ALEX), (ME, f" {ME.upper()} "), (TYPO, ME),
+                                       ("not an address", ME)],
+                         ids=["one of two with a comma", "one of two with a space", "the one, in capitals",
+                              "another address", "a word"])
+async def test_c_o_a_row_tells_the_address_by_one_rule_the_form_reads_from_the_server(monkeypatch, run, typed, row):
+    """Whether a row tells an address nothing could mail (address_not_used) is decided once (alert_recipients.told_as):
+    a Save with that row drops the mark exactly when the form, given follow_alert_get's _unused_one_address, hides its
+    line. The form split the text on commas and spaces and the server did not, so a row with one of two addresses typed
+    together hid the line while the mark stayed."""
+    h0, store0 = await _saved_house(monkeypatch, {"services": {"mobile_app_pixel": PHONE}}, {TAG: {"email": typed, "on_depart": True}})
+    await _settle(monkeypatch, h0)
+    assert store0.data[TAG]["address_not_used"] == typed
+    # Mail set up since, and the owner puts an address on a row (as test_b_1).
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX)}}, {TAG: json.loads(json.dumps(store0.data[TAG]))})
+    await _settle(monkeypatch, h)
+    page = await _page(h, TAG)
+    shown = _form_lines(run, {**{k: v for k, v in page.items() if not k.startswith("_places")}, "recipients": [["", row]],
+                              "recipients_of": [page.get("notify_service") or "", page.get("email") or ""]})   # the rows decided
+    _a, err = await _try_save(h, store, TAG, {**page, "recipients": [["", row]]})
+    assert err is None
+    kept = "address_not_used" in store.data[TAG]
+    assert any("typed here before" in l for l in shown) is kept, (typed, row, shown, store.data[TAG])
+
+
+def _form_lines(run, cfg):
+    """The lines Follow's form shows for this alert (tests/js/follow_address.mjs --lines)."""
+    r = subprocess.run([_NODE, str(Path(__file__).parent / "js" / "follow_address.mjs"), str(_WWW), "--lines", json.dumps(cfg)],
+                       capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return json.loads(r.stdout.strip().splitlines()[-1])
 
 
 @pytest.mark.parametrize("form", ["follow-basic", "follow-advanced", "manage"])

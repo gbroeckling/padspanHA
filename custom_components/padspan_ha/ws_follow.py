@@ -96,18 +96,17 @@ def _as_shown(hass: HomeAssistant, key: str, c: Any) -> Any:
     cannot show costs only its own words, never the read: a stored value that is not an alert (a damaged or
     hand-edited file) is returned as it is, as every other reader of the store skips it, so Manage can still list and
     delete it; a word that cannot be worked out is left unsaid (places_now, alarms_read). An address the update found
-    nothing to mail (address_not_used) that is not one email address at all (two with a comma, a word) carries
-    _unused_not_one_address, so the form gives that reason, the true one, by the rule every send uses."""
+    nothing to mail (address_not_used) carries _unused_one_address, the mailbox a row must be told for it to count as
+    told (alert_recipients.told_as, by the rule every send uses; "" when it is not one email address at all, two with
+    a comma, a word), so the form gives the true reason, and hides it under a row exactly when a Save drops it."""
     if not isinstance(c, dict):
         return c
-    from .alert_recipients import alarms_read, house_saved, places_now, unseen, waiting  # noqa: PLC0415
-    from .presence_coordinator import _typed_address  # noqa: PLC0415
+    from .alert_recipients import alarms_read, house_saved, places_now, told_as, unseen, waiting  # noqa: PLC0415
     read = alarms_read(hass, key)
     if not waiting(c):
         typed = c.get("address_not_used")
-        not_one = isinstance(typed, str) and bool(typed.strip()) and not _typed_address(typed)
         return {**c, **({} if read or not c.get("notice_places") else {"_alarms_read": False}),
-                **({"_unused_not_one_address": True} if not_one else {})}
+                **({"_unused_one_address": told_as(typed)} if isinstance(typed, str) and typed.strip() else {})}
     if house_saved(hass) and not unseen(c):
         return {**c, "_places_state": "nobody"}
     now = places_now(hass, c)
@@ -174,7 +173,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     config.pop("_places_state", None)
     config.pop("_places_now", None)
     config.pop("_alarms_read", None)
-    config.pop("_unused_not_one_address", None)
+    config.pop("_unused_one_address", None)
     # Persist to AlertStore (disk-backed) — resolve padspan_id for stable identity
     from .const import DATA_DEVICE_REGISTRY
     _pid = None

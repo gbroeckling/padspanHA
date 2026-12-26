@@ -20,8 +20,9 @@
 //   shownState(cfg)             what the form showed, for its Test (places_state)
 //   savedAs(state, addr, r)     after a Save, the alert as stored replaces the form's; justSaved(state, addr) once after
 //   recipientRows(el, ctx, opt) the editor: {node, rows()}. opt: {rows, picked (the rows PadSpan picked at the update,
-//                               or none), unused (an address typed before and never told; unusedNotOne:
-//                               it is not one address), nobody (the words for no
+//                               or none), unused (an address typed before and never told; unusedAs: the mailbox
+//                               a row must be told for it to count as told, "" when it is not one address, as the
+//                               server reads it: follow_alert_get's _unused_one_address), nobody (the words for no
 //                               row; "" for none), waiting, now (a waiting alert's _places_now: what the update's save
 //                               would keep if it ran now), alarms (notice_places: what the house's alarms take from an
 //                               alert while its rows are the ones PadSpan picked), roomNever, onChange(rows)}. ctx: {state, ws} (state caches
@@ -91,7 +92,8 @@ const _list = Array.isArray;
 const _text = (v) => typeof v === "string";
 const _placesNow = (v) => isAlert(v) && (v.alert == null || _list(v.alert)) && (v.alarms == null || _list(v.alarms));
 const _FIELDS = { watch_rooms: _list, recipients: _list, recipients_of: _list, picked_at_update: _list, notice_places: _list,
-                  notify_service: _text, email: _text, address_not_used: _text, _label: _text, _places_state: _text,
+                  notify_service: _text, email: _text, address_not_used: _text, _unused_one_address: _text, _label: _text,
+                  _places_state: _text,
                   _places_now: _placesNow };
 
 /** The alert as the forms read it (Follow's and Manage's, one way): each field they read, of the type they read it as,
@@ -238,12 +240,13 @@ export function recipientRows(el, ctx, opt) {
     // also when it has no place of its own (alert_recipients._from_follow).
     if (!(opt.waiting && !now.length) && Array.isArray(opt.picked) && _same(now, opt.picked)) alarmsToo(now, opt.alarms);
     // An address nothing here could mail at the update (alert_recipients.work_out), until a row tells it: the server
-    // drops the mark then (with_recipients), and the form says nothing that contradicts "Goes to", also while a row
-    // tells one of several addresses typed together. Its reason: not one email address at all (the server says so,
-    // _unused_not_one_address), or nothing here could mail it.
-    const typed = String(opt.unused || "").toLowerCase().split(/[\s,;]+/).filter(Boolean);
-    if (opt.unused && !now.some((p) => p[1] && typed.includes(p[1].trim().toLowerCase()))) {
-      note(opt.unusedNotOne
+    // drops the mark then (with_recipients), and the form hides the line exactly then, by the server's own rule
+    // (alert_recipients.told_as, sent as unusedAs): a row told that one mailbox. A row's address is read the way that
+    // rule reads one (trimmed, in lower case); one that is not an address can never equal it. Text that is not one
+    // email address (unusedAs "") no row tells: its line stays, with that reason; else nothing here could mail it.
+    const as = typeof opt.unusedAs === "string" ? opt.unusedAs : "";
+    if (opt.unused && !(as && now.some((p) => p[1] && p[1].trim().toLowerCase() === as))) {
+      note(!as
         ? t("{address} was typed here before, but it is not one email address, so it never got these.", { address: opt.unused })
         : t("{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.", { address: opt.unused }), "#94a3b8");
     }

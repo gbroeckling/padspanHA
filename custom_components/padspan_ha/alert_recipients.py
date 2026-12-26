@@ -213,10 +213,19 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
     return cfg
 
 
-def _names_address(pairs: list[tuple[str, str]], address: Any) -> bool:
-    """Whether one of these rows is told this address (as typed, any case: one mailbox)."""
+def told_as(address: Any) -> str:
+    """The one mailbox a row must be told for this address to count as told (address_not_used): the address as every
+    send reads it (presence_coordinator._typed_address: one address, in lower case); "" when it is not one email address
+    at all (two with a comma, a word), which no row can be told. The one rule; follow_alert_get gives it to the form
+    (_unused_one_address), which compares its rows' addresses with it."""
     from .presence_coordinator import _typed_address  # noqa: PLC0415
-    want = _typed_address(address) if isinstance(address, str) and address else ""
+    return _typed_address(address) if isinstance(address, str) and address else ""
+
+
+def _names_address(pairs: list[tuple[str, str]], address: Any) -> bool:
+    """Whether one of these rows is told this address (told_as: as typed, any case: one mailbox)."""
+    from .presence_coordinator import _typed_address  # noqa: PLC0415
+    want = told_as(address)
     return bool(want) and any(a and _typed_address(a) == want for _t, a in pairs)
 
 
