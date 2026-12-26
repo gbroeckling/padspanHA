@@ -155,7 +155,9 @@ function makeCtx(state, ws = {}) {
     check(`manage: ${mode}: Data's "no entities" line says switch to Live only in Sample`,
       td.includes("No HA entities found in snapshot.") && td.includes("Switch to Live mode to see real entities.") === (mode === "sample"), td.slice(0, 400));
   }
-  const ev = MAN.render(makeCtx({ view: "manage", manageTab: "events" }, { "padspan_ha/notify_services_list": { services: [] } }));
+  // A house whose alerts are read (none yet) and that has no notify service: the alerts editor, with its help (which
+  // ends at the editor's own Refresh Services button). Before they are read there is no editor (views/manage.js).
+  const ev = MAN.render(makeCtx({ view: "manage", manageTab: "events", followAlertConfig: {} }, { "padspan_ha/notify_services_list": { services: [] } }));
   await flush();
   const te = text(ev);
   check("manage: Events has its no-services help and no debug line", te.includes("No notification services found") && !te.includes("Debug:") && !te.includes("Backend: v"), te.slice(0, 400));
