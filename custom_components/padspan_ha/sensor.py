@@ -41,7 +41,7 @@ from .const import (
 )
 from .presence_coordinator import PresenceCoordinator
 from .presence_rules import away_timeout_s, calc_distance as _calc_distance, device_away_timeout_s, room_or_outside
-from .entity_identity import (NamedHere, alternates_of, kept_device_info, pick_uid_key, registry_ready,
+from .entity_identity import (NamedHere, alternates_of, ha_device_name, kept_device_info, pick_uid_key, registry_ready,
                               stable_uid_key, uid_safe)
 from .entity_attributes import shown_to_everyone
 from .ws_common import entities_hidden
@@ -273,7 +273,8 @@ class PadSpanAreaSensor(NamedHere, CoordinatorEntity[PresenceCoordinator], Senso
         identifiers, connections = kept_device_info(getattr(self, "hass", None), "sensor", self.unique_id, uid, _bt_connections(address))
         return {
             "identifiers": identifiers,
-            "name": self._label(),
+            # Everyone signed in reads it: a new device is never named by a phone's key (entity_identity).
+            "name": ha_device_name(getattr(self, "hass", None), self._key, self._label(), identifiers),
             "manufacturer": "PadSpan HA",
             "model": "BLE Presence Tracker",
             "model_id": model_id,
@@ -425,7 +426,8 @@ class PadSpanDistanceSensor(NamedHere, CoordinatorEntity[PresenceCoordinator], S
         identifiers, connections = kept_device_info(getattr(self, "hass", None), "sensor", self.unique_id, uid, _bt_connections(address))
         return {
             "identifiers": identifiers,
-            "name": self._label(),
+            # Everyone signed in reads it: a new device is never named by a phone's key (entity_identity).
+            "name": ha_device_name(getattr(self, "hass", None), self._key, self._label(), identifiers),
             "manufacturer": "PadSpan HA",
             "model": "BLE Presence Tracker",
             "model_id": model_id,
@@ -518,7 +520,8 @@ class PadSpanScannerDistanceSensor(NamedHere, CoordinatorEntity[PresenceCoordina
         identifiers, connections = kept_device_info(getattr(self, "hass", None), "sensor", self.unique_id, uid, _bt_connections(address))
         return {
             "identifiers": identifiers,
-            "name": self._label(),
+            # Everyone signed in reads it: a new device is never named by a phone's key (entity_identity).
+            "name": ha_device_name(getattr(self, "hass", None), self._key, self._label(), identifiers),
             "manufacturer": "PadSpan HA",
             "model": "BLE Presence Tracker",
             "model_id": model_id,
