@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.38.377",
+  "title": "The same as 0.38.376, this time published",
+  "date": "2026-12-26",
+  "body_markdown": "### Fixed\n- **0.38.376 was built but never offered.** One of its own checks refused the longer list of update notes the panel now carries (every version back to the last stable, sixteen of them). The check now allows it. Everything listed under 0.38.376 is in this version."
+ },
+ {
   "version": "0.38.376",
   "title": "The keyboard stays on the alarm button; An alert no longer names a phone by its key; Who an alert tells is chosen and shown, never picked when it is sent; The Atlas's controls counted by what they change; The regrouped Atlas: its leftovers; The regrouped Atlas in Dutch and French; Updating no longer hides anything in your entities before you are asked; The usage report covers every new feature; The usage report counts house notices and old phone tags; A phone's key is for administrators only; How long a temperature stays shown; The stable's own note, and notes that hold on every date; No bug-report warning at the first start; the room scan's plan correction in your language",
   "date": "2026-12-25",
