@@ -99,8 +99,9 @@ class _House:
 
 @pytest.fixture
 def counted(monkeypatch):
+    """The leak rule's counts; the alarm notice's own count (house_notice:*, its sender's) is not one of them."""
     out: list[str] = []
-    monkeypatch.setattr(T, "bump", lambda hass, event, n=1: out.append(event) or True)
+    monkeypatch.setattr(T, "bump", lambda hass, event, n=1: event.startswith("house_notice:") or out.append(event) or True)
     return out
 
 
