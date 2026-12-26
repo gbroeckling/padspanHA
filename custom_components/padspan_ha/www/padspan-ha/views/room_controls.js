@@ -72,8 +72,6 @@ const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill }));
 // Escape, Tab and the focus for the match card (dialog_keys.js). Optional.
 const KEYS = await import(`./dialog_keys.js${new URL(import.meta.url).search}`).catch(() => null);
-// A reading counts by the map's one rule (the status line's temperature and humidity).
-const { readingFresh, reportedAt, readingWindowMs } = await import(`./light_codes.js${new URL(import.meta.url).search}`);
 
 /** The whole-house audio systems, by the Home Assistant integration (the entity registry's platform) that brings
  *  their media players in, and the name people know them by. Beside them only the speakers below are recognised,
@@ -454,8 +452,6 @@ const mk = (tag, style, text) => { const n = document.createElement(tag); if (st
  *   toast(m, err), errorText(e), count(word) (the report's room_controls:<word>), redraw() (the open sheet and the map)
  *   openers()     optional: the covers that open a door or a gate (a wall's opener on the map, Devices → Door Openers),
  *                 never offered as shades whatever their device class
- *   reports()     optional: the page's sensor_reports message (sensor_reports.py: the house's window, when each reading
- *                 was given), for the status line's readings
  * Returns { looks, sheet, switched, openMatch, canMatch } — functions only (the map card's signature keeps none of its
  * data). canMatch(): may this person open the matching card (an administrator).
  */
@@ -1360,24 +1356,16 @@ export function createRoomControls(o){
   function sheetOf(room, { lightsOn = [], setMany = null, parts = { audio: true, shades: true, climate: true } } = {}){
     const h = H(), aid = roomArea(room);
     const want = parts || {};
-    // The status line (Climate's): the median temperature and humidity of the room's sensors that count as given now,
-    // by the map's one rule (light_codes.js readingFresh: the house's window, the integration's times and its cap);
-    // a kind whose sensors are all past it: the map's dash, never an old number.
-    const temps = [], hums = [], had = {};
-    const rep = (o.reports && o.reports()) || null, nowMs = Date.now(), win = readingWindowMs(rep);
+    // The status line (Climate's): the median temperature and humidity of the room's sensors.
+    const temps = [], hums = [];
     if (aid && want.climate) for (const [eid, s] of Object.entries(h.states || {})) {
       if (!eid.startsWith("sensor.") || !s || areaOf(h, eid) !== aid) continue;
       const v = Number(s.state), dc = (s.attributes || {}).device_class;
-      if (!Number.isFinite(v) || s.state === "" || s.state === null || (dc !== "temperature" && dc !== "humidity")) continue;
-      had[dc] = true;
-      if (!readingFresh({ last_changed: reportedAt(s, rep && rep[eid]), fresh_ms: win }, nowMs)) continue;
-      if (dc === "temperature") temps.push(v); else hums.push(v);
+      if (!Number.isFinite(v) || s.state === "" || s.state === null) continue;
+      if (dc === "temperature") temps.push(v); else if (dc === "humidity") hums.push(v);
     }
     const mt = median(temps), mh = median(hums);
-    const status = [mt !== null ? `${one(mt)}°` : had.temperature ? "–°" : null,
-                    mh !== null ? `${Math.round(mh)} %` : had.humidity ? "– %" : null].filter(Boolean).join(" · ") || null;
-    // A thermostat's own current temperature while the line says none of the room's (none, or all past the window).
-    const withCurrent = !status || (had.temperature && mt === null);
+    const status = [mt === null ? null : `${one(mt)}°`, mh === null ? null : `${Math.round(mh)} %`].filter(Boolean).join(" · ") || null;
     const players = want.audio ? playersIn(room) : [];
     // Room off is Audio's (without the players it would be All lights off again): each player of the room that is on
     // turned off where it can be, and one playing that can't paused, stopped or muted (quietHow), as Any audio in house
@@ -1420,7 +1408,7 @@ export function createRoomControls(o){
     const after = shades.length || climate.length ? {
       sig: JSON.stringify([shades.map(e => { const s = st(e), a = s.attributes || {}; return [e, s.state, a.current_position, features(s), a.friendly_name]; }),
         climate.map(e => { const s = st(e), a = s.attributes || {}, op = optOf(e);
-          return [e, s.state, a.temperature, a.target_temp_low, a.target_temp_high, withCurrent ? a.current_temperature : null, features(s), a.friendly_name, op && [op.target, op.low, op.high]]; })]),
+          return [e, s.state, a.temperature, a.target_temp_low, a.target_temp_high, status ? null : a.current_temperature, features(s), a.friendly_name, op && [op.target, op.low, op.high]]; })]),
       draw: () => {
         const frag = mk("div");
         if (shades.length) {
@@ -1430,7 +1418,7 @@ export function createRoomControls(o){
           frag.appendChild(sec);
         }
         // Thermostats, as the ⋯ line and Settings call them; the room's temperature is the status line's alone.
-        if (climate.length) { const sec = section(t("Thermostats"), "climate"); for (const e of climate) sec.appendChild(climateRow(e, withCurrent)); frag.appendChild(sec); }
+        if (climate.length) { const sec = section(t("Thermostats"), "climate"); for (const e of climate) sec.appendChild(climateRow(e, !status)); frag.appendChild(sec); }
         return frag;
       } } : null;
     return { status, roomOff, before, after };
