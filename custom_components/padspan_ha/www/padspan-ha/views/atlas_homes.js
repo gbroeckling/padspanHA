@@ -236,6 +236,9 @@ const CSS = `
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge :is(.lv-homes-floors,.lv-homes-seg){padding:0}
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-btn{padding:0 8px;width:auto;white-space:nowrap}
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-seg > button{white-space:nowrap;padding:0 6px}
+  /* Any phone from 360 px, in every language (German's words are the longest): what does not fit goes onto a second
+     row, centred, never past the screen's edge; the words, the 44 px targets and the 8 px between them stay. */
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge{flex-wrap:wrap;justify-content:center;gap:6px}
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-floor{min-width:44px;justify-content:center;padding:0 6px;gap:4px}
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-foot{position:relative;inset:auto;justify-content:center;padding:0 6px 6px;z-index:auto}
   /* Live Aboard leaves room for the rail layout's row on a phone (its .lv-rail ~ .la3d rule); here the rows come after
@@ -258,6 +261,40 @@ function iconOf(doc, d){
   svg.appendChild(p);
   span.appendChild(svg);
   return span;
+}
+
+/** Long lists fold (review C-4: lists grouped at about eight). In a list of a menu's items (Go to ▾'s rooms, This
+ *  screen's looks), a group under its head with more than FOLD rows shows as one row with its head, how many and the
+ *  one picked in it ("▸ Showcase themes · Forest (14)"); a tap opens it in place, its rows under it, and closes it again.
+ *  open: the heads opened (a Set of their words), toggle(head). Returns {items, folds: [{head, open}] in order}. */
+export const FOLD = 8;
+export function foldItems(items, open, toggle){
+  const list = items || [], out = [], folds = [];
+  for (let i = 0; i < list.length;) {
+    const it = list[i];
+    if (!it || !it.head) { out.push(it); i++; continue; }
+    let j = i + 1;
+    while (j < list.length && list[j] && !list[j].head) j++;            // its rows: to the next head or line
+    const rows = list.slice(i + 1, j), n = rows.filter(r => r && !r.note && !r.head).length;
+    i = j;
+    if (n <= FOLD) { out.push(it, ...rows); continue; }
+    const on = open.has(it.head), pick = rows.find(r => r && r.on && r.text);
+    out.push({ text: `${on ? "▾" : "▸"} ${it.head}${!on && pick ? ` · ${pick.text}` : ""} (${n})`, act: () => toggle(it.head), data: "homes-fold" });
+    folds.push({ head: it.head, open: on });
+    if (on) out.push(...rows);
+  }
+  return { items: out, folds };
+}
+/** After menuRows drew foldItems' rows into `box`: each fold row says it opens and closes (aria-expanded). */
+export function markFolds(box, folds){
+  const rows = box && typeof box.querySelectorAll === "function" ? box.querySelectorAll("[data-homes-fold]") : [];
+  [...rows].forEach((b, i) => { const f = folds[i]; if (f) { b.setAttribute("aria-expanded", String(f.open)); b.setAttribute("data-homes-fold", f.head); } });
+}
+/** The heads opened in this card's lists (plain words on the host's view, kept across a redraw), and the press that opens
+ *  or closes one. */
+export function foldsOf(view){
+  const open = new Set(Array.isArray(view.homesFolds) ? view.homesFolds : []);
+  return { open, toggle: (head) => { if (open.has(head)) open.delete(head); else open.add(head); view.homesFolds = [...open]; } };
 }
 
 /** Does every line set `name` names read as it says (Everyday: no line changed), the heat map too? */
@@ -350,6 +387,50 @@ export function mountHomes(card, h0){
   card.addEventListener("click", () => { if (pressing) setTimeout(pressEnd, 0); }, true);
   card.addEventListener("pointercancel", () => { if (pressing) setTimeout(pressEnd, 0); }, true);
 
+  // ── the keyboard (review C-8) ─────────────────────────────────────────────
+  // Tab goes in the order things stand on a desk or a wall: the rail, an open panel, the map and what stands on it (its
+  // round buttons, the scene row), the edge's column, the foot row; Shift+Tab back. Each in the page's own order inside.
+  // The card's own markup order stays (the rail is drawn after the map: the rail layout's rules key on that); a phone,
+  // whose rows stand under the map in that same order, goes by it.
+  const FOCUSABLE = "button,[href],input,select,textarea,[tabindex]";
+  function focusables(root){
+    if (!root || typeof root.querySelectorAll !== "function") return [];
+    return [...root.querySelectorAll(FOCUSABLE)].filter(n => n.getAttribute("tabindex") !== "-1" && !n.disabled
+      && (typeof n.getClientRects !== "function" || n.getClientRects().length > 0));
+  }
+  function focusedNow(){
+    const rn = card.getRootNode ? card.getRootNode() : null;
+    return (rn && rn.activeElement) || doc.activeElement || null;
+  }
+  function tabOrder(){
+    const mine = [rail, panel, edge, foot, menu].filter(Boolean);
+    const onMap = focusables(card).filter(n => !mine.some(x => x.contains(n)));
+    return [...focusables(rail), ...(panel ? focusables(panel) : []), ...onMap, ...focusables(edge), ...focusables(foot)];
+  }
+  card.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey || h.phone()) return;
+    const cur = focusedNow();
+    if (menu && menu.contains(cur)) return;                            // a menu: the page's own way through it
+    const order = tabOrder(), i = order.indexOf(cur);
+    if (i < 0) return;
+    const next = order[i + (e.shiftKey ? -1 : 1)];
+    if (next) { e.preventDefault(); next.focus(); return; }
+    // Out of the card: from its last key in the page's order (or its first, going back), the page's own Tab carries on.
+    const all = focusables(card), edgeKey = e.shiftKey ? all[0] : all[all.length - 1];
+    if (edgeKey && edgeKey !== cur) edgeKey.focus();
+  });
+  // Coming in from the page: the rail first (Shift+Tab from after the card: the last of the order).
+  card.addEventListener("focusin", (e) => {
+    const from = e.relatedTarget;
+    if (!from || card.contains(from) || h.phone() || typeof from.compareDocumentPosition !== "function") return;
+    if (!(e.target && typeof e.target.matches === "function" && e.target.matches(":focus-visible"))) return;   // a click, not the keyboard
+    const order = tabOrder();
+    if (!order.length || e.target === order[0] || e.target === order[order.length - 1]) return;
+    const before = (from.compareDocumentPosition(card) & 4) !== 0;      // the card follows what had the keyboard
+    const to = before ? order[0] : order[order.length - 1];
+    if (to && to !== e.target) to.focus();
+  });
+
   function hide(on){
     h.view.railHidden = !!on;
     if (on) close();
@@ -402,7 +483,15 @@ export function mountHomes(card, h0){
       if (menu && !path.includes(menu) && !path.includes(menuFrom)) closeMenu();
       if (panel && !path.includes(panel) && !path.includes(rail) && !(menu && path.includes(menu)) && !path.includes(edge) && !path.includes(foot)) close();
     };
-    const esc = (e) => { if (e.key !== "Escape") return; if (menu) { closeMenu(); return; } if (panel) close(); };
+    // Escape puts away what is open, the menu first, and gives the keyboard back the button that opened it (review C-8).
+    const esc = (e) => {
+      if (e.key !== "Escape") return;
+      if (menu) { const from = menuFrom; closeMenu(); if (from && from.isConnected && from.focus) from.focus(); return; }
+      if (!panel) return;
+      const from = railBtns.find(b => b.getAttribute("data-home") === panelName);
+      close();
+      if (from && from.focus) from.focus();
+    };
     win.addEventListener("pointerdown", away, true);
     win.addEventListener("keydown", esc);
     // A wall's idle fade (wall_mode.js takes data-wall-active off the page) puts the open panel and menu away, as Live
@@ -415,6 +504,8 @@ export function mountHomes(card, h0){
   }
   function drawPanel(){
     const was = panel ? panel.querySelector(".lv-homes-body") : null, top = was ? was.scrollTop : 0;
+    // The key the keyboard was on (a tick pressed by Space draws the panel again): on the same one after (review C-8).
+    const had = panel ? focusables(panel).indexOf(focusedNow()) : -1;
     const p = d("div", "lv-homes-panel");
     p.setAttribute("role", "dialog");
     p.setAttribute("data-homes-panel", panelName);
@@ -436,6 +527,7 @@ export function mountHomes(card, h0){
     body.scrollTop = top;
     place();
     paintRail();
+    if (had >= 0) { const ks = focusables(p), k = ks[Math.min(had, ks.length - 1)]; if (k && k.focus) k.focus({ preventScroll: true }); }
   }
   const sec = (into, words, count) => {
     const s = d("div", "lv-homes-sec");
@@ -582,19 +674,23 @@ export function mountHomes(card, h0){
   }
   /** items as Live Aboard's own menus take them (lights_map.js menuRows, the host's: one way for every menu). */
   const MENU_CLS = { row: "lv-homes-mrow", head: "lv-homes-mhead", note: "lv-homes-mnote", seg: "lv-homes-mseg", x: "lv-homes-mx", sw: "lv-homes-msw" };
-  function openMenu(anchor, items, side){
+  // refold: the head of a group just opened or closed in it (foldItems): the menu drawn again in place, that row focused.
+  function openMenu(anchor, items, side, refold){
     const again = menuFrom === anchor;
     closeMenu();
-    if (again) return;
+    if (again && refold === undefined) return;
     const m = d("div", "lv-homes-menu");
     m.setAttribute("role", "menu");
     for (const ev of ["pointerdown", "pointerup", "wheel", "dblclick"]) m.addEventListener(ev, stop);
-    h.menuRows(m, items, { cls: MENU_CLS, pick: (fn) => (e) => { stop(e); closeMenu(); fn(); paint(); } });
+    const F = foldsOf(h.view), shown = foldItems(items, F.open, (head) => { F.toggle(head); openMenu(anchor, items, side, head); });
+    h.menuRows(m, shown.items, { cls: MENU_CLS, pick: (fn) => (e) => { stop(e); closeMenu(); fn(); paint(); } });
+    markFolds(m, shown.folds);
     card.appendChild(m);
     menu = m; menuFrom = anchor;
     anchor.setAttribute("aria-expanded", "true");
     placeMenu(m, anchor, side);
     listen();
+    if (refold !== undefined) { const b = [...m.querySelectorAll("[data-homes-fold]")].find(x => x.getAttribute("data-homes-fold") === refold); if (b && b.focus) b.focus(); }
   }
   const kOf = () => {
     if (!h.wall || typeof getComputedStyle !== "function") return 1;

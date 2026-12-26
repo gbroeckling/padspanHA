@@ -132,7 +132,7 @@ def test_the_tags_setting_round_trips_on_its_own() -> None:
 
 def test_the_snapshot_is_handed_over_only_while_show_people_is_on() -> None:
     lm = _js(_VIEWS / "lights_map.js")
-    mount = lm[lm.index("const mount3d = () => {"):lm.index("const pick3d = (on) => {")]
+    mount = lm[lm.index("const la3dData = () => {"):lm.index("const pick3d = (on) => {")]
     assert "people: h3.settings.atlas_3d_people === true && h3.people ? abReader(h3.people) : null," in mount
     # Show tags & scanners: the same reader, only while it is on.
     assert "tags: h3.settings.atlas_3d_tags === true && h3.people ? abReader(h3.people) : null," in mount

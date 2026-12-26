@@ -86,7 +86,8 @@ def test_a_wall_that_asks_arranges_its_own_floors_and_every_other_wall_stacks_th
 def test_the_wall_checks_itself_after_every_drawing_and_never_stays_far_back() -> None:
     lm = _js(_WWW / "views" / "lights_map.js")
     draw = lm[lm.index("  const rebuildISO = () => {"):lm.index("  // Pinch on the drawing zooms about the fingers")]
-    assert "    applyZoom();\n    if (edgecutOn()) edgecut(); else { edgecutOff(); wallCut(); }\n    if (WALL) checkFill();\n" in draw
+    assert "    applyZoom();\n" in draw and "    if (edgecutOn()) edgecut(); else { edgecutOff(); wallCut(); }\n    if (WALL) checkFill();\n" in draw
+    assert draw.index("    applyZoom();\n") < draw.index("    if (edgecutOn()) edgecut(); else { edgecutOff(); wallCut(); }")
     check = lm[lm.index("  const checkFill = () => {"):lm.index("  let drawnWhole = false;")]
     # judged against the size THIS stage allows, at 100%, for the whole house, and never over a person's own zoom
     assert "FIT.bestLayout(shapes, sw, sh)" in check and "FIT.shortfall(drawnAt100(), best && best.px)" in check
@@ -170,3 +171,17 @@ def test_puzzle_pieces_is_a_screens_own_line_worked_out_in_slices_and_kept() -> 
     assert '{ key: "puzzle", group: "house",' in show and 'flat: true, dflt: false },' in show[show.index('{ key: "puzzle"'):show.index('{ key: "puzzle"') + 400]
     la = _js(_WWW / "views" / "live_aboard.js")
     assert 'for (const g of groups) g.rows = g.rows.filter(r => r.key !== "puzzle");' in la      # not in the 3D look's list
+
+
+def test_a_drawing_made_whole_again_keeps_the_pan_of_the_floor_it_shows() -> None:
+    """The owner's wall, Edgecut on (2026-12-25): the house ran off the right, under the regrouped edge column, with bare
+    forest on the left, in the rail layout too (off the screen's edge). Edgecut centres the house once for its zoom and
+    then moves only when that changes; a redraw that drew the whole <svg> again (Live Aboard's file arriving, the edge
+    column measured) emptied the stage for a moment and the browser took the pan back to 0,0. Every redraw of the same
+    floor now puts the pan back where it was, as a poll's does (keep.refresh), before Edgecut and the wall's frame look."""
+    lm = _js(_WWW / "views" / "lights_map.js")
+    draw = lm[lm.index("  const rebuildISO = () => {"):lm.index("  // Pinch on the drawing zooms about the fingers")]
+    assert "const panX = isoDiv.scrollLeft, panY = isoDiv.scrollTop, sameFloor = drawnFloor === view.focusIdx;" in draw
+    keep = "if (drawnWhole && sameFloor && (panX || panY)) { isoDiv.scrollLeft = panX; isoDiv.scrollTop = panY; }"
+    assert keep in draw
+    assert draw.index("const panX") < draw.index("drawStageSvg(isoDiv") < draw.index("    applyZoom();\n") < draw.index(keep) < draw.index("if (edgecutOn()) edgecut();")

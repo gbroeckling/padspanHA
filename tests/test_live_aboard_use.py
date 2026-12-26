@@ -121,7 +121,7 @@ def test_the_hosts_hand_over_their_own_use_api() -> None:
     assert "useApi: () => previewApi," in mblock
     assert "requestAnimationFrame(() => wireUseSurface(isoDiv, previewApi))" in maps
     lm = _js(_VIEWS / "lights_map.js")
-    mount = lm[lm.index("const mount3d = () => {"):lm.index("const pick3d = (on) => {")]
+    mount = lm[lm.index("const la3dData = () => {"):lm.index("const pick3d = (on) => {")]
     assert 'useApi: typeof h3.useApi === "function" ? h3.useApi : null,' in mount
     # Motion reads quiet after a restart exactly as the flat drawing reads it.
     stamp = "haStartedMs: Date.parse(host.model && host.model.ha_started_at) || 0,"

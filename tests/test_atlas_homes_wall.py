@@ -1,7 +1,7 @@
 # PadSpan HA — BLE Room-Presence Tracking for Home Assistant
 # Copyright (C) 2026 Garry Broeckling
 # Licensed under the GNU General Public License v3.0
-"""The regrouped Atlas on a wall in 3D, in a real browser (tests/gfx_browser.py's public demo built from this checkout;
+"""The regrouped Atlas in a real browser: on a wall in 3D, the flat Layers' notes, the keyboard (tests/gfx_browser.py's public demo built from this checkout;
 skipped without Playwright and Chrome, as in CI).
 
 The coordinator's rule (2026-12-25): on a wall the first touch only wakes the controls, so the house must not move
@@ -53,6 +53,111 @@ def test_the_house_keeps_one_frame_on_a_wall_whether_its_controls_show_or_fade(g
         again = pg.evaluate(_CAM)
         for got in (idle, again):
             assert got["radius"] == awake["radius"] and got["target"] == awake["target"], ("the house moved with the fade", awake, got)
+        assert not errors, errors
+    finally:
+        ctx.close()
+
+
+_LAYERS_NOTES = "() => { " + _DEEP + r"""
+  const P = all.find(n => n.getAttribute && n.getAttribute('data-homes-panel') === 'layers'); if (!P) return null;
+  const out = {};
+  for (const r of P.querySelectorAll('[data-line]')) { const k = r.getAttribute('data-line'), s = P.querySelector('[data-setup="' + k + '"]');
+    out[k] = { setup: s ? s.textContent : null, in3d: !!r.querySelector('.lv-homes-where') }; }
+  return out; }"""
+_PRESS = "(sel) => { " + _DEEP + " const n = all.find(x => x.matches && x.matches(sel)); if (!n) return false; n.click(); return true; }"
+
+
+def test_the_flat_layers_say_what_3d_says_of_its_lines_on_a_first_visit(gfx_demo):
+    """Review C-6, the leftover: on the flat map, Layers' lines only 3D draws carry 3D's own "not set up" note in a
+    browser that has never shown 3D (Live Aboard's readyFor, from the map and the 3D file alone), the same as 3D says
+    of them once it shows."""
+    ctx = gfx_demo.browser.new_context(viewport={"width": 1600, "height": 900}, locale="en-US")
+    pg = ctx.new_page()
+    errors: list[str] = []
+    pg.on("pageerror", lambda e: errors.append("pageerror " + str(e)[:300]))
+    try:
+        pg.goto(gfx_demo.base + "index.html?page=atlas&layout=homes")
+        pg.wait_for_selector("html[data-demo-ready]", timeout=30000)
+        pg.wait_for_timeout(4000)
+        assert not pg.evaluate("() => Object.keys(localStorage).filter(k => /said3d/.test(k))"), "a first visit keeps no word of 3D"
+        assert pg.evaluate(_PRESS, '[data-home="layers"]')
+        flat = None
+        for _ in range(20):                                     # Live Aboard's module and the 3D file come in, then it draws again
+            pg.wait_for_timeout(500)
+            flat = pg.evaluate(_LAYERS_NOTES)
+            if flat and any(v["setup"] for v in flat.values()):
+                break
+        assert pg.evaluate(_PRESS, '[data-homes-look] > button:last-child'), "no 3D button"
+        pg.wait_for_timeout(6000)
+        if not pg.evaluate(_PRESS, '[data-home="layers"]') or not pg.evaluate(_LAYERS_NOTES):
+            pg.evaluate(_PRESS, '[data-home="layers"]')
+        pg.wait_for_timeout(1500)
+        d3 = pg.evaluate(_LAYERS_NOTES)
+        assert flat and d3
+        only3d = [k for k, v in flat.items() if v["in3d"] and k in d3]
+        said_flat = {k: flat[k]["setup"] for k in only3d}
+        said_3d = {k: d3[k]["setup"] for k in only3d}
+        assert any(said_3d.values()), ("the demo's 3D says nothing is missing: nothing to compare", said_3d)
+        assert said_flat == said_3d, (said_flat, said_3d)
+        assert not errors, errors
+    finally:
+        ctx.close()
+
+
+_FOCUS = r"""() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  if (!a || !a.closest) return null;
+  const g = a.closest('[data-homes-rail]') ? 'rail' : a.closest('[data-homes-panel]') ? 'panel' : a.closest('[data-homes-edge]') ? 'edge'
+    : a.closest('[data-homes-foot]') ? 'foot' : a.closest('.lv-homes-menu') ? 'menu' : a.closest('.lv-mapcard') ? 'map' : 'page';
+  return [g, a.getAttribute('data-home') || a.getAttribute('data-line') || (a.textContent || '').trim().slice(0, 24)]; }"""
+
+
+def test_the_keyboard_goes_rail_panel_map_column_and_escape_gives_back_the_rail_button(gfx_demo):
+    """Review C-8: Tab follows the order things stand (the rail, an open panel, the map, the edge's column), and Escape
+    puts the open panel away and gives the keyboard back the rail button that opened it."""
+    ctx = gfx_demo.browser.new_context(viewport={"width": 1600, "height": 900}, locale="en-US")
+    pg = ctx.new_page()
+    errors: list[str] = []
+    pg.on("pageerror", lambda e: errors.append("pageerror " + str(e)[:300]))
+    try:
+        pg.goto(gfx_demo.base + "index.html?page=atlas&layout=homes")
+        pg.wait_for_selector("html[data-demo-ready]", timeout=30000)
+        pg.wait_for_timeout(4000)
+        pg.evaluate("() => { " + _DEEP + " all.find(n => n.getAttribute && n.getAttribute('data-home') === 'layers').focus(); }")
+        seen = [pg.evaluate(_FOCUS)]
+        for _ in range(40):
+            pg.keyboard.press("Tab")
+            seen.append(pg.evaluate(_FOCUS))
+            if seen[-1] is None or seen[-1][0] == "page":
+                break
+        groups = [g for g, _w in seen if g]
+        order = [g for i, g in enumerate(groups) if i == 0 or g != groups[i - 1]]
+        assert order[:3] == ["rail", "map", "edge"], seen
+        assert "rail" not in groups[groups.index("map"):], seen          # the rail never comes after the map
+        # Back again, from the page after the card: the edge's column, the map, the rail, then the page before it.
+        back = []
+        for _ in range(40):
+            pg.keyboard.press("Shift+Tab")
+            back.append(pg.evaluate(_FOCUS))
+            if back[-1] is None or (back[-1][0] == "page" and len(back) > 1):
+                break
+        bg = [g for g, _w in back if g]
+        border = [g for i, g in enumerate(bg) if i == 0 or g != bg[i - 1]]
+        assert border == ["edge", "map", "rail", "page"], back
+        # A panel opened from its rail button comes right after the rail; Escape closes it and gives the button back.
+        pg.evaluate("() => { " + _DEEP + " all.find(n => n.getAttribute && n.getAttribute('data-home') === 'layers').focus(); }")
+        pg.keyboard.press("Enter")
+        pg.wait_for_timeout(500)
+        rail_left = []
+        for _ in range(6):
+            pg.keyboard.press("Tab")
+            rail_left.append(pg.evaluate(_FOCUS))
+            if rail_left[-1][0] != "rail":
+                break
+        assert rail_left[-1][0] == "panel", rail_left
+        pg.keyboard.press("Escape")
+        pg.wait_for_timeout(300)
+        assert not pg.evaluate("() => { " + _DEEP + " return all.some(n => n.getAttribute && n.getAttribute('data-homes-panel')); }"), "Escape left the panel open"
+        assert pg.evaluate(_FOCUS) == ["rail", "layers"], pg.evaluate(_FOCUS)
         assert not errors, errors
     finally:
         ctx.close()

@@ -550,10 +550,37 @@ await tryCase("notes", async () => {
   check("notes", note && /No windows are drawn yet/.test(note.textContent), note && note.textContent);
   const head = P._all().filter(n => n.className === "lv-homes-sec").map(sx => sx.children[0].textContent).find(w => w.startsWith("Doors, windows and locks"));
   check("notes", head && !/5 of 5/.test(head), head);
+  // A screen that never showed 3D (nothing kept): the 3D view's own rule from the data alone (live_aboard.js readyFor,
+  // its module asked for as the 3D button would): this house has no window, and says so as 3D would.
   const k2 = card(newView(), { screen: { slot: "notes2", shownAt: 1 } });
   await settle();
   click(byAttr(k2.c, "data-home", "layers")[0]);
-  check("notes", !byAttr(byAttr(k2.c, "data-homes-panel", "layers")[0], "data-setup", "windows").length, "nothing said: no note");
+  let note2 = null;
+  for (let i = 0; i < 40 && !note2; i++) {
+    await settle();
+    k2.c._psHomes.paint();
+    note2 = byAttr(byAttr(k2.c, "data-homes-panel", "layers")[0], "data-setup", "windows")[0] || null;
+  }
+  check("notes", note2 && /No windows are drawn yet/.test(note2.textContent), "a first visit: no word of 3D's");
+});
+
+await tryCase("fold", async () => {
+  // Long lists fold (review C-4, lists grouped at about eight): a group of more than FOLD rows under its head is one
+  // row with its head, how many and the one picked in it; opened, its rows under it; a short group stays as it is.
+  const HM = await import(pathToFileURL(join(WWW, "views", "atlas_homes.js")).href);
+  const rooms = (n, on) => Array.from({ length: n }, (_, i) => ({ text: `Room ${i + 1}`, on: i === on ? true : undefined, act() {} }));
+  const items = [{ text: "Whole house", act() {} }, null, { head: "Main" }, ...rooms(HM.FOLD + 2, 3), { head: "Upper" }, ...rooms(3, -1)];
+  const view = {}, F = HM.foldsOf(view);
+  const shut = HM.foldItems(items, F.open, F.toggle);
+  const row = shut.items.find(it => it && it.data === "homes-fold");
+  check("fold", row && /^▸ Main · Room 4 \(10\)$/.test(row.text)
+    && shut.items.filter(it => it && /^Room /.test(it.text)).length === 3 && shut.items.some(it => it && it.head === "Upper")
+    && JSON.stringify(shut.folds) === JSON.stringify([{ head: "Main", open: false }]), shut.items.map(it => it && (it.text || it.head)));
+  row.act();                                                   // opened: kept on the view as plain words
+  const opened = HM.foldItems(items, HM.foldsOf(view).open, F.toggle);
+  check("fold", JSON.stringify(view.homesFolds) === JSON.stringify(["Main"]) && opened.items.filter(it => it && /^Room /.test(it.text)).length === HM.FOLD + 5
+    && opened.items.find(it => it && it.data === "homes-fold").text === `▾ Main (${HM.FOLD + 2})`, opened.items.map(it => it && (it.text || it.head)));
+  check("fold", HM.foldItems(items.slice(0, 2), new Set(), () => {}).items.length === 2, "nothing to fold");
 });
 
 await tryCase("visitors", async () => {

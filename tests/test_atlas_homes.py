@@ -51,7 +51,7 @@ def run():
     return _node("atlas_homes.mjs", _WWW)
 
 
-@pytest.mark.parametrize("case", ["layout", "rail", "layers", "edge", "screen", "scenes", "press", "tip", "homes", "everything", "perm", "fit", "idle", "full", "own", "own_seq", "reach", "notes", "visitors"])
+@pytest.mark.parametrize("case", ["layout", "rail", "layers", "edge", "screen", "scenes", "press", "tip", "homes", "everything", "perm", "fit", "idle", "full", "own", "own_seq", "reach", "notes", "fold", "visitors"])
 def test_the_atlas_regrouped(run, case):
     assert run["cases"].get(case) is True, json.dumps([f for f in run["failures"] if f["name"] == case], indent=1, ensure_ascii=False)[:4000]
 
@@ -381,9 +381,9 @@ def test_no_second_copy_of_what_the_old_layouts_already_do():
     om = _between(la, "  function openMenu(anchor, items){", "\n  }\n")
     assert "menuRows(m, items, {" in om and '"la3d-mrow"' not in om and "for (const it of items)" not in om
     assert "HOLD_MS, menuRows }" in la
-    hom = _between(hm, "  function openMenu(anchor, items, side){", "\n  }\n")
-    assert "h.menuRows(m, items, {" in hom and "for (const it of items)" not in hom
-    assert "menuRows(list, h.lookItems(), {" in homes and 'role: "radio"' not in homes
+    hom = _between(hm, "  function openMenu(anchor, items, side, refold){", "\n  }\n")
+    assert "h.menuRows(m, shown.items, {" in hom and "foldItems(items, F.open," in hom and "for (const it of items)" not in hom
+    assert "HM.foldItems(h.lookItems(), F.open, F.toggle)" in homes and "menuRows(list, shown.items, {" in homes and 'role: "radio"' not in homes
     # This screen's doors out are the header's own presses and the ⋯ list's way to Settings → Atlas.
     lp = _src("lights_panel.js")
     doors = _between(lp, "  _homesDoors(kiosk){", "\n  }\n")

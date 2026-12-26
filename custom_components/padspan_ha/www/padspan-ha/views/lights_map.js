@@ -5131,26 +5131,17 @@ export function buildLightsMapCard(hostIn){
   // Both lower corners, wherever the map is built, drawn again or flipped between flat and 3D.
   const cornersMount = () => { robotMount(); visitorsMount(); };
   la3dPaints.push(cornersMount);
-  const mount3d = () => {
-    if (!h3) return;
-    if (la3dWant()) _laHeal(h3);
-    else _laWorking.delete(h3.slot);           // Map picked: the 3D view is not running, nor lasting
-    if (_LA) _laLostEarly(la3dSlot());
-    if (!la3dWant() || _laCannotHere()) { const s = la3dSlot(); if (s) s.detach(); }
-    else if (!_LA) _laLoad(h3.slot, mount3d, h3.telemetry);
-    else {
-      try {
-        // The floor chips choose the top floor; the floors above it hide.
-        const focus = getFocusZ(view.focusIdx);
-        const z = Array.isArray(focus) ? focus[focus.length - 1] : focus;
-        la3dSlot().attach(isoDiv, { model: host.model, floors, lightsByEid: host.lightsByEid || {},
+  // What Live Aboard is handed (its attach): the 3D view's own data, and what the flat map's Layers asks it of a line
+  // before 3D has shown here (live_aboard.js readyFor). The floor chips choose the top floor; the floors above it hide.
+  const la3dData = () => {
+    const focus = getFocusZ(view.focusIdx);
+    const z = Array.isArray(focus) ? focus[focus.length - 1] : focus;
+    return { model: host.model, floors, lightsByEid: host.lightsByEid || {},
           hidden: host.hiddenEidsMap || host.hiddenEids,
           // The Atlas shapes the person set: what a light is drawn as follows them.
           shapeOverrides: h3.settings.light_shapes || null,
           topFloorIds: z === null || z === undefined ? null : floorIdsOnSlab(_frame, host.model, floors, z),
           quality: h3.settings.atlas_3d_quality, lighter: _laLighter(), telemetry: h3.telemetry,
-          // The try this slot was made afresh for (_laHeal), handed once: the view counts how it went.
-          retry: _laRetryTake(h3.slot),
           // The sun (sun.sun, else hass.config) and true north (the GPS
           // Bridge's bearing), from what the host already holds.
           states: h3.states, config: h3.config, bearing: h3.settings.fabric_bearing_deg,
@@ -5288,7 +5279,19 @@ export function buildLightsMapCard(hostIn){
           // for this screen as the flat map has it (roomControlsOn: the ⋯ tick, or the classic layout's setting); else null.
           roomAudio: host.roomControls ? () => (roomControlsOn() ? host.roomControls.looks() : null) : null,
           onZoom: (pct) => { if (la3dZoomLbl && la3dOn()) la3dZoomLbl.textContent = `${pct}%`; },
-          onTouch: () => { if (la3dCloseDrawer) la3dCloseDrawer(); } });
+          onTouch: () => { if (la3dCloseDrawer) la3dCloseDrawer(); } };
+  };
+  const mount3d = () => {
+    if (!h3) return;
+    if (la3dWant()) _laHeal(h3);
+    else _laWorking.delete(h3.slot);           // Map picked: the 3D view is not running, nor lasting
+    if (_LA) _laLostEarly(la3dSlot());
+    if (!la3dWant() || _laCannotHere()) { const s = la3dSlot(); if (s) s.detach(); }
+    else if (!_LA) _laLoad(h3.slot, mount3d, h3.telemetry);
+    else {
+      try {
+        // The try this slot was made afresh for (_laHeal), handed once: the view counts how it went.
+        la3dSlot().attach(isoDiv, { ...la3dData(), retry: _laRetryTake(h3.slot) });
       } catch (_) { /* attach counts its own failures; the flat map stays */ }
     }
     for (const paint of la3dPaints) paint();
@@ -5720,6 +5723,7 @@ export function buildLightsMapCard(hostIn){
   }
 
   let drawnWhole = false;   // the last rebuildISO drew a new <svg> (not patched)
+  let drawnFloor;           // the floor (view.focusIdx) the last rebuildISO drew
   // Live Aboard covering this stage (it hides the stage while it shows, live_aboard.js place): the flat map under it
   // is not drawn, only marked out of date (flatStale) and drawn as soon as the stage shows again, whichever way (the
   // Map button, a fallback to flat, the view let go: flatWatch), and the loops still SMIL in the drawing it holds are
@@ -5750,6 +5754,9 @@ export function buildLightsMapCard(hostIn){
     if (puzzleView(isoDiv)) _frame = frameOfView();     // Puzzle pieces ticked, unticked, or a stage of another size
     if (flatCovered()) { flatStale = true; drawnWhole = false; coverFlat(); mount3d(); return; }
     flatStale = false;
+    // Where the stage is panned to, for a drawing made whole again below (see after applyZoom).
+    const panX = isoDiv.scrollLeft, panY = isoDiv.scrollTop, sameFloor = drawnFloor === view.focusIdx;
+    drawnFloor = view.focusIdx;
     // The map may hide MORE than the index does — "Hide untouched" is a view
     // filter on the drawing, not the persisted hidden set, so the table still
     // lists every light and stays the way to reach one that is filtered out.
@@ -5860,6 +5867,11 @@ export function buildLightsMapCard(hostIn){
     mountForest(svgStr);
     mountWeather(svgStr);
     applyZoom();
+    // A drawing made whole again empties the stage for a moment and the browser takes the pan back to 0,0: put back
+    // where it was, as a poll's redraw does (keep.refresh), for every redraw of the same floor (Live Aboard's file
+    // arriving, the edge column measured). Edgecut, which moves only when its zoom changes, lost its centring to one:
+    // on the owner's wall the house ran off the right and under the regrouped edge column, bare forest on the left.
+    if (drawnWhole && sameFloor && (panX || panY)) { isoDiv.scrollLeft = panX; isoDiv.scrollTop = panY; }
     if (edgecutOn()) edgecut(); else { edgecutOff(); wallCut(); }
     if (WALL) checkFill();
     // The sidebar's flat map follows this screen's ⋯ "Tap a light to switch it" (wireUseSurface).
@@ -7150,11 +7162,21 @@ export function buildLightsMapCard(hostIn){
         const sl = la3dSlot(), live = sl && typeof sl.homes === "function" ? sl.homes() : null, kept = said3d();
         const hv = live ? live.house() : kept && kept.house ? { ...houseVals(), ...kept.house } : houseVals();
         const on = M.resolveShown(showOver(), hv), ready = {}, waits = {};
+        // Not drawn: the 3D view's own rule worked out from the data alone (live_aboard.js readyFor: the map and the 3D
+        // file this map has read), so a screen that never showed 3D says the same (its file not in yet: the last word).
+        const fromData = !live && sl && typeof sl.readyFor === "function" && !(abFile && !(_AB && _AB.fileData(abSlot)))
+          ? sl.readyFor(la3dData(), _AB ? _AB.fileData(abSlot) : null, _AB ? _AB.scanOf(abSlot) : null, on.scan_furniture === true) : null;
         if (live) for (const g of live.rows()) for (const r of g.rows) { if (r.setup && !r.setup.perm) ready[r.key] = r.setup; if (r.waits) waits[r.key] = r.hint; }
+        else if (fromData) Object.assign(ready, Object.fromEntries(Object.entries(fromData).filter(([, r]) => !r.perm)));
         else if (kept) Object.assign(ready, kept.ready);
+        // Live Aboard's file not asked for yet on this page (a screen that never showed 3D): asked now, as the 3D button
+        // would, where 3D can show at all (a screen that cannot is never made to say so here); once in, the card draws
+        // again (mount3d) and these lines with it.
+        if (!live && !fromData && !_LA && !_laLoading && !_laCannotHere() && _laHasGl()) _laLoad(h3.slot, mount3d, h3.telemetry);
         // People and tags off for the house: known here as in 3D (the house's settings), said the same way.
         for (const k of ["people", "tags"]) if (!hv[k]) ready[k] = M.setupLine(k, (host.house3d || {}).admin === true);
         for (const [k, r] of Object.entries(ready)) if (!r.note) on[k] = false;
+        if (fromData && _LA && typeof _LA.waitsOf === "function") for (const k of Object.keys(on)) { const w = ready[k] ? null : _LA.waitsOf(k, on); if (w) waits[k] = w; }
         for (const g of M.rowsOf(on, ready)) for (const r of g.rows) {
           if ((actsIn(r.key) !== "3d" && r.key !== "furniture") || (r.key === "room_row" && WALL)) continue;
           add(waits[r.key] && !r.setup ? { ...r, hint: waits[r.key], waits: true } : r, "pref");
@@ -7371,14 +7393,17 @@ export function buildLightsMapCard(hostIn){
       const fullOn = h && h.fullOn ? h.fullOn() : flatFullOn();
       return { rows: lineRows(), row: _showList ? _showList.showRow : null, toggle: (r) => { toggleLine(r); repaint(); }, setup: setupLine, go: goLine, canGo: canGoLine,
         key: [h && h.lookItems ? h.lookItems().map(it => (it ? [it.text, it.on, it.head, it.note, it.seg ? it.seg.map(x => [x.text, x.on]) : null] : null)) : null,
-              fullOn, !!h, WALL, layoutGroup.children.length],
+              fullOn, !!h, WALL, layoutGroup.children.length, view.homesFolds || null],
         extra: {
           look: (h && h.lookItems) || h3 || lp ? (sec) => {
-            // Live Aboard's own list (its Views ▾ → Look), drawn in place as every menu's rows are (menuRows).
+            // Live Aboard's own list (its Views ▾ → Look), drawn in place as every menu's rows are (menuRows), its long
+            // groups folded under their heads (atlas_homes.js foldItems, as Go to ▾'s rooms: review C-4).
             if (h && h.lookItems) {
               const list = el("div", { class: "lv-homes-looks", role: "group" });
-              menuRows(list, h.lookItems(), { cls: { row: "lv-homes-mrow", head: "lv-homes-mhead", note: "lv-homes-mnote", seg: "lv-homes-mseg", x: "lv-homes-mx", sw: "lv-homes-msw" },
+              const F = HM.foldsOf(view), shown = HM.foldItems(h.lookItems(), F.open, F.toggle);
+              menuRows(list, shown.items, { cls: { row: "lv-homes-mrow", head: "lv-homes-mhead", note: "lv-homes-mnote", seg: "lv-homes-mseg", x: "lv-homes-mx", sw: "lv-homes-msw" },
                 pick: (fn) => stopClick(() => { fn(); repaint(); }) });
+              HM.markFolds(list, shown.folds);
               sec.appendChild(list);
             } else if (h3) sec.appendChild(el("div", { class: "lv-homes-note" }, t("The look Live Aboard wears on this screen is picked here while 3D shows.")));
             // The saved looks change the house's look on every screen: said where they stand (review C-5), and they ask first.
