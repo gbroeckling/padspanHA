@@ -916,6 +916,57 @@ def scan_history_section(reports: list[dict]) -> list[str]:
 _PARKED_OUTSIDE = ("parked_outside:area", "parked_outside:no_room")
 
 
+# Alerts on Auto-detect waiting to be saved with their places (alert_recipients.WAIT_WORDS, env.alerts_waiting, from
+# 0.38.375): each install's latest report, the houses still waiting and why. Words only, never a name.
+_ALERTS_WAITING_WORDS = ("starting", "loading", "integration", "mailbox", "changing")
+_ALERTS_WAITING_LABELS = {"starting": "Home Assistant still starting", "loading": "PadSpan's files still loading",
+                          "integration": "an integration with notify targets not loaded",
+                          "mailbox": "an SMTP notify entity unavailable", "changing": "the old pick keeps changing"}
+
+
+def alerts_waiting_section(latest: dict[str, dict]) -> list[str]:
+    """The houses whose alerts on Auto-detect are not saved yet (they still go by v0.38.374's rule), and why."""
+    why = Counter(w for w in ((r.get("env") or {}).get("alerts_waiting") for r in latest.values()) if w in _ALERTS_WAITING_WORDS)
+    out = [f"Alerts on Auto-detect not saved yet: {sum(why.values())} installs (still sent by the old rule)"]
+    return out + ([f"  {_ALERTS_WAITING_LABELS[w]:<44} {why[w]:>5}" for w in _ALERTS_WAITING_WORDS if why[w]] or ["  none"])
+
+
+# How the update saved the alerts on Auto-detect (alert_recipients.report_counts, env.alert_counts, from 0.38.375): each
+# install's latest report, summed; and which way the alerts were sent over the window (telemetry.ALERT_SENT_EVENTS).
+# Counts only, never an alert, a target or an address.
+_ALERT_COUNTS = (("total", "Follow alerts"), ("update_placed", "saved by the update with a place"),
+                 ("update_none", "saved by the update with no place (tell nobody)"),
+                 ("update_unused", "  of those, with an address nothing could mail"),
+                 ("owner", "places picked by the owner"), ("owner_none", "saved by the owner with no place"),
+                 ("waiting", "still sent by the old rule"), ("unseen", "  of those, from before the update, not saved yet"),
+                 ("chosen_before", "a target chosen outside this form (before the update, or in an older PadSpan since)"),
+                 ("set_back", "set back to Auto-detect by an older PadSpan (tell nobody)"))
+_ALERT_SENT = (("alert_sent:old_rule", "by the old rule"), ("alert_sent:places", "to their saved places"),
+               ("alert_sent:nobody", "to nobody (no place)"))
+
+
+def alert_counts_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    """How the update's save went: its counts summed over the installs that report them (latest report each), the
+    houses saved and not, and the alerts sent each way over the window. The kinds add up to the alerts (unseen and
+    update_unused are parts of one); the sends are real alerts, never a Send Test."""
+    rows = [c for c in ((r.get("env") or {}).get("alert_counts") for r in latest.values()) if isinstance(c, dict)]
+    def _n(v):
+        return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else 0
+    saved = sum(1 for c in rows if c.get("house_saved") is True)
+    out = [f"How the update saved the alerts: {len(rows)} installs report it, {saved} saved, {len(rows) - saved} not yet"]
+    out += [f"  {label:<48} {sum(_n(c.get(k)) for c in rows):>6}  {sum(1 for c in rows if _n(c.get(k))):>4} installs"
+            for k, label in _ALERT_COUNTS]
+    sent: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in dict(_ALERT_SENT):
+                sent[k] += int(v or 0)
+                who[k].add(r.get("install_id"))
+    out.append("  Follow alerts sent, real alerts only, not Tests (events; installs)")
+    return out + [f"    {label:<46} {sent[k]:>6}  {len(who[k]):>4} installs" for k, label in _ALERT_SENT]
+
+
 def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
     """Parked things outside: the installs with it on (latest report per install), and its moves over the window."""
     on = sum(1 for r in latest.values() if (r.get("features") or {}).get("parked_outside") is True)
@@ -2480,6 +2531,12 @@ def main() -> int:
         print(line)
     print()
     for line in parked_outside_section(latest, reports):
+        print(line)
+    print()
+    for line in alerts_waiting_section(latest):
+        print(line)
+    print()
+    for line in alert_counts_section(latest, reports):
         print(line)
     print()
     for line in held_readings_section(latest, reports):

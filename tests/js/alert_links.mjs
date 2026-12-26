@@ -178,7 +178,8 @@ for (const v of ["nonsense", "constructor", "", "toString"]) {
   root._all().find(n => n.localName === "button" && n.textContent === "Send Test")?.click();
   await new Promise(r => globalThis._realSetTimeout(r, 20));
   const test = sent.find(s => s[0] === "padspan_ha/notify_test");
-  check("test-sends-key", !!test && test[1].key === "irk:secret" && test[1].service === "notify.mobile_app_pixel", sent);
+  check("test-sends-key", !!test && test[1].key === "irk:secret"
+    && JSON.stringify(test[1].recipients) === JSON.stringify([["notify.mobile_app_pixel", ""]]), sent);
 }
 
 { // Back from the room-scanning app (2026-12-18): PadSpan opened again with no link lands on the walk-through, picking up

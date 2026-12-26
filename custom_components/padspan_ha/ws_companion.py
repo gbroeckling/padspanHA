@@ -721,11 +721,14 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
                 from homeassistant.helpers import device_registry as dr
                 dev_reg = dr.async_get(hass)
 
-                # Log all config entries so we can see what integrations exist
+                # Log all config entries so we can see what integrations exist. An entry's title only to an
+                # administrator: Home Assistant shows config entries to no one else, and some titles are an address
+                # (Google Mail's is its account).
+                _admin = getattr(getattr(connection, "user", None), "is_admin", False) is True
                 for ce in hass.config_entries.async_entries():
                     _debug_all_config_entries.append({
                         "domain": ce.domain,
-                        "title": ce.title,
+                        **({"title": ce.title} if _admin else {}),
                         "entry_id": ce.entry_id[:8],
                     })
 

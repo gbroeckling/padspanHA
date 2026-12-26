@@ -10,9 +10,9 @@ to turn it on or off.
 | A device changes room, arrives home or leaves | Your phone or email | Follow → **Movement Alerts** |
 | A leak, smoke, gas or carbon monoxide alarm | A red banner on every PadSpan screen; the room rings red on the Atlas | Always on |
 | Your house alarm going off (Home Assistant's alarm panel) | The same red banner on every PadSpan screen, and on the Atlas's emergency button | Always on, in every edition |
-| The same alarm, and when it clears | Your Follow alert targets (your phone or email) | On by default: **Settings → Atlas → Atlas — Mapped Light Control → Notify when a leak, smoke, gas or CO alarm goes off** |
+| The same alarm, and when it clears | Where your Follow alerts go, and the places added under **Where alarms go** | On by default: **Settings → Atlas → Atlas — Mapped Light Control → Notify when a leak, smoke, gas or CO alarm goes off** |
 | A door left open, or a window open in the rain | The room rings amber on the Atlas; a banner on a wall screen | **Settings → Atlas → Atlas — Mapped Light Control → Alert pulse** |
-| Vacation Mode ends or is turned off | A Home Assistant notification, and your Follow alert targets | Always, while Vacation Mode is used |
+| Vacation Mode ends or is turned off | A Home Assistant notification, where your Follow alerts go, and the places added under **Where alarms go** | Always, while Vacation Mode is used |
 | A guest arrives, leaves, or goes into a room they shouldn't | Your phone, or a Home Assistant notification | When you lend a guest tag |
 | Yesterday at home: who came and went, guests, the rooms empty longest, lights left on | Your phone, or a Home Assistant notification, each morning | **Settings → Tracking → Phones and guest tags → Yesterday at home** (off unless you turn it on) |
 | A message for one person, typed on the map (Tell a person) | A speaker in the room they are in, or else their phone | **Settings → Tracking → Phones and guest tags → Tell a person** (off unless you turn it on; PadSpan Pro) |
@@ -66,30 +66,109 @@ Tell you when a device moves from room to room, arrives home, or leaves.
 
 1. Open **Follow** and pick the device under **Choose a tag to follow**.
 2. Under the device's card, find **Movement Alerts**.
-3. Choose where alerts go:
-   - **Your phone**: pick it under **Notify service** (the Companion app's notify target). No email
-     is needed.
-   - **Email**: type the address under **Email address**, and leave **Notify service** on
-     **Auto-detect**, or pick your mail service. With Auto-detect, a line under the address says
-     where alerts really go, and so does **Send Test**. Home Assistant's SMTP and Gmail services can
-     send to any address; an SMTP notify entity only to its own. An address Home Assistant doesn't
-     know could be a typo, so alerts then go to it and also to what Auto-detect picks: the first
-     notify target with "mail" or "smtp" in its name, else the first there is. If nothing can send to
-     the address, they go only to that pick. If the pick is unavailable at that moment, nobody gets
-     the alert: PadSpan never sends it to a target nobody picked.
+3. Choose where alerts go, under **Send to**. Each row is one place:
+   - **Your phone** (or any other notify target): pick it in the list. No address is needed.
+   - **An email address**: leave the list on **Pick where to send** and type the address in **or an
+     email address**. Your mail service sends it: when the alert goes, PadSpan uses the first of Home
+     Assistant's SMTP or Gmail services (or the SMTP entity that is that mailbox) that takes it. The
+     address is the one told, not the service, so it is still mailed when one mail service is down
+     and another is up. With no mail service at all, saving says so.
+   - **A target with an address beside it** tells that target the address, as alerts saved before did.
+     For a new row this needs a mail service, or a group with one in it; for a phone, saving says to put
+     the address on a row of its own. A row saved before the update is kept as it is, whatever it is.
+   - **Add another place** sends to more than one. An address is one more place, told as well as the
+     others, never instead of them.
+
+   Under the rows, **Goes to:** names every place. Nothing is ever picked for you: an alert with no
+   place chosen is not sent, and **Save** says so. Its words suggest the target Auto-detect used to
+   pick, with **Use** to take it.
 4. Tick what you want to hear about. In Basic: **Alert me when … moves**, **… arrives home**,
    **… leaves**. In Advanced: **Alert on every room change for "…"**, **Alert when "…" arrives
    home**, **Alert when "…" leaves**, and **Only alert for these rooms (unchecked = all):** to watch
    only some rooms (an alert then comes when the device goes into one of them).
 5. Choose **Save**. Nothing is active until you save it; the card then shows **Active**.
-6. **Send Test** sends one now, to exactly where alerts go, and says plainly if it couldn't reach
-   your phone or mail service.
+6. **Send Test** sends one now, to exactly the places shown, and says for each one that didn't get it
+   why (unavailable, not found in Home Assistant).
 
 What the messages say:
 
 - **PadSpan: Alex's phone moved**: "Alex's phone moved from Kitchen to Hall".
 - **PadSpan: Alex's phone arrived**: "Alex's phone arrived (Kitchen)".
 - When it leaves: "Alex's phone left".
+
+**Alerts set to Auto-detect before 0.38.375.** Auto-detect worked out whom to tell each time an
+alert was sent: the first notify target with "mail" or "smtp" in its name, else the first there was,
+and an address typed beside it by its own rules. So who was told could change when a notify target
+was added, renamed or removed. After the update PadSpan saves each such alert with the places it
+was going to, once:
+
+- **Not at once.** It waits until Home Assistant has finished starting, PadSpan's files are loaded,
+  every integration that may give a notify target is loaded (one still setting up, retrying or failed,
+  such as a mail account whose login expired, keeps it waiting: once fixed, 0.38.374 would send to it
+  again), and no SMTP notify entity is unavailable; then it reads the house twice a minute apart and
+  saves only when both readings agree. It counts every notify target the house has, also one whose
+  integration has not given it a state yet. Until it has saved them, every alert and notice goes where
+  0.38.374 sent it, by 0.38.374's own code (a target that refuses passes to the next, as it did).
+- **It always says why it waits.** Settings (**Where alarms go**) and the Follow form name what it waits
+  for: an integration, an SMTP entity, or the targets that came and went between two readings. The wait
+  ends when that integration is fixed, or disabled if you don't use it. An entry left by an integration
+  that is no longer installed, or one you disabled or ignored, never makes it wait. For an alert, picking
+  its places ends the wait for it at once: the automatic pick no longer gets it. For alarms, places you
+  add under **Where alarms go** are told as well as the automatic pick, not instead of it, until the
+  house is saved; giving your Follow alerts their places changes where alarms go at once. **Send Test**
+  on an alert still waiting goes where the alert goes, and says so. While an alert waits, its form shows
+  the automatic pick that PadSpan will save as its places, and the places alarms go to through it.
+  Saving that form without picking a place keeps its places as they are, also if PadSpan saved them
+  while the form was open, and changes only what else you changed; after a save the form shows what was
+  saved. In the seconds before PadSpan's
+  alerts have loaded at a start (in any house, saved or not), where a notice goes cannot be known: an
+  alarm, the robovac's beacon notice or Vacation Mode's goes to nobody and only shows in Home Assistant's
+  own notifications, and is sent once to all its places as soon as they have loaded. Two things it cannot see: a mail platform set up in YAML that
+  failed once at the start and never retries, and a custom integration that registers its notify
+  services long after the start.
+- **Then for good.** After the save the old pick sends only for an alert from before the update that
+  comes back later (see below), until that one is saved too. An alert that has no place later (one
+  changed back to Auto-detect in 0.38.360, say) tells nobody, and the form says so; a new alert always
+  needs a place. The form shows the places with **PadSpan picked this when it was updated: it is
+  where these went until then. You can change it.** Nobody new is told and nobody stops being told. An
+  alert saved with no place of its own whose address still gets your alarms says so: **Alarms go to …
+  through this alert.** An address typed with it that nothing in the house could mail at the update was never told, and the form says
+  so until you put it on a row. A house with no notify target
+  at all is saved to nobody: alerts send nothing, as before, and a target added later is never picked
+  for them. You pick.
+- **Room changes never sent stay unsent.** An alert with no address and no target never sent its room
+  changes. It keeps **Alert on every room change** ticked, the form says its room changes go to
+  nobody, and saving it sends them to its places.
+- **Once saved, if the first place fails, nothing stands in.** Before, the next target, then the old pick,
+  were tried.
+- **Going back to 0.38.360 or 0.38.374.** An older PadSpan reads only two fields of each alert, one
+  target and one address, and sends both alerts and alarms by them. The update never writes those
+  fields, and saving an alert with its places as they were keeps them. When you change an alert's
+  places, they get one of them that the older version sends to without picking anyone: the first with a
+  target, or an address with the mail service that mails it now (an address alone would read there as
+  Auto-detect, which may tell the old pick). What it does with the choices it does not know:
+  - an alert with several places sends only to that one;
+  - it knows nothing of **Where alarms go**: places you added there get no alarms, and the place PadSpan
+    kept for a house whose Follow alerts give none is picked again there, also if you removed it;
+  - for alarms it reads one target and one address from each of the first five alerts that differ in
+    them; this version reads all the places of the first five alerts whose places differ;
+  - an alert PadSpan saved with the automatic pick is on Auto-detect there again, so it is picked anew at
+    each send, as before the update;
+  - an alert still waiting for the update's save goes there as it went before the update.
+- **An alert from before the update that comes back later** (a backup of your alerts restored, one made
+  in an older PadSpan after going back to it) is saved with its old pick in the same way, and goes where
+  0.38.374 sent it until then. One that was saved and then set to Auto-detect in an older PadSpan tells
+  nobody back here until you pick its places, and the form says so.
+
+A page still open from before the update is asked to reload when it saves. **Send Test** checks a row as
+**Save** does, so a row saved before the update tests as it is kept. The usage report, if you turned it on, says
+whether the house is still waiting, and why, in one word; and as numbers, how many alerts the update
+saved with a place or with none, how many have places you picked or none, how many still wait, how
+many have only a target chosen outside this version's form (before the update, or later in an older
+PadSpan), and how many an older PadSpan set back to
+Auto-detect (these add up to all your alerts); and how many alerts, not counting tests, went by the old
+rule, to their places or to nobody. Never a name, a target or an address. Someone who is not an administrator sees in **Where
+alarms go** only that an administrator chooses where alarms go, and what PadSpan waits for without names.
 
 Some rules:
 
@@ -101,15 +180,15 @@ Some rules:
 - **A guest tag that is lent** sends its stay's notices instead (below), not these.
 
 **Manage → Events** has the same alerts for every device in one place: **Saved Alerts** lists each
-one, with a delete button, and **Configure Alerts** sets up room-change alerts for any tracked
-device, with **Test Notification**.
+one, where it goes, with a delete button, and **Configure Alerts** sets up room-change alerts for any
+tracked device with the same rows, with **Test Notification**.
 
 Arrive, leave and room changes also fire Home Assistant events (`padspan_device_arrived`,
 `padspan_device_departed`, `padspan_room_change`), for your own automations: see
 [chapter 14](14-home-assistant-reference.md).
 
-**No alert arrives?** Use **Send Test** first: it says what went wrong. If no notify service is
-listed at all, add the Companion app (for a phone) or a mail integration in Home Assistant. More in
+**No alert arrives?** Use **Send Test** first: it says, for each place, what went wrong. If no notify
+service is listed at all, add the Companion app (for a phone) or a mail integration in Home Assistant. More in
 [chapter 26](26-troubleshooting.md).
 
 ## Leak, smoke, gas and CO alarms: the emergency latch
@@ -183,15 +262,22 @@ off**. It saves as soon as you tick or untick it.
 - **One if it is still on after 2 days**: **PadSpan: Leak alarm still on**, when the sensor still
   reads wet (or gives no reading) at the end of the 2 days. Then **PadSpan: Leak alarm ended** once
   it reads dry, or **cleared** when someone resets it. Never twice, even across restarts.
-- **Where it goes**: to every phone and email address your Follow alerts are set to send to (see
-  above), up to five. With no Follow alert target set, it goes where a Follow alert with no target
-  goes: a mail notify service first, else the first notify service Home Assistant has. With no
-  notify service in Home Assistant at all, nothing is sent; Home Assistant's log says so. An address
-  typed in Follow with **Auto-detect** gets alarms as well as what Auto-detect picks, never instead of
-  it, so nobody who got them before is left out. PadSpan leaves out a second copy where it can tell
-  that someone has the notice already. It can't always tell whose mailbox is behind a service, so now
-  and then somebody can get it twice. The robovac's beacon notice and Vacation Mode's notice go the
-  same way.
+- **Where it goes**: where your Follow alerts are set to send (up to five of them), read when the
+  alarm goes off, so a phone changed in Follow gets the next one. **Settings → Atlas → Atlas — Mapped
+  Light Control → Where alarms go**, below the switch, shows those places, and **Also send them to**
+  adds places of your own (an administrator's, with **Save**). The robovac's beacon notice goes the same
+  way, and so does Vacation Mode's notice.
+- **When your Follow alerts give no place**: before 0.38.375 alarms went to the target Auto-detect picked
+  then. Every house from before saves that target once, as above, and Settings shows it with **PadSpan
+  picked this when it was updated** and **Remove**. It is used whenever no Follow alert gives a place,
+  never for Vacation Mode (which had none). A new install has nobody there. Each person gets a notice
+  once, however many places reach them.
+- **While the house waits to be saved**, alarms go where 0.38.374 sent them, and to the places added
+  under **Where alarms go**, at once.
+- With nobody to send to, or when none of them can take it (unavailable, refused, gone), it shows in
+  Home Assistant's own notifications, which only your household sees, and Settings asks you to pick.
+  An alarm shown that way while PadSpan's files were still loading is sent to its places once they
+  are saved. Nothing else ever stands in.
 - An alarm that latched before this notification existed, or while it was off, sends nothing when
   it clears.
 
@@ -270,8 +356,8 @@ It tells you when it stops:
   nobody meant to, turn it back on in Whole House Presets: within 3 weeks it carries on with the
   routine it was using." A Factory Reset says so too.
 
-The notice is a Home Assistant notification, and goes as well to the phones and email addresses
-your Follow alerts use (up to five).
+The notice is a Home Assistant notification, and goes as well where your Follow alerts go and to the
+places added under **Settings → Atlas → Atlas — Mapped Light Control → Where alarms go**.
 
 `binary_sensor.padspan_vacation_mode` and the `padspan_ha_vacation_mode` event are there for your
 own automations.

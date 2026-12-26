@@ -181,6 +181,7 @@ function realHass(server) {
       case "padspan_ha/live_snapshot": return { snapshot: REAL_SNAP };
       case "padspan_ha/calibration_get": return { points: [{ id: "p1", room: "Den" }], model: {} };
       case "padspan_ha/room_tags": return { room_tag_map: { Den: ["device_tracker.real_phone"] } };
+      case "padspan_ha/follow_alert_get": return { configs: {} };   // as the server answers (ws_follow.py)
       default: return {};
     }
   };

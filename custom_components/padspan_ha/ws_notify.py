@@ -23,7 +23,7 @@ _LOGGER = logging.getLogger(__name__)
 
 @websocket_api.websocket_command({
     "type": "padspan_ha/notify_services_list",
-    vol.Optional("email"): str,          # an address typed for a Follow alert: goes_to says where it really goes
+    vol.Optional("email"): str,          # sent by a page from before 0.38.375 (it asked where Auto-detect sent it): not used
 })
 @websocket_api.async_response
 async def ws_notify_services_list(hass: HomeAssistant, connection, msg) -> None:
@@ -120,42 +120,91 @@ async def ws_notify_services_list(hass: HomeAssistant, connection, msg) -> None:
         result, has_send_message,
     )
     out: dict[str, Any] = {"services": result, "has_send_message": has_send_message}
-    if msg.get("email"):
-        from .presence_coordinator import address_route  # noqa: PLC0415
+    # What Auto-detect would have picked: offered beside an empty choice, never chosen for anyone (alert_recipients);
+    # and, for an administrator, where the house's notices go (Settings' "Where alarms go"): addresses are in it.
+    from .alert_recipients import notices_view, suggestion, waiting_for  # noqa: PLC0415
+    offered = suggestion(hass)
+    out["suggested"] = offered[0] if offered else ""
+    admin = getattr(getattr(connection, "user", None), "is_admin", False) is True
+    try:
+        # What a house not saved yet waits for: to an administrator by name (an integration's, an entity), to anyone
+        # else by its word alone (an entity's id can hold a mailbox's address).
+        out["waiting"] = [[w, n if admin else ""] for w, n in waiting_for(hass)]
+    except Exception:  # noqa: BLE001 — the forms say only that it waits
+        _quiet_error("ws_notify:waiting_for")
+    # The names Home Assistant shows for the targets (an entity's friendly name, a phone's), and which mail an address.
+    from .alert_recipients import mail_targets, target_labels  # noqa: PLC0415
+    out["labels"] = target_labels(hass, admin)
+    out["mail_targets"] = mail_targets(hass)
+    if admin:
         try:
-            out["goes_to"] = address_route(hass, msg["email"])
-        except Exception:  # noqa: BLE001 — the form says nothing then
-            _quiet_error("ws_notify:goes_to")
+            out["notices"] = notices_view(hass)
+        except Exception:  # noqa: BLE001 — Settings says nothing then
+            _quiet_error("ws_notify:notices_view")
     connection.send_result(msg["id"], out)
 
 
 @websocket_api.websocket_command(
     {
         "type": "padspan_ha/notify_test",
-        vol.Optional("email"): str,
+        vol.Optional("recipients"): vol.All(list, vol.Length(max=20)),   # [[notify target, address]]: the form's rows
+        vol.Optional("email"): str,        # a page from before 0.38.375: one target and its address
         vol.Optional("service"): str,
         vol.Optional("key"): str,          # the device whose alerts are tested: the link to it goes along
+        vol.Optional("addr"): str,         # the alert's own key: the places it is saved with are tested as Save keeps them
+        vol.Optional("places_state"): str, # what the form showed (follow_alert_get's _places_state): alert_recipients.left_as_stored
     }
 )
 @websocket_api.async_response
 async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     """Send a test notification exactly as a Follow alert is sent
-    (presence_coordinator.async_send_follow_alert): to the chosen target
-    only, else to the address typed, else auto-picked, as alerts are; the
-    answer says whether it went to that address (to_address), what else it
-    went through (also), and whether what it would go through is unavailable,
-    so that nobody has it (nobody, for an address typed; else the error
-    "unavailable"), as the sender answers an alert. Its own send
-    code fell back to auto-pick for any choice it did not recognise, so the
-    Test passed for a renamed phone that alerts never reach, and never tried
-    another integration's service (telegram_bot.send_message) that they use.
+    (presence_coordinator.async_send_follow_alert): to each recipient the form shows, (target, address), and to
+    nobody else; with no rows that a Save would leave as stored, to where the alert goes as stored. The answer says,
+    for each, whether it went (results: target, address, sent, code), so a Test that
+    passes is an alert that arrives, to exactly those. With nobody to send to, it is refused in the words a save is
+    (alert_recipients.problem), a suggestion with them. A page from before 0.38.375 sends one target (service) and its
+    address: tested as ever, its errors in their words; one that sends none was on Auto-detect, which no longer picks:
+    asked to reload.
     """
     from .alert_link import follow_page  # noqa: PLC0415
-    from .presence_coordinator import FollowNotifyNotSent, async_send_follow_alert  # noqa: PLC0415
+    from .alert_recipients import OLD_PAGE, clean, problem, send_problem  # noqa: PLC0415
+    from .presence_coordinator import async_send_follow_alert  # noqa: PLC0415
     from .telemetry import bump  # noqa: PLC0415
     from .ws_common import STALE_STAND_IN_MESSAGE, hider_for, unhidden_for  # noqa: PLC0415
     email = str(msg.get("email") or "").strip()
     chosen = str(msg.get("service") or "").strip()
+    rows = msg.get("recipients")
+    if rows is not None:
+        pairs = clean(rows)
+        if pairs is None:
+            connection.send_error(msg["id"], "not_readable", "These alert settings could not be read.")
+            return
+        from .alert_recipients import _due, alert_places, left_as_stored, recipients  # noqa: PLC0415
+        from .const import DATA_ALERTS, DOMAIN  # noqa: PLC0415
+        store, addr = hass.data.get(DOMAIN, {}).get(DATA_ALERTS), str(msg.get("addr") or "").strip()
+        if store is None and addr:
+            # Not loaded: what the alert was saved with can't be read, and is not taken to be nothing.
+            from .const import NOT_LOADED_MESSAGE  # noqa: PLC0415
+            connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+            return
+        stored = store.get_config(addr) if store is not None and addr else None
+        kept = recipients(stored)
+        # No rows the Save would leave as stored (left_as_stored, the one judgment Save makes): tested where the alert
+        # goes as stored. Still waiting for the update's save (the house not saved yet, or an alert from before the
+        # update restored since): where v0.38.374 sends it, by the senders' own test (_due); else its saved places.
+        automatic = False
+        if left_as_stored(hass, stored, pairs, msg.get("places_state")):
+            automatic = _due(hass, stored)
+            pairs = [] if automatic else alert_places(hass, stored)
+        why = None if automatic else problem(hass, pairs, kept=kept)   # the one check Save makes: a row Save keeps, Test sends
+        if why is not None:
+            send_problem(connection, msg["id"], why)
+            return
+    elif not chosen:
+        connection.send_error(msg["id"], "old_page", OLD_PAGE)
+        return
+    else:
+        pairs = [(chosen, email)]
     # A screen trimmed by Enhanced security sends the device's stand-in: the real key finds its PadSpan ID, and the
     # link carries only what that screen shows (the ID, or the stand-in), never the address.
     key, known = await unhidden_for(hass, connection, str(msg.get("key") or "").strip(), "key")
@@ -164,49 +213,49 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)
         return
     hide = await hider_for(hass, connection)
-    try:
-        used, to_address, also = await async_send_follow_alert(
-            hass, chosen, email, "PadSpan HA — Test Notification",
-            "This is a test from PadSpan HA. If you see this, your notification pipeline is working correctly.",
-            context=connection.context(msg), link=follow_page(hass, key, hide),
-        )
-    except FollowNotifyNotSent as err:
-        # The opt-in report (#151): a Test that failed, as alerts to it would.
+    words = ("PadSpan HA — Test Notification",
+             "This is a test from PadSpan HA. If you see this, your notification pipeline is working correctly.")
+    if rows is not None and automatic:
+        from .alert_recipients import async_send_alert  # noqa: PLC0415
+        results = [(label, "", label, err) for _t, _a, label, err in await async_send_alert(
+            hass, stored, *words, link=follow_page(hass, key, hide), context=connection.context(msg))]
+    else:
+        results = await async_send_follow_alert(hass, pairs, *words, context=connection.context(msg),
+                                                link=follow_page(hass, key, hide))
+    sent = [label for _t, _a, label, err in results if err is None]
+    # The opt-in report (#151): a Test that failed somewhere, as alerts to it would.
+    if len(sent) == len(results):
+        bump(hass, "follow_test_sent")
+    else:
         bump(hass, "follow_test_failed")
-        if err.code == "unavailable" and email and not chosen:
-            # The form's own words for an address typed (views/follow.js testWentTo).
-            connection.send_result(msg["id"], {"ok": True, "service": err.target, "to_address": False, "also": "", "nobody": True})
-        elif err.code == "unavailable":
-            connection.send_error(
-                msg["id"], "unavailable",
-                **refusal("{target} is unavailable in Home Assistant now, so nobody got the test. "
-                          "Follow alerts to it are not sent either until it is back.", target=err.target)
-            )
-        elif err.code == "no_notify":
-            connection.send_error(
-                msg["id"], "no_notify",
-                "No notify services found in HA. You need to set up a notification "
-                "integration first (e.g. SMTP email, Mobile App, Pushover). "
-                "Go to HA Settings → Devices & Services → Add Integration → search for your notification provider."
-            )
-        elif err.code == "not_allowed":
-            connection.send_error(
-                msg["id"], "not_allowed",
-                **refusal("{target} is not a notification target: pick where to send from the list.", target=chosen)
-            )
-        elif err.code == "not_found":
-            connection.send_error(
-                msg["id"], "not_found",
-                **refusal("{target} was not found in Home Assistant (renamed or removed?). "
-                          "Follow alerts to it are not sent either: pick where to send again.", target=chosen)
-            )
-        else:
-            connection.send_error(
-                msg["id"], "send_failed",
-                f"Send failed: {err}. "
-                "Check HA Settings → Devices & Services for your notification provider's configuration."
-            )
+    if rows is not None:
+        connection.send_result(msg["id"], {"ok": bool(sent), "automatic": automatic, "results": [
+            {"target": t, "address": a, "sent": err is None, "code": "" if err is None else err.code} for t, a, _l, err in results]})
         return
-    _LOGGER.info("PadSpan test notification sent via %s", used)
-    bump(hass, "follow_test_sent")
-    connection.send_result(msg["id"], {"ok": True, "service": used, "to_address": to_address, "also": also, "nobody": False})
+    (_t, _a, used, err) = results[0]
+    if err is None:
+        _LOGGER.info("PadSpan test notification sent via %s", used)
+        connection.send_result(msg["id"], {"ok": True, "service": used})
+    elif err.code == "unavailable":
+        connection.send_error(
+            msg["id"], "unavailable",
+            **refusal("{target} is unavailable in Home Assistant now, so nobody got the test. "
+                      "Follow alerts to it are not sent either until it is back.", target=err.target)
+        )
+    elif err.code == "not_allowed":
+        connection.send_error(
+            msg["id"], "not_allowed",
+            **refusal("{target} is not a notification target: pick where to send from the list.", target=chosen)
+        )
+    elif err.code == "not_found":
+        connection.send_error(
+            msg["id"], "not_found",
+            **refusal("{target} was not found in Home Assistant (renamed or removed?). "
+                      "Follow alerts to it are not sent either: pick where to send again.", target=chosen)
+        )
+    else:
+        connection.send_error(
+            msg["id"], "send_failed",
+            f"Send failed: {err}. "
+            "Check HA Settings → Devices & Services for your notification provider's configuration."
+        )

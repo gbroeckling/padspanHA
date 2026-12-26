@@ -77,7 +77,7 @@ wie du es ein- oder ausschaltest.</p>
   <tr><td>Ein Alarm wegen eines Wasserlecks, Rauch, Gas oder Kohlenmonoxid</td><td>Ein rotes Banner auf jedem PadSpan-Bildschirm; der Raum bekommt im Atlas einen roten Ring</td><td>Immer an</td></tr>
   <tr><td>Deine Alarmanlage löst aus (die Alarmzentrale in Home Assistant)</td><td>Dasselbe rote Banner auf jedem PadSpan-Bildschirm, und auf dem Notfallknopf im Atlas</td><td>Immer an, in jeder Ausgabe</td></tr>
   <tr><td>Eine offen gelassene Tür, oder ein offenes Fenster im Regen</td><td>Der Raum bekommt im Atlas einen gelben Ring; ein Banner auf einem Wandbildschirm</td><td><b>Einstellungen → Atlas → Atlas — Mapped Light Control → Alert pulse</b></td></tr>
-  <tr><td>Der Urlaubsmodus endet oder wird ausgeschaltet</td><td>Eine Home-Assistant-Benachrichtigung, und die Alarmziele aus Folgen</td><td>Immer, solange der Urlaubsmodus genutzt wird</td></tr>
+  <tr><td>Der Urlaubsmodus endet oder wird ausgeschaltet</td><td>Eine Home-Assistant-Benachrichtigung, dorthin, wohin deine Follow-Hinweise gehen, und an die Ziele, die unter <b>Wohin Alarme gehen</b> hinzugefügt sind</td><td>Immer, solange der Urlaubsmodus genutzt wird</td></tr>
   <tr><td>Ein Gast kommt, geht oder betritt einen Raum, den er nicht betreten soll</td><td>Dein Handy oder eine Home-Assistant-Benachrichtigung</td><td>Wenn du einen Gast-Tag verleihst</td></tr>
   <tr><td>Gestern zu Hause: wer kam und ging, Gäste, die am längsten leeren Räume, brennende Lichter</td><td>Dein Handy oder eine Home-Assistant-Benachrichtigung, jeden Morgen</td><td><b>Einstellungen → Ortung → Handys und Gast-Tags → Gestern zu Hause</b> (aus, bis du es einschaltest)</td></tr>
   <tr><td>Eine Nachricht für eine einzelne Person, auf der Karte geschrieben (Nachricht an eine Person)</td><td>Ein Lautsprecher in dem Raum, in dem sie ist, sonst ihr Handy</td><td><b>Einstellungen → Ortung → Handys und Gast-Tags → Nachricht an eine Person</b> (aus, bis du es einschaltest; PadSpan Pro)</td></tr>
@@ -131,30 +131,35 @@ Link. Was danach geschieht, auf dem Weg zum Handy, kann PadSpan nicht sehen.</p>
 <h2 id="bewegungsalarme-folgen">Bewegungsalarme (Folgen)</h2>
 <p>Sie sagen dir, wenn ein Gerät von Raum zu Raum geht, nach Hause kommt oder geht.</p>
 <ol>
-<li>Öffne <b>Folgen</b> und wähle das Gerät unter <b>Tag zum Folgen wählen</b>.</li>
-<li>Unter der Karte des Geräts findest du <b>Bewegungsalarme</b>.</li>
-<li>Wähle, wohin die Alarme gehen:
+<li><p>Öffne <b>Folgen</b> und wähle das Gerät unter <b>Tag zum Folgen wählen</b>.</p></li>
+<li><p>Unter der Karte des Geräts findest du <b>Bewegungsalarme</b>.</p></li>
+<li><p>Wähle unter <b>Senden an</b>, wohin die Alarme gehen. Jede Zeile ist ein Ziel:</p>
 <ul>
-<li><b>Dein Handy</b>: Wähle es unter <b>Benachrichtigungsdienst</b> (das notify-Ziel der Companion
-App). Eine E-Mail ist nicht nötig.</li>
-<li><b>E-Mail</b>: Gib die Adresse unter <b>E-Mail-Adresse</b> ein und lass <b>Benachrichtigungsdienst</b> auf
-<b>Automatisch</b>, oder wähle deinen Maildienst. Mit Automatisch sagt eine Zeile unter der
-Adresse, wohin die Alarme wirklich gehen, und <b>Test senden</b> sagt es auch. Die Dienste SMTP und
-Gmail von Home Assistant können an jede Adresse senden, eine SMTP-notify-Entität nur an ihre
-eigene. Eine Adresse, die Home Assistant nicht kennt, könnte ein Tippfehler sein: Dann gehen die
-Alarme an sie und auch an das, was Automatisch wählt: das erste notify-Ziel mit „mail“ oder
-„smtp“ im Namen, sonst das erste, das es gibt. Kann nichts an die Adresse senden, gehen sie nur
-an dieses Ziel. Ist es in dem Moment nicht verfügbar, bekommt niemand den Alarm: PadSpan schickt
-ihn nie an ein Ziel, das niemand gewählt hat.</li>
-</ul></li>
-<li>Hak an, worüber du informiert werden willst. In Einfach: <b>Melde mir, wenn … sich bewegt</b>,
+<li><b>Dein Handy</b> (oder ein anderes notify-Ziel): Wähle es in der Liste. Eine Adresse ist nicht
+nötig.</li>
+<li><b>Eine E-Mail-Adresse</b>: Lass die Liste auf <b>Wähle, wohin gesendet wird</b> und tippe die Adresse
+unter <b>oder eine E-Mail-Adresse</b>. Dein Maildienst sendet sie: Beim Senden nimmt PadSpan den
+ersten SMTP- oder Gmail-Dienst von Home Assistant (oder die SMTP-Entität, die dieses Postfach ist),
+der sie annimmt. Die Adresse bekommt den Hinweis, nicht der Dienst; ist ein Maildienst weg und ein
+anderer da, wird sie trotzdem gemailt. Ohne jeden Maildienst sagt das Speichern das.</li>
+<li><b>Ein Ziel mit einer Adresse daneben</b> gibt diesem Ziel die Adresse, wie früher gespeicherte
+Alarme. Für eine neue Zeile braucht das einen Maildienst oder eine Gruppe mit einem darin; für
+ein Handy sagt das Speichern, die Adresse in eine eigene Zeile zu setzen. Eine Zeile von vor dem
+Update bleibt, wie sie ist.</li>
+<li><b>Noch ein Ziel hinzufügen</b> sendet an mehrere. Eine Adresse ist ein Ziel mehr, zusätzlich zu
+den anderen, nie stattdessen.</li>
+</ul>
+<p>Unter den Zeilen nennt <b>Geht an:</b> jedes Ziel. Nichts wird für dich gewählt: Ein Alarm ohne
+gewähltes Ziel wird nicht gesendet, und <b>Speichern</b> sagt das. Dabei wird das Ziel vorgeschlagen,
+das Automatisch früher genommen hat, mit einem Knopf, um es zu nehmen.</p></li>
+<li><p>Hak an, worüber du informiert werden willst. In Einfach: <b>Melde mir, wenn … sich bewegt</b>,
 <b>… nach Hause kommt</b>, <b>… geht</b>. In Erweitert: <b>Bei jedem Raumwechsel von „…“ melden</b>,
 <b>Melden, wenn „…“ nach Hause kommt</b>, <b>Melden, wenn „…“ geht</b>, und
 <b>Nur für diese Räume melden (nichts angehakt = alle):</b>, um nur einige Räume zu beobachten (ein
-Alarm kommt dann, wenn das Gerät einen davon betritt).</li>
-<li>Wähle <b>Speichern</b>. Nichts ist aktiv, bevor du speicherst; die Karte zeigt dann <b>Aktiv</b>.</li>
-<li><b>Test senden</b> schickt sofort einen, genau dorthin, wohin die Alarme gehen, und sagt klar, wenn
-es dein Handy oder deinen Maildienst nicht erreichen konnte.</li>
+Alarm kommt dann, wenn das Gerät einen davon betritt).</p></li>
+<li><p>Wähle <b>Speichern</b>. Nichts ist aktiv, bevor du speicherst; die Karte zeigt dann <b>Aktiv</b>.</p></li>
+<li><p><b>Test senden</b> schickt sofort einen, genau an die gezeigten Ziele, und sagt für jedes, das ihn
+nicht bekam, warum (nicht verfügbar, in Home Assistant nicht gefunden).</p></li>
 </ol>
 <p>Was die Nachrichten sagen:</p>
 <ul>
@@ -162,6 +167,89 @@ es dein Handy oder deinen Maildienst nicht erreichen konnte.</li>
 <li><b>PadSpan: Alex's phone arrived</b>: „Alex's phone arrived (Kitchen)“.</li>
 <li>Wenn es geht: „Alex's phone left“.</li>
 </ul>
+<p><b>Hinweise auf Automatisch vor 0.38.375.</b> Automatisch hat bei jedem Hinweis neu entschieden, wer ihn
+bekommt: das erste notify-Ziel mit „mail“ oder „smtp“ im Namen, sonst das erste, das es gab, und eine
+daneben eingetippte Adresse nach eigenen Regeln. Wer ihn bekam, konnte sich also ändern, wenn ein
+notify-Ziel dazukam, umbenannt oder entfernt wurde. Nach dem Update speichert PadSpan jeden solchen
+Hinweis einmal mit den Zielen, an die er ging:</p>
+<ul>
+<li><b>Nicht sofort.</b> Es wartet, bis Home Assistant fertig gestartet ist, PadSpans Dateien geladen sind,
+jede Integration, die ein notify-Ziel geben kann, geladen ist (eine, die noch eingerichtet wird, es
+erneut versucht oder gescheitert ist, etwa ein Mailkonto mit abgelaufener Anmeldung, lässt es warten:
+einmal behoben, würde 0.38.374 wieder dorthin senden) und keine SMTP-notify-Entität nicht verfügbar
+ist; dann liest es das Haus zweimal im Abstand einer Minute und speichert nur, wenn beide Male dasselbe
+herauskommt. Es zählt jedes notify-Ziel, das das Haus hat, auch eines ohne Zustand. Bis dahin geht jeder
+Hinweis und jede Meldung des Hauses (ein Alarm, die Meldung zum Beacon des Saugroboters, die des
+Urlaubsmodus) dorthin, wohin 0.38.374 sie schickte, mit dem Code von 0.38.374 (ein Ziel, das ablehnt,
+gibt an das nächste weiter, wie damals).</li>
+<li><b>Es sagt immer, worauf es wartet.</b> Die Einstellungen (<b>Wohin Alarme gehen</b>) und das Formular in
+Folgen nennen es: eine Integration, eine SMTP-Entität oder die Ziele, die zwischen zwei Messungen kamen
+und gingen. Das Warten endet, wenn diese Integration behoben ist, oder deaktiviert, wenn du sie nicht
+nutzt. Ein Eintrag einer Integration, die nicht mehr installiert ist, oder einer, den du deaktiviert
+oder ignoriert hast, lässt es nie warten. Für einen Hinweis beendet das Wählen seiner Ziele das
+Warten sofort: Die automatische Wahl bekommt ihn nicht mehr. Für Alarme bekommen die unter
+<b>Wohin Alarme gehen</b> hinzugefügten Ziele sie zusätzlich zur automatischen Wahl, nicht statt ihr, bis
+das Haus gespeichert ist; gibst du deinen Follow-Hinweisen ihre Ziele, ändert das sofort, wohin Alarme
+gehen. <b>Test senden</b> bei einem noch wartenden Hinweis geht dorthin, wohin der Hinweis geht, und sagt das.
+Solange ein Hinweis wartet, zeigt sein Formular die automatische Wahl, die PadSpan als seine Ziele
+speichert, und die Ziele, an die Alarme über ihn gehen. Speichern, ohne ein Ziel zu wählen, lässt seine
+Ziele, wie sie sind, auch wenn PadSpan sie gespeichert hat, während das Formular offen war, und ändert nur,
+was du sonst geändert hast; nach dem Speichern zeigt das Formular, was gespeichert ist.
+In den Sekunden, bevor PadSpans Hinweise beim Start geladen sind (in jedem Haus, gespeichert oder nicht),
+ist nicht bekannt, wohin eine Meldung des Hauses geht: Sie geht an niemanden, erscheint nur in den
+Benachrichtigungen von Home Assistant und geht einmal an alle ihre Ziele, sobald die Hinweise geladen sind. Zwei Dinge sieht
+es nicht: eine in YAML eingerichtete Mail-Plattform, die beim Start einmal scheiterte und es nie erneut
+versucht, und eine eigene Integration, die ihre notify-Dienste lange nach dem Start anmeldet.</li>
+<li><b>Dann für immer.</b> Nach dem Speichern sendet die alte Wahl nur noch für einen Hinweis von vor dem Update,
+der später zurückkommt (siehe unten), bis auch er gespeichert ist. Ein Hinweis, der später kein Ziel
+hat (etwa in 0.38.360 wieder auf Automatisch gestellt), geht an niemanden, und das Formular sagt das;
+ein neuer Hinweis braucht immer ein Ziel. Das Formular zeigt die Ziele mit <b>PadSpan hat das beim Update gewählt: Dorthin
+gingen sie bis dahin. Du kannst es ändern.</b> Niemand Neues bekommt ihn, und niemand verliert ihn.
+Ein Hinweis, der ohne eigenes Ziel gespeichert ist und dessen Adresse noch die Alarme bekommt,
+sagt das: <b>Alarme gehen über diesen Hinweis an ….</b>
+Eine dazu eingetippte Adresse, an die beim Update nichts im Haus mailen konnte, bekam nie etwas, und das
+Formular sagt das, bis du sie in eine Zeile setzt. Ein Haus ganz
+ohne notify-Ziel wird auf niemanden gespeichert: Seine Hinweise senden wie zuvor nichts, und ein
+später hinzugefügtes Ziel wird nie für sie gewählt. Du wählst.</li>
+<li><b>Nie gesendete Raumwechsel bleiben ungesendet.</b> Ein Hinweis ohne Adresse und ohne Ziel schickte
+seine Raumwechsel nie. <b>Bei jedem Raumwechsel melden</b> bleibt angehakt, das Formular sagt, dass
+sie an niemanden gehen, und Speichern schickt sie an seine Ziele.</li>
+<li><b>Nach dem Speichern: Scheitert das erste Ziel, springt nichts ein.</b> Früher wurden das nächste Ziel und dann die alte
+Wahl versucht.</li>
+<li><b>Zurück zu 0.38.360 oder 0.38.374.</b> Ein älteres PadSpan liest von jedem Hinweis nur zwei
+Felder, ein Ziel und eine Adresse, und schickt danach die Hinweise selbst und die Alarme
+(Leck, Rauch). Das Update schreibt diese Felder nie, und Speichern mit unveränderten Zielen behält sie.
+Änderst du die Ziele eines Hinweises, bekommen die Felder eines davon, an das die ältere Version schickt,
+ohne jemanden zu wählen: das erste mit einem Ziel, oder eine Adresse mit dem Mail-Dienst, der sie jetzt
+mailt (eine Adresse allein hieße dort Automatisch, was auch die alte Wahl erreichen kann). Was es mit
+den Entscheidungen macht, die es nicht kennt:
+<ul>
+<li>ein Hinweis mit mehreren Zielen geht dort nur an dieses eine;</li>
+<li>von <b>Wohin Alarme gehen</b> weiß es nichts: Dort hinzugefügte Ziele bekommen keine Alarme, und das
+Ziel, das PadSpan für ein Haus ohne Ziel in den Follow-Hinweisen behielt, wird dort wieder gewählt,
+auch wenn du es entfernt hast;</li>
+<li>für die Alarme liest es von den ersten fünf Hinweisen, die sich darin unterscheiden, je ein Ziel und
+eine Adresse; diese Version liest alle Ziele der ersten fünf Hinweise mit verschiedenen Zielen;</li>
+<li>ein Hinweis, den PadSpan mit der automatischen Wahl gespeichert hat, steht dort wieder auf
+Automatisch und wählt bei jedem Senden neu, wie vor dem Update;</li>
+<li>ein Hinweis, der noch auf das Speichern des Updates wartet, geht dort wie vor dem Update.</li>
+</ul></li>
+<li><b>Ein Hinweis von vor dem Update, der später zurückkommt</b> (eine wiederhergestellte Sicherung deiner
+Hinweise, einer, der nach dem Zurückgehen in einem älteren PadSpan angelegt wurde), wird genauso mit
+seiner alten Wahl gespeichert und geht bis dahin dorthin, wohin 0.38.374 ihn schickte. Einer, der
+gespeichert und dann in einem älteren PadSpan auf Automatisch gestellt wurde, geht hier an niemanden,
+bis du seine Ziele wählst, und das Formular sagt das.</li>
+</ul>
+<p>Eine Seite, die noch von vor dem Update offen ist, wird beim Speichern gebeten, neu zu laden. <b>Test
+senden</b> prüft eine Zeile wie <b>Speichern</b>. Der Nutzungsbericht, wenn du ihn eingeschaltet hast, sagt, ob
+das Haus noch wartet, und warum, mit einem Wort; und als Zahlen, wie viele Hinweise das Update mit einem
+Ziel oder ohne gespeichert hat, wie viele Ziele haben, die du gewählt hast, oder keines, wie viele noch
+warten, wie viele nur ein Ziel haben, das außerhalb des Formulars dieser Version gewählt wurde (vor dem
+Update oder später in einem älteren PadSpan), und wie viele ein älteres PadSpan wieder auf
+Automatisch gestellt hat (zusammen alle deine Hinweise); und wie viele Hinweise, ohne Tests, nach der alten
+Regel, an ihre Ziele oder an niemanden gingen. Nie einen Namen, ein Ziel
+oder eine Adresse. Wer kein Administrator ist, sieht unter <b>Wohin Alarme gehen</b>
+nur, dass ein Administrator wählt, wohin Alarme gehen, und worauf PadSpan wartet, ohne Namen.</p>
 <p>Ein paar Regeln:</p>
 <ul>
 <li><b>Höchstens ein Raumwechsel-Alarm pro Minute für jedes Gerät.</b> Ein Wechsel innerhalb dieser
@@ -176,12 +264,12 @@ ist kein Wechsel.</li>
 diese.</li>
 </ul>
 <p><b>Verwalten → Ereignisse</b> hat dieselben Alarme für alle Geräte an einem Ort: <b>Saved Alerts</b> listet
-jeden, mit einem Löschknopf, und <b>Configure Alerts</b> richtet Raumwechsel-Alarme für jedes verfolgte
-Gerät ein, mit <b>Test Notification</b>.</p>
+jeden, wohin er geht, mit einem Löschknopf, und <b>Configure Alerts</b> richtet Raumwechsel-Alarme für
+jedes verfolgte Gerät mit denselben Zeilen ein, mit <b>Test Notification</b>.</p>
 <p>Kommen, Gehen und Raumwechsel lösen auch Ereignisse in Home Assistant aus (<code>padspan_device_arrived</code>,
 <code>padspan_device_departed</code>, <code>padspan_room_change</code>), für deine eigenen Automationen: siehe
 <a href="/manual/home-assistant-reference/de/">Kapitel 14</a>.</p>
-<p><b>Kommt kein Alarm an?</b> Nimm zuerst <b>Test senden</b>: Es sagt, was schiefgegangen ist. Steht gar kein
+<p><b>Kommt kein Alarm an?</b> Nimm zuerst <b>Test senden</b>: Es sagt für jedes Ziel, was schiefgegangen ist. Steht gar kein
 notify-Dienst in der Liste, füg in Home Assistant die Companion App (für ein Handy) oder eine
 Mail-Integration hinzu. Mehr in <a href="/manual/troubleshooting/de/">Kapitel 26</a>.</p>
 <h2 id="wasser--rauch--gas--und-co-alarme-der-alarm-bleibt-stehen">Wasser-, Rauch-, Gas- und CO-Alarme: der Alarm bleibt stehen</h2>
@@ -238,14 +326,24 @@ Einstellungen (meldet er dann Nässe, kommt sein Alarm sofort).</p>
 <h3 id="die-benachrichtigung">Die Benachrichtigung</h3>
 <p>PadSpan schickt eine Benachrichtigung, wenn ein Alarm stehen bleibt, und eine, wenn er endet
 (zurückgesetzt, oder nach 2 Tagen). Ist der Sensor nach 2 Tagen noch nass, kommt einmal <b>PadSpan:
-Leak alarm still on</b>, und <b>PadSpan: Leak alarm ended</b>, sobald er trocken meldet. Sie geht dorthin,
-wohin deine Follow-Meldungen gehen; ein- und ausschalten unter <b>Einstellungen → Atlas → Atlas —
-Mapped Light Control</b>. Die Benachrichtigung ist auf Englisch. Eine Adresse, die in Folgen mit
-<b>Automatisch</b> eingetippt ist, bekommt diese Alarme zusätzlich zu dem, was Automatisch wählt, nie
-stattdessen: Wer sie bisher bekam, bekommt sie weiter. PadSpan lässt eine zweite Kopie weg, wo es
-erkennen kann, dass jemand den Hinweis schon hat. Wessen Postfach hinter einem Dienst steckt, kann es
-nicht immer erkennen, also kann ihn ab und zu jemand doppelt bekommen. Der Hinweis zum Beacon des
-Saugroboters und der des Urlaubsmodus gehen denselben Weg.</p>
+Leak alarm still on</b>, und <b>PadSpan: Leak alarm ended</b>, sobald er trocken meldet. Ein- und
+ausschalten unter <b>Einstellungen → Atlas → Atlas — Mapped Light Control</b>. Die Benachrichtigung ist
+auf Englisch.</p>
+<p>Sie geht dorthin, wohin deine Follow-Hinweise gehen (bis zu fünf davon), gelesen, wenn der Alarm
+auslöst: Ein in Folgen geändertes Handy bekommt den nächsten. <b>Einstellungen → Atlas → Atlas —
+Mapped Light Control → Wohin Alarme gehen</b>, unter dem Schalter, zeigt diese Ziele, und <b>Außerdem
+senden an</b> fügt eigene hinzu (ein Administrator, mit <b>Speichern</b>). Die Meldung zum Beacon des
+Saugroboters und die des Urlaubsmodus gehen denselben Weg. Geben deine Follow-Hinweise kein Ziel,
+gingen Alarme vor 0.38.375 an das Ziel, das Automatisch wählte: Jedes Haus von vorher speichert es
+einmal, wie oben, und die Einstellungen zeigen es mit <b>PadSpan hat das beim Update gewählt</b> und
+<b>Entfernen</b>. Es gilt immer dann, wenn kein Follow-Hinweis ein Ziel gibt, und nie für den
+Urlaubsmodus. Jede Person bekommt eine Meldung nur einmal. Solange das Haus wartet, gehen Alarme
+dorthin, wohin 0.38.374 sie schickte, und sofort an die unter <b>Wohin Alarme gehen</b> hinzugefügten
+Ziele. Eine neue
+Installation hat dort niemanden. Ist niemand da, oder kann keines der Ziele ihn nehmen, erscheint er
+in den eigenen Benachrichtigungen von Home Assistant, die nur dein Haushalt sieht, und die
+Einstellungen bitten dich zu wählen. Ein Alarm, der so gezeigt wurde, während PadSpans Dateien noch
+luden, geht an seine Ziele, sobald sie gespeichert sind. Nichts anderes springt ein.</p>
 <p>Die Benachrichtigung läuft über PadSpan. Für einen Alarm, der dich auch erreichen muss, wenn PadSpan
 nicht läuft, nimm zusätzlich eine Home-Assistant-Automation direkt auf dem Sensor.</p>
 <h2 id="deine-alarmanlage-am-notfallknopf">Deine Alarmanlage am Notfallknopf</h2>
@@ -324,8 +422,9 @@ the iPhone app. If nobody meant to, turn it back on in Whole House Presets: with
 carries on with the routine it was using.“ Ein Zurücksetzen auf Werkseinstellungen sagt das
 ebenfalls.</li>
 </ul>
-<p>Der Hinweis ist eine Home-Assistant-Benachrichtigung und geht außerdem an die Handys und
-E-Mail-Adressen, die deine Alarme aus Folgen nutzen (bis zu fünf).</p>
+<p>Der Hinweis ist eine Home-Assistant-Benachrichtigung und geht außerdem dorthin, wohin deine
+Follow-Hinweise gehen, und an die Ziele, die unter <b>Einstellungen → Atlas → Atlas — Mapped Light
+Control → Wohin Alarme gehen</b> hinzugefügt sind.</p>
 <p><code>binary_sensor.padspan_vacation_mode</code> und das Ereignis <code>padspan_ha_vacation_mode</code> gibt es für deine
 eigenen Automationen.</p>
 <h2 id="hinweise-zu-gästen">Hinweise zu Gästen</h2>

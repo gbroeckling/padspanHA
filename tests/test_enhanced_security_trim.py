@@ -261,7 +261,11 @@ def test_settings_off_are_what_they_were():
     h = _house(False)
     admin, member = _settings_for(h, _conn(True)), _settings_for(h, _conn(False))
     assert member["followed_addrs"] == [_MAC1, _MAC2] and member["scanner_offsets"] == {_MAC1: 3}
-    assert {k: v for k, v in member.items() if k != "irk_devices"} == {k: v for k, v in admin.items() if k != "irk_devices"}
+    # irk_devices' keys and Where alarms go (_notices: targets and addresses, alert_recipients.notices_view) go to an
+    # administrator only, with the switch off too.
+    assert {k: v for k, v in member.items() if k not in ("irk_devices", "_notices")} == {
+        k: v for k, v in admin.items() if k not in ("irk_devices", "_notices")}
+    assert "_notices" not in member and "_notices" in admin
 
 
 def test_settings_on_an_admin_sees_the_real_addresses():
@@ -444,11 +448,11 @@ def _notify_link(monkeypatch, h, conn, key):
     from custom_components.padspan_ha import ws_notify as N
     sent = {}
 
-    async def _send(hass, chosen, email, title, message, context=None, link=""):
+    async def _send(hass, pairs, title, message, context=None, link=""):
         sent["link"] = link
-        return "notify.x", False, []
+        return [(t, a, t, None) for t, a in pairs]
     monkeypatch.setattr(PC, "async_send_follow_alert", _send)
-    _run(N.ws_notify_test(h, conn, {"id": 1, "key": key}))
+    _run(N.ws_notify_test(h, conn, {"id": 1, "key": key, "recipients": [["notify.x", ""]]}))
     return sent["link"]
 
 

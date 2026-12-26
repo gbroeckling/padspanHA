@@ -377,6 +377,7 @@ import types  # noqa: E402
 
 import pytest  # noqa: E402
 
+from custom_components.padspan_ha import alert_recipients as AR  # noqa: E402
 from custom_components.padspan_ha import alert_store as AS  # noqa: E402
 from custom_components.padspan_ha import flood_latch as FL  # noqa: E402
 from custom_components.padspan_ha import presence_coordinator as PC  # noqa: E402
@@ -406,17 +407,18 @@ def _hass_live(st, state="off", device_class="moisture"):
 
 @pytest.fixture
 def notices(monkeypatch):
-    """Every notice sent, as (target, email, title, message), to the Follow
-    targets in notices.targets; the area is the Kitchen; the 2-day timer is
-    recorded in notices.later, never run."""
+    """Every notice sent, as (target, email, title, message), to where the
+    house's notices go, notices.targets (settings notice_targets); the area is
+    the Kitchen; the 2-day timer is recorded in notices.later, never run."""
     out: list = []
-    out_targets = [("notify.mobile_app_phone", ""), ("", "me@example.com")]
+    out_targets = [("notify.mobile_app_phone", ""), ("notify.smtp_home", "me@example.com")]
 
     async def _send(hass, preferred, email, title, message, context=None, link=""):
         out.append((preferred, email, title, message))
         return preferred or "notify.auto"
     monkeypatch.setattr(PC, "async_send_follow_notify", _send)
-    monkeypatch.setattr(AS, "follow_alert_targets", lambda hass, limit=5: list(out_targets))
+    monkeypatch.setattr(AR, "notice_places", lambda hass, kind="alarm": list(out_targets))
+    monkeypatch.setattr(AR, "house_saved", lambda hass: True)     # a house saved since the update
     monkeypatch.setattr(WO, "_entity_area_name", lambda hass, eid: "Kitchen")
     ev = types.ModuleType("homeassistant.helpers.event")
     ev.async_call_later = MagicMock(side_effect=lambda hass, delay, cb: MagicMock())
@@ -452,22 +454,25 @@ async def test_a_latch_sends_one_notice_to_each_follow_target_and_never_repeats(
     assert len(notices.sent) == 2 and st.async_set.await_count == 2    # the latch, and what its notice did
 
 
-async def test_with_no_follow_target_it_auto_picks_once(notices) -> None:
-    notices.targets.clear()
-    await FL._async_latch(_hass_live(_live_store()), _EID)
-    assert [(p, e) for p, e, _, _ in notices.sent] == [("", "")], (
-        "none set: the auto-pick a Follow alert with no target uses, once")
-
-
-async def test_nothing_in_home_assistant_sends_nothing_and_the_latch_still_holds(notices, monkeypatch, caplog) -> None:
-    async def _send(hass, preferred, email, title, message, context=None, link=""):
-        raise PC.FollowNotifyNotSent("no_notify", "no notify services available in HA")
-    monkeypatch.setattr(PC, "async_send_follow_notify", _send)
+async def test_with_nobody_chosen_nothing_is_picked_and_home_assistant_shows_it(notices, shown) -> None:
+    """Nothing is decided when it is sent (alert_recipients): nobody chosen, nobody told but the house's own people,
+    in Home Assistant's notification."""
     notices.targets.clear()
     st = _live_store()
     await FL._async_latch(_hass_live(st), _EID)
+    assert notices.sent == [] and shown.made == [(f"padspan_ha_alarm_{_EID}", "PadSpan: Leak alarm")]
+    assert st.data["flood_latches"][_EID]["said"] == "shown"
+
+
+async def test_a_target_that_is_gone_sends_nothing_and_the_latch_still_holds(notices, monkeypatch, caplog) -> None:
+    async def _send(hass, preferred, email, title, message, context=None, link=""):
+        raise PC.FollowNotifyNotSent("not_found", f"{preferred} is not in Home Assistant")
+    monkeypatch.setattr(PC, "async_send_follow_notify", _send)
+    notices.targets[:] = [("notify.mobile_app_old", "")]
+    st = _live_store()
+    await FL._async_latch(_hass_live(st), _EID)
     assert is_active(st.data["flood_latches"][_EID])
-    assert "Emergency alarm notice not sent via auto-detect" in caplog.text
+    assert "Emergency alarm notice not sent via notify.mobile_app_old" in caplog.text
 
 
 @pytest.fixture
@@ -485,7 +490,7 @@ def shown(monkeypatch):
     return out
 
 
-@pytest.mark.parametrize("why", ["unavailable", "send_failed", "not_found", "no_notify"])
+@pytest.mark.parametrize("why", ["unavailable", "send_failed", "not_found", "no_target"])
 async def test_an_alarm_no_target_took_shows_in_home_assistant_and_counts_as_told(notices, shown, monkeypatch, why) -> None:
     """Every Follow target away, refused, gone, or none at all: the alarm is shown in Home Assistant's own
     notifications, once per sensor (a later notice of it replaces it), and only then."""
@@ -584,11 +589,15 @@ async def test_a_restart_schedules_only_the_clears_still_to_say(notices) -> None
     assert FL._DATA_TIMERS not in hass.data[DOMAIN]
 
 
-def test_vacation_mode_and_alarms_read_follow_targets_one_way() -> None:
+def test_vacation_mode_the_beacon_and_alarms_go_where_the_house_notices_go_one_way() -> None:
+    """One saved list (settings notice_targets, alert_recipients.notice_recipients), read by the one sender: none of
+    them reads Follow's targets, or picks, itself. Follow's targets are read once, at the update (async_freeze)."""
     from pathlib import Path
     cc = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
-    for name in ("vacation_mode.py", "flood_latch.py"):
-        assert "follow_alert_targets" in (cc / name).read_text(encoding="utf-8"), name
+    for name in ("vacation_mode.py", "flood_latch.py", "robot_beacon.py"):
+        src = (cc / name).read_text(encoding="utf-8")
+        assert "follow_alert_targets" not in src and "async_send_follow_notice(" in src, name
+    assert "async_send_notice(hass, title, message, what, link, kind)" in (cc / "presence_coordinator.py").read_text(encoding="utf-8")
     store = SimpleNamespace(all=lambda: {
         "a": {"notify_service": "notify.mobile_app_phone", "email": ""},
         "b": {"notify_service": "notify.mobile_app_phone", "email": ""},
@@ -715,7 +724,7 @@ async def test_any_house_notice_asked_while_home_assistant_starts_is_sent_once_i
     Assistant has started; sent as ever, once, when it has."""
     kept = _starting(monkeypatch)
     hass = _hass_live(_live_store())
-    got = await PC.async_send_follow_notice(hass, list(notices.targets), "PadSpan: t", "m", "Robovac beacon notice",
+    got = await PC.async_send_follow_notice(hass, "PadSpan: t", "m", "Robovac beacon notice",
                                             notification_id="padspan_ha_beacon_off_r1")
     assert got == "later" and notices.sent == [] and shown.made == [] and len(kept) == 1
     await _start(monkeypatch, kept, hass)

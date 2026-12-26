@@ -25,7 +25,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 import homeassistant.helpers as HH
-from custom_components.padspan_ha import alert_store as AS
+from custom_components.padspan_ha import alert_recipients as AR
 from custom_components.padspan_ha import flood_latch as FL
 from custom_components.padspan_ha import presence_coordinator as PC
 from custom_components.padspan_ha import telemetry as T
@@ -113,7 +113,8 @@ def notices(monkeypatch):
         out.append((title, message))
         return "notify.phone"
     monkeypatch.setattr(PC, "async_send_follow_notify", _send)
-    monkeypatch.setattr(AS, "follow_alert_targets", lambda hass, limit=5: [("notify.phone", "")])
+    monkeypatch.setattr(AR, "notice_places", lambda hass, kind="alarm": [("notify.phone", "")])     # where the house's notices go
+    monkeypatch.setattr(AR, "house_saved", lambda hass: True)     # a house saved since the update
     monkeypatch.setattr(WO, "_entity_area_name", lambda hass, eid: "Kitchen")
     ev = types.ModuleType("homeassistant.helpers.event")
     ev.async_call_later = MagicMock(side_effect=lambda hass, delay, cb: MagicMock())

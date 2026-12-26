@@ -58,6 +58,7 @@ const _FIRST_OPEN = [
   "views/room_spot.js", "views/marker_groups.js", "views/switched_off.js", "views/locate.js",
   "views/door_types.js", "views/atlas_heatmap.js", "views/outdoor_space.js", "views/wall_geom.js",
   "views/stack_transform.js", "views/pan_zoom.js", "views/receiver_room.js", "views/wall_materials.js",
+  "views/alert_recipients.js",
 ];
 // And this page's start, for how long its first screen took (first_open.js loadWord: client_load).
 const _OPENED_AT = Date.now();
@@ -3104,6 +3105,11 @@ class PadSpanHaApp extends HTMLElement {
     st.savedRoomTagMap = {};
     st.roomTagMap = {};
     if (st._calib) st._calib._resultsTips = null;
+    // The alerts read (_loadAlertConfigs): the other house's answer is not this one's (Sample mode's is the sample
+    // house's {}), and Live forms drawn from it would save over the stored alerts. Not read until this house answers.
+    st.followAlertConfig = null;
+    st.followAlertReadError = null;
+    this._alertsRefusedSince = 0;
   }
 
   /**
@@ -3251,11 +3257,56 @@ class PadSpanHaApp extends HTMLElement {
       }
     }
   }
+  // The Follow alerts, read whole: the one place that decides which of three states the alert forms are drawn from
+  // (views/alert_recipients.js alertsRead, readingAlerts; Follow and Manage):
+  //   READ          state.followAlertConfig is follow_alert_get's answer for the house on screen: forms.
+  //   NOT READ YET  the server said not_ready (PadSpan's alerts load at a start): "Reading your alerts", read again
+  //                 every 5 s.
+  //   FAILING       any other error, or not_ready that has not ended in 300 s: state.followAlertReadError holds the
+  //                 server's own words ({code, why}), which the card shows with what to do; read again every minute
+  //                 (the server's words for not_ready say to try again in a minute) and at every refresh (reconnect,
+  //                 wake, the sidebar, Refresh: the restart of Home Assistant those words name brings one).
+  // 300 s: Home Assistant gives one integration's setup that long (SLOW_SETUP_MAX_WAIT, homeassistant/setup.py) before
+  // it goes on without it; PadSpan's alerts are read from a file in the same start, so not_ready still after that is
+  // not a slow start but a load that failed. Only an answer is kept, and only one asked of the house still on screen
+  // (_houseGen: Sample mode or another house answered for another one, _dropHouseCaches). A refusal after an answer
+  // keeps the answer. One timer at a time, and it does nothing once an answer has come meanwhile (a refresh), so it can
+  // never draw the configs again under an owner who is editing them.
   async _loadAlertConfigs(){
+    const gen = this._houseGen, st = this.state;
+    let err;
     try{
       const res = await this._callWS({ type: "padspan_ha/follow_alert_get" });
-      if(res?.configs) this.state.followAlertConfig = res.configs;
-    }catch(e){}
+      if(gen !== this._houseGen) return false;
+      if(res && res.configs && typeof res.configs === "object"){
+        st.followAlertConfig = res.configs; st.followAlertReadError = null; this._alertsRefusedSince = 0;
+        return true;
+      }
+      err = {};                                   // an answer that is not one: no configs in it
+    }catch(e){
+      if(gen !== this._houseGen) return false;
+      err = e || {};
+    }
+    if(st.followAlertConfig) return false;
+    // not_ready counts from the first of an unbroken run of them: after any other error (a restart drops the
+    // connection) the next start gets its own 300 s, and its not_ready means "being read" again.
+    const now = Date.now(), failed = { code: String(err.code || ""), why: this._errorText(err) };
+    if(err.code === "not_ready"){
+      if(!this._alertsRefusedSince) this._alertsRefusedSince = now;
+      st.followAlertReadError = now - this._alertsRefusedSince >= 300000 ? failed : null;
+    } else {
+      this._alertsRefusedSince = 0;
+      st.followAlertReadError = failed;
+    }
+    if(!this._alertConfigsAgain){
+      this._alertConfigsAgain = setTimeout(async ()=>{
+        this._alertConfigsAgain = null;
+        if(this.state.followAlertConfig) return;
+        const was = JSON.stringify(this.state.followAlertReadError || null);
+        if(await this._loadAlertConfigs() || JSON.stringify(this.state.followAlertReadError || null) !== was) this._scheduleRender(true);
+      }, st.followAlertReadError ? 60000 : 5000);
+    }
+    return false;
   }
 
   // ── Data Loading ────────────────────────────────────────────────────────────
@@ -4582,7 +4633,7 @@ class PadSpanHaApp extends HTMLElement {
    *  are drawn again in it. A string not translated stays English. */
   _loadPanelLanguage(){
     const req = this._panelLangReq = (this._panelLangReq || 0) + 1;
-    _i18nPromise.then(m => m ? m.useLanguage(this._hass, ["panel", "setup", "mapping", "stack", "plans", "lineup", "calibration", "beacon", "screens", "health", "devices", "bluetooth", "settings", "tracking", "tracking2", "tracking3", "features", "ai", "atlas", "manage", "manage2", "training", "training2", "training3", "rooms", "traceback", "atlas1", "atlasmap", "atlasmap2", "aboard", "aboard2", "furnish", "furnish2", "furniture", "energy", "tips", "robot", "robot2", "server"]) : "en").then(got => {
+    _i18nPromise.then(m => m ? m.useLanguage(this._hass, ["panel", "setup", "mapping", "stack", "plans", "lineup", "calibration", "beacon", "screens", "health", "devices", "bluetooth", "settings", "tracking", "tracking2", "tracking3", "alerts", "features", "ai", "atlas", "manage", "manage2", "training", "training2", "training3", "rooms", "traceback", "atlas1", "atlasmap", "atlasmap2", "aboard", "aboard2", "furnish", "furnish2", "furniture", "energy", "tips", "robot", "robot2", "server"]) : "en").then(got => {
       if(req !== this._panelLangReq || got === (this._panelLangShown || "en")) return;
       this._panelLangShown = got;
       if(this.$){ this._paintShellWords(); this._paintDataModeLabel(); }
@@ -4882,12 +4933,7 @@ class PadSpanHaApp extends HTMLElement {
           await this._callWS({ type:"padspan_ha/follow_alert_delete", addr });
           delete this.state.followAlertConfig[addr];
         },
-        followAlertGet: async ()=>{
-          try {
-            const res = await this._callWS({ type:"padspan_ha/follow_alert_get" });
-            if(res && res.configs) this.state.followAlertConfig = res.configs;
-          } catch(e){ /* non-fatal */ }
-        },
+        followAlertGet: async ()=>await this._loadAlertConfigs(),
         showHelp: (key)=>this._showHelp(key),
         // A device's quiet lines (name links). "list": a row, never in Basic.
         // "own": its own view. Neither on a wall, where nobody is there to answer.

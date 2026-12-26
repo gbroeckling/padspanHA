@@ -158,9 +158,16 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # rules say (Settings: "Count it as a leak sensor"; flood_latch.py).
     "leak_count_anyway": [],
     # A leak, smoke, gas or CO alarm that latches sends one notification, and
-    # one when it clears, where Follow alerts go (flood_latch.py). On by
-    # default (2026-11-22, owner). Settings → Atlas → Atlas — Mapped Light Control.
+    # one when it clears, where the house's notices go (notice_targets below;
+    # flood_latch.py). On by default (2026-11-22, owner). Settings → Atlas →
+    # Atlas — Mapped Light Control.
     "emergency_notify": True,
+    # The house's notices (alarms, the robovac's beacon, Vacation Mode turned off) go to the Follow alerts' places
+    # (alert_recipients.notice_places) and to these, [[notify target, address]], an administrator's, beside
+    # emergency_notify in Settings. notice_fallback: an alarm's stand-in in a house whose Follow alerts have no place,
+    # saved once at the update from the old pick ([] nobody, a new install's); None: a house from before, not saved yet.
+    "notice_targets": [],
+    "notice_fallback": [],
     "zigbee_twins_told": [],   # backend-only: the Zigbee devices in two integrations the admin was told about, once each (zigbee_twins.py)
     "scanner_offsets": {},     # {source_name: offset_dBm} — manual per-scanner RSSI trim
     # Sources masked out of positioning (issue #59). A MASK, never a delete:
@@ -955,6 +962,9 @@ class SettingsStore:
         # Points from pinned beacons: a house from before keeps its switch until its points are seen; a new one is off.
         if not (loaded is None and first_run):
             auto_points_before(self.data, loaded)
+            # Where the house's notices go: a house from before has them worked out once Home Assistant has started.
+            from .alert_recipients import notices_before  # noqa: PLC0415
+            notices_before(self.data, loaded)
         # Vacation Mode spans are recorded from this code on. An install
         # that ran Vacation Mode before has unrecorded ones in the recorder
         # until now (vacation_mode.py learned_pattern, round 6).

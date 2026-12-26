@@ -148,8 +148,16 @@ class House:
 
     def alerts_to(self, *targets):
         """Follow alerts saved to these (notify target, email)."""
-        self.hass.data[DOMAIN][DATA_ALERTS] = SimpleNamespace(
-            all=lambda: {str(i): {"notify_service": t, "email": e} for i, (t, e) in enumerate(targets)})
+        configs = {str(i): {"notify_service": t, "email": e} for i, (t, e) in enumerate(targets)}
+        self.hass.data[DOMAIN][DATA_ALERTS] = SimpleNamespace(all=lambda: dict(configs), data=configs)
+
+    def notices_to(self, *targets):
+        """The house's notices (alarms, the robovac's beacon, Vacation Mode) also sent to these (notify target, address):
+        settings notice_targets, in a house saved since the update (notice_fallback) with no Follow alert."""
+        self.settings["notice_targets"] = [list(t) for t in targets]
+        self.settings["notice_fallback"] = []
+        if DATA_ALERTS not in self.hass.data[DOMAIN]:                  # the alerts loaded, none saved
+            self.hass.data[DOMAIN][DATA_ALERTS] = SimpleNamespace(all=dict, data={})
 
     async def send(self, target, email="", link=GUESTS):
         return await PC.async_send_follow_notify(self.hass, target, email, "PadSpan", "Sam arrived", link=link)
@@ -208,7 +216,7 @@ async def test_a_phone_whose_service_is_slow_keeps_nobody_waiting(monkeypatch):
             await gate.wait()
         await real(domain, service, data, **kw)
     h.hass.services.async_call = _slow
-    h.alerts_to(("notify.pixel", ""), ("notify.pushover", ""))
+    h.notices_to(("notify.pixel", ""), ("notify.pushover", ""))
     await asyncio.wait_for(FL._async_say(h.hass, "binary_sensor.sink", "latched", 1_791_938_025.0, {"device_class": "moisture"}), 1)
     assert [c[1] for c in h.calls] == ["pushover"]
     gate.set()
@@ -247,7 +255,7 @@ async def test_the_phone_is_told_by_its_registration_never_by_its_name(monkeypat
 SIGNAL = ("signal_messenger", None)
 
 
-@pytest.mark.parametrize("chosen", ["notify.mobile_app_everyone", "mobile_app_outer", ""])
+@pytest.mark.parametrize("chosen", ["notify.mobile_app_everyone", "mobile_app_outer", "mobile_app_everyone"])
 async def test_a_group_called_like_a_phone_gets_exactly_what_it_got(monkeypatch, chosen):
     """A group passes `data` on to its members, Signal refuses the whole message for a key it doesn't know, and Home
     Assistant says nothing of it: the alarm counted as sent and was lost."""
@@ -269,7 +277,7 @@ async def test_a_refused_link_still_delivers_exactly_once(monkeypatch, target, s
 async def test_a_count_that_fails_never_sends_an_alarm_twice(monkeypatch):
     h = House(monkeypatch, entities=PIXEL_ENTITY, phones=[PIXEL])
     monkeypatch.setattr(T, "bump", MagicMock(side_effect=RuntimeError("no report")))
-    for target in ("notify.pixel", "notify.mobile_app_pixel", ""):
+    for target in ("notify.pixel", "notify.mobile_app_pixel"):
         h.calls.clear()
         await h.send(target)
         assert [c[1] for c in h.calls] == ["mobile_app_pixel"], target
@@ -331,14 +339,17 @@ async def test_a_name_two_integrations_claim_is_whose_it_is(monkeypatch):
     assert "notify" not in notify_owners(h.hass, "smtp", "mobile_app")
 
 
-async def test_who_is_picked_with_no_target_is_as_it_was(monkeypatch):
-    """Mail first, by the name, else the first there is: the link changes what is sent, never to whom."""
-    h = House(monkeypatch, services=("pushover", "mobile_app_pixel", "smtp_home"))
-    assert await h.send("") == "smtp_home" and [c[1] for c in h.calls] == ["smtp_home"]
-    h = House(monkeypatch, services={"pushover": ("other", None), "mail_to_telegram": ("telegram", None)})
-    assert await h.send("") == "mail_to_telegram"
-    h = House(monkeypatch, services=("mobile_app_pixel", "pushover"))
-    assert await h.send("") == "mobile_app_pixel" and h.links() == [tap(GUESTS)]
+async def test_with_no_target_nobody_is_sent_to_and_auto_detects_pick_is_only_suggested(monkeypatch):
+    """Nothing is picked when an alert is sent (alert_recipients): what Auto-detect picked (mail first by the name,
+    else the first there is) is offered in the form, never sent to."""
+    from custom_components.padspan_ha.alert_recipients import suggestion
+    for services, offered in ((("pushover", "mobile_app_pixel", "smtp_home"), "notify.smtp_home"),
+                              ({"pushover": ("other", None), "mail_to_telegram": ("telegram", None)}, "notify.mail_to_telegram"),
+                              (("mobile_app_pixel", "pushover"), "notify.mobile_app_pixel")):
+        h = House(monkeypatch, services=services)
+        with pytest.raises(PC.FollowNotifyNotSent) as e:
+            await h.send("")
+        assert e.value.code == "no_target" and h.calls == [] and suggestion(h.hass) == (offered, "")
 
 
 async def test_a_registry_that_fails_never_costs_the_alert(monkeypatch):
@@ -421,7 +432,7 @@ async def test_a_page_that_cannot_be_built_never_costs_an_alert(monkeypatch):
     h = await _follow(monkeypatch, reg=SimpleNamespace(resolve=MagicMock(side_effect=RuntimeError("not loaded"))))
     assert len(h.calls) == 3 and h.links() == [None] * 3
     h = House(monkeypatch)
-    h.alerts_to(("notify.mobile_app_pixel", ""))
+    h.notices_to(("notify.mobile_app_pixel", ""))
     monkeypatch.setattr(AL, "_settings", MagicMock(side_effect=RuntimeError("no settings")))
     sends = {"leak": lambda: FL._async_say(h.hass, "binary_sensor.sink", "latched", 1_791_938_025.0, {"device_class": "moisture"}),
              "beacon": lambda: RB.BeaconEngine._tell_tag_off(SimpleNamespace(hass=h.hass, _rid=lambda: "1"), "Hall"),
@@ -447,7 +458,7 @@ async def test_the_test_button_carries_the_link_an_alert_would(monkeypatch):
 async def test_an_alarm_and_vacation_mode_open_the_atlas(monkeypatch, on, page):
     monkeypatch.setattr(WO, "_entity_area_name", lambda _h, _e: "Kitchen")
     h = House(monkeypatch, services=("mobile_app_pixel", "smtp_home"), settings={"lights_panel_enabled": on})
-    h.alerts_to(("notify.mobile_app_pixel", ""), ("notify.smtp_home", "me@example.com"))
+    h.notices_to(("notify.mobile_app_pixel", ""), ("notify.smtp_home", "me@example.com"))
     for what in ("latched", "reset", "still", "ended"):
         assert await FL._async_say(h.hass, "binary_sensor.sink", what, 1_791_938_025.0, {"device_class": "moisture"})
     assert len(h.calls) == 8 and h.links()[::2] == [tap(page)] * 4
@@ -462,7 +473,7 @@ async def test_an_alarm_and_vacation_mode_open_the_atlas(monkeypatch, on, page):
                                      (False, "/padspan-ha?view=overview&card=robovac&robot=2")])
 async def test_the_beacon_that_fell_off_opens_that_robovacs_card(monkeypatch, on, page):
     h = House(monkeypatch, settings={"lights_panel_enabled": on})
-    h.alerts_to(("notify.mobile_app_pixel", ""))
+    h.notices_to(("notify.mobile_app_pixel", ""))
     await RB.BeaconEngine._tell_tag_off(SimpleNamespace(hass=h.hass, _rid=lambda: "2"), "Hall")
     assert h.links() == [tap(page)]
 
@@ -500,7 +511,7 @@ async def test_yesterday_at_home_opens_traceback_on_its_day_and_says_its_link_on
 def test_the_test_in_manage_says_its_device_too():
     """Manage → Events' Test Notification; Follow's Send Test is RUN below (test-sends-key)."""
     src = (_WWW / "views" / "manage.js").read_text(encoding="utf-8")
-    assert "const payload = { service: svc || undefined, key: obj.key || addr };" in src
+    assert "const payload = { recipients: places.rows(), key: obj.key || addr, addr, ...REC.shownState(cfg) };" in src
 
 
 def test_tell_a_person_has_no_link():

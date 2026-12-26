@@ -143,15 +143,22 @@ async def test_an_alert_to_another_integration_needs_no_notify_service():
 
 
 @pytest.mark.asyncio
-async def test_the_test_button_with_nothing_chosen_auto_picks_as_alerts_do():
+async def test_the_test_button_with_nothing_chosen_picks_nothing_as_alerts_do():
+    """Nothing is picked when it is sent (alert_recipients): a page from before 0.38.375 on Auto-detect is asked to
+    reload, in words, and the form's rows with nobody on them are refused with a suggestion; nothing is sent."""
+    from custom_components.padspan_ha.alert_recipients import OLD_PAGE
     calls, conn = await _test_button("")
-    assert calls == [("notify", "mobile_app_phone")]
-    assert conn.send_result.call_args.args[1]["ok"] is True
+    assert calls == [] and conn.send_error.call_args.args[1:] == ("old_page", OLD_PAGE)
+    hass = _ws_hass()
+    conn = MagicMock()
+    await ws_notify.ws_notify_test(hass, conn, {"id": 1, "recipients": []})
+    assert hass.services.async_call.call_args_list == [] and conn.send_error.call_args.args[1] == "no_target"
+    assert "Auto-detect would pick notify.mobile_app_phone now." in conn.send_error.call_args.kwargs["message"]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("target", ["notify.mobile_app_phone", "mobile_app_phone", "notify.smtp_home",
-                                    "notify.mobile_app_old_phone", "telegram_bot.send_message", ""])
+                                    "notify.mobile_app_old_phone", "telegram_bot.send_message"])
 async def test_the_test_button_reaches_exactly_what_an_alert_reaches(target):
     def _targets(hass):
         return [(c.args[0], c.args[1], c.args[2].get("entity_id")) for c in hass.services.async_call.call_args_list]
@@ -228,6 +235,34 @@ async def test_a_phone_with_an_apostrophe_is_listed_once(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_discover_with_no_phone_names_config_entries_by_title_to_an_administrator_only(monkeypatch):
+    """With no phone found, discover lists every config entry for the panel's debug. A Google Mail entry is titled with
+    its account's address, and Home Assistant shows config entries to administrators only: anyone else gets the
+    integration, never the title."""
+    from homeassistant.helpers import device_registry as dr_mod, entity_registry as er_mod
+    from custom_components.padspan_ha import ws_companion as WC
+    er = SimpleNamespace(entities={}, async_get=lambda e: None)
+    drg = SimpleNamespace(devices={}, async_get=lambda i: None)
+    monkeypatch.setattr(er_mod, "async_get", lambda h: er, raising=False)
+    monkeypatch.setattr(dr_mod, "async_get", lambda h: drg, raising=False)
+    entry = SimpleNamespace(domain="google_mail", title="jordan@example.com", entry_id="01ENTRYAAAA", state=None, data={})
+    seen = {}
+    for admin in (True, False):
+        hass = MagicMock()
+        hass.data = {}
+        hass.states.get = lambda e: None
+        hass.states.async_all = lambda *a: []
+        hass.services.async_services.return_value = {"notify": {}}
+        hass.config_entries.async_entries = lambda domain=None: [] if domain else [entry]
+        conn = MagicMock()
+        conn.user = SimpleNamespace(is_admin=admin)
+        await WC.ws_companion_discover(hass, conn, {"id": 1})
+        seen[admin] = conn.send_result.call_args.args[1]["debug"]["all_config_entries"]
+    assert seen[True] == [{"domain": "google_mail", "title": "jordan@example.com", "entry_id": "01ENTRYA"}]
+    assert seen[False] == [{"domain": "google_mail", "entry_id": "01ENTRYA"}]
+
+
+@pytest.mark.asyncio
 async def test_a_phone_only_room_change_alert_is_sent():
     """Follow saves without an email when a phone is picked, and arrive/depart
     never needed one — but room-change alerts skipped any config without an
@@ -260,7 +295,8 @@ def _counting(monkeypatch):
 async def test_alerts_and_tagged_arrivals_are_counted(monkeypatch):
     seen = _counting(monkeypatch)
     await _arrive("notify.mobile_app_phone")
-    assert sorted(seen) == ["follow_alert_sent", "tagged_arrived"]
+    # alert_sent:places: which way the alert went (telemetry.ALERT_SENT_EVENTS), to its saved place.
+    assert sorted(seen) == ["alert_sent:places", "follow_alert_sent", "tagged_arrived"]
 
 
 @pytest.mark.asyncio
@@ -410,7 +446,7 @@ async def test_an_alert_to_anything_but_a_notification_target_is_not_sent():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("target,entities", [("notify.mobile_app_phone", ()), ("mobile_app_phone", ()),
                                              ("notify.smtp_home", ["notify.smtp_home"]),
-                                             ("telegram_bot.send_message", ()), ("", ())])
+                                             ("telegram_bot.send_message", ())])
 async def test_the_test_button_sends_with_the_callers_context(target, entities):
     hass = _telegram(_ws_hass(entities))
     conn = MagicMock()

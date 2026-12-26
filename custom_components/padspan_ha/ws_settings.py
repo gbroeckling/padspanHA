@@ -844,10 +844,19 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
             await st.async_free_basics_3d_once()
         except Exception:  # noqa: BLE001 - a failed save never blocks the settings read
             _quiet_error("ws_settings:free_basics_3d_once")
-    connection.send_result(msg["id"], {
+    reply = {
         "settings": _get_settings(hass, connection),
         "cpu_pinning_supported": PresenceCoordinator.cpu_pinning_supported(),
-    })
+    }
+    # Where alarms go (Settings' box, alert_recipients.notices_view), read with the settings so the box asks nothing
+    # when it is drawn: for an administrator only (it names targets and addresses); anyone else is told who sets it.
+    if getattr(getattr(connection, "user", None), "is_admin", False) is True:
+        try:
+            from .alert_recipients import notices_view  # noqa: PLC0415
+            reply["settings"]["_notices"] = notices_view(hass)
+        except Exception:  # noqa: BLE001 — the box says it is reading them
+            _quiet_error("ws_settings:notices_view")
+    connection.send_result(msg["id"], reply)
 
 
 @websocket_api.websocket_command(
@@ -936,6 +945,8 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("emergency_entities"): _LIST,             # emergency_test.py — [] = find them
         vol.Optional("atlas_alert_pulse"): bool,
         vol.Optional("emergency_notify"): bool,                # flood_latch.py — a notification when an alarm latches
+        vol.Optional("notice_targets"): vol.All(list, vol.Length(max=20)),   # alert_recipients.py — places added for alarms
+        vol.Optional("notice_fallback"): vol.All(list, vol.Length(max=20)),  # ...the one saved at the update: removed only
         vol.Optional("leak_sensor_choice"): _MAP,              # admin only; flood_latch.py — {entity_id, choice}: one sensor's leak choice
         vol.Optional("atlas_reading_fresh_h"): vol.Any(int, float, None),  # sensor_reports.WINDOW_HOURS, whole hours only
         vol.Optional("atlas_heatmap_enabled"): bool,
@@ -1362,6 +1373,32 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
         if "parked_things" in msg:
             from .parked_things import clean as _clean_parked  # noqa: PLC0415
             payload["parked_things"] = _clean_parked(msg["parked_things"])
+        # Where the house's notices go (alert_recipients.py): an administrator's, as Yesterday at home's target is.
+        # Places added: a place kept from before is never refused; an empty list is allowed (the Follow alerts' places
+        # stay). The stand-in saved at the update can only be removed, never replaced: the owner adds his own instead.
+        if "notice_targets" in msg or "notice_fallback" in msg:
+            _user = getattr(connection, "user", None)
+            if _user is not None and getattr(_user, "is_admin", True) is False:
+                connection.send_error(msg["id"], "unauthorized", "Only an administrator can choose where alarms go")
+                return
+            from .alert_recipients import clean as _clean_pairs, problem as _pairs_problem, send_problem as _send_problem  # noqa: PLC0415
+            if "notice_targets" in msg:
+                _np = _clean_pairs(msg["notice_targets"])
+                if _np is None:
+                    connection.send_error(msg["id"], "not_readable", "These alert settings could not be read.")
+                    return
+                _why = _pairs_problem(hass, _np, needed=False, kept=_clean_pairs(st.data.get("notice_targets")) or [])
+                if _why is not None:
+                    _send_problem(connection, msg["id"], _why)
+                    return
+                payload["notice_targets"] = [list(_p) for _p in _np]
+            if "notice_fallback" in msg:
+                _nf, _was = _clean_pairs(msg["notice_fallback"]), _clean_pairs(st.data.get("notice_fallback")) or []
+                # Not saved yet (None): nothing to remove, and an empty list would mark the house saved to nobody.
+                if _nf is None or st.data.get("notice_fallback") is None or any(_p not in _was for _p in _nf):
+                    connection.send_error(msg["id"], "remove_only", "The place PadSpan saved at the update can only be removed.")
+                    return
+                payload["notice_fallback"] = [list(_p) for _p in _nf]
         for _rk in ("positioning_innermost_room", "positioning_outdoor_rooms", "positioning_wall_materials"):
             if _rk in msg:
                 payload[_rk] = bool(msg.get(_rk))

@@ -10,11 +10,14 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import logging
+from typing import Any
+
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry, entity_registry
 from .const import (
+    NOT_LOADED_MESSAGE,
     refusal,
     DOMAIN,
     DATA_SETTINGS,
@@ -71,11 +74,48 @@ async def ws_room_tags(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.async_response
 @trim_if_enhanced_security
 async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
-    """Return all saved follow-alert configurations (persisted in AlertStore)."""
+    """Return all saved follow-alert configurations (persisted in AlertStore). One still on Auto-detect carries
+    _places_state (alert_recipients): "waiting", it goes by v0.38.374's rule until it is saved with its places (the
+    house not saved yet, or an alert from before the update restored since), with _places_now, whom that rule tells
+    now and the save will keep (alert_recipients.places_now); "nobody", changed back to Auto-detect after it was saved:
+    it goes to nobody until its places are picked. Never stored. While the alerts are not loaded it refuses
+    (not_ready), as the save and the Test do: an empty answer then would be drawn as no alert at all, and a Save
+    from that form would write a blank alert over the stored one."""
     from .const import DATA_ALERTS
     alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
-    configs = alert_store.all() if alert_store else {}
+    if alert_store is None:
+        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        return
+    configs = alert_store.all()
+    configs = {k: _as_shown(hass, k, c) for k, c in configs.items()}
     connection.send_result(msg["id"], {"configs": configs})
+
+
+def _as_shown(hass: HomeAssistant, key: str, c: Any) -> Any:
+    """An alert as its form is drawn from (follow_alert_get, and the answer to its save): with _places_state for one
+    still on Auto-detect; and, for one whose places the house's alarms do not read (past the fifth alert,
+    alert_recipients.alarms_read), nothing the form would show as "Alarms go to ... through this alert". One the read
+    cannot show costs only its own words, never the read: a stored value that is not an alert (a damaged or
+    hand-edited file) is returned as it is, as every other reader of the store skips it, so Manage can still list and
+    delete it; a word that cannot be worked out is left unsaid (places_now, alarms_read). An address the update found
+    nothing to mail (address_not_used) that is not one email address at all (two with a comma, a word) carries
+    _unused_not_one_address, so the form gives that reason, the true one, by the rule every send uses."""
+    if not isinstance(c, dict):
+        return c
+    from .alert_recipients import alarms_read, house_saved, places_now, unseen, waiting  # noqa: PLC0415
+    from .presence_coordinator import _typed_address  # noqa: PLC0415
+    read = alarms_read(hass, key)
+    if not waiting(c):
+        typed = c.get("address_not_used")
+        not_one = isinstance(typed, str) and bool(typed.strip()) and not _typed_address(typed)
+        return {**c, **({} if read or not c.get("notice_places") else {"_alarms_read": False}),
+                **({"_unused_not_one_address": True} if not_one else {})}
+    if house_saved(hass) and not unseen(c):
+        return {**c, "_places_state": "nobody"}
+    now = places_now(hass, c)
+    if now is not None and not read:
+        now = {**now, "alarms": []}
+    return {**c, "_places_state": "waiting", **({"_places_now": now} if now is not None else {})}
 
 
 @websocket_api.websocket_command(
@@ -90,16 +130,55 @@ async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
 async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     """Save follow/alert configuration for a tracked object.
 
-    Persists to AlertStore so configs survive HA restarts.
+    Persists to AlertStore so configs survive HA restarts. Who it tells is its chosen recipients
+    (alert_recipients): the form sends them as `recipients`, [[notify target, address]], saved with what an older
+    PadSpan may read in notify_service and email (alert_recipients.with_recipients). No rows of an alert the page
+    showed waiting, or still waiting, leave its places as stored (alert_recipients.left_as_stored); else no rows is
+    nobody. An alert with something ticked and nobody to tell is refused
+    in plain words, with what Auto-detect used as a suggestion. A place it was saved with is kept as it is, whatever it
+    is; a new one is refused only when it cannot work (alert_recipients.problem). A page from before 0.38.375 sends
+    notify_service and email alone, and is asked to reload: it would save Auto-detect again, or one target over a list
+    of places. The answer carries the alert as stored, as follow_alert_get shows it, so the form is drawn again from
+    it: a form left as it was drawn would send its old state with the next Save.
     """
     addr = str(msg.get("addr") or "").strip()
     config = msg.get("config") or {}
     if len(str(config)) > 50000:
         connection.send_error(msg["id"], "config_too_large", "These alert settings are too large to save.")
         return
-    # Persist to AlertStore (disk-backed) — resolve padspan_id for stable identity
-    from .const import DATA_ALERTS, DATA_DEVICE_REGISTRY
+    from .alert_recipients import (  # noqa: PLC0415
+        OLD_PAGE, clean, left_as_stored, problem, recipients, send_problem, stored_tells, with_recipients)
+    ticked = any(config.get(k) for k in ("on_room_change", "on_arrive", "on_depart"))
     alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
+    if alert_store is None:
+        # Not loaded: the places it was saved with can't be read, and nothing must be judged as if it had none.
+        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        return
+    stored = alert_store.get_config(addr) if addr else None
+    kept = recipients(stored)
+    if "recipients" in config:
+        pairs = clean(config.get("recipients"))
+        if pairs is None:
+            connection.send_error(msg["id"], "not_readable", "These alert settings could not be read.")
+            return
+        # Left as stored (left_as_stored, which with_recipients asks too): refused for nobody only if what is stored
+        # tells nobody.
+        keep = left_as_stored(hass, stored, pairs, config.get("_places_state"))
+        why = problem(hass, pairs, needed=ticked and not (keep and stored_tells(hass, stored)), kept=kept)
+        if why is not None:
+            send_problem(connection, msg["id"], why)
+            return
+        config = with_recipients(dict(config), pairs, before=stored, hass=hass)
+    else:
+        # A page from before 0.38.375: it would save Auto-detect again, or put one target over a list of places.
+        connection.send_error(msg["id"], "old_page", OLD_PAGE)
+        return
+    config.pop("_places_state", None)
+    config.pop("_places_now", None)
+    config.pop("_alarms_read", None)
+    config.pop("_unused_not_one_address", None)
+    # Persist to AlertStore (disk-backed) — resolve padspan_id for stable identity
+    from .const import DATA_DEVICE_REGISTRY
     _pid = None
     try:
         _dev_reg = hass.data.get(DOMAIN, {}).get(DATA_DEVICE_REGISTRY)
@@ -117,7 +196,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
         # Fallback: session-only (shouldn't happen if stores loaded)
         hass.data.setdefault(DOMAIN, {}).setdefault("follow_alerts", {})[addr] = config
     _LOGGER.debug("PadSpan HA follow_alert_save: addr=%s keys=%s", addr, list(config.keys()) if isinstance(config, dict) else "?")
-    connection.send_result(msg["id"], {"ok": True, "addr": addr})
+    connection.send_result(msg["id"], {"ok": True, "addr": addr, "config": _as_shown(hass, addr, config)})
 
 
 @websocket_api.websocket_command(

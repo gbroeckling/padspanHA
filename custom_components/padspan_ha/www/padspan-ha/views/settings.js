@@ -36,6 +36,8 @@ const { personPicker, keyFields, linkKey, linkFailedText } = await import(`./iph
 // The drawn house's shape in positioning (views/house_shape.js, 2026-12-21): three rows of the Positioning Choices.
 // Optional like the cards above: without it the card keeps its other rows.
 const SHAPE = await import(`./house_shape.js${new URL(import.meta.url).search}`).catch(() => null);
+// Where alarms go, under the alarm notification's switch (views/alert_recipients.js), as Follow's alerts choose theirs.
+const REC = await import(`./alert_recipients.js${new URL(import.meta.url).search}`).catch(() => null);
 // The things chosen as parked things, under Parked things outside's switch (views/parked_things.js).
 const PARKED = await import(`./parked_things.js${new URL(import.meta.url).search}`).catch(() => null);
 // The first-run question's answers, changed later here (views/first_question.js). Optional like the cards above.
@@ -5799,7 +5801,7 @@ function _settingsAtlas(ctx, el){
   });
   // A leak, smoke, gas or CO alarm that latches (the red ring above) sends one
   // notification, and one when it clears: emergency_notify, on by default
-  // (flood_latch.py; where Follow alerts go, auto-picked when none is set).
+  // (flood_latch.py), to the places chosen under it (notice_targets).
   const alarmRow = el("label",{style:"display:flex;align-items:center;gap:8px;cursor:pointer;min-height:36px;margin-top:10px","data-settings":"emergency-notify"});
   const alarmCb = el("input",{type:"checkbox"});
   alarmCb.checked = settings.emergency_notify === true;
@@ -5807,8 +5809,15 @@ function _settingsAtlas(ctx, el){
   alarmRow.appendChild(el("span",{style:"color:#e2e8f0;font-size:14px"}, t("Notify when a leak, smoke, gas or CO alarm goes off")));
   lightsCard.appendChild(alarmRow);
   const alarmNote = el("div",{style:"font-size:11px;color:#94a3b8;margin:2px 0 0 24px"},
-    t("One notification when the alarm goes off and one when it clears (reset in the Atlas, or after 2 days once the sensor reads dry again), never more while it stays on, but one if it is still on after 2 days. It goes where your Follow alerts go. With none set, it goes to the first notification service Home Assistant has, a mail one first; with none in Home Assistant, nothing is sent."));
+    t("One notification when the alarm goes off and one when it clears (reset in the Atlas, or after 2 days once the sensor reads dry again), never more while it stays on, but one if it is still on after 2 days."));
   lightsCard.appendChild(alarmNote);
+  if (REC) lightsCard.appendChild(REC.noticePlaces(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}), errorText: ctx.helpers.errorText,
+                                                       isAdmin: !!(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin) },
+    settings, async (patch) => {
+      const r = await ctx.actions.wsCall("padspan_ha/settings_set", patch);
+      if (r && r.settings && ctx.state) ctx.state.settings = r.settings;
+      return r;
+    }));
   alarmCb.addEventListener("change", async ()=>{
     const want = alarmCb.checked;
     try {

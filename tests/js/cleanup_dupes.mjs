@@ -100,10 +100,12 @@ function makeCtx(state, calls = []) {
   const b = card && button(card, "Open History");
   if (b) b.dispatchEvent(new Event("click"));
   check("manage: Open History opens History → Movement", ctx.state.view === "history" && ctx.state._historyTab === "movement", [ctx.state.view, ctx.state._historyTab]);
-  const ev = makeCtx({ view: "manage", complexity: "advanced", manageTab: "events" });
+  // The alerts read (none saved yet): the editor itself, not the card shown before they are read.
+  const ev = makeCtx({ view: "manage", complexity: "advanced", manageTab: "events", followAlertConfig: {} });
   const evRoot = MAN.render(ev);
   check("manage: Events keeps its own content (alerts editor, a way to History → Movement)",
-    /Saved Alerts/.test(text(evRoot)) && !!attr(evRoot, "data-manage-events-history") && !attr(evRoot, "data-manage-events"), text(evRoot).slice(0, 200));
+    /Saved Alerts/.test(text(evRoot)) && /Configure Alerts/.test(text(evRoot)) && !attr(evRoot, "data-alerts-reading")
+      && !!attr(evRoot, "data-manage-events-history") && !attr(evRoot, "data-manage-events"), text(evRoot).slice(0, 200));
 }
 
 // ── wizard ───────────────────────────────────────────────────────────────────

@@ -169,7 +169,6 @@
 "Target map not found": "Plan cible introuvable",
 "Only one Outside map is allowed. Delete the existing one first.": "Un seul plan Extérieur est permis. Supprimez d’abord celui qui existe.",
 "Only one Outside map is allowed.": "Un seul plan Extérieur est permis.",
-"No notify services found in HA. You need to set up a notification integration first (e.g. SMTP email, Mobile App, Pushover). Go to HA Settings → Devices & Services → Add Integration → search for your notification provider.": "Aucun service de notification trouvé dans HA. Configurez d’abord une intégration de notification (p. ex. e-mail SMTP, Mobile App, Pushover). Allez dans HA, Paramètres → Appareils et services → Ajouter une intégration → et cherchez votre fournisseur.",
 "{target} is not a notification target: pick where to send from the list.": "{target} n’est pas une cible de notification : choisissez dans la liste où envoyer.",
 "{target} was not found in Home Assistant (renamed or removed?). Follow alerts to it are not sent either: pick where to send again.": "{target} est introuvable dans Home Assistant (renommé ou supprimé ?). Les alertes Follow vers lui ne partent pas non plus : choisissez à nouveau où envoyer.",
 "{target} is unavailable in Home Assistant now, so nobody got the test. Follow alerts to it are not sent either until it is back.": "{target} n’est pas disponible dans Home Assistant pour l’instant, donc personne n’a reçu le test. Les alertes Follow vers lui ne partent pas non plus tant qu’il n’est pas revenu.",
@@ -303,5 +302,15 @@
 "There is nothing in this preset that can be saved": "Ce préréglage ne contient rien qui puisse être enregistré",
 "A preset with this name is saved already": "Un préréglage portant ce nom est déjà enregistré",
 "{n} presets are saved; delete one first": "{n} préréglages sont enregistrés ; supprimez-en un d’abord",
-"The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.": "La sauvegarde de sécurité n’a pas pu être faite, donc rien n’a été modifié. Vérifiez le stockage de Home Assistant et réessayez."
+"The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.": "La sauvegarde de sécurité n’a pas pu être faite, donc rien n’a été modifié. Vérifiez le stockage de Home Assistant et réessayez.",
+"An alert can go to {n} places at most.": "Une alerte peut partir vers {n} destinations au plus.",
+"Pick where to send this alert. Nobody gets it until you do.": "Choisissez où envoyer cette alerte. Personne ne la reçoit tant que ce n’est pas fait.",
+"{address} is not one email address.": "{address} n’est pas une seule adresse e-mail.",
+"These alert settings could not be read.": "Ces réglages d’alerte n’ont pas pu être lus.",
+"This page is from before PadSpan was updated. Reload the page, then save again. Nothing was saved.": "Cette page date d’avant la mise à jour de PadSpan. Rechargez la page, puis enregistrez de nouveau. Rien n’a été enregistré.",
+"Only an administrator can choose where alarms go": "Seul un administrateur peut choisir où vont les alarmes",
+"Nothing in your Home Assistant can mail {address}. Set up a mail service such as SMTP first, or pick where to send.": "Rien dans votre Home Assistant ne peut écrire à {address}. Configurez d’abord un service de messagerie comme SMTP, ou choisissez où envoyer.",
+"{target} can't mail an address. Put {address} on a row of its own: your mail service sends it.": "{target} ne peut pas écrire à une adresse. Mettez {address} sur une ligne à part : votre service de messagerie l’envoie.",
+"The place PadSpan saved at the update can only be removed.": "La destination enregistrée par PadSpan lors de la mise à jour peut seulement être retirée.",
+"Pick where to send this alert. Nobody gets it until you do. Auto-detect would pick {target} now.": "Choisissez où envoyer cette alerte. Personne ne la reçoit tant que ce n’est pas fait. La détection auto choisirait maintenant {target}."
 }

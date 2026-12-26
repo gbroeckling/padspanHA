@@ -359,7 +359,7 @@ in the middle of the Atlas with an **Energy saving** slider (100% follows the wh
 lights less at once). Turning it on or off needs an administrator.
 
 - **Turning it off asks first.** Home Assistant then shows who turned it off, when and from where,
-  and the same message goes to your Follow alert targets.
+  and the same message goes where your Follow alerts go ([chapter 13](13-alerts.md)).
 - **Turned back on within 3 weeks of a trip**, it carries on with that trip's routine instead of
   learning from the days the house sat empty.
 - **Options**, each off until set: **Only after dark**, **Ends** (a date and time; it turns itself

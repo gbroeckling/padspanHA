@@ -87,7 +87,7 @@ function makeCtx(state, calls = [], actionsExtra = {}) {
 // ── 1. Manage → Events ───────────────────────────────────────────────────────
 {
   const calls = [];
-  const ctx = makeCtx({ manageTab: "events" }, calls);
+  const ctx = makeCtx({ manageTab: "events", followAlertConfig: {} }, calls);   // the alerts read: the whole tab
   const root = attempt("events: renders", () => MAN.render(ctx));
   if (root) {
     check("events: no session room log that nothing feeds", !/Session event log|No events recorded yet|Room Transitions/.test(text(root)), text(root).slice(0, 300));

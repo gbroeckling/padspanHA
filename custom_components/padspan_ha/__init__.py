@@ -492,6 +492,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         except Exception as err:
             _quiet_error("setup:background_stores")
             _LOGGER.debug("Deferred store init error: %s", err)
+        # The alerts are in: the house looked at, and an alarm only shown while
+        # they loaded said to its places now (alert_recipients.async_alerts_loaded).
+        try:
+            from .alert_recipients import async_alerts_loaded
+            await async_alerts_loaded(hass)
+        except Exception as err:
+            _quiet_error("setup:background_alert_recipients")
+            _LOGGER.debug("Alert recipients not worked out: %s", err)
 
         # Upgrade repair: existing installs carry coordinates that were
         # derived through photo placements, some of them wrong. Nothing
@@ -790,6 +798,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _quiet_error("setup:entry_area_rename")
         _LOGGER.debug("Area rename listener setup failed: %s", err)
 
+    # Who alerts and the house's notices tell (alert_recipients.py): alerts on
+    # Auto-detect saved, once, to whom they went before the update, as soon as
+    # Home Assistant has started. Before the alarm latch, so a notice said at
+    # the start goes to them.
+    try:
+        from .alert_recipients import async_setup_alert_recipients
+        async_setup_alert_recipients(hass)
+    except Exception as err:
+        _quiet_error("setup:entry_alert_recipients")
+        _LOGGER.debug("Alert recipients setup failed: %s", err)
+
     # Flood/water-leak alarm latching — event-driven, not a poller (a real
     # leak can flap on/off well under a second; see flood_latch.py).
     try:
@@ -1047,6 +1066,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except Exception as err:
         _quiet_error("setup:unload_key_reader")
         _LOGGER.debug("Key reader teardown error: %s", err)
+
+    # Stop looking at the house for alerts still to be saved (alert_recipients.py)
+    try:
+        from .alert_recipients import async_stop_alert_recipients
+        async_stop_alert_recipients(hass)
+    except Exception as err:
+        _quiet_error("setup:unload_alert_recipients")
+        _LOGGER.debug("Alert recipients teardown error: %s", err)
 
     # Stop the flood-latch event listener
     try:
