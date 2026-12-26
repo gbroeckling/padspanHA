@@ -30,6 +30,7 @@ Nothing here runs without the reader: a house without one never arms, and is off
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import secrets
 import time
@@ -38,9 +39,11 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.storage import Store
 
 from .const import DATA_SETTINGS, DOMAIN, SETTINGS_STORE_KEY, refusal
 from .quiet_errors import note as _quiet_error
+from .safe_store import async_load_readable, wrap_store
 from .ws_common import id_text, name_text
 from .ws_irk import KeyRefused, _looks_like_a_beacon_uuid, add_key, best_key_reading, known_keys
 from .ws_objects import set_label
@@ -56,11 +59,15 @@ OFFER_TTL_S = 30 * 60        # an offer not saved in 30 minutes is dropped, its 
 OFFERS_MAX = 10              # more, and the oldest is dropped
 ARM_MINUTES = 10
 PERSON = "person"            # Home Assistant's person integration (_people)
-# {tracked key: person.x}: a key whose latest Save picked a person before its phone was heard, whose tracker that
-# person gets once PadSpan makes it, while they still carry the key (tracker_made); take_pending_trackers takes an
-# ask off. Kept in settings, so a restart in between keeps it; PENDING_MAX at most.
+# The asks, {tracked key: person.x}: a key whose latest Save picked a person before its phone was heard, whose
+# tracker that person gets once PadSpan makes it, while they still carry the key (tracker_made); take_pending_trackers
+# takes an ask off. Kept in their own store, so a restart in between keeps them; PENDING_MAX at most. Never in
+# settings: they hold phone keys, and settings are what every version sends and backs up. 0.38.378 and before kept
+# them in settings under PENDING_TRACKERS, moved out once at start (_moved_from_settings).
+PENDING_STORE_KEY = "padspan_ha.key_reader_pending"
 PENDING_TRACKERS = "key_reader_person_trackers"
 PENDING_MAX = 20
+_DATA_PENDING = "key_reader_pending"
 BACKUP_SLOT = "key_reader"   # the backup before a save (ws_backup._auto_backup), apart from the shared list
 BACKUPS_KEPT = 3
 
@@ -315,26 +322,105 @@ async def _add_tracker(hass: HomeAssistant, person: str, tracker: str) -> bool:
     return True
 
 
-async def take_pending_trackers(hass: HomeAssistant, keys: list[str]) -> dict[str, str]:
-    """The asks a Save left (PENDING_TRACKERS) for these tracked keys, taken off the list: {key: person} of those
-    there were. An ask goes once it is done (tracker_made), when a later Save of its key decides anew, whoever that
-    one picks (irk_offer_save: the latest Save decides), and with its key from PadSpan's key store
-    (ws_irk.ws_irk_remove). Nothing is written when none of them is asked for, so a house that never saved a key so
-    sees no change."""
+class _Pending:
+    """The asks as this start holds them, from their own store (PENDING_STORE_KEY), loaded once (_pending).
+    `readable` is False when their file could not be read: then none is asked for or written this start, and the file
+    is left as it is (safe_store)."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.store = wrap_store(Store(hass, 1, PENDING_STORE_KEY), hass, "key_reader_pending")
+        self.asks: dict[str, str] = {}
+        self.loaded = False
+        self.readable = True
+        self.lock = asyncio.Lock()
+
+    async def async_set(self, asks: dict[str, str]) -> bool:
+        """These asks from now on, saved. Whether the file holds them (safe_store)."""
+        self.asks = asks
+        return await self.store.async_save(dict(asks))
+
+
+async def _pending(hass: HomeAssistant) -> _Pending:
+    """This install's asks, read from their store the first time anything asks (at start, async_load_pending, or a
+    tracker made before that), with any 0.38.378 and before left in settings moved in."""
+    dom = hass.data.setdefault(DOMAIN, {})
+    p = dom.get(_DATA_PENDING)
+    if p is None:
+        p = dom[_DATA_PENDING] = _Pending(hass)
+    if p.loaded:
+        return p
+    async with p.lock:
+        if p.loaded:
+            return p
+        try:
+            raw = await async_load_readable(p.store, lambda d: isinstance(d, dict))
+        except Exception as err:  # noqa: BLE001 — safe_store said why; the file stays as it is
+            _LOGGER.warning("Key reader: the asks waiting for a tracker could not be read (%s): none this start",
+                            type(err).__name__)
+            p.readable, p.loaded = False, True
+            return p
+        p.asks = {str(k): str(v) for k, v in (raw or {}).items() if k and v}
+        p.loaded = True
+        await _moved_from_settings(hass, p)
+    return p
+
+
+async def _moved_from_settings(hass: HomeAssistant, p: _Pending) -> None:
+    """The asks 0.38.378 and before kept in settings (PENDING_TRACKERS), moved into their own store and then taken
+    out of settings, once. Saved there first: a save that fails leaves them in settings, moved at the next start. An
+    ask the store holds already stays as it is (the store is what this version keeps up to date)."""
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-    pending = (st.data or {}).get(PENDING_TRACKERS) if st else None
-    if not isinstance(pending, dict) or not pending:
+    data = getattr(st, "data", None)
+    if not isinstance(data, dict) or PENDING_TRACKERS not in data:
+        return
+    old = data.get(PENDING_TRACKERS)
+    moved = {str(k): str(v) for k, v in (old.items() if isinstance(old, dict) else ()) if k and v}
+    asks = {**{k: v for k, v in moved.items() if k not in p.asks}, **p.asks}
+    if asks != p.asks and not await p.async_set(asks):
+        return
+    st.data = {k: v for k, v in data.items() if k != PENDING_TRACKERS}
+    await st.async_set()
+    if moved:
+        _LOGGER.info("Key reader: %d ask(s) waiting for a tracker moved out of settings into their own file", len(moved))
+
+
+async def async_load_pending(hass: HomeAssistant) -> None:
+    """At start (__init__._background_init): the asks read, and moved out of settings if an older version left
+    them there."""
+    await _pending(hass)
+
+
+async def async_clear_pending(hass: HomeAssistant) -> bool:
+    """Every ask goes, the file's too (only a file that exists is written): a factory reset. True when a file was
+    emptied."""
+    from .ws_common import _store_file_written  # noqa: PLC0415
+    held = hass.data.get(DOMAIN, {}).get(_DATA_PENDING)
+    if held is not None:
+        held.asks = {}
+    if not await _store_file_written(hass, PENDING_STORE_KEY):
+        return False
+    p = await _pending(hass)
+    return p.readable and await p.async_set({})
+
+
+async def take_pending_trackers(hass: HomeAssistant, keys: list[str]) -> dict[str, str]:
+    """The asks a Save left for these tracked keys, taken off the list: {key: person} of those there were. An ask goes
+    once it is done (tracker_made), when a later Save of its key decides anew, whoever that one picks
+    (irk_offer_save: the latest Save decides), and with its key from PadSpan's key store (ws_irk.ws_irk_remove).
+    Nothing is written when none of them is asked for, so a house that never saved a key so sees no change."""
+    p = await _pending(hass)
+    if not p.readable or not p.asks:
         return {}
     gone = {str(k or "").lower() for k in keys}
-    taken = {k: v for k, v in pending.items() if k in gone}
+    taken = {k: v for k, v in p.asks.items() if k in gone}
     if taken:
-        await st.async_set(**{PENDING_TRACKERS: {k: v for k, v in pending.items() if k not in gone}})
+        await p.async_set({k: v for k, v in p.asks.items() if k not in gone})
     return taken
 
 
 async def tracker_made(hass: HomeAssistant, key: str, tracker: str) -> None:
     """A tracker PadSpan made (device_tracker.py, as Home Assistant adds it): when the owner's latest Save of its key
-    from the key reader picked a person before its phone was heard (irk_offer_save, PENDING_TRACKERS), that person
+    from the key reader picked a person before its phone was heard (irk_offer_save, the asks), that person
     gets it now, once, if they still carry the key (who carries what, ws_settings.carries_key): given to someone else
     since, taken off them, or the person renamed or deleted, and nobody gets it. Nothing for any other tracker, or on
     a house that never saved a key so."""
@@ -367,10 +453,13 @@ async def _give_tracker(hass: HomeAssistant, person: str, key: str) -> str:
     entry = er.async_get(hass).async_get(person)
     if entry is None or getattr(entry, "platform", None) != PERSON or entry.unique_id not in people.data:
         return ""
-    pending = dict(st.data.get(PENDING_TRACKERS) or {})
+    p = await _pending(hass)
+    if not p.readable:
+        return ""
+    pending = dict(p.asks)
     while len(pending) >= PENDING_MAX:
         pending.pop(next(iter(pending)))
-    await st.async_set(**{PENDING_TRACKERS: {**pending, key: person}})
+    await p.async_set({**pending, key: person})
     return "when_heard"
 
 

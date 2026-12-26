@@ -524,6 +524,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         except Exception as err:
             _LOGGER.warning("Photo divorce migration failed (non-fatal): %s", err)
 
+        # The key reader's asks waiting for a tracker, in their own file: moved out of settings once, where
+        # 0.38.378 and before kept them (ws_key_reader._moved_from_settings).
+        try:
+            from .ws_key_reader import async_load_pending
+
+            await async_load_pending(hass)
+        except Exception as err:
+            _LOGGER.warning("Key reader asks move failed (non-fatal): %s", err)
+
         # Live Aboard's heights join the placement records (house3d_heights.py):
         # a no-op once done, and nothing at all while Live Aboard is off.
         try:

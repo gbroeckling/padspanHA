@@ -1726,7 +1726,6 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "vacation_mode_enabled_at": (None, "kept", "", "When this vacation started."),
     "vacation_mode_periods": (None, "kept", "", "Earlier vacations, left out of what it learns."),
     "vacation_mode_tracked_since": (None, "kept", "", "Since when every vacation is recorded."),
-    "key_reader_person_trackers": (None, "kept", "", "A key saved from the iPhone key reader for a person before its phone was heard: that person gets its tracker once PadSpan makes it. Kept in this home only."),
     "vacation_mode_pattern_prev": (None, "kept", "", "The last routine learned before this vacation."),
     "vacation_mode_pattern_attempt": (None, "kept", "", "The last try at learning that found nothing."),
     "vacation_mode_pattern_for": (None, "kept", "", "Which vacation a carried-over routine serves."),

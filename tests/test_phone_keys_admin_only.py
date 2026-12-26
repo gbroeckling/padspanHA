@@ -106,7 +106,7 @@ def _house(on: bool):
     from custom_components.padspan_ha.movement_store import MovementStore
     from custom_components.padspan_ha.object_store import ObjectStore
     from custom_components.padspan_ha.private_ble_resolver import PrivateBLEResolver, _resolvers
-    from custom_components.padspan_ha.ws_key_reader import DATA_KEY_READER
+    from custom_components.padspan_ha.ws_key_reader import _DATA_PENDING, DATA_KEY_READER, _Pending
     h = _telemetry_house()
     h.async_create_background_task = background_task
     h.async_add_executor_job = executor_job
@@ -149,6 +149,10 @@ def _house(on: bool):
                          "via": "", "entity_id": ""}]
     res._loaded_at = time.monotonic() + 1e6
     _resolvers[id(h)] = res
+    # The key reader's asks in their own store, and (as 0.38.378 left them, until the start moves them) in settings.
+    pending = _Pending(h)
+    pending.asks, pending.loaded = {f"irk:{K[4]}": "person.alex"}, True
+    dom[_DATA_PENDING] = pending
     dom[DATA_KEY_READER] = {"armed_until": time.time() + 600, "readers": {}, "timer": None, "offers": {
         "o1": {"irk": KEYS[6], "name_hint": "Visitor", "matched_count": 0, "verified": False, "at": time.time(),
                "source": "reader"}}}

@@ -442,7 +442,6 @@ itself (when it last checked, what it has asked, what it has learned). You never
 | `vacation_mode_enabled_at` | 0 |  | When this vacation started. |
 | `vacation_mode_periods` | empty |  | Earlier vacations, left out of what it learns. |
 | `vacation_mode_tracked_since` | 0 |  | Since when every vacation is recorded. |
-| `key_reader_person_trackers` | empty |  | A key saved from the iPhone key reader for a person before its phone was heard: that person gets its tracker once PadSpan makes it. Kept in this home only. |
 | `vacation_mode_pattern_prev` | empty |  | The last routine learned before this vacation. |
 | `vacation_mode_pattern_attempt` | `[0, 0]` |  | The last try at learning that found nothing. |
 | `vacation_mode_pattern_for` | 0 |  | Which vacation a carried-over routine serves. |
