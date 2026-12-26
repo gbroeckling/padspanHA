@@ -240,3 +240,47 @@ def test_the_guard_sees_a_read_spelt_as_a_string():
         'getattr(dev, "name", None)\n'
     )
     assert sorted(_direct_config_entries_reads(ast.parse(src))) == [1, 2, 3, 4]
+
+
+# ── A device by its identifier, without the 2026.9 deprecated lookup ─────────
+#
+# HA 2026.8 made identifiers unique per config entry and added
+# async_get_device_by_identifier(identifier, config_entry_id); from 2026.9
+# async_get_device(identifiers=...) logs a warning telling the owner to report a
+# bug to PadSpan, and it stops working in 2027.8. CI's 2026.11.2 log had it at
+# the first start's rename (entity_identity.move_to_padspan_ids).
+
+def test_a_device_by_its_identifier_on_both_registries():
+    from custom_components.padspan_ha.util import ha_device_by_identifier
+
+    mine = SimpleNamespace(id="d1", config_entry_id="entry_a", identifiers={("padspan_ha", "ps_1")})
+    other = SimpleNamespace(id="d2", config_entry_id="entry_b", identifiers={("padspan_ha", "ps_2")})
+
+    class _New:
+        def async_get_device(self, **_kw):
+            raise AssertionError("deprecated from HA 2026.9: the owner is told to report a bug")
+
+        def async_get_device_by_identifier(self, identifier, config_entry_id):
+            return next((d for d in (mine, other)
+                         if identifier in d.identifiers and d.config_entry_id == config_entry_id), None)
+
+    assert ha_device_by_identifier(_New(), ("padspan_ha", "ps_1"), "entry_a") is mine
+    assert ha_device_by_identifier(_New(), ("padspan_ha", "ps_2"), "entry_a") is None     # another entry's
+    old = SimpleNamespace(async_get_device=lambda identifiers: next(
+        (d for d in (mine, other) if d.identifiers & identifiers), None))
+    assert ha_device_by_identifier(old, ("padspan_ha", "ps_2"), None) is other
+
+
+def test_a_device_is_looked_up_by_identifier_in_one_place():
+    """No `x.async_get_device(...)` outside util.ha_device_by_identifier."""
+    found = []
+    for path in sorted(_ROOT.rglob("*.py")):
+        if path.name == "util.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        found += [f"{path.name}:{node.lineno}" for node in ast.walk(tree)
+                  if isinstance(node, ast.Attribute) and node.attr == "async_get_device"]
+    assert not found, (
+        "look a device up through util.ha_device_by_identifier — async_get_device "
+        f"is deprecated in HA 2026.9 and gone in 2027.8: {found}"
+    )

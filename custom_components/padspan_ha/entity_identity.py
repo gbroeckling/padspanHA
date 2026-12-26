@@ -246,7 +246,7 @@ def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
     Returns the counts: entities renamed, entities set aside, devices changed."""
     from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
     from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
-    from .util import ha_devices  # noqa: PLC0415
+    from .util import ha_device_by_identifier, ha_devices  # noqa: PLC0415
     saved = _saved_names(dev_reg)
     out = {"renamed": 0, "aside": 0, "devices": 0}
     live = running_entities(hass)
@@ -299,11 +299,12 @@ def move_to_padspan_ids(hass: Any, dev_reg: Any) -> dict[str, int]:
         if not keys:
             continue
         pids = sorted({padspan_id_of(dev_reg, str(v)) for _d, v in keys})
-        others = {p for p in pids if (d := devs.async_get_device(identifiers={(DOMAIN, p)})) and d.id != device.id}
+        entry_id = getattr(device, "config_entry_id", None)
+        others = {p for p in pids if (d := ha_device_by_identifier(devs, (DOMAIN, p), entry_id)) and d.id != device.id}
         new_ids = (set(device.identifiers) - keys) | {(DOMAIN, p) for p in pids if p not in others}
         if not any(i[0] == DOMAIN for i in new_ids):
             n = 2
-            while devs.async_get_device(identifiers={(DOMAIN, f"{pids[0]}__{n}")}):
+            while ha_device_by_identifier(devs, (DOMAIN, f"{pids[0]}__{n}"), entry_id):
                 n += 1
             new_ids.add((DOMAIN, f"{pids[0]}__{n}"))
         devs.async_update_device(device.id, new_identifiers=new_ids)

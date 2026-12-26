@@ -15,6 +15,7 @@ one stays the phone's and the older version's is set aside, kept, under an id wi
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import timedelta
 
 import pytest
@@ -198,6 +199,37 @@ async def test_one_an_older_version_named_by_the_padspan_id_gives_way_to_the_one
         assert now[early[end].entity_id] == f"padspan_ha__{PID}__{end}__2", end
         assert hass.states.get(ran[end].entity_id).state not in (None, "unavailable", "unknown"), end
     assert HEX not in str(now)
+
+
+def _reports_against_padspan(caplog) -> list[str]:
+    """What Home Assistant logged telling the owner to report a bug to PadSpan (its frame helper, on a call it has
+    deprecated: from 2026.9, device_registry.async_get_device)."""
+    return [r.getMessage() for r in caplog.records
+            if r.levelno >= logging.WARNING and "custom integration 'padspan_ha'" in r.getMessage()]
+
+
+async def test_the_rename_asks_home_assistant_nothing_it_warns_about(hass, hass_storage, caplog, monkeypatch):
+    """The first start after the update renames the devices too, and from Home Assistant 2026.9 the old way of asking
+    which device holds an identifier logged a warning telling the owner to report a bug to PadSpan. Both questions the
+    rename asks are asked here: is the PadSpan ID held by another device (it is: an older version made one under it),
+    and which PadSpan ID with a number after it is free. Home Assistant says nothing against PadSpan, the old device
+    takes the free one without its IRK, and a second run changes nothing."""
+    from homeassistant.helpers import frame
+
+    from custom_components.padspan_ha.entity_identity import move_to_padspan_ids
+
+    monkeypatch.setattr(frame, "_REPORTED_INTEGRATIONS", set())     # said once a process: an earlier test may have
+    entry = await _entry(hass)
+    devs = dr.async_get(hass)
+    held = devs.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, PID)}, name="Phone")
+    old = devs.async_get_or_create(config_entry_id=entry.entry_id, identifiers={(DOMAIN, KEY)}, name="Phone (old)")
+    caplog.clear()
+    await _start(hass, entry)
+    assert devs.async_get(old.id).identifiers == {(DOMAIN, f"{PID}__2")}
+    assert devs.async_get(held.id).identifiers == {(DOMAIN, PID)}
+    assert move_to_padspan_ids(hass, hass.data[DOMAIN][DATA_DEVICE_REGISTRY]) == {
+        "renamed": 0, "aside": 0, "devices": 0}
+    assert _reports_against_padspan(caplog) == []
 
 
 def _marked(hass, eid) -> bool:

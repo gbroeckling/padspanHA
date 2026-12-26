@@ -16,6 +16,7 @@ its IRK the same; naming a device copies the label onto several keys).
 from __future__ import annotations
 
 import asyncio
+import functools
 import sys
 import types
 from collections import OrderedDict
@@ -239,6 +240,36 @@ class _Devs:
         return dev
 
 
+class _EntryDevs(_Devs):
+    """Home Assistant's device registry from 2026.8 on: a device belongs to one config entry, an identifier is unique
+    within an entry only, and `async_get_device` logs a warning telling the owner to report a bug to PadSpan (from
+    2026.9), so calling it here fails the test."""
+
+    def __init__(self, devices, entries=None):
+        super().__init__(devices)
+        for i, d in self.devices.items():
+            d.config_entry_id = (entries or {}).get(i, "padspan_entry")
+
+    def async_get_device(self, identifiers=frozenset(), connections=frozenset()):
+        raise AssertionError("async_get_device is deprecated: Home Assistant asks the owner to report a bug")
+
+    def async_get_device_by_identifier(self, identifier, config_entry_id):
+        return next((d for d in self.devices.values()
+                     if identifier in d.identifiers and d.config_entry_id == config_entry_id), None)
+
+    def async_update_device(self, did, new_identifiers):
+        entry = self.devices[did].config_entry_id
+        assert not any(d.identifiers & new_identifiers for d in self.devices.values()
+                       if d.id != did and d.config_entry_id == entry)
+        self.devices[did].identifiers = set(new_identifiers)
+
+
+@pytest.fixture(params=["before 2026.8", "2026.8 on"])
+def devs_cls(request):
+    """Each device test runs against both shapes of Home Assistant's device registry (util.ha_device_by_identifier)."""
+    return _Devs if request.param == "before 2026.8" else _EntryDevs
+
+
 def _padspan_list(saved):
     """PadSpan's own device list holding `saved` ({PadSpan ID: [its keys]})."""
     from custom_components.padspan_ha.device_registry import DeviceRegistry
@@ -250,10 +281,10 @@ def _padspan_list(saved):
     return reg
 
 
-def _move(monkeypatch, rows, devices=None, saved=None, live=()):
+def _move(monkeypatch, rows, devices=None, saved=None, live=(), devs_cls=_Devs):
     from homeassistant.helpers import device_registry as dr, entity_platform as ep, entity_registry as er
     from custom_components.padspan_ha.entity_identity import move_to_padspan_ids
-    ents, devs = _Ents(rows), _Devs(devices or {})
+    ents, devs = _Ents(rows), devs_cls(devices or {})
     monkeypatch.setattr(er, "async_get", lambda h: ents, raising=False)
     monkeypatch.setattr(dr, "async_get", lambda h: devs, raising=False)
     monkeypatch.setattr(ep, "async_get_platforms",
@@ -273,8 +304,8 @@ _OLD = [("device_tracker.phone", f"padspan_ha__irk_{_HEX}__tracker"),
         ("sensor.padspan_couch_who", "padspan_ha__subzone__sz_1__who")]
 
 
-def test_an_old_registry_moves_to_the_padspan_ids_once_and_keeps_everything_else(monkeypatch):
-    ents, devs, run = _move(monkeypatch, _OLD, devices={"d1": {(DOMAIN, f"irk:{_HEX}")}, "d2": {(DOMAIN, _TAG)},
+def test_an_old_registry_moves_to_the_padspan_ids_once_and_keeps_everything_else(monkeypatch, devs_cls):
+    ents, devs, run = _move(monkeypatch, _OLD, devs_cls=devs_cls, devices={"d1": {(DOMAIN, f"irk:{_HEX}")}, "d2": {(DOMAIN, _TAG)},
                                                          "occ": {(DOMAIN, "padspan_occupancy")},
                                                          "d3": {(DOMAIN, "ibeacon:u:1:2")}})
     before = {eid: dict(vars(e)) for eid, e in ents.entities.items()}
@@ -302,11 +333,11 @@ def test_an_old_registry_moves_to_the_padspan_ids_once_and_keeps_everything_else
     assert ents.uids() == after
 
 
-def test_a_thing_no_longer_saved_goes_by_the_id_worked_out_from_its_key(monkeypatch):
+def test_a_thing_no_longer_saved_goes_by_the_id_worked_out_from_its_key(monkeypatch, devs_cls):
     """Its device was deleted from PadSpan's list: its entity is not provided any more, and its IRK still leaves the
     id, for the PadSpan ID stable_uid_key would name the thing after if it came back. A Bermuda entity's key stays."""
     from custom_components.padspan_ha.device_registry import key_padspan_id
-    ents, devs, run = _move(monkeypatch, _OLD[:1] + _OLD[4:5], devices={"d1": {(DOMAIN, f"irk:{_HEX}")}}, saved={})
+    ents, devs, run = _move(monkeypatch, _OLD[:1] + _OLD[4:5], devs_cls=devs_cls, devices={"d1": {(DOMAIN, f"irk:{_HEX}")}}, saved={})
     assert run()["renamed"] == 1
     assert ents.uids() == {"device_tracker.phone": f"padspan_ha__{key_padspan_id(f'irk:{_HEX}')}__tracker",
                            "sensor.keys_area": "padspan_ha__entity_sensor.keys__area"}
@@ -392,17 +423,35 @@ def test_an_entity_running_already_is_left_for_the_next_start(monkeypatch):
     assert ents.uids()["device_tracker.phone"] == f"padspan_ha__irk_{_HEX}__tracker"
 
 
-def test_a_device_whose_padspan_id_another_device_holds_loses_its_key_all_the_same(monkeypatch):
+def test_a_device_whose_padspan_id_another_device_holds_loses_its_key_all_the_same(monkeypatch, devs_cls):
     """It keeps an id of PadSpan's it has; with none, it takes the PadSpan ID with a number after it, as an entity
     set aside does, never keeping the key (it can be an IRK)."""
     devices = {"new": {(DOMAIN, _PHONE)}, "old": {(DOMAIN, f"irk:{_HEX}"), (DOMAIN, "ps_000000000009")},
                "bare": {(DOMAIN, "ibeacon:u:1:2")}, "bare irk": {(DOMAIN, f"irk:{_HEX}")}}
-    _ents, devs, run = _move(monkeypatch, [], devices=devices)
+    _ents, devs, run = _move(monkeypatch, [], devices=devices, devs_cls=devs_cls)
     assert run() == {"renamed": 0, "aside": 0, "devices": 2}
     assert devs.devices["old"].identifiers == {(DOMAIN, "ps_000000000009")}
     assert devs.devices["bare irk"].identifiers == {(DOMAIN, f"{_PHONE}__2")}
     assert devs.devices["bare"].identifiers == {(DOMAIN, "ibeacon:u:1:2")}       # an iBeacon's id: as it was
     assert devs.devices["new"].identifiers == {(DOMAIN, _PHONE)}
+    assert run() == {"renamed": 0, "aside": 0, "devices": 0}
+
+
+def test_from_2026_8_the_padspan_id_is_free_or_held_in_the_device_s_own_config_entry(monkeypatch):
+    """From Home Assistant 2026.8 an identifier is unique within a config entry only, and that is what its
+    async_update_device refuses a second holder for. A device of another entry holding the PadSpan ID (a split of a
+    device two integrations shared) leaves it free for PadSpan's own; one of PadSpan's entry holding it takes it, as
+    before. Asked without async_get_device, which Home Assistant warns about."""
+    devs_cls = functools.partial(_EntryDevs, entries={"split": "other_entry"})
+    _ents, devs, run = _move(monkeypatch, [], devices={"split": {(DOMAIN, _PHONE)}, "mine": {(DOMAIN, f"irk:{_HEX}")}},
+                             devs_cls=devs_cls)
+    assert run() == {"renamed": 0, "aside": 0, "devices": 1}
+    assert devs.devices["mine"].identifiers == {(DOMAIN, _PHONE)}
+    assert devs.devices["split"].identifiers == {(DOMAIN, _PHONE)}
+    _ents, devs, run = _move(monkeypatch, [], devices={"held": {(DOMAIN, _PHONE)}, "mine": {(DOMAIN, f"irk:{_HEX}")}},
+                             devs_cls=_EntryDevs)
+    assert run() == {"renamed": 0, "aside": 0, "devices": 1}
+    assert devs.devices["mine"].identifiers == {(DOMAIN, f"{_PHONE}__2")}
     assert run() == {"renamed": 0, "aside": 0, "devices": 0}
 
 
@@ -864,14 +913,14 @@ def test_a_key_s_kind_is_read_the_same_whichever_way_it_is_spelt(key, kind):
     assert moved(key) == (kind == "irk")             # as shipped: phones' keys only
 
 
-def test_an_espresense_phone_key_leaves_the_ids_too(monkeypatch):
+def test_an_espresense_phone_key_leaves_the_ids_too(monkeypatch, devs_cls):
     """ESPresense spells a phone it resolves ble:IRK:<hex>: read as an address's key, its IRK stayed in the unique_id
     and the device identifier, and a start without the device list named new entities after it."""
     from custom_components.padspan_ha.device_registry import key_padspan_id
     from custom_components.padspan_ha.entity_identity import stable_uid_key
     key = f"ble:IRK:{_HEX.upper()}"
     ents, devs, run = _move(monkeypatch, [("sensor.watch_area", f"padspan_ha__ble_IRK_{_HEX.upper()}__area")],
-                            devices={"d": {(DOMAIN, key)}}, saved={_PHONE: [key]})
+                            devices={"d": {(DOMAIN, key)}}, saved={_PHONE: [key]}, devs_cls=devs_cls)
     assert run() == {"renamed": 1, "aside": 0, "devices": 1}
     assert ents.uids() == {"sensor.watch_area": f"padspan_ha__{_PHONE}__area"}
     assert devs.devices["d"].identifiers == {(DOMAIN, _PHONE)}
