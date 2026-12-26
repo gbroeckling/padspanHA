@@ -5,16 +5,18 @@
 // The Atlas's map card as each layout draws it with the regrouped arrangement OFF (no host.layoutHomes, or false):
 // every node, its classes, attributes, words and drawing, and what the rail and the drawers do when pressed. Run on two
 // copies of the panel's files (tests/test_atlas_homes.py: this branch's and the release it started from), the two
-// outputs must be the same, character for character: off changes nothing.
+// outputs must be the same, character for character: off changes nothing. In a language (de, fr, nl) the panel's words
+// are loaded from that copy's own files as the Atlas page loads them (lights_panel.js I18N_GROUPS through views/i18n.js).
 //
-// usage: atlas_homes_off.mjs <www/padspan-ha dir>
+// usage: atlas_homes_off.mjs <www/padspan-ha dir> [en|de|fr|nl]
 // prints one JSON line: { cases: {name: dump} }
 
-import { pathToFileURL } from "node:url";
+import { pathToFileURL, fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { install } from "./dom_shim.mjs";
 
-const WWW = process.argv[2];
+const WWW = process.argv[2], LANG = process.argv[3] || "en";
 if (!WWW) { console.error("usage: atlas_homes_off.mjs <www/padspan-ha dir>"); process.exit(2); }
 install(globalThis);
 const kept = new Map();
@@ -26,6 +28,15 @@ const topOf = (n) => { while (n.parentNode) n = n.parentNode; return n; };
 Object.defineProperty(proto, "isConnected", { configurable: true, get() { return topOf(this) === document; } });
 proto.getRootNode = function () { return topOf(this); };
 
+if (LANG !== "en") {
+  globalThis.fetch = async (url) => {
+    try { const body = readFileSync(fileURLToPath(new URL(String(url))), "utf-8"); return { ok: true, json: async () => JSON.parse(body) }; }
+    catch (_) { return { ok: false, json: async () => ({}) }; }
+  };
+  const I = await import(pathToFileURL(join(WWW, "views", "i18n.js")).href);
+  const groups = JSON.parse(/const I18N_GROUPS = (\[.*?\]);/.exec(readFileSync(join(WWW, "lights_panel.js"), "utf-8"))[1]);
+  if (await I.useLanguage({ language: LANG }, groups) !== LANG) { console.error(`${LANG} did not load`); process.exit(3); }
+}
 const LM = await import(pathToFileURL(join(WWW, "views", "lights_map.js")).href);
 
 const NOW = Date.UTC(2026, 11, 25, 12);

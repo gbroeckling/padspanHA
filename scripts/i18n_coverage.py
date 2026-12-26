@@ -19,6 +19,12 @@ i18n/<lang>/<group>.json:
            views/ui_error.js looks them up by the template a sentence came with,
            else by their exact English (serverText).
 
+A part with words of its own (views/i18n.js within): the regrouped Atlas,
+context "homes". Its words are the t() strings of the lines it builds its
+controls with (CONTEXTS), and its own translation of one is the entry
+"homes|<English>" in its group's files; the shared entry serves where it has
+none. Only that part ever asks for them, so no other control changes.
+
 The panel asks for every group but help at startup (panel.js
 _loadPanelLanguage), so no screen waits for its words; each group file stays
 under 60 KiB (tests/test_panel_i18n.py).
@@ -136,6 +142,11 @@ GROUPS: dict[str, tuple[str, ...]] = {
                "views/robovac_beacon.js", "views/robovac_beacon_line.js"),
 }
 SERVER = "server"
+# A part's words of its own (views/i18n.js within): context -> the group whose files hold its "<context>|<English>"
+# entries. Its words: the t()/tn() strings of the lines between "// i18n context: <name>" and "// i18n context: -" in
+# any file (to the file's end where no "-" follows).
+CONTEXTS: dict[str, str] = {"homes": "atlasmap"}
+_CONTEXT_RE = re.compile(r"^\s*// i18n context: (\S+)")
 
 
 def unjs(s: str) -> str:
@@ -187,16 +198,40 @@ def group_files() -> dict[str, list[Path]]:
     return out
 
 
+def _asked(src: str, p: Path, out: dict[str, Path]) -> None:
+    for m in T_RE.finditer(src):
+        out.setdefault(unjs(m.group(1)), p)
+    for m in TN_RE.finditer(src):
+        out.setdefault(unjs(m.group(2)), p)
+
+
 def keys_in(files: list[Path]) -> dict[str, Path]:
     """English key -> the first file that asks for it (tn(): the "other" form)."""
     out: dict[str, Path] = {}
     for p in files:
-        src = p.read_text(encoding="utf-8")
-        for m in T_RE.finditer(src):
-            out.setdefault(unjs(m.group(1)), p)
-        for m in TN_RE.finditer(src):
-            out.setdefault(unjs(m.group(2)), p)
+        _asked(p.read_text(encoding="utf-8"), p, out)
     return out
+
+
+def context_keys(name: str) -> dict[str, Path]:
+    """A context's words (CONTEXTS): English key -> the first file whose marked lines ask for it."""
+    out: dict[str, Path] = {}
+    for p in sorted(WWW.rglob("*.js")):
+        if "vendor" in p.parts:
+            continue
+        cur, lines = None, []
+        for line in p.read_text(encoding="utf-8").split("\n"):
+            m = _CONTEXT_RE.match(line)
+            if m:
+                cur = None if m.group(1) == "-" else m.group(1)
+            lines.append(line if cur == name else "")
+        _asked("\n".join(lines), p, out)
+    return out
+
+
+def own_entries(group: str) -> set[str]:
+    """The "<context>|<English>" entries a group's files may hold: its contexts' words."""
+    return {f"{c}|{k}" for c, g in CONTEXTS.items() if g == group for k in context_keys(c)}
 
 
 def _consts(trees: dict[Path, ast.Module]) -> tuple[dict[Path, dict[str, str]], dict[str, set[str]]]:
@@ -286,6 +321,19 @@ def coverage() -> dict[str, dict[str, dict]]:
     return res
 
 
+def context_coverage() -> dict[str, dict[str, dict]]:
+    """{context: {lang: {"words": n, "own": n}}}: a context's words, and how many have its own entry."""
+    res: dict[str, dict[str, dict]] = {}
+    for c, group in CONTEXTS.items():
+        words = context_keys(c)
+        res[c] = {}
+        for lang in shipped():
+            f = WWW / "i18n" / lang / f"{group}.json"
+            data = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+            res[c][lang] = {"words": len(words), "own": sum(f"{c}|{k}" in data for k in words)}
+    return res
+
+
 def main(argv: list[str]) -> int:
     cov = coverage()
     for group, langs in cov.items():
@@ -295,6 +343,9 @@ def main(argv: list[str]) -> int:
             if "--missing" in argv:
                 for k in c["missing"]:
                     print(f"         still English: {k!r}")
+    for c, langs in context_coverage().items():
+        for lang, n in langs.items():
+            print(f"{c:7} {lang}: {n['own']:4} of {n['words']:4} words with one of its own (the rest: the shared entry)")
     views = sorted(p for p in (WWW / "views").glob("*.js") if p != HELPER)
     asking = [p for g, files in group_files().items() if g != "help" for p in files]
     print(f"files asking for their words through t(): {len(asking)} "

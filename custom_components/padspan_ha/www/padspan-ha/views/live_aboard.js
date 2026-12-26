@@ -1831,6 +1831,7 @@ function createSlot(slotKey){
   /** Go to ▾ in the regrouped Atlas (views/atlas_homes.js): every place to go, grouped. The whole house, home, Find
    *  active (the host's own press: find), Walk; the saved views and Save this view; each room under its floor's name
    *  (Rooms ▾'s list). Show people and tags are not here: they are Settings → Atlas's, never one tap from a screen. */
+  // i18n context: homes
   function homesGoItems(find){
     const saved = readViews(), out = [{ text: t("Whole house"), act: () => { ctl("goto:whole_house"); edgeLeave(); wholeHouse(); } }];
     if (panel) for (const it of panel.menuItems()) if (it && !/^atlas_3d_/.test(String(it.key || "")) && (it.text === t("Home view") || it.text === t("Set as home"))) out.push(homeViewCounted(it));
@@ -1847,6 +1848,7 @@ function createSlot(slotKey){
     }
     return out;
   }
+  // i18n context: -
   // The frame-rate readout: off unless this browser turned it on (Settings
   // → Live Aboard → Frame rate); each card the host builds asks again.
   function fpsOn(){ return prefGet(PREF_FPS) === "1"; }
