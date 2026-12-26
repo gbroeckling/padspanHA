@@ -27,7 +27,7 @@ const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 // A receiver's room, picked where this card says it has none.
 const RR = await import(`./receiver_room.js${new URL(import.meta.url).search}`).catch(() => null);
 // A read refused while PadSpan loads its names: still reading, or failing, and when to read again.
-const { refusedRead } = await import(`./ui_error.js${new URL(import.meta.url).search}`);
+const { errorText, refusedRead } = await import(`./ui_error.js${new URL(import.meta.url).search}`);
 const okRoom = (r) => typeof r === "string" && r !== "" && r !== "unknown" && r !== "not_home";
 const up = (a) => String(a || "").toUpperCase();
 
@@ -307,7 +307,7 @@ export function whosWhereCard(ctx){
       else if (!now.labels) {
         const r = refusedRead(lb.e || {}, now.since, Date.now());
         next.since = r.since;
-        next.failed = r.failing ? { code: String(lb.e?.code || ""), why: ctx.helpers.errorText(lb.e || {}) } : null;
+        next.failed = r.failing ? { code: String(lb.e?.code || ""), why: errorText(lb.e || {}) } : null;
         if (!ctx.state._whosWhereAgain) {
           ctx.state._whosWhereAgain = setTimeout(() => {
             ctx.state._whosWhereAgain = null;
