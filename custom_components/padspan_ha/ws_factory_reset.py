@@ -454,12 +454,12 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
 
     # ── 9a0''. The key reader's asks waiting for a tracker (ws_key_reader.py): only a file that exists, emptied ──
     try:
-        from .ws_key_reader import PENDING_STORE_KEY, async_clear_pending  # noqa: PLC0415
+        from .ws_key_reader import async_clear_pending  # noqa: PLC0415
         if await async_clear_pending(hass):
             cleared += 1
     except Exception as e:
         _LOGGER.warning("Factory reset: key reader asks — %s", type(e).__name__)
-        errors.append(PENDING_STORE_KEY)
+        errors.append("padspan_ha.key_reader_pending")
 
     # ── 9a'. Sub-zones (subzones.py) — only a file that exists, emptied ───
     try:
