@@ -10,6 +10,8 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import logging
+from typing import Any
+
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
@@ -89,10 +91,15 @@ async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
     connection.send_result(msg["id"], {"configs": configs})
 
 
-def _as_shown(hass: HomeAssistant, key: str, c: dict) -> dict:
+def _as_shown(hass: HomeAssistant, key: str, c: Any) -> Any:
     """An alert as its form is drawn from (follow_alert_get, and the answer to its save): with _places_state for one
     still on Auto-detect; and, for one whose places the house's alarms do not read (past the fifth alert,
-    alert_recipients.alarms_read), nothing the form would show as "Alarms go to ... through this alert"."""
+    alert_recipients.alarms_read), nothing the form would show as "Alarms go to ... through this alert". One the read
+    cannot show costs only its own words, never the read: a stored value that is not an alert (a damaged or
+    hand-edited file) is returned as it is, as every other reader of the store skips it, so Manage can still list and
+    delete it; a word that cannot be worked out is left unsaid (places_now, alarms_read)."""
+    if not isinstance(c, dict):
+        return c
     from .alert_recipients import alarms_read, house_saved, places_now, unseen, waiting  # noqa: PLC0415
     read = alarms_read(hass, key)
     if not waiting(c):

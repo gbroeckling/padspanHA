@@ -103,6 +103,45 @@ async function unread(which) {
            buttons: buttons.map(b => b.textContent), saved: saves.length, text: root.textContent };
 }
 
+// A stored value that is not an alert (follow_alert_get answers it as it is: a damaged or hand-edited file), beside a
+// good alert: the page draws, Manage lists it with Delete, drawn again too, and Delete asks to delete exactly it;
+// Follow, on the device whose value it is, draws a new alert's form.
+async function notAnAlert(which, value) {
+  const deleted = [], saves = [];
+  const tag = { key: "ble:x", address: "AA:00", user_label: "Keys", room: "Hall", kind: "ble" };
+  const good = { on_arrive: true, notify_service: "notify.pushover", recipients: [["notify.pushover", ""]], recipients_of: ["notify.pushover", ""] };
+  const state = { dataMode: "live", complexity: which === "follow-basic" ? "basic" : "advanced", followedAddrs: new Set(), settings: {},
+    model: { areas: [], floors: [] }, live: { snapshot: { objects: { list: [tag] }, ble: { radios: [], advertisements: [] } } },
+    followAddr: "ble:x", manageTab: "events", _objectLabelsLoaded: true,
+    followAlertConfig: which === "manage" ? { "AA:00": good, odd: value } : { "ble:x": value } };
+  let root;
+  const draw = () => { root = (which === "manage" ? MANAGE : FOLLOW).render(ctx); };
+  const ctx = orAny({ state, toast() {}, hass: { states: {}, user: { is_admin: true } },
+    helpers: orAny({ el, esc: String, radioShortId: () => "", helpBtn: () => el("button"), errorText: (e) => e.message }),
+    actions: orAny({ wsCall: async (cmd) => (cmd === "padspan_ha/notify_services_list" ? SERVICES : {}), renderRooms: draw,
+                     followAlertSave: async (p) => { saves.push(p.config); return { ok: true }; }, followAlertDelete: async (a) => { deleted.push(a); },
+                     objectLabelList: async () => ({}), followAlertGet: async () => true }) });
+  const rowOf = () => root._all().find(n => n.localName === "tr" && n.children[0] && n.children[0].textContent === "odd");
+  try { draw(); await wait(); draw(); await wait(); } catch (e) { return { error: String(e) }; }
+  const buttons = root._all().filter(n => n.localName === "button").map(n => n.textContent);
+  if (which !== "manage") {
+    // A place picked and saved, as on a new alert's form.
+    try {
+      const sel = shown(root).rec._all().find(n => n.localName === "select");
+      sel.value = "notify.pushover";
+      sel.dispatchEvent({ type: "change" });
+      root._all().find(n => n.localName === "button" && n.textContent === "Save").click();
+      await wait();
+    } catch (e) { return { error: String(e) }; }
+    return { form: buttons.includes("Save"), saved: saves.map(c => c.recipients) };
+  }
+  const row = rowOf();
+  globalThis.confirm = () => true;
+  row?._all().find(n => n.localName === "button" && n.textContent === "Delete")?.click();
+  await wait();
+  return { listed: !!row, deleted, form: buttons.includes("Save Alert") };
+}
+
 // The form after its own Save, with no reload: drawn waiting, a row picked and saved; the server's answer (the alert as
 // stored, as follow_alert_get shows it) is drawn; then the row removed and saved again. That second Save must say what
 // the form showed then (rows: none, so nobody), never the state it was first drawn in.
@@ -167,7 +206,9 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
                                      notify_service: "notify.smtp_home", address_not_used: ME }),
     resave: await resave(which),
     unread: await unread(which),
+    notAnAlert: {},
   };
+  for (const v of [null, "x", 3, [], ["", ME]]) out[which].notAnAlert[JSON.stringify(v)] = await notAnAlert(which, v);
 }
 
 // panel.js _loadAlertConfigs on its own (its source, on a stand-in panel): a refusal keeps what was read, and with

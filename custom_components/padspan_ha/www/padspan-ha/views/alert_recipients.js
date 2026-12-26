@@ -12,6 +12,7 @@
 //   waiting(cfg)                on Auto-detect and the house not saved yet: it goes where it went before until it is
 //   waitWords(list, where)      what a house not saved yet waits for, in words, and what ends it (an alert, the alarms)
 //   keepRows(cfg, rows)         the rows being edited, kept on the open form's alert until Save
+//   isAlert(cfg)                a stored value is an alert (one that is not is listed in Manage only to delete)
 //   alertsRead(state), readingAlerts(el, title)   no alert form until follow_alert_get has answered
 //   shownState(cfg)             what the form showed, for its Test (places_state)
 //   savedAs(state, addr, r)     after a Save, the alert as stored replaces the form's; justSaved(state, addr) once after
@@ -73,6 +74,12 @@ export function waitWords(list, where) {
 export function keepRows(cfg, rows) {
   cfg.recipients = rows;
   cfg.recipients_of = [String(cfg.notify_service || "").trim(), String(cfg.email || "").trim()];
+}
+
+/** Whether a stored value is an alert (a dict, as every reader on the server asks): follow_alert_get answers one that
+ *  is not (a damaged or hand-edited file) as it is, which no form is drawn from and Manage lists only to delete. */
+export function isAlert(cfg) {
+  return !!cfg && typeof cfg === "object" && !Array.isArray(cfg);
 }
 
 /** Whether the Follow alerts have been read (follow_alert_get answered): until then no alert form is drawn. */

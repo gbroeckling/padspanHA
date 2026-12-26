@@ -1973,7 +1973,7 @@ function _buildNotifications(ctx, el){
   for(const [addr, cfg] of Object.entries(configs)){
     if(!addr || seen.has(addr)) continue;
     seen.add(addr);
-    allObjects.push({ address: addr, user_label: cfg._label || addr, kind: "ble", _fromConfig: true });
+    allObjects.push({ address: addr, user_label: (REC.isAlert(cfg) && cfg._label) || addr, kind: "ble", _fromConfig: true });
   }
   // Add followed devices that aren't in the snapshot
   for(const addr of (ctx.state.followedAddrs || [])){
@@ -2016,10 +2016,11 @@ function _buildNotifications(ctx, el){
   // An email or a picked notify target: a phone-only alert (no email) is a
   // saved alert too, and was missing from this list — so it could not be
   // seen or deleted here.
-  // One still waiting for its places (no notify target in Home Assistant at the update) is listed too, to delete.
-  const savedEntries = Object.entries(configs).filter(([,c]) => c && (REC.alertRecipients(c).length || c.email || c.notify_service));
+  // One still waiting for its places (no notify target in Home Assistant at the update) is listed too, to delete, and
+  // so is a stored value that is not an alert at all (REC.isAlert): this list is the only place to delete it.
+  const savedEntries = Object.entries(configs).filter(([,c]) => !REC.isAlert(c) || REC.alertRecipients(c).length || c.email || c.notify_service);
   const savedCard = el("div",{class:"card"});
-  const activeCount = savedEntries.filter(([,c]) => c.on_room_change).length;
+  const activeCount = savedEntries.filter(([,c]) => REC.isAlert(c) && c.on_room_change).length;
   savedCard.appendChild(el("div",{class:"row",style:"margin-bottom:6px"},[
     el("div",{style:"font-weight:700;font-size:14px"},t("Saved Alerts")),
     ctx.helpers.helpBtn ? ctx.helpers.helpBtn("manage_events") : null,
@@ -2045,7 +2046,8 @@ function _buildNotifications(ctx, el){
       el("th",{style:"width:50px"},""),
     ]));
     const tbody = el("tbody");
-    for(const [addr, cfg] of savedEntries){
+    for(const [addr, stored] of savedEntries){
+      const cfg = REC.isAlert(stored) ? stored : {};   // not an alert: nothing to show but its key and Delete
       // Try to find a friendly name from live objects
       const obj = allObjects.find(o => (o.address||o.entity_id||"") === addr);
       const label = (obj && (obj.user_label || obj.name)) || addr;
@@ -2163,8 +2165,10 @@ function _buildNotifications(ctx, el){
     const addr = obj.address || obj.entity_id || "";
     if(!addr) continue;
     const name = obj.user_label || obj.name || addr;
-    const cfg = configs[addr] || {on_room_change: true};
-    if(!configs[addr]) configs[addr] = cfg;
+    // A new alert's form; and over a stored value that is not an alert, a new one too, kept off the list above until
+    // it is edited, so the list still offers that value's Delete.
+    const cfg = REC.isAlert(configs[addr]) ? configs[addr] : {on_room_change: true};
+    if(!(addr in configs)) configs[addr] = cfg;
     const isActive = !!(cfg.on_room_change && (REC.alertRecipients(cfg).length || (REC.waiting(cfg) && configs[addr] && cfg.email)));
 
     const row = el("div",{style:"padding:10px 12px;border:1px solid " + (isActive ? "#1b4a2e" : "#1b3526") + ";border-radius:8px;background:#0a150e"});

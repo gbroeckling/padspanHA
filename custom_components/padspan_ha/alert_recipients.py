@@ -434,15 +434,20 @@ def follow_places(hass: Any) -> Any:
 def alarms_read(hass: Any, key: str) -> bool:
     """Whether the house's alarms read this alert's places now, so the form may say "Alarms go to ... through this
     alert": in a saved house, it is among the alerts follow_places reads (or has the same places as one); before, its
-    fields are among the five pairs v0.38.374's loop reads (alert_store.follow_alert_targets)."""
-    configs = _configs(hass) or {}
-    cfg = configs.get(key)
-    if not isinstance(cfg, dict):
+    fields are among the five pairs v0.38.374's loop reads (alert_store.follow_alert_targets). False ("say nothing")
+    when it can't be worked out, as places_now: a form's word never fails the read of every alert."""
+    try:
+        configs = _configs(hass) or {}
+        cfg = configs.get(key)
+        if not isinstance(cfg, dict):
+            return False
+        if not house_saved(hass):
+            from .alert_store import follow_alert_targets  # noqa: PLC0415
+            return _old_fields(cfg) in follow_alert_targets(hass, FOLLOW_TARGETS_MAX)
+        return _from_follow(hass, cfg)[1] in _follow_read(hass, configs)[1]
+    except Exception:  # noqa: BLE001 — the form leaves the alarms unsaid
+        _quiet_error("alert_recipients:alarms_read")
         return False
-    if not house_saved(hass):
-        from .alert_store import follow_alert_targets  # noqa: PLC0415
-        return _old_fields(cfg) in follow_alert_targets(hass, FOLLOW_TARGETS_MAX)
-    return _from_follow(hass, cfg)[1] in _follow_read(hass, configs)[1]
 
 
 def notice_places(hass: Any, kind: str = "alarm") -> Any:

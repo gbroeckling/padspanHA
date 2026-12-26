@@ -1106,6 +1106,17 @@ def test_b_2_a_page_whose_read_was_refused_draws_no_form_and_saves_nothing(run, 
     assert "Reading your alerts. They show here once PadSpan has loaded them." in got["text"]
 
 
+@pytest.mark.parametrize("form", ["follow-basic", "follow-advanced", "manage"])
+def test_b_new_2_a_stored_value_that_is_not_an_alert_costs_no_form_and_manage_deletes_it(run, form):
+    """follow_alert_get answers a stored value that is not an alert as it is: the page still draws, Follow draws a new
+    alert's form for that device, and Manage lists it (drawn again too) with a Delete that deletes exactly it."""
+    for value, got in run[form]["notAnAlert"].items():
+        if form == "manage":
+            assert got == {"listed": True, "deleted": ["odd"], "form": True}, (value, got)
+        else:
+            assert got == {"form": True, "saved": [[["notify.pushover", ""]]]}, (value, got)
+
+
 def test_b_2_the_panel_keeps_what_it_read_and_reads_again_until_an_answer(run):
     """panel.js _loadAlertConfigs, run on its own: a refusal leaves the configs as they were (none: still none, and a
     read again is set); an answer is kept and drawn."""
@@ -1135,6 +1146,53 @@ async def test_c_3_the_form_names_only_the_alarms_the_house_really_takes_from_it
     h2, _store2 = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX)}}, {**waits, "c": {"on_arrive": True, "email": ME}})
     now = (await _page(h2, "c"))["_places_now"]
     assert bool(now["alarms"]) is (before < 5), now
+
+
+async def _read(h):
+    """follow_alert_get's answer: its configs, or None when it did not answer."""
+    conn = MagicMock()
+    await ws_follow.ws_follow_alert_get(h.hass, conn, {"id": 1})
+    return conn.send_result.call_args.args[1]["configs"] if conn.send_result.called else None
+
+
+def _boom(*_a, **_k):
+    raise RuntimeError("an odd Home Assistant state")
+
+
+@pytest.mark.parametrize("saved", [False, True], ids=["house waiting", "house saved"])
+async def test_b_new_2_one_alert_the_read_cannot_show_costs_only_its_own_words(monkeypatch, saved):
+    """The read every alert form is drawn from never fails for one alert (the fifth re-check's B-new-2: one entry that
+    is not an alert, or one form's word that could not be worked out, made follow_alert_get fail whole, and every form
+    and Manage's Delete with it). A stored value that is not an alert is answered as it is, the others are whole, and
+    Manage can still delete it; a word that cannot be worked out is left unsaid."""
+    good = {"A": {"on_arrive": True, "email": ME},
+            "B": AR.with_recipients({"on_arrive": True}, [("notify.mobile_app_pixel", "")])}
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}}, good)
+    if saved:
+        await _settle(monkeypatch, h)
+    real = AS.AlertStore.__new__(AS.AlertStore)          # the real store's delete, over the same alerts
+    real.hass, real.store, real.data = h.hass, NS(async_save=AsyncMock()), store.data
+    h.hass.data[DOMAIN][DATA_ALERTS] = real
+    whole = await _read(h)
+    assert set(whole) == {"A", "B"}
+    for odd in (None, "x", 3, [], ["", ME]):
+        real.data["odd"] = odd
+        assert await _read(h) == {**whole, "odd": odd}, odd
+    conn = MagicMock()
+    conn.user = NS(is_admin=True)
+    await ws_follow.ws_follow_alert_delete(h.hass, conn, {"id": 2, "addr": "odd"})
+    assert conn.send_result.call_args.args[1]["deleted"] is True and await _read(h) == whole
+    # From before the update, restored (its alarms share read through the old pick), and every pick raising.
+    real.data["R"] = {"on_arrive": True, "email": "sam@example.com"}
+    monkeypatch.setattr(AR, "todays_notice_pick", _boom)
+    monkeypatch.setattr(AR, "todays_alert_pick", _boom)
+    monkeypatch.setattr(AS, "follow_alert_targets", _boom)
+    got = await _read(h)
+    assert got is not None and set(got) == {"A", "B", "R"}, got
+    for key, cfg in got.items():
+        assert {k: v for k, v in cfg.items() if not k.startswith("_")} == real.data[key], "each alert as stored"
+        assert "_places_now" not in cfg and not (cfg.get("notice_places") and cfg.get("_alarms_read", True)), \
+            "the words it could not work out are left unsaid"
 
 
 def test_n_1_one_function_decides_what_no_rows_means():
