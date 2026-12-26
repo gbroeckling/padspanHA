@@ -130,6 +130,13 @@ export function placeWords(units, over = [], L = LIFT, bounds = null){
     const N = { spots, hw: (x1 - x0 + L.pad) / 2, hh: (y1 - y0 + L.pad) / 2, prefer: spots.findIndex(s => Math.abs(s[1] - cy - U.dy) < 0.5) };
     // The edge only for a word the view can show whole, and that shows now (walking past one, it stands over the view).
     const edge = bounds && x0 >= bounds[0] && x1 <= bounds[2] && y1 - y0 < bounds[3] - bounds[1] && cy + U.dy - (y1 - y0) / 2 < bounds[3] && cy + U.dy + (y1 - y0) / 2 > bounds[1] ? bounds : null;
+    // Back home once nothing covers it there (clear by 3 x keep, as the placer goes home): the edge never holds a word
+    // away from a place on the view, however near the edge (a bar faded, its words go back; review B2).
+    const home = spots[0];
+    if (edge && U.dy && cx - N.hw >= edge[0] && cx + N.hw <= edge[2] && home[1] - N.hh >= edge[1] && home[1] + N.hh <= edge[3]
+        && !MG.placeNames([{ spots: [home], hw: N.hw + 3 * L.keep, hh: N.hh + 3 * L.keep }], fixed, {})[0].under) {
+      fixed.push({ x0: cx - N.hw, y0: home[1] - N.hh, x1: cx + N.hw, y1: home[1] + N.hh }); out.push(0); continue;
+    }
     const at = MG.placeNames([N], fixed, { keep: L.keep, bounds: edge })[0].at, y = at ? at[1] : cy;
     fixed.push({ x0: cx - N.hw, y0: y - N.hh, x1: cx + N.hw, y1: y + N.hh });
     out.push(Math.round((y - cy) * 100) / 100);
