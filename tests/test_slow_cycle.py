@@ -30,6 +30,14 @@ from tests import room_speed_sim as sim
 from tests.test_poll_level import ble_object, make_coordinator, snapshot
 
 SLOW_S = 0.7     # one object's smoothing, here: past _LOOP_ON_LOOP_MAX_S on its own
+_REAL_MAX_S = PC._LOOP_ON_LOOP_MAX_S     # read at import, before any fixture
+
+
+@pytest.fixture(autouse=True)
+def _the_real_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """tests/conftest.py puts the limit out of reach for every test; these are
+    the tests of the limit itself."""
+    monkeypatch.setattr(PC, "_LOOP_ON_LOOP_MAX_S", _REAL_MAX_S)
 
 
 @pytest.fixture

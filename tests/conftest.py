@@ -435,6 +435,19 @@ def _fresh_quiet_error_counts():
     yield
 
 
+# A per-object loop slower than presence_coordinator._LOOP_ON_LOOP_MAX_S moves
+# the next loops to the compute worker (#91). On a busy test runner an ordinary
+# poll can take that long, and the next one then awaits a MagicMock hass's
+# executor ("'MagicMock' object can't be awaited", seen on GitHub's runner).
+# So no test depends on how fast the runner is: the limit is never reached
+# here. The tests of the move itself (tests/test_slow_cycle.py) set it back.
+@pytest.fixture(autouse=True)
+def _no_loop_move_on_a_slow_runner(monkeypatch):
+    from custom_components.padspan_ha import presence_coordinator
+    monkeypatch.setattr(presence_coordinator, "_LOOP_ON_LOOP_MAX_S", float("inf"))
+    yield
+
+
 # The day the licence's moments are read at (licence._clock): before December 1,
 # 2026 (const.FREE_BASICS_FROM_TS), so a test reads the same rungs and the same
 # add-ons on sale whatever day the suite runs. A test of the moment itself sets
