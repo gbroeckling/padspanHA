@@ -22,8 +22,8 @@ If UI changes don't show:
 // BUILD_ID (YYYYMMDDTHHMMSSZ) is appended to all JS import URLs as a cache-buster
 // so browsers always load the latest code after a release.
 // CHANNEL controls the sidebar badge and maps to GitHub release types (beta=pre-release).
-const APP_VERSION = "0.38.377";
-const RELEASE_BUILD_ID = "20261226T063829Z";
+const APP_VERSION = "0.38.378";
+const RELEASE_BUILD_ID = "20261226T081234Z";
 // The stamp the views are actually loaded with.
 //
 // This was the release literal above, so every view URL stayed frozen between
@@ -39,7 +39,7 @@ const BUILD_ID = (() => {
     return RELEASE_BUILD_ID;
   }
 })();
-const CHANNEL = "beta";
+const CHANNEL = "stable";
 // The first screen's files, named up front (first_open.js): the browser asks for the whole tree the Overview is drawn
 // with at once, instead of finding each file only after the one that imports it has arrived and run. The list is what
 // this page loads before its first draw, the Overview and Follow with it, and not its later views (they load after
