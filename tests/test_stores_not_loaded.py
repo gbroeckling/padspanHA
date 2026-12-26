@@ -164,15 +164,18 @@ def test_no_read_answers_a_default_from_a_store_that_loads_late():
 
 def test_the_refusal_is_the_one_helper():
     """loaded_or_refuse is the one place, by what the server knows of the store (store_state): not_ready while it is
-    loading, not_loaded once its load ended without it, both in the words follow_alert_get's refusal gave
-    (NOT_LOADED_MESSAGE); and every read and change of a store that loads late refuses through it (no second helper,
+    loading (NOT_LOADED_MESSAGE, the words follow_alert_get's refusal gave), not_loaded once its load ended without it
+    (LOAD_FAILED_MESSAGE: true then, and it says what to do); and every read and change of a store that loads late refuses through it (no second helper,
     no refusal of its own)."""
+    from custom_components.padspan_ha.const import LOAD_FAILED_MESSAGE
     from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER, STORES_NOT_LOADED, loaded_or_refuse
+    words = {"not_ready": NOT_LOADED_MESSAGE, "not_loaded": LOAD_FAILED_MESSAGE}
+    assert "hasn't finished" not in LOAD_FAILED_MESSAGE and "Restart Home Assistant" in LOAD_FAILED_MESSAGE
     for marks, code in (({}, "not_ready"), ({STORES_NOT_LOADED: {DATA_ALERTS}}, "not_ready"),
                         ({STORES_NOT_LOADED: {DATA_OBJECTS}}, "not_loaded"), ({STORE_LOADING_OVER: True}, "not_loaded")):
         conn = MagicMock()
         assert loaded_or_refuse(_hass(**marks), conn, {"id": 3}, DATA_OBJECTS) is None
-        conn.send_error.assert_called_once_with(3, code, NOT_LOADED_MESSAGE)
+        conn.send_error.assert_called_once_with(3, code, words[code])
     conn = MagicMock()
     store = _Objects({})
     assert loaded_or_refuse(_hass(**{DATA_OBJECTS: store, STORE_LOADING_OVER: True}), conn, {"id": 3}, DATA_OBJECTS) is store

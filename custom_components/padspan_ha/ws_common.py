@@ -70,6 +70,7 @@ from .const import (
     LOST_AND_FOUND_STORE_KEY,
     LIGHT_SHAPE_KINDS,
     NOT_LOADED_MESSAGE,
+    LOAD_FAILED_MESSAGE,
 )
 from . import low_memory as _low_memory
 from .device_registry import DEVICE_REGISTRY_STORE_KEY
@@ -364,16 +365,18 @@ def store_state(hass: HomeAssistant, key: str) -> str:
 
 
 def loaded_or_refuse(hass: HomeAssistant, connection, msg, key: str) -> Any:
-    """The store a read or a change answers from, or None once it is refused in the server's own words
-    (NOT_LOADED_MESSAGE) by what the server knows of the store (store_state): not_ready while PadSpan is still loading
-    it (the view reads again soon), not_loaded once its load ended without it (the view says it is failing). An empty
+    """The store a read or a change answers from, or None once it is refused in the server's own words by what the
+    server knows of the store (store_state): not_ready while PadSpan is still loading it (NOT_LOADED_MESSAGE: the view
+    reads again soon), not_loaded once its load ended without it (LOAD_FAILED_MESSAGE: restart Home Assistant; the
+    view says it is failing, and no more than these words). An empty
     answer then would be drawn as nothing stored, and a form drawn from it would save over what is (2026-12-26;
     follow_alert_get found it first). The one rule for every such read and change; tests/test_stores_not_loaded.py
     holds that each read of a store that loads late uses it, or is one that only shows."""
     store = hass.data.get(DOMAIN, {}).get(key)
     if store is None:
-        state = store_state(hass, key)
-        connection.send_error(msg["id"], "not_loaded" if state == "failed" else "not_ready", NOT_LOADED_MESSAGE)
+        failed = store_state(hass, key) == "failed"
+        connection.send_error(msg["id"], "not_loaded" if failed else "not_ready",
+                              LOAD_FAILED_MESSAGE if failed else NOT_LOADED_MESSAGE)
     return store
 
 

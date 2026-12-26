@@ -732,7 +732,7 @@ async def test_c_j_the_server_says_whether_its_alerts_are_still_loading_or_faile
     is still loading the alerts, not_loaded once their load ended without them (it raised, or the start's loading is
     over), each in the server's words, for the read, Save, Delete and Send Test alike (ws_common.loaded_or_refuse, the
     one rule for every store that loads late); and nothing is sent or deleted."""
-    from custom_components.padspan_ha.const import NOT_LOADED_MESSAGE
+    from custom_components.padspan_ha.const import LOAD_FAILED_MESSAGE, NOT_LOADED_MESSAGE
     from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER, STORES_NOT_LOADED
     h = house(monkeypatch, {"mobile_app_pixel": PHONE})
     assert DATA_ALERTS not in h.hass.data[DOMAIN]
@@ -740,10 +740,10 @@ async def test_c_j_the_server_says_whether_its_alerts_are_still_loading_or_faile
     h.hass.data[DOMAIN][STORES_NOT_LOADED] = {"some other store"}             # another store's failure is not theirs
     assert await _refusals(h) == [("not_ready", NOT_LOADED_MESSAGE)] * 4
     h.hass.data[DOMAIN][STORES_NOT_LOADED] = {DATA_ALERTS}
-    assert await _refusals(h) == [("not_loaded", NOT_LOADED_MESSAGE)] * 4
+    assert await _refusals(h) == [("not_loaded", LOAD_FAILED_MESSAGE)] * 4
     h.hass.data[DOMAIN][STORES_NOT_LOADED] = set()
     h.hass.data[DOMAIN][STORE_LOADING_OVER] = True
-    assert await _refusals(h) == [("not_loaded", NOT_LOADED_MESSAGE)] * 4
+    assert await _refusals(h) == [("not_loaded", LOAD_FAILED_MESSAGE)] * 4
     assert h.calls == []
 
 
@@ -1202,6 +1202,7 @@ def test_c_m_one_field_of_the_wrong_type_costs_that_field_never_the_form(run, fo
 
 NOT_LOADED = ("PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and "
               "look for PadSpan in its log.")
+LOAD_FAILED = "PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log."
 
 
 def test_b_2_the_panel_keeps_what_it_read_and_reads_again_until_an_answer(run):
@@ -1220,9 +1221,10 @@ def test_b_new_2_the_panel_tells_a_read_that_keeps_failing_from_one_not_done_yet
     got = run["panelRead"]
     stuck = got["stuck"]
     assert stuck["reading"] and stuck["every5"] and stuck["timers"] == 1 and stuck["drawn"] == 0, stuck
-    assert stuck["failed"] == {"error": {"code": "not_loaded", "why": NOT_LOADED}, "nextIn": [60000], "drawn": 1}, stuck
+    assert stuck["failed"] == {"error": {"code": "not_loaded", "why": LOAD_FAILED, "restart": True}, "nextIn": [60000],
+                               "drawn": 1}, stuck
     assert stuck["stillFailing"] and stuck["healed"], stuck
-    assert got["other"]["error"] == {"code": "home_assistant_error", "why": "The alerts file could not be read."} \
+    assert got["other"]["error"] == {"code": "home_assistant_error", "why": "The alerts file could not be read.", "restart": False} \
         and got["other"]["nextIn"] == [60000]
     assert got["other"]["empty"] == {"config": None, "failing": True}, "an answer with no configs is no read"
     assert got["other"]["thenLoading"] == {"error": None, "nextIn": [5000], "drawn": 1}, \
@@ -1274,7 +1276,8 @@ def test_b_new_2_a_read_that_fails_says_the_servers_words_and_what_to_do(run, fo
     for case in got.values():
         assert case["reading"] and case["failed"] and case["buttons"] == [] and case["saved"] == 0, case
         assert "They show here once" not in case["text"], "never a promise the failing read does not keep"
-    assert got["notLoaded"]["lines"] == [f"Your alerts could not be read: {NOT_LOADED}", "PadSpan tries again every minute."]
+    # A load that failed at this start: the server's words say what to do (restart), and nothing promises a try again.
+    assert got["notLoaded"]["lines"] == [f"Your alerts could not be read: {LOAD_FAILED}"]
     assert got["other"]["lines"] == ["Your alerts could not be read: Unknown error",
                                      "PadSpan tries again every minute. If this stays, restart Home Assistant and look for "
                                      "PadSpan in its log."]

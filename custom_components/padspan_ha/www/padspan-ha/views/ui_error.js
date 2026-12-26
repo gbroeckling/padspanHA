@@ -217,12 +217,15 @@ export function errorText(e) {
  *    not read yet  no answer reached the page (noAnswer: a restart of Home Assistant, a dropped socket), or not_ready
  *                  (the server is still loading the store): {failed: null}, read again in 5 s.
  *    failing       the server answered and refused or failed: not_loaded (its start ended without the store: the log
- *                  says why), or any other error: {failed: {code, why}}, why in the server's words (errorText),
- *                  read again every minute (and at every refresh, as the view reads).
+ *                  says why), or any other error: {failed: {code, why, restart}}, why in the server's words
+ *                  (errorText), read again every minute (and at every refresh, as the view reads). restart: true
+ *                  for not_loaded, whose words say what to do (restart Home Assistant) and which reading again will
+ *                  not bring this start: the view then promises no try again of its own.
  *  Returns {failed, againMs}. The view draws no form and offers no save from a failed read. Never throws. */
 export function refusedRead(err) {
   if (noAnswer(err) || (err && typeof err === "object" && err.code === "not_ready")) return { failed: null, againMs: 5000 };
-  return { failed: { code: String((err && err.code) || ""), why: errorText(err || {}) }, againMs: 60000 };
+  const code = String((err && err.code) || "");
+  return { failed: { code, why: errorText(err || {}), restart: code === "not_loaded" }, againMs: 60000 };
 }
 
 // Shared by every copy of this module on the page. panel.js and

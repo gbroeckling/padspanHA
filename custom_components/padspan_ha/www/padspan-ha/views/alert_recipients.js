@@ -118,14 +118,14 @@ export function alertsRead(state) {
 
 /** The card shown in place of the alerts until they are read, as the panel's read stands (panel.js _loadAlertConfigs,
  *  which reads them again by itself): still being read; or the read failing (state.followAlertReadError), in the
- *  server's own words and what to do. Its not_loaded words (the alerts' load failed at this start) say what to do
- *  themselves; any other error's do not. */
+ *  server's own words and what to do. A load that failed at this start (restart, ui_error.js refusedRead) has words
+ *  that say what to do themselves, and no try again helps it; any other error's do not say it. */
 export function readingAlerts(el, title, state) {
   const failed = state && state.followAlertReadError;
   const lines = !failed ? [t("Reading your alerts. They show here once PadSpan has loaded them.")]
     : [t("Your alerts could not be read: {why}", { why: failed.why }),
-       failed.code === "not_loaded" ? t("PadSpan tries again every minute.")
-         : t("PadSpan tries again every minute. If this stays, restart Home Assistant and look for PadSpan in its log.")];
+       ...(failed.restart ? []
+         : [t("PadSpan tries again every minute. If this stays, restart Home Assistant and look for PadSpan in its log.")])];
   return el("div", { class: "card", "data-alerts-reading": "", ...(failed ? { "data-alerts-failed": "" } : {}) }, [
     el("div", { style: "font-weight:700;font-size:14px;margin-bottom:4px" }, title),
     ...lines.map((line) => el("div", { class: "muted", style: "font-size:12px" }, line)),

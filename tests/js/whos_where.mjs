@@ -318,12 +318,14 @@ check("guess: from the display name too, accents aside", RR.guessArea({ name: "e
   // not_loaded (the start ended without the store) or any other error: failing, in the server's words, every minute.
   const LOST = { type: "result", success: false, error: { code: 3, message: "Connection lost" } };
   const MSG = "PadSpan hasn't finished loading. Try again in a minute.";
+  const FAILED = "PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log.";
   const R = (e) => JSON.stringify(refusedRead(e));
   check("refusedRead: no answer, or not_ready, is not read yet, read again in 5 s",
     [LOST, 3, { code: "not_ready", message: MSG }].every(e => R(e) === JSON.stringify({ failed: null, againMs: 5000 })),
     [LOST, 3].map(R));
   check("refusedRead: not_loaded, or any other error, is failing in the server's words, read again every minute",
-    R({ code: "not_loaded", message: MSG }) === JSON.stringify({ failed: { code: "not_loaded", why: errorText({ message: MSG }) }, againMs: 60000 })
+    R({ code: "not_loaded", message: FAILED }) === JSON.stringify({ failed: { code: "not_loaded", why: errorText({ message: FAILED }), restart: true }, againMs: 60000 })
+    && refusedRead({ code: "unknown_error" }).failed.restart === false
     && refusedRead({ code: "unknown_error" }).failed.code === "unknown_error" && refusedRead({ code: "unknown_error" }).againMs === 60000
     && refusedRead(null).failed.code === "" && refusedRead({}).againMs === 60000, R({ code: "not_loaded", message: MSG }));
 
@@ -339,7 +341,7 @@ check("guess: from the display name too, accents aside", RR.guessArea({ name: "e
     if (type === "padspan_ha/object_label_list") {
       if (answer === "refuse") throw { code: "not_ready", message: "PadSpan hasn't finished loading. Try again in a minute." };
       if (answer === "fail") throw { code: "home_assistant_error", message: "The names file could not be read." };
-      if (answer === "not_loaded") throw { code: "not_loaded", message: "PadSpan hasn't finished loading. Try again in a minute." };
+      if (answer === "not_loaded") throw { code: "not_loaded", message: "PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log." };
       if (answer === "lost") throw LOST;
       return { labels: { "IRK:BB": "Alex", "IRK:AA": "The owner's name for it" } };
     }
@@ -413,7 +415,8 @@ check("guess: from the display name too, accents aside", RR.guessArea({ name: "e
     await tick(); await tick();
     check(`names ${first}: ${state}, no Track, asked again after ${ms / 1000} s and not before`,
       shown && shown.getAttribute("data-names-reading") === state
-      && (state === "failed" ? /could not be read: .*tries again every minute/.test(cardX.textContent) : /Reading your device names/.test(shown.textContent))
+      && (state === "failed" ? /could not be read: PadSpan could not load this when Home Assistant started\. Restart Home Assistant/.test(cardX.textContent)
+          && !/tries again/.test(cardX.textContent) : /Reading your device names/.test(shown.textContent))
       && ![...cardX.querySelectorAll("button")].some(b => b.textContent === "Track") && early === m && mine === m + 1
       && (first !== "lost" || !!cardX.querySelector('[data-names-reading="failed"]')), [cardX.textContent, m, early, mine]);
   }

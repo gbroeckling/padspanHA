@@ -338,7 +338,7 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     while (p.clock.now - t0 < 1800000) { p.clock.now += 5000; states.push(await p.fire()); }   // half an hour
     res.stuck = { reading: !p.state.followAlertReadError && !p.state.followAlertConfig, every5: states.every(ms => ms === 5000),
                   timers: p.timers.length, drawn: p.drawn };
-    p.answer = () => Object.assign(new Error(NOT_LOADED), { code: "not_loaded" });
+    p.answer = () => Object.assign(new Error("PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log."), { code: "not_loaded" });
     p.clock.now += 5000;
     await p.fire();
     res.stuck.failed = { error: p.state.followAlertReadError, nextIn: p.timers.map(t => t.ms), drawn: p.drawn };
@@ -472,7 +472,7 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
 // The card while the read fails: the server's words and what to do (its not_loaded words say it themselves).
 for (const which of ["follow-basic", "follow-advanced", "manage"]) {
   out[which].failing = {
-    notLoaded: await unread(which, { code: "not_loaded", why: "PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and look for PadSpan in its log." }),
+    notLoaded: await unread(which, { code: "not_loaded", why: "PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log.", restart: true }),
     other: await unread(which, { code: "unknown_error", why: "Unknown error" }),
   };
 }

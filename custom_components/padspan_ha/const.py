@@ -87,6 +87,12 @@ NOT_LOADED_MESSAGE = (
     "PadSpan hasn't finished loading. Try again in a minute; if this keeps "
     "happening, restart Home Assistant and look for PadSpan in its log."
 )
+# And once the start has ended without that store (ws_common.store_state "failed": its load raised; the log says
+# why): trying again will not bring it this start, so these words say what will.
+LOAD_FAILED_MESSAGE = (
+    "PadSpan could not load this when Home Assistant started. Restart Home "
+    "Assistant; if it happens again, look for PadSpan in its log."
+)
 
 
 def refusal(template: str, /, **values) -> dict:

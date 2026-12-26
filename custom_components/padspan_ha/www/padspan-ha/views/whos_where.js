@@ -266,11 +266,13 @@ export function whosWhereCard(ctx){
     }
     // Phones Home Assistant knows but doesn't hear right now.
     awayEl.replaceChildren();
-    // PadSpan's names not read yet (a start) or failing: no Track, and why (ui_error.js refusedRead).
+    // PadSpan's names not read yet (a start) or failing: no Track, and why (ui_error.js refusedRead); a load that
+    // failed at this start says what to do in the server's words, and promises no try again.
     if (reading && canTrack) {
       awayEl.appendChild(el("div", { class: "muted", "data-names-reading": reading, style: "font-size:12px;margin-bottom:4px" },
         reading === "reading" ? t("Reading your device names. Track shows here once PadSpan has loaded them.")
-          : t("Your device names could not be read: {why}", { why: phones.failed.why }) + " " + t("PadSpan tries again every minute.")));
+          : t("Your device names could not be read: {why}", { why: phones.failed.why })
+            + (phones.failed.restart ? "" : " " + t("PadSpan tries again every minute."))));
     }
     if (!canTrack && (notHeard.length || rows.some(r => r.people.some(x => x.track)))) {
       awayEl.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:4px" },
