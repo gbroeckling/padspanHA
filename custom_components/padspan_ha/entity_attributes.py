@@ -6,8 +6,10 @@
 
 Home Assistant gives every entity's state and attributes to everyone signed in, and to every automation and
 dashboard alike, so this is decided for everyone, an administrator too: an administrator still sees all of it in
-PadSpan's own screens. With the switch on, an entity's attributes are cut to the names its class lists with
-@shown_to_everyone, the ones safe for anyone: where a thing is, when it was heard, how sure PadSpan is, and names.
+PadSpan's own screens. With the switch on and the home's choice of it on record (ws_common.entities_hidden: a home
+that has it on without anyone choosing it is asked first, and nothing is cut until it answers), an entity's attributes
+are cut to the names its class lists with @shown_to_everyone, the ones safe for anyone: where a thing is, when it was
+heard, how sure PadSpan is, and names.
 Everything else is left out, so an attribute added later stays out until somebody lists it, and
 tests/test_entity_attributes_secure.py fails until each one is listed or named as left out. A name "x.y" lets
 attribute x through holding only its key y: of a dict, or of each dict in a list; "x.*.y" lets each value of dict
@@ -16,9 +18,9 @@ added to them later stays out the same way.
 
 The state is never touched (a room, or a distance), and with the switch off every attribute goes out as it always
 did, but for a phone's key: none is in any entity's attributes, switch on or off (ws_common.keys_hidden_everywhere,
-the rule every answer to someone who is not an administrator goes by). Attributes are worked out again at each write, so an entity follows the switch at its next update; the
-owner's press, a restore or a factory reset that changes the switch writes every PadSpan entity at once
-(rewrite_if_switched).
+the rule every answer to someone who is not an administrator goes by). Attributes are worked out again at each write,
+so an entity follows the switch at its next update; the owner's press or answer, a restore or a factory reset that
+changes whether they are cut writes every PadSpan entity at once (rewrite_if_switched).
 """
 from __future__ import annotations
 
@@ -27,11 +29,11 @@ from typing import Any, Callable
 
 from .const import DOMAIN
 from .quiet_errors import note as _quiet_error
-from .ws_common import enhanced_security_on, keys_hidden_everywhere
+from .ws_common import entities_hidden, keys_hidden_everywhere
 
 
 def shown_to_everyone(*names: str) -> Callable[[Callable[[Any], dict[str, Any]]], Callable[[Any], dict[str, Any]]]:
-    """For an entity's extra_state_attributes, under its @property: with Enhanced security on, only `names` pass.
+    """For an entity's extra_state_attributes, under its @property: while entities_hidden, only `names` pass.
     An entity with no Home Assistant to ask is cut too: the switch can't be read, so it is taken as on."""
     allowed = frozenset(names)
 
@@ -44,7 +46,7 @@ def shown_to_everyone(*names: str) -> Callable[[Callable[[Any], dict[str, Any]]]
                 return attrs
             # A phone's key in no entity, switch on or off: everyone signed in reads them (ws_common's phone-key rule).
             attrs = keys_hidden_everywhere(hass, attrs)
-            if hass is not None and not enhanced_security_on(hass):
+            if hass is not None and not entities_hidden(hass):
                 return attrs
             return only(attrs, allowed)
         attributes.shown_to_everyone = allowed   # type: ignore[attr-defined]  # read by the test
@@ -75,10 +77,10 @@ def _cut(value: dict[str, Any], paths: set[tuple[str, ...]]) -> dict[str, Any]:
 
 
 def rewrite_if_switched(hass: Any, was_on: bool) -> None:
-    """rewrite_all when the Enhanced security switch is no longer `was_on`, as it was before a press in Settings, a
-    restore or a factory reset: each changes what every PadSpan entity shows (a distance sensor for one receiver is
-    unavailable with it on), and Home Assistant shows it at once."""
-    if enhanced_security_on(hass) != was_on:
+    """rewrite_all when entities_hidden is no longer `was_on`, as it was before a press in Settings, the one
+    question's answer, a restore or a factory reset: each changes what every PadSpan entity shows (a distance sensor
+    for one receiver is unavailable while they are hidden), and Home Assistant shows it at once."""
+    if entities_hidden(hass) != was_on:
         rewrite_all(hass)
 
 

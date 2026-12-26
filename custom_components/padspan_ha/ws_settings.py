@@ -37,7 +37,7 @@ from .ws_common import require_admin_if_enhanced, _LIGHT_SHAPE_KINDS, _OBJECT_HI
 from .quiet_errors import note as _quiet_error
 from .util import address_refusal
 from .ws_common import id_text, name_text, shallow, trim_if_enhanced_security, trims_for, SETTINGS_LIST_MAX
-from .ws_common import admin_if_enhanced_security
+from .ws_common import admin_if_enhanced_security, entities_hidden
 
 # A setting's list or map of ids, addresses or rules: far longer than a home's
 # (its longest holds 14), never nested past ws_common.DEPTH_MAX.
@@ -2245,7 +2245,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             payload["followed_addrs"] = _follow_merge(st.data.get("followed_addrs") or [])
         _tel_before = bool(st.data.get("telemetry_enabled"))
         _admins_before = bool(st.data.get("panels_admin_only"))
-        _secure_before = st.data.get("enhanced_security") is True
+        _secure_before = entities_hidden(hass)
         await st.async_set(**payload)
 
         # ── Live Aboard turned on → its heights join the placement records
@@ -2263,8 +2263,8 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             except Exception as err:
                 _LOGGER.warning("The sidebar could not be changed: %s. Restart Home Assistant for the new choice to take effect", err)
 
-        # ── Enhanced security switched → every PadSpan entity shows its attributes as they now are, at once
-        # (entity_attributes.py): with it on, none of their radio data.
+        # ── Enhanced security switched, or the one question answered "Keep it on" → every PadSpan entity shows its
+        # attributes as they now are, at once (entity_attributes.py): while hidden, none of their radio data.
         from . import entity_attributes  # noqa: PLC0415
         entity_attributes.rewrite_if_switched(hass, _secure_before)
 

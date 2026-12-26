@@ -83,7 +83,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # Each change of the switch since PadSpan records them (2026-12-23), the last SECURITY_PRESSES_KEPT (security_pressed):
     # [{"at": epoch s, "on": bool, "by": one of SECURITY_PRESS_BY}]. Nothing recorded who turned it on before.
     "enhanced_security_presses": [],
-    # The one question to a home whose first run turned the switch on (security_ask_stamp): "" not asked, "due",
+    # The one question to a home that has the switch on with no choice on record (security_ask_stamp): "" not asked, "due",
     # then the administrator's answer, "kept" or "off". Never asked again once answered.
     "enhanced_security_ask": "",
     "update_check_enabled": True,  # daily version ping to padspan.traks.ca (see README)
@@ -591,11 +591,11 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 
 
 # ── Enhanced security: who turned it on, and the one question ─────────────────────────────────────────────────────
-# PadSpan 0.38.270 to 0.38.367 turned the switch on at a new install's first run (2026-11-19 to 2026-12-22), and
-# nothing recorded it: such a home has it on whether or not its owner wanted it. From these releases' publishing
-# times (GitHub, UTC: 0.38.270 2026-11-20 02:34:25, 0.38.368 2026-12-22 16:24:56) the first run's stamp,
-# onboarding["setup_ts"] (made by that same first run since 0.38.165), says which homes those are.
-SECURITY_SET_AT_SETUP = (1795142065, 1797956696)
+# PadSpan 0.38.270 to 0.38.367 turned the switch on at a new install's first run (2026-11-19 to 2026-12-22, and every
+# stable install until a stable after 0.38.360), and nothing recorded it; before 0.38.368 the switch also did less
+# (it hid nothing in the entities). So a home with it on and no change of it recorded since PadSpan records them has
+# made no choice PadSpan knows of, whenever it was set up: it is asked once, and its entities hide nothing until it
+# answers (security_choice_recorded).
 # How a change came: the Settings card's switch ("settings"), the one question ("card"), a restored backup's settings
 # ("restore"), a factory reset ("reset"). No first run sets it any more, and no service does.
 SECURITY_PRESS_BY = ("settings", "card", "restore", "reset")
@@ -603,14 +603,21 @@ SECURITY_PRESSES_KEPT = 20
 SECURITY_ASK_WORDS = ("due", "kept", "off")
 
 
+def security_choice_recorded(data: dict[str, Any] | None) -> bool:
+    """Whether this home's own choice about Enhanced security is on record: a change of the switch recorded since
+    PadSpan records them (security_pressed; the one question's answer is one), or the answer "kept". With the switch
+    on, PadSpan's entities hide their radio data only then (ws_common.entities_hidden); with it on and nothing on
+    record the one question is due (security_ask_stamp)."""
+    return isinstance(data, dict) and (bool(data.get("enhanced_security_presses"))
+                                       or data.get("enhanced_security_ask") == "kept")
+
+
 def security_ask_stamp(data: dict[str, Any]) -> bool:
-    """Makes the one question due (enhanced_security_ask "due") in a home whose first run turned the switch on:
-    it is on, no change of it is recorded, it was never asked, and the home was first set up while a version that did
-    that was out (SECURITY_SET_AT_SETUP). Any other home is never asked. True when it changed `data`."""
-    ts = (data.get("onboarding") or {}).get("setup_ts") if isinstance(data.get("onboarding"), dict) else None
+    """Makes the one question due (enhanced_security_ask "due") in a home that has the switch on with no choice on
+    record (security_choice_recorded) and was never asked, whenever it was set up. Any other home is never asked.
+    True when it changed `data`."""
     if (data.get("enhanced_security_ask") or data.get("enhanced_security") is not True
-            or data.get("enhanced_security_presses") or isinstance(ts, bool) or not isinstance(ts, (int, float))
-            or not SECURITY_SET_AT_SETUP[0] <= ts < SECURITY_SET_AT_SETUP[1]):
+            or security_choice_recorded(data)):
         return False
     data["enhanced_security_ask"] = "due"
     return True
@@ -977,7 +984,8 @@ class SettingsStore:
         # The AI map-building switch, once: on where the stair finder was.
         if ai_plans_stamp(self.data, loaded):
             _normalized = True
-        # Enhanced security turned on by a first run of 0.38.270 to 0.38.367: its administrator is asked once.
+        # Enhanced security on with no choice on record (a first run of 0.38.270 to 0.38.367 turned it on, or a press
+        # before presses were recorded): its administrator is asked once.
         if security_ask_stamp(self.data):
             _normalized = True
         # First sight of this install, once (see first_seen_ts above).

@@ -439,8 +439,8 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
     selected_keys = msg.get("store_keys")  # None = restore all
     restored = 0
     wled_touched = False
-    from .ws_common import enhanced_security_on  # noqa: PLC0415
-    secure_before = enhanced_security_on(hass)
+    from .ws_common import entities_hidden  # noqa: PLC0415
+    secure_before = entities_hidden(hass)
 
     # ── Maps and Model are ONE fact in two files ─────────────────────────
     #

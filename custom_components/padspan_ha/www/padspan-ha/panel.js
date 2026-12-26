@@ -1989,9 +1989,10 @@ class PadSpanHaApp extends HTMLElement {
 
   /** Enhanced security, asked once (the owner, 2026-12-22, "Ask once + record presses"): PadSpan 0.38.270 to 0.38.367
    *  turned it on at a new install's first run, and nothing recorded whether its owner wanted it.
-   *  settings_store.security_ask_stamp makes the question due in such a home (on, no change recorded, set up then);
-   *  Keep it on or Turn it off answers it for good, and the change is recorded (ws_settings). For an administrator
-   *  only, never on a wall screen. */
+   *  settings_store.security_ask_stamp makes the question due in any home that has it on with no choice on record,
+   *  whenever it was set up; until it is answered nothing is hidden in the entities (ws_common.entities_hidden).
+   *  Keep it on (the entities hide their radio data at once) or Turn it off answers it for good, and the change is
+   *  recorded (ws_settings). For an administrator only, never on a wall screen. */
   _securityAskCard(compact){
     const st = this.state.settings;
     if (!st || st.enhanced_security_ask !== "due" || st.enhanced_security !== true) return null;
@@ -2009,9 +2010,9 @@ class PadSpanHaApp extends HTMLElement {
       ? "margin-top:8px;padding:8px 10px;border-top:1px solid #1a4228"
       : "background:#0a1f14;border:1px solid #1a4228;border-radius:8px;padding:10px 14px;margin-bottom:12px" });
     card.appendChild(el("div", { style: "font-weight:700;font-size:13px;color:#52b788;margin-bottom:4px" },
-      t("Enhanced security was turned on at setup")));
+      t("Enhanced security is on: keep it?")));
     card.appendChild(el("div", { style: "font-size:12px;color:#cbd5e1;line-height:1.55;margin-bottom:8px" },
-      t("PadSpan 0.38.270 to 0.38.367 turned it on by itself when it was first set up, and this home was set up then. While it is on, only an administrator can change how PadSpan is set up, and everyone else sees where people and things are but no signal strengths or device addresses. Keep it on?")));
+      t("Enhanced security is on in this home, but PadSpan has no record of anyone choosing it: PadSpan 0.38.270 to 0.38.367 turned it on by itself at setup, and before that it did less. While it is on, only an administrator can change how PadSpan is set up, and everyone else sees where people and things are but no signal strengths or device addresses. Nothing is hidden in your entities until you answer. If you keep it on, PadSpan's entities stop showing addresses, IDs and signal readings, for everyone and for automations too, and the distance sensors for each receiver become unavailable, so automations or dashboards that use them stop working until it is turned off.")));
     const keep = el("button", { class: "btn inline", "data-security-ask": "kept",
       style: "background:#0a2a1a;border-color:#52b788;color:#52b788;font-weight:700" }, t("Keep it on"));
     keep.addEventListener("click", () => answer("kept"));

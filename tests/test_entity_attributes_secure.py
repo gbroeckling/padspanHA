@@ -110,9 +110,16 @@ CLASSES = {c.__name__: c for c in (
     light.PadSpanTeamLight)}
 
 
+def _chosen(on: bool | None) -> dict:
+    """The switch as `on`, set by a press PadSpan recorded (settings_store.security_choice_recorded): the home's
+    choice is on record, so with it on the entities are cut (ws_common.entities_hidden). None: never set."""
+    return {} if on is None else {"enhanced_security": on,
+                                  "enhanced_security_presses": [{"at": 1_798_000_000, "on": on, "by": "settings"}]}
+
+
 def _store(on: bool | None) -> MagicMock:
     st = MagicMock()
-    st.data = {"room_reason_attribute": True, **({"enhanced_security": on} if on is not None else {})}
+    st.data = {"room_reason_attribute": True, **_chosen(on)}
     return st
 
 
@@ -389,7 +396,8 @@ def test_settings_set_writes_the_entities_when_the_switch_changes(monkeypatch, s
 
     calls = []
     monkeypatch.setattr(EA, "rewrite_all", lambda hass: calls.append(hass))
-    h, conn = _house(start), _conn(True)
+    h, conn = _house(None), _conn(True)
+    h.data[DOMAIN][DATA_SETTINGS].data.update(_chosen(start))
     asyncio.run(WS.ws_settings_set(h, conn, {"id": 1, **message}))
     conn.send_error.assert_not_called()
     assert len(calls) == rewrites and all(c is h for c in calls)
@@ -410,7 +418,7 @@ def test_a_restore_that_changes_the_switch_writes_the_entities_at_once(monkeypat
     calls = []
     monkeypatch.setattr(EA, "rewrite_all", lambda hass: calls.append(hass))
     h = _house(tmp_path)
-    h.data[DOMAIN][DATA_SETTINGS].data["enhanced_security"] = start
+    h.data[DOMAIN][DATA_SETTINGS].data.update(_chosen(start))
     asyncio.run(ws_backup.ws_store_backup_restore(h, MagicMock(), _restore_msg(
         monkeypatch, {SETTINGS_STORE_KEY: {"enhanced_security": restored}})))
     assert h.data[DOMAIN][DATA_SETTINGS].data["enhanced_security"] is restored
@@ -429,7 +437,7 @@ def test_a_factory_reset_that_turns_the_switch_off_writes_the_entities_at_once(m
     calls = []
     monkeypatch.setattr(EA, "rewrite_all", lambda hass: calls.append(hass))
     h = _hass()
-    h.data[DOMAIN][DATA_SETTINGS].data["enhanced_security"] = start
+    h.data[DOMAIN][DATA_SETTINGS].data.update(_chosen(start))
     asyncio.run(ws_factory_reset(h, MagicMock(), {"id": 1, "confirm": "FACTORY RESET"}))
     assert h.data[DOMAIN][DATA_SETTINGS].data.get("enhanced_security") is not True
     assert len(calls) == rewrites
@@ -443,6 +451,140 @@ def test_a_member_s_refused_press_writes_nothing(monkeypatch):
     monkeypatch.setattr(EA, "rewrite_all", lambda hass: calls.append(hass))
     asyncio.run(WS.ws_settings_set(_house(True), _conn(False), {"id": 1, "enhanced_security": False}))
     assert calls == []
+
+
+# ── asked first: nothing hidden in the entities until the home's choice is on record (the owner, 2026-12-25) ──────
+# PadSpan 0.38.270 to 0.38.367 turned the switch on at a first run and recorded nothing, and 0.38.360 (the stable
+# before) hid nothing in the entities. A home with it on and no choice on record keeps every entity as with it off,
+# and is asked once; "Keep it on" cuts them at once, "Turn it off" turns it off (ws_common.entities_hidden).
+
+def _day(iso: str) -> float:
+    import datetime as dt
+    return dt.datetime.fromisoformat(iso).timestamp()
+
+
+# What a stable house's 0.38.360 left on disk: a first run of 0.38.270-0.38.367 wrote the switch on and its setup_ts;
+# a home set up before has it only if the owner pressed it (0.38.360 recorded no press).
+STABLE_HOMES = {
+    "set up Dec 1": {"enhanced_security": True, "onboarding": {"setup_ts": _day("2026-12-01T12:00:00+00:00")}},
+    "set up Dec 23": {"enhanced_security": True, "onboarding": {"setup_ts": _day("2026-12-23T12:00:00+00:00")}},
+    "set up Dec 25": {"enhanced_security": True, "onboarding": {"setup_ts": _day("2026-12-25T20:00:00+00:00")}},
+    "set up before Nov 19, the owner turned it on": {"enhanced_security": True,
+                                                      "onboarding": {"setup_ts": _day("2026-11-15T12:00:00+00:00")}},
+}
+
+
+def _loaded(stored: dict):
+    """The house `stored` as this version's first start loads it (SettingsStore.async_load), ready for settings_set."""
+    from tests.test_enhanced_security import _house as _ws_house
+    from tests.test_enhanced_security import _load
+    data, _saved = _load(False, dict(stored))
+    h = _ws_house(None)
+    h.data[DOMAIN][DATA_SETTINGS].data.clear()
+    h.data[DOMAIN][DATA_SETTINGS].data.update(data, room_reason_attribute=True)
+    return h
+
+
+def _as_off(name: str, h) -> bool:
+    ent = _entity(name, h)
+    return ent.extra_state_attributes == CLASSES[name].extra_state_attributes.fget.__wrapped__(ent)
+
+
+def _cut(name: str, h) -> bool:
+    ent = _entity(name, h)
+    full = CLASSES[name].extra_state_attributes.fget.__wrapped__(ent)
+    return ent.extra_state_attributes == EA.only(full, frozenset(EXPECTED[name][0]))
+
+
+@pytest.mark.parametrize("home", list(STABLE_HOMES))
+def test_a_stable_house_hides_nothing_in_its_entities_and_is_asked(home):
+    from custom_components.padspan_ha.ws_common import entities_hidden
+    h = _loaded(STABLE_HOMES[home])
+    data = h.data[DOMAIN][DATA_SETTINGS].data
+    assert data["enhanced_security"] is True and data["enhanced_security_ask"] == "due"
+    assert entities_hidden(h) is False
+    for name in EXPECTED:
+        assert _as_off(name, h), name
+    assert _entity("PadSpanScannerDistanceSensor", h).available is True
+    assert _entity("PadSpanAreaSensor", h).extra_state_attributes["rssi"] == RSSI
+
+
+@pytest.mark.parametrize("home", list(STABLE_HOMES))
+def test_keep_it_on_hides_them_at_once(monkeypatch, home):
+    from tests.test_enhanced_security import _answer
+    calls = []
+    monkeypatch.setattr(EA, "rewrite_all", lambda hass: calls.append(hass))
+    h = _loaded(STABLE_HOMES[home])
+    scanner = _entity("PadSpanScannerDistanceSensor", h)
+    assert scanner.available is True
+    data, conn = _answer(h, True, enhanced_security_ask="kept")
+    conn.send_error.assert_not_called()
+    assert data["enhanced_security"] is True and data["enhanced_security_ask"] == "kept"
+    assert calls == [h], "every entity written at once, no restart"
+    assert scanner.available is False
+    for name in EXPECTED:
+        assert _cut(name, h), name
+
+
+@pytest.mark.parametrize("home", list(STABLE_HOMES))
+def test_turn_it_off_turns_it_off_and_hides_nothing(monkeypatch, home):
+    from tests.test_enhanced_security import _answer
+    calls = []
+    monkeypatch.setattr(EA, "rewrite_all", lambda hass: calls.append(hass))
+    h = _loaded(STABLE_HOMES[home])
+    data, conn = _answer(h, True, enhanced_security_ask="off")
+    conn.send_error.assert_not_called()
+    assert data["enhanced_security"] is False and data["enhanced_security_ask"] == "off"
+    assert calls == [], "nothing was hidden, so nothing to write again"
+    for name in EXPECTED:
+        assert _as_off(name, h), name
+    assert _entity("PadSpanScannerDistanceSensor", h).available is True
+
+
+def test_a_beta_house_that_kept_it_stays_hidden_and_is_not_asked():
+    h = _loaded({"enhanced_security": True, "enhanced_security_ask": "kept",
+                 "enhanced_security_presses": [{"at": 1_798_000_000, "on": True, "by": "card"}],
+                 "onboarding": {"setup_ts": _day("2026-12-01T12:00:00+00:00")}})
+    assert h.data[DOMAIN][DATA_SETTINGS].data["enhanced_security_ask"] == "kept"
+    for name in EXPECTED:
+        assert _cut(name, h), name
+    assert _entity("PadSpanScannerDistanceSensor", h).available is False
+
+
+def test_a_house_that_pressed_it_on_since_presses_are_recorded_stays_hidden_and_is_not_asked():
+    h = _loaded({"enhanced_security": True,
+                 "enhanced_security_presses": [{"at": 1_798_000_000, "on": True, "by": "settings"}],
+                 "onboarding": {"setup_ts": _day("2026-12-24T12:00:00+00:00")}})
+    assert h.data[DOMAIN][DATA_SETTINGS].data["enhanced_security_ask"] == ""
+    assert _entity("PadSpanScannerDistanceSensor", h).available is False
+    assert "rssi" not in _entity("PadSpanAreaSensor", h).extra_state_attributes
+
+
+@pytest.mark.parametrize("stored", [{"enhanced_security": False, "onboarding": {"setup_ts": _day("2026-12-01T12:00:00+00:00")}},
+                                    {"onboarding": {"setup_ts": _day("2026-11-15T12:00:00+00:00")}}])
+def test_a_house_with_it_off_is_left_as_it_is(stored):
+    h = _loaded(stored)
+    data = h.data[DOMAIN][DATA_SETTINGS].data
+    assert data["enhanced_security"] is False and data["enhanced_security_ask"] == "" \
+        and data["enhanced_security_presses"] == []
+    for name in EXPECTED:
+        assert _as_off(name, h), name
+
+
+def test_turning_it_on_by_hand_from_now_on_hides_them_at_once(monkeypatch):
+    from tests.test_enhanced_security import _answer
+    calls = []
+    monkeypatch.setattr(EA, "rewrite_all", lambda hass: calls.append(hass))
+    h = _loaded({"enhanced_security": False})
+    scanner = _entity("PadSpanScannerDistanceSensor", h)
+    assert scanner.available is True
+    data, _conn = _answer(h, True, enhanced_security=True)
+    assert data["enhanced_security"] is True and data["enhanced_security_ask"] == ""
+    assert calls == [h] and scanner.available is False
+    # and off again by hand: available again at once, no restart
+    data, _conn = _answer(h, True, enhanced_security=False)
+    assert calls == [h, h] and scanner.available is True
+    assert _as_off("PadSpanAreaSensor", h)
 
 
 # ── the words ───────────────────────────────────────────────────────────────

@@ -89,6 +89,26 @@ async def test_the_switch_takes_the_radio_data_out_of_the_entities_at_once(hass,
     assert off["receiver"]["state"] == before["receiver"]["state"]
 
 
+async def test_on_with_no_choice_on_record_hides_nothing_until_keep_it_on(hass, admin, member):
+    """A house that had the switch on before presses were recorded (a first run of 0.38.270-0.38.367, every stable
+    up to 0.38.360): its entities are as with the switch off while the one question is due; "Keep it on" takes the
+    radio data out at once, with no poll and no restart (ws_common.entities_hidden)."""
+    ids = await _labelled_device(hass)
+    await hass.data[DOMAIN]["settings"].async_set(enhanced_security=True, enhanced_security_ask="due",
+                                                  enhanced_security_presses=[])
+    hass.data[DOMAIN]["presence_coordinator"].async_set_updated_data({K: dict(OBJ)})
+    await hass.async_block_till_done()
+    due = await _seen_by(member, ids)
+    assert due["area"]["attributes"]["address"] == ADDR and due["tracker"]["attributes"]["rssi"] == -61.5
+    assert due["receiver"]["state"] not in ("unavailable", "unknown") and due["receiver"]["attributes"]["scanner"] == SRC
+
+    assert (await call(admin, {"type": "padspan_ha/settings_set", "enhanced_security_ask": "kept"}))["success"]
+    kept = await _seen_by(member, ids)
+    for kind, state in kept.items():
+        assert not RADIO & set(state["attributes"]), (kind, state["attributes"])
+    assert kept["receiver"]["state"] == "unavailable" and kept["area"]["state"] == due["area"]["state"]
+
+
 def test_every_entity_class_in_the_package_writes_its_attributes_through_its_list():
     """Each module of the package imported, each class of its own that is a Home Assistant Entity: its
     extra_state_attributes carries @shown_to_everyone (entity_attributes.py), and none of the package's classes

@@ -44,7 +44,7 @@ from .presence_rules import away_timeout_s, calc_distance as _calc_distance, dev
 from .entity_identity import (NamedHere, alternates_of, kept_device_info, pick_uid_key, registry_ready,
                               stable_uid_key, uid_safe)
 from .entity_attributes import shown_to_everyone
-from .ws_common import enhanced_security_on
+from .ws_common import entities_hidden
 from .subzones import SubzoneEntityMixin, async_setup_entities as _subzone_entities
 from .quiet_errors import note as _quiet_error
 
@@ -539,10 +539,11 @@ class PadSpanScannerDistanceSensor(NamedHere, CoordinatorEntity[PresenceCoordina
 
     @property
     def available(self) -> bool:
-        # With Enhanced security on, unavailable: its state is one receiver's reading turned into metres, so the
-        # signal can be worked back out of it (the owner, 2026-12-22). The press shows it at once (rewrite_all).
+        # With Enhanced security on and chosen (entities_hidden), unavailable: its state is one receiver's reading
+        # turned into metres, so the signal can be worked back out of it (the owner, 2026-12-22). The press or the
+        # one question's "Keep it on" shows it at once (rewrite_all).
         return bool(self.coordinator.last_update_success and self.coordinator.data is not None
-                    and not enhanced_security_on(self.coordinator.hass))
+                    and not entities_hidden(self.coordinator.hass))
 
     @property
     @shown_to_everyone("age_s", "room")     # Enhanced security on: no signal, nor the receiver (often its address)

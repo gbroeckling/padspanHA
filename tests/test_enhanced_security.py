@@ -471,8 +471,12 @@ def test_the_docs_and_the_switch_say_when_it_is_on():
 
     root = Path(__file__).resolve().parents[1]
     js = (root / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "settings.js").read_text(encoding="utf-8")
-    # The card, exactly: a new install starts off, and the homes first set up while it started on are named.
-    assert "Off for a new install. A home first set up on PadSpan 0.38.270 to 0.38.367 (released from November 19, 2026) started with it on." in js
+    # The card, exactly: a new install starts off, what it does to the entities, and that a home with it on and no
+    # choice on record is asked first.
+    assert ("Off for a new install. On, PadSpan's entities stop showing addresses, IDs and signal readings and the "
+            "distance sensors for each receiver become unavailable, so automations or dashboards that use them stop "
+            "working until it is off. A home that has it on without anyone choosing it is asked first, on the "
+            "Overview, and nothing is hidden before that.") in js
     assert "On for a new install" not in js
     for name, want in (("README.md", "off until an administrator turns it on, a new install too"),
                        ("docs/GETTING_STARTED.md", "It is off until an administrator turns it on, a new install too.")):
@@ -481,28 +485,45 @@ def test_the_docs_and_the_switch_say_when_it_is_on():
             assert want in p.read_text(encoding="utf-8"), name
 
 
-# ── turned on at setup: asked once, and every change recorded (the owner, 2026-12-22) ──────────────────────────────
-# PadSpan 0.38.270 to 0.38.367 turned the switch on at a new install's first run and recorded nothing. A home first set
-# up while one of them was out, still on, with no change recorded, is asked once; every change from now on is noted.
+# ── on with no choice on record: asked once, and every change recorded (the owner, 2026-12-22) ───────────────────
+# PadSpan 0.38.270 to 0.38.367 turned the switch on at a new install's first run and recorded nothing, and before
+# 0.38.368 it hid nothing in the entities. A home that has it on with no change of it recorded is asked once, whenever
+# it was set up (one rule, settings_store.security_choice_recorded); every change from now on is noted.
 
 def _setup_at(ts, **more):
     return {"enhanced_security": True, "onboarding": {"setup_ts": ts}, **more}
 
 
-def test_the_question_is_due_only_in_a_home_its_first_run_turned_it_on_in():
-    from custom_components.padspan_ha.settings_store import SECURITY_SET_AT_SETUP
-    start, end = SECURITY_SET_AT_SETUP
-    inside = (start + end) / 2
-    assert _load(False, _setup_at(inside))[0]["enhanced_security_ask"] == "due"
-    assert _load(False, _setup_at(start))[0]["enhanced_security_ask"] == "due"
-    for stored in (_setup_at(start - 1),                                # set up before 0.38.270: someone turned it on
-                   _setup_at(end),                                      # set up on 0.38.368 or later: likewise
-                   {**_setup_at(inside), "enhanced_security": False},   # turned off since
+def test_the_question_is_due_in_every_home_that_has_it_on_with_no_choice_on_record():
+    import datetime as dt
+    day = lambda iso: dt.datetime.fromisoformat(iso + "T12:00:00+00:00").timestamp()   # noqa: E731
+    for stored in (_setup_at(day("2026-12-01")),        # a first run of stable 0.38.303
+                   _setup_at(day("2026-12-23")),        # a first run of stable 0.38.360, after 0.38.368 was out
+                   _setup_at(day("2026-12-25")),
+                   _setup_at(day("2026-11-15")),        # before 0.38.270: the owner pressed it on under 0.38.360
+                   {"enhanced_security": True},         # set up before setup_ts existed (0.38.165)
+                   _setup_at(True)):
+        assert _load(False, stored)[0]["enhanced_security_ask"] == "due", stored
+    inside = day("2026-12-01")
+    for stored in ({**_setup_at(inside), "enhanced_security": False},   # off
+                   {"quiet_mode": True},                                 # never set
                    _setup_at(inside, enhanced_security_presses=[{"at": inside, "on": True, "by": "settings"}]),
                    _setup_at(inside, enhanced_security_ask="kept"),     # answered already
-                   {"enhanced_security": True},                         # set up before setup_ts existed (0.38.165)
-                   _setup_at(True)):
-        assert _load(False, stored)[0]["enhanced_security_ask"] in ("", "kept"), stored
+                   _setup_at(inside, enhanced_security_ask="off",       # answered off, then pressed on
+                             enhanced_security_presses=[{"at": inside, "on": False, "by": "card"},
+                                                        {"at": inside + 9, "on": True, "by": "settings"}])):
+        assert _load(False, stored)[0]["enhanced_security_ask"] != "due", stored
+
+
+def test_one_rule_says_whether_the_choice_is_on_record():
+    from custom_components.padspan_ha import settings_store as S
+    assert not hasattr(S, "SECURITY_SET_AT_SETUP"), "no window of dates: one rule for every home"
+    rec = S.security_choice_recorded
+    assert rec({"enhanced_security_presses": [{"at": 1, "on": True, "by": "settings"}]}) is True
+    assert rec({"enhanced_security_ask": "kept"}) is True
+    for data in ({}, None, {"enhanced_security": True}, {"enhanced_security_ask": "due"},
+                 {"enhanced_security_presses": []}):
+        assert rec(data) is False, data
 
 
 def test_a_new_install_is_never_asked():
@@ -634,8 +655,8 @@ def test_the_report_says_how_the_question_went_only_from_a_home_asked():
               "b": {"env": {"security_ask": "off"}}, "c": {"env": {"security_ask": "due"}, "features": {"enhanced_security": True}},
               "d": {"env": {}, "features": {"enhanced_security": True}}}
     assert summary.security_ask_section(latest) == [
-        "Enhanced security turned on at setup (3 installs asked; on in 3 installs):",
-        "  kept it on 1, turned it off 1, not answered yet 1"]
+        "Enhanced security asked once (3 installs asked; on in 3 installs):",
+        "  kept it on, entities hidden 1, turned it off 1, not answered yet, entities not hidden 1"]
 
 
 @pytest.fixture(scope="module")

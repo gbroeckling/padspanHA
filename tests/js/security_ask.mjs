@@ -2,8 +2,9 @@
 // Copyright (C) 2026 Garry Broeckling
 // Licensed under the GNU General Public License v3.0
 //
-// The Overview's "Enhanced security was turned on at setup" card (panel.js _securityAskCard), run for real: the
-// method lifted out of panel.js and called on a stand-in panel under the DOM shim. Who sees it, what it says, what
+// The Overview's "Enhanced security is on: keep it?" card (panel.js _securityAskCard), run for real: the
+// method lifted out of panel.js and called on a stand-in panel under the DOM shim. Who sees it, what it says (that
+// nothing is hidden in the entities until it is answered, and what Keep it on does to them), what
 // each of its two buttons saves and says, that an answer ends it, and that a save refused keeps it.
 //
 // usage: security_ask.mjs <www/padspan-ha dir>
@@ -61,8 +62,12 @@ for (const compact of [false, true]) {
   const keep = card && button(card, "kept"), off = card && button(card, "off");
   check(`shown: ${compact ? "compact" : "full"}: its title, what it asks, Keep it on and Turn it off`,
     card && card.getAttribute("data-security-ask") === "1"
-    && /^Enhanced security was turned on at setup/.test(card.textContent)
-    && /PadSpan 0\.38\.270 to 0\.38\.367 turned it on by itself/.test(card.textContent) && /Keep it on\?/.test(card.textContent)
+    && /^Enhanced security is on: keep it\?/.test(card.textContent)
+    && /PadSpan 0\.38\.270 to 0\.38\.367 turned it on by itself/.test(card.textContent)
+    && /Nothing is hidden in your entities until you answer\./.test(card.textContent)
+    && /If you keep it on, PadSpan's entities stop showing addresses, IDs and signal readings/.test(card.textContent)
+    && /the distance sensors for each receiver become unavailable/.test(card.textContent)
+    && /automations or dashboards that use them stop working until it is turned off\./.test(card.textContent)
     && keep && keep.textContent === "Keep it on" && off && off.textContent === "Turn it off"
     && /border-top/.test(card.getAttribute("style")) === compact && p.calls.length === 0,
     { text: card && card.textContent, style: card && card.getAttribute("style") });

@@ -31,8 +31,8 @@ read them.
 
 "With Enhanced security on" says whether the attribute is still there while **Enhanced security** is
 on ([chapter 21](21-users-and-security.md#enhanced-security)). Home Assistant shows attributes to
-everyone signed in, so while it is on PadSpan leaves out the signal, the receivers, the addresses and
-the PadSpan ID for everyone, automations too. The state and the other attributes stay, but a distance
+everyone signed in, so while it is on and chosen (chapter 21 says when) PadSpan leaves out the signal,
+the receivers, the addresses and the PadSpan ID for everyone, automations too. The state and the other attributes stay, but a distance
 sensor for one receiver shows `unavailable`: its state is that receiver's reading in metres. With it
 off, every attribute is there.
 
