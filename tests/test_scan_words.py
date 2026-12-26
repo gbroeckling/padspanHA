@@ -49,7 +49,8 @@ def _js_table(name: str) -> dict[str, str]:
 def test_the_panel_words_every_sentence_the_server_has_and_no_other():
     js = _js_table("WORDS")
     assert js == {k: _SPEC.sub(r"{\1}", v) for k, v in S.WORDS.items()}
-    assert _js_table("NAMELESS") == S.NAMELESS
+    # Under keys of their own (other screens ask for "a plan"): the English with an empty {nameless} after it.
+    assert _js_table("NAMELESS") == {k: v + "{nameless}" for k, v in S.NAMELESS.items()}
     assert len(S.WORDS) >= 50
 
 
