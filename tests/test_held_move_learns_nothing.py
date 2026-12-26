@@ -1018,3 +1018,25 @@ def test_no_learner_found_in_the_code_runs_while_a_move_is_held(name, monkeypatc
             tie_breaks += len(asked) > asks
             assert got[mark:] == [], (c._move_held["dev"], got[mark:])
     assert held and tie_breaks, (held, tie_breaks)
+
+
+@pytest.mark.parametrize("switch,suspended", [(False, False), (True, True), (True, False)],
+                         ids=["adaptive-off", "databases-suspended", "adaptive-on"])
+async def test_health_says_floor_changes_are_not_recorded_while_adaptive_learning_is_off(switch, suspended):
+    """Health's "Floor Transition Learning" check is the one reader of the counts. With Adaptive learning off (the
+    default) or databases suspended nothing is recorded, so it shows no figure as if it were measured (the counts kept
+    from before, or a zero that "learning starts automatically" would explain): it says they are not recorded."""
+    from unittest.mock import MagicMock
+    from custom_components.padspan_ha import ws_fabric
+    ad = SimpleNamespace(data={"floor_transitions": {"f1->f2": {"n": 7}}, "floor_pairs": {}})
+    hass = SimpleNamespace(data={DOMAIN: {DATA_ADAPTIVE: ad, DATA_SETTINGS: SimpleNamespace(data={"adaptive_learning_enabled": switch}),
+                                          "presence_coordinator": SimpleNamespace(suspended=suspended, data={})}})
+    conn = MagicMock()
+    conn.user = SimpleNamespace(is_admin=True)
+    await ws_fabric.ws_fabric_health(hass, conn, {"id": 1})
+    line = next(c for c in conn.send_result.call_args.args[1]["checks"] if c["name"] == "Floor Transition Learning")
+    if switch and not suspended:
+        assert line["value"] == "7 observations, 1 pairs" and "7 floor transitions recorded" in line["detail"], line
+    else:
+        assert line["value"] == "Off" and "not recorded while Adaptive learning is off" in line["detail"], line
+        assert "7" not in line["value"] + line["detail"], line

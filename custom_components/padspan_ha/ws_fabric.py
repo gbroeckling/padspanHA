@@ -1719,16 +1719,23 @@ async def ws_fabric_health(hass: HomeAssistant, connection, msg) -> None:
         _ad = hass.data.get(DOMAIN, {}).get(DATA_ADAPTIVE)
         _pc = hass.data.get(DOMAIN, {}).get("presence_coordinator")
         if _ad:
-            # Floor transition learning
+            # Floor transition learning. Recorded only while Adaptive learning is on and databases are not suspended
+            # (presence_coordinator: the floor change obeys _adaptive_on): off, nothing is measured, so no figure is
+            # shown as if it were.
             _ft = _ad.data.get("floor_transitions", {})
             _ft_total = sum(e.get("n", 0) for e in _ft.values() if isinstance(e, dict))
             _ft_pairs = len(_ft)
+            _st_ft = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+            _ft_on = bool(((getattr(_st_ft, "data", None) or {}).get("adaptive_learning_enabled", False))) \
+                and not getattr(_pc, "suspended", False)
             checks.append({
                 "group": "multifloor", "name": "Floor Transition Learning",
-                "ok": True, "value": f"{_ft_total} observations, {_ft_pairs} pairs",
-                "detail": f"{_ft_total} floor transitions recorded across {_ft_pairs} floor pairs" +
-                          (f" ({', '.join(k + ':' + str(v.get('n',0)) for k,v in _ft.items() if isinstance(v,dict))})" if _ft_pairs else "")
-                          if _ft_total else "No floor transitions recorded yet — learning starts automatically when devices change floors",
+                "ok": True, "value": f"{_ft_total} observations, {_ft_pairs} pairs" if _ft_on else "Off",
+                "detail": (f"{_ft_total} floor transitions recorded across {_ft_pairs} floor pairs" +
+                           (f" ({', '.join(k + ':' + str(v.get('n',0)) for k,v in _ft.items() if isinstance(v,dict))})" if _ft_pairs else "")
+                           if _ft_total else "No floor transitions recorded yet. They are recorded when devices change floors")
+                          if _ft_on else ("Floor changes are not recorded while Adaptive learning is off or databases are "
+                                          "suspended. Turn Adaptive learning on in Settings to record them"),
             })
             # Learned cross-floor attenuation
             _fp = _ad.data.get("floor_pairs", {})
