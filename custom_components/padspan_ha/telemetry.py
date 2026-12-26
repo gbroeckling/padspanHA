@@ -180,6 +180,11 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         (env.alert_counts); which way each alert was sent: by the old rule,
         to its places, or to nobody (ALERT_SENT_EVENTS); never an alert, a
         target or an address
+    old phone tags, only from a house that had some: how many PadSpan's
+        update took out of Home Assistant's tag list since this start
+        (env.phone_tags_removed), and how many automations and scripts name
+        an old tag id now (env.phone_tag_waiting), each in bands
+        (PHONE_TAG_BANDS); never a tag, an id, a key or an automation
     parked things outside, only while it is on: how many things the owner
         chose as parked things (env.parked_things), and how often one was
         moved to the house's Outside area, or to no room in a house with none
@@ -4533,6 +4538,18 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
             env["alert_counts"] = _ac
     except Exception:
         _quiet_error("telemetry:payload_alert_counts")
+    # Old phone tags (ws_common.phone_keys_stats), each only above 0: replaced at the update since this start, and the
+    # automations and scripts naming an old tag id now, in bands (heldout.count_bucket); never a tag, an id or an
+    # automation. The rule's other counts are not sent.
+    try:
+        from .heldout import count_bucket as _band  # noqa: PLC0415
+        from .ws_common import phone_keys_stats  # noqa: PLC0415
+        _pk = phone_keys_stats(hass)
+        for _k in ("phone_tags_removed", "phone_tag_waiting"):
+            if _pk[_k] > 0:
+                env[_k] = _band(_pk[_k])
+    except Exception:
+        _quiet_error("telemetry:payload_phone_tags")
     # Parked things outside, only while it is on and something is chosen: how many things the owner chose
     # (parked_things.clean), a count, never which.
     if settings.get("positioning_parked_outside") is True:
@@ -5142,6 +5159,10 @@ def assert_shareable(payload: dict[str, Any]) -> None:
         raise ValueError("payload too large")
 
 
+# env.phone_tags_removed and env.phone_tag_waiting: heldout.count_bucket's bands above 0 (each is sent only above 0).
+PHONE_TAG_BANDS: tuple[str, ...] = ("1_2", "3_5", "6_10", "gt10")
+
+
 def _check_load_sections(payload: dict[str, Any]) -> None:
     """env.hw and health.perf carry only the keys and words listed in
     HW_VALUES / PERF_METRICS / PERF_OVER, and only finite, non-negative
@@ -5174,6 +5195,9 @@ def _check_load_sections(payload: dict[str, Any]) -> None:
         for key in ("radars_linked", "parked_things", "nested_rooms", "inverted_walls"):
             if key in env and (isinstance(env[key], bool) or not isinstance(env[key], int) or env[key] < 0):
                 raise ValueError(f"env.{key} is not a count")
+        for key in ("phone_tags_removed", "phone_tag_waiting"):
+            if key in env and env[key] not in PHONE_TAG_BANDS:
+                raise ValueError(f"env.{key} not in the vocabulary")
     if isinstance(env, dict) and "quiet_hidden" in env and env["quiet_hidden"] not in QUIET_HIDDEN_BUCKETS:
         raise ValueError("env.quiet_hidden not in the vocabulary")
     if isinstance(env, dict) and "heldout" in env:

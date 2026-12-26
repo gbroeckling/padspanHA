@@ -967,6 +967,38 @@ def alert_counts_section(latest: dict[str, dict], reports: list[dict]) -> list[s
     return out + [f"    {label:<46} {sent[k]:>6}  {len(who[k]):>4} installs" for k, label in _ALERT_SENT]
 
 
+# Old phone tags (env.phone_tags_removed, env.phone_tag_waiting; ws_common.phone_keys_stats, from the stable after
+# 0.38.360), bands, each sent only above 0: the tags replaced at the update are said from the start that replaced them
+# until the next, so any report over the window counts; the automations and scripts naming an old tag id are a count of
+# now, so the latest report. Only installs on a version that says it are counted (it came with env.channel): an older
+# report lacks the keys, which is not a 0.
+_PHONE_TAG_BANDS = ("1_2", "3_5", "6_10", "gt10")
+
+
+def _by_channel(iids: set, latest: dict[str, dict]) -> str:
+    return ", ".join(f"{ch} {sum(1 for i in iids if channel_of(latest[i]) == ch)}" for ch in _CHANNELS)
+
+
+def phone_tags_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    able = {i for i, r in latest.items() if "channel" in (r.get("env") or {})}
+    out = [f"Old phone tags: {len(able)} installs on a version that says it ({_by_channel(able, latest)})"]
+    if not able:
+        return out + ["  none can say it yet"]
+    removed: dict[str, str] = {}
+    for r in reports:
+        b = (r.get("env") or {}).get("phone_tags_removed")
+        if r.get("install_id") in able and b in _PHONE_TAG_BANDS:
+            removed[r["install_id"]] = b
+    waiting = {i: (latest[i].get("env") or {}).get("phone_tag_waiting") for i in able}
+    waiting = {i: b for i, b in waiting.items() if b in _PHONE_TAG_BANDS}
+    for title, got in (("replaced at the update (any report over the window)", removed),
+                       ("automations or scripts still naming one (latest report)", waiting)):
+        c = Counter(got.values())
+        out.append(f"  {title:<56} {len(got):>5} installs ({_by_channel(set(got), latest)})"
+                   + ("; " + ", ".join(f"{b} {c[b]}" for b in _PHONE_TAG_BANDS if c[b]) if got else ""))
+    return out
+
+
 def parked_outside_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
     """Parked things outside: the installs with it on (latest report per install), and its moves over the window."""
     on = sum(1 for r in latest.values() if (r.get("features") or {}).get("parked_outside") is True)
@@ -2422,7 +2454,8 @@ def optin_complete_section(latest: dict[str, dict], reports: list[dict]) -> list
            + _labelled("The iPhone app: its page, Walk for true positions (events; installs)", reports, _IPHONE_APP)
            + cal_backup_section(reports)
            + _labelled("Phones' entities moved off ids made from their keys, once (counts; installs)", reports, _ID_RENAME)
-           + _labelled("Notices about the house: what came of each (shown and none: it reached nobody) (events; installs)",
+           + _labelled("Notices about the house: what came of each, once a notice (shown and none: it reached nobody; "
+                       "later: it waited, and what came of it is counted too) (events; installs)",
                        reports, _HOUSE_NOTICE))
     dropped = [(iid, r) for iid, r in latest.items() if _num((r.get("health") or {}).get("usage_dropped"))]
     out.append(f"Reports too full for every usage count: {len(dropped)} installs (health.usage_dropped, latest report)")
@@ -2537,6 +2570,9 @@ def main() -> int:
         print(line)
     print()
     for line in alert_counts_section(latest, reports):
+        print(line)
+    print()
+    for line in phone_tags_section(latest, reports):
         print(line)
     print()
     for line in held_readings_section(latest, reports):
