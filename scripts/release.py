@@ -848,8 +848,9 @@ RELEASE_HOW_TO_UPDATE_BETA = " HACS offers a beta only to those who asked it for
 # here; an empty string adds nothing.
 RELEASE_NOTES_FOOTER = (
     "\n\n### PadSpan Pro free\n"
-    "Testers get two years of PadSpan Pro while the anonymous usage report stays on: "
-    "Settings → Tracking → Help improve PadSpan. More ways: https://padspan.traks.ca/#pro-free"
+    "Testers get a year of PadSpan Pro while the anonymous usage report stays on: "
+    "Settings → Tracking → Privacy, updates and feedback → Help improve PadSpan. "
+    "More ways: https://padspan.traks.ca/#pro-free"
 )
 # GitHub refuses a release body over 125,000 characters; a stable after a long
 # run of betas is cut at whole sections below that, with a link to the rest.

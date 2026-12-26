@@ -211,3 +211,12 @@ def test_the_notes_file_is_removed_after(monkeypatch, tmp_path):
         re.search(r'--notes-file "([^"]+)"', c).group(1)) or 0, ""))])
     R.create_github_release("v1.0.4", "beta", run_=run_, sleep=lambda s: None)
     assert seen and not Path(seen[0]).exists()
+
+
+def test_the_footer_offers_testers_what_they_get_now():
+    """Since December 16, 2026 a new tester gets one year of Pro (update_check.py,
+    editions.js testerTerm); every release's footer said two years until the
+    stable after that."""
+    R = _load()
+    assert "Testers get a year of PadSpan Pro" in R.RELEASE_NOTES_FOOTER
+    assert "two years" not in R.RELEASE_NOTES_FOOTER

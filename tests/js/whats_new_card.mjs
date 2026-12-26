@@ -512,7 +512,8 @@ t("sidebar: administrators only, and gone once the milestone was answered", () =
   const BEFORE = Date.parse("2026-11-24T18:00:00Z"), DEC1 = Date.parse(ED.PRO_LIFETIME_LAUNCH_UNTIL), END = Date.parse(ED.PRO_PASS_FROM);
   let clock = BEFORE;
   const edNow = { ...ED, proLifetimeOpen: () => ED.proLifetimeOpen(clock), lifetimeCardDue: (s) => ED.lifetimeCardDue(s, clock),
-                  lifetimeCardText: () => ED.lifetimeCardText(clock) };
+                  lifetimeCardText: () => ED.lifetimeCardText(clock), boxingDayOpen: () => ED.boxingDayOpen(clock),
+                  boxingDayCardDue: (s) => ED.boxingDayCardDue(s, clock) };
   const LFREE = { ...FREE, lifetime_card_done: false };
   const launch = (settings, { admin = true, trial = T, editions = edNow, state = {} } = {}) => {
     const c = ctx(settings, { admin });
