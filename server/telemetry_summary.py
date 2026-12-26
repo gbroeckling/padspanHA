@@ -967,12 +967,12 @@ def alert_counts_section(latest: dict[str, dict], reports: list[dict]) -> list[s
     return out + [f"    {label:<46} {sent[k]:>6}  {len(who[k]):>4} installs" for k, label in _ALERT_SENT]
 
 
-# Old phone tags (env.phone_tags_removed, env.phone_tag_waiting; ws_common.phone_keys_stats, from the stable after
-# 0.38.360), bands, each sent only above 0: the tags replaced at the update are said from the start that replaced them
-# until the next, so any report over the window counts; the automations and scripts naming an old tag id are a count of
-# now, so the latest report. Only installs on a version that says it are counted (it came with env.channel): an older
-# report lacks the keys, which is not a 0.
+# Old phone tags (from the stable after 0.38.360): the tags replaced at the update, a usage count made once, at the
+# start that replaced them (telemetry.PHONE_TAGS_EVENTS), over the window; the automations and scripts naming an old tag
+# id now (env.phone_tag_waiting, ws_common.phone_keys_stats, in bands, only above 0), the latest report. Only installs
+# on a version that says it are counted (it came with env.channel): an older report lacks both, which is not a 0.
 _PHONE_TAG_BANDS = ("1_2", "3_5", "6_10", "gt10")
+_PHONE_TAGS_REPLACED = "phone_tags:replaced"
 
 
 def _by_channel(iids: set, latest: dict[str, dict]) -> str:
@@ -984,18 +984,16 @@ def phone_tags_section(latest: dict[str, dict], reports: list[dict]) -> list[str
     out = [f"Old phone tags: {len(able)} installs on a version that says it ({_by_channel(able, latest)})"]
     if not able:
         return out + ["  none can say it yet"]
-    removed: dict[str, str] = {}
-    for r in reports:
-        b = (r.get("env") or {}).get("phone_tags_removed")
-        if r.get("install_id") in able and b in _PHONE_TAG_BANDS:
-            removed[r["install_id"]] = b
+    use, who = _use([r for r in reports if r.get("install_id") in able], (_PHONE_TAGS_REPLACED,))
+    replaced = who[_PHONE_TAGS_REPLACED]
+    out.append(f"  {'replaced at the update (tags; installs, over the window)':<58} {use[_PHONE_TAGS_REPLACED]:>5} tags  "
+               f"{len(replaced):>4} installs ({_by_channel(replaced, latest)})")
     waiting = {i: (latest[i].get("env") or {}).get("phone_tag_waiting") for i in able}
     waiting = {i: b for i, b in waiting.items() if b in _PHONE_TAG_BANDS}
-    for title, got in (("replaced at the update (any report over the window)", removed),
-                       ("automations or scripts still naming one (latest report)", waiting)):
-        c = Counter(got.values())
-        out.append(f"  {title:<56} {len(got):>5} installs ({_by_channel(set(got), latest)})"
-                   + ("; " + ", ".join(f"{b} {c[b]}" for b in _PHONE_TAG_BANDS if c[b]) if got else ""))
+    c = Counter(waiting.values())
+    out.append(f"  {'automations or scripts still naming one (latest report)':<58} {len(waiting):>4} installs "
+               f"({_by_channel(set(waiting), latest)})"
+               + ("; " + ", ".join(f"{b} {c[b]}" for b in _PHONE_TAG_BANDS if c[b]) if waiting else ""))
     return out
 
 

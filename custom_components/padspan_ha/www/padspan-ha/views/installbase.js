@@ -1098,7 +1098,7 @@ Object.assign(W_EVENT, {
   "cal_backup:undo_refused": "A robovac's Undo refused: no backup", "cal_backup:map_delete_not_loaded": "A map's delete refused: calibration still loading",
   "robot_dwell:signal_cut_tag_off": "A clean whose tag came off: its signal map cut at the last reading with it on",
   "robot_dwell:dock_left_out": "...and its dock readings left out", "robot_dwell:begun_under_alarm": "A clean begun under the fell-off alarm: counted from back on",
-  "id_rename:renamed": "Phones' entities moved off ids made from their key", "id_rename:aside": "Phones' entities set aside (the id was taken)",
+  "phone_tags:replaced": "Old phone tags replaced at the update (tags, once)", "id_rename:renamed": "Phones' entities moved off ids made from their key", "id_rename:aside": "Phones' entities set aside (the id was taken)",
   "id_rename:devices": "Devices changed by that move",
   // Words that showed tidied before (the audit's C1).
   "preset_bar:set_empty": "Preset bar: Whole house Set found nothing to remember",
@@ -1254,7 +1254,6 @@ const W_FIELD = {
   parked_things: "Things chosen as parked things (Parked things outside on)",
   alerts_waiting: "Alerts on Auto-detect not saved yet: why (still sent by the old rule)",
   alert_counts: "How the update saved the alerts on Auto-detect: how many, with a place or none, picked by the owner, still waiting, a target chosen outside this version's form (before the update or in an older PadSpan since), set back to Auto-detect",
-  phone_tags_removed: "Old phone tags replaced at the update (since that start, in bands)",
   phone_tag_waiting: "Automations or scripts still naming an old phone tag (now, in bands)",
   split_levels: "Split levels (rooms raised or sunk)", room_surfaces: "Outdoor spaces paved with grey 2 ft tiles",
   temp_fresh: "Temperature sensors reporting on time",
