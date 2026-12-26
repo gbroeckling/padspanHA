@@ -1139,6 +1139,8 @@ def test_b_new_2_the_panel_tells_a_read_that_keeps_failing_from_one_not_done_yet
     assert stuck["nextIn"] == [60000] and stuck["drawn"] == 1 and stuck["stillFailing"] and stuck["healed"], stuck
     assert got["other"]["error"] == {"code": "unknown_error", "why": "Unknown error"} and got["other"]["nextIn"] == [60000]
     assert got["other"]["empty"] == {"config": None, "failing": True}, "an answer with no configs is no read"
+    assert got["other"]["thenLoading"] == {"error": None, "nextIn": [5000], "drawn": 1}, \
+        "after another error, not_ready is a new start being read, with its own 300 s"
 
 
 def test_c_b_the_read_again_never_replaces_configs_an_owner_is_editing(run):

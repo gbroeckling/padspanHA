@@ -288,6 +288,9 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     p.answer = () => Object.assign(new Error("Unknown error"), { code: "unknown_error" });
     await p._loadAlertConfigs();
     res.other = { error: p.state.followAlertReadError, nextIn: p.timers.map(t => t.ms) };
+    p.answer = refused;                                            // Home Assistant back, loading: being read again
+    await p.fire();
+    res.other.thenLoading = { error: p.state.followAlertReadError, nextIn: p.timers.map(t => t.ms), drawn: p.drawn };
     const q = make();
     q.answer = () => ({});                                         // an answer with no configs in it
     await q._loadAlertConfigs();

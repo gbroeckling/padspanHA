@@ -3288,10 +3288,15 @@ class PadSpanHaApp extends HTMLElement {
       err = e || {};
     }
     if(st.followAlertConfig) return false;
-    const now = Date.now();
-    if(err.code === "not_ready" && !this._alertsRefusedSince) this._alertsRefusedSince = now;
-    if(err.code !== "not_ready" || now - this._alertsRefusedSince >= 300000){
-      st.followAlertReadError = { code: String(err.code || ""), why: this._errorText(err) };
+    // not_ready counts from the first of an unbroken run of them: after any other error (a restart drops the
+    // connection) the next start gets its own 300 s, and its not_ready means "being read" again.
+    const now = Date.now(), failed = { code: String(err.code || ""), why: this._errorText(err) };
+    if(err.code === "not_ready"){
+      if(!this._alertsRefusedSince) this._alertsRefusedSince = now;
+      st.followAlertReadError = now - this._alertsRefusedSince >= 300000 ? failed : null;
+    } else {
+      this._alertsRefusedSince = 0;
+      st.followAlertReadError = failed;
     }
     if(!this._alertConfigsAgain){
       this._alertConfigsAgain = setTimeout(async ()=>{
