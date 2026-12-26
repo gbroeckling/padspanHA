@@ -161,3 +161,72 @@ def test_the_keyboard_goes_rail_panel_map_column_and_escape_gives_back_the_rail_
         assert not errors, errors
     finally:
         ctx.close()
+
+
+_LOADED_LA = "() => performance.getEntriesByType('resource').some(e => /\\/views\\/live_aboard\\.js/.test(e.name))"
+_LOOK_3D = "() => { " + _DEEP + r""" const b = all.find(n => n.matches && n.matches('[data-homes-look] > button:last-child'));
+  const box = b && b.closest('.lv-homes-box'); return b ? { disabled: b.getAttribute('aria-disabled'), pressed: b.getAttribute('aria-pressed'),
+  why: !!(box && box.querySelector('.lv-homes-why')) } : null; }"""
+
+
+def test_the_3d_code_comes_for_the_layers_notes_only_and_a_failed_download_is_quiet(gfx_demo):
+    """Review B3: This screen alone downloads nothing of 3D; the Layers panel on the flat map does (its 3D-only lines'
+    notes), and a download that fails for them records no 3D failure: the 3D button stays as it was, and a press on it
+    downloads again and shows 3D."""
+    ctx = gfx_demo.browser.new_context(viewport={"width": 1600, "height": 900}, locale="en-US")
+    pg = ctx.new_page()
+    try:
+        pg.goto(gfx_demo.base + "index.html?page=atlas&layout=homes")
+        pg.wait_for_selector("html[data-demo-ready]", timeout=30000)
+        pg.wait_for_timeout(3000)
+        assert pg.evaluate(_PRESS, '[data-home="screen"]')
+        pg.wait_for_timeout(4000)
+        assert not pg.evaluate(_LOADED_LA), "This screen downloaded the 3D code"
+        blocked: list[str] = []
+        pg.route("**/views/live_aboard.js*", lambda route: (blocked.append(route.request.url), route.abort()))
+        assert pg.evaluate(_PRESS, '[data-home="layers"]')
+        pg.wait_for_timeout(4000)
+        assert blocked, "Layers asked for nothing"
+        look = pg.evaluate(_LOOK_3D)
+        assert look and look["disabled"] is None and not look["why"], ("a failed download for the notes greyed 3D", look)
+        assert pg.evaluate(_LAYERS_NOTES), "Layers shows its lines"
+        pg.unroute("**/views/live_aboard.js*")
+        pg.keyboard.press("Escape")
+        assert pg.evaluate(_PRESS, '[data-homes-look] > button:last-child')
+        for _ in range(30):
+            pg.wait_for_timeout(500)
+            look = pg.evaluate(_LOOK_3D)
+            if look and look["pressed"] == "true" and pg.evaluate(_LOADED_LA):
+                break
+        assert look and look["pressed"] == "true" and look["disabled"] is None, ("3D did not come after the quiet failure", look)
+    finally:
+        ctx.close()
+
+
+_FOCUS_LINE = r"""() => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+  const r = a && a.closest ? a.closest('[data-line]') : null; return r ? [r.getAttribute('data-line'), a.tagName, a.getAttribute('aria-checked')] : (a ? [null, a.tagName] : null); }"""
+
+
+def test_a_redrawn_panel_gives_the_keyboard_back_the_same_control(gfx_demo):
+    """Review B5: a panel drawn again (a tick by Space, a set, a poll) puts the focus back on the same control, by what it
+    is, not where it stood: rows that come or go above it (My own appearing) do not move it to another."""
+    ctx = gfx_demo.browser.new_context(viewport={"width": 1600, "height": 900}, locale="en-US")
+    pg = ctx.new_page()
+    try:
+        pg.goto(gfx_demo.base + "index.html?page=atlas&layout=homes")
+        pg.wait_for_selector("html[data-demo-ready]", timeout=30000)
+        pg.wait_for_timeout(3000)
+        assert pg.evaluate(_PRESS, '[data-home="layers"]')
+        pg.wait_for_timeout(1500)
+        pg.evaluate("() => { " + _DEEP + " const r = all.find(n => n.getAttribute && n.getAttribute('data-line') === 'room_names'); (r.querySelector('[role=checkbox]') || r.querySelector('button')).focus(); }")
+        first = pg.evaluate(_FOCUS_LINE)
+        got = []
+        for _ in range(3):                                      # unticked: My own comes above it; ticked again: it goes
+            pg.keyboard.press("Space")
+            pg.wait_for_timeout(600)
+            got.append(pg.evaluate(_FOCUS_LINE))
+        assert first and first[0] == "room_names", first
+        assert all(g and g[0] == "room_names" for g in got), (first, got)
+        assert [g[2] for g in got] != [got[0][2]] * 3, ("the tick did not change", got)
+    finally:
+        ctx.close()

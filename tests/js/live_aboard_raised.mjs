@@ -295,6 +295,21 @@ await tryCase("spread: a word pushed off a bar at the view's foot stays whole on
   check("spread: a word pushed off a bar at the view's foot stays whole on the view, never cut by its edge",
     rest < 0 && whole(word, rest, bar) && was < 0 && whole(word, was, bar) && under < 0 && whole(deep, under, tall), { rest, was, under });
 });
+await tryCase("spread: the bar fades and a word it pushed goes back to its place, even 10 px from the view's edge", async () => {
+  // Review B2: a place near the edge (the edge grown by the placer's go-home margin) held the word away for hours on a
+  // wall at rest. The view 800 x 600; the word's foot 10 px above the view's foot, under a bar.
+  const view = [0, 0, 800, 600], bar = box(0, 540, 340, 592), word = box(280, 566, 390, 590);
+  const U = (b, dy = 0) => ({ parts: [box(b.x0, b.y0 + dy, b.x1, b.y1 + dy)], dy, h: 24 });
+  const awake = RA.placeWords([U(word)], [bar], RA.LIFT, view)[0];
+  const shown = box(word.x0, word.y0 + awake, word.x1, word.y1 + awake);
+  const rest = RA.placeWords([U(word, awake)], [], RA.LIFT, view)[0];
+  // and 10 px from the left edge, pushed by a bar beside it
+  const side = box(10, 300, 120, 324), col = box(0, 290, 200, 330);
+  const sAwake = RA.placeWords([U(side)], [col], RA.LIFT, view)[0], sRest = RA.placeWords([U(side, sAwake)], [], RA.LIFT, view)[0];
+  check("spread: the bar fades and a word it pushed goes back to its place, even 10 px from the view's edge",
+    awake < 0 && shown.y0 >= 0 && RA.costOf([shown], [bar], RA.LIFT.pad) === 0 && rest === 0 && sAwake !== 0 && sRest === 0,
+    { awake, rest, sAwake, sRest });
+});
 await tryCase("words: a room's name and an outdoor chip on it stand apart once the camera stops, both shown, still while it moves", async () => {
   const s = await newSlot("raised-words", CROWD);
   const look = (t = 0) => s._look(0.3 + t, 0.0015, [1.5, 0, 0.8], 60);

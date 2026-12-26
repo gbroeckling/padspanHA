@@ -305,14 +305,17 @@ def test_the_type_sign_keeps_its_place_in_3d_while_free(gfx_demo):
 
 _EDGE_ROW = r"""() => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
   const e = all.find(n => n.hasAttribute && n.hasAttribute('data-homes-edge')); if (!e) return null;
-  return [...e.querySelectorAll('button')].filter(b => b.getClientRects().length).map(b => { const r = b.getBoundingClientRect();
-    return { word: (b.textContent || '').trim().slice(0, 20), l: r.left, r: r.right, w: r.width, h: r.height }; }); }"""
+  const R = (n) => { const r = n.getBoundingClientRect(); return { l: r.left, r: r.right, t: Math.round(r.top), w: r.width, h: r.height }; };
+  return { buttons: [...e.querySelectorAll('button')].filter(b => b.getClientRects().length).map(b => ({ word: (b.textContent || '').trim().slice(0, 20), ...R(b) })),
+           boxes: [...e.children].filter(b => b.getClientRects().length).map(b => ({ word: (b.textContent || '').trim().slice(0, 20), ...R(b) })),
+           cut: [...e.querySelectorAll('button')].filter(b => b.scrollWidth > b.clientWidth + 1).map(b => (b.textContent || '').trim()) }; }"""
 
 
 def test_the_regrouped_phone_edge_row_fits_any_phone_in_every_language(gfx_demo):
     """The regrouped Atlas on a phone: the edge row (the floors, Flat | 3D, − Fit +, Go to ▾) lies inside the screen
-    from 360 px wide, in en, de, nl and fr (it was 398 px wide on a 390 px phone in English, Go to ▾ cut off); every
-    press stays 44 px and whole."""
+    from 360 px wide, in en, de, nl and fr, as ONE row wherever it fits (the owner's pick: review Choice 7, B4): at
+    390 px in English it is one row. Where it cannot be, two even rows, never one box alone. Every press stays 44 px."""
+    seen = {}
     for width in (360, 390):
         pg, errors = _open_touch(gfx_demo, "page=atlas&layout=homes", (width, 800), mobile=True)
         try:
@@ -322,10 +325,16 @@ def test_the_regrouped_phone_edge_row_fits_any_phone_in_every_language(gfx_demo)
                     pg.wait_for_timeout(1500)
                 row = pg.evaluate(_EDGE_ROW)
                 assert row, (width, lang, "no edge row")
-                out = [b for b in row if b["l"] < -0.5 or b["r"] > width + 0.5]
-                small = [b for b in row if b["w"] < 43.5 or b["h"] < 43.5]
+                out = [b for b in row["buttons"] if b["l"] < -0.5 or b["r"] > width + 0.5]
+                small = [b for b in row["buttons"] if b["w"] < 43.5 or b["h"] < 43.5]
                 assert not out, (width, lang, "past the screen's edge", out)
                 assert not small, (width, lang, "under 44 px", small)
+                tops = sorted({b["t"] for b in row["boxes"]})
+                rows = [[b["word"] for b in row["boxes"] if b["t"] == t] for t in tops]
+                seen[(width, lang)] = rows
+                assert all(len(r) >= 2 for r in rows), (width, lang, "a box alone on its row", rows)
             assert not errors, errors
         finally:
             pg.context.close()
+    print({f"{w} {lang}": len(r) for (w, lang), r in seen.items()})
+    assert len(seen[(390, "en")]) == 1, ("390 px English is not one row", seen[(390, "en")])

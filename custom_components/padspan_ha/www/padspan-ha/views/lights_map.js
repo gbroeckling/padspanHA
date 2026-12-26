@@ -4266,9 +4266,14 @@ function _laLasts(slot, now = Date.now()){
 function _laRetryTake(slot){ const r = _laRetryFor.get(slot) || null; _laRetryFor.delete(slot); return r; }
 /** One report word through the card's sender; a try at the download that worked is counted in _laLoad's .then. */
 function _laSay(telemetry, word){ try { if (typeof telemetry === "function") telemetry(word); } catch (_) { /* the report must never be the error */ } }
-function _laLoad(slot, mount, telemetry){
+// quiet: asked only for the regrouped Layers' notes (lineRows), never by a press for 3D: a download that fails then
+// records nothing, sends nothing and leaves the 3D button as it was; the next ask for 3D downloads again.
+let _laQuiet = false, _laNotesAsked = false;
+function _laLoad(slot, mount, telemetry, quiet = false){
   if (_laLoadFailed) return;
+  if (!quiet) _laQuiet = false;
   if (!_laLoading && !_laHasGl()) {
+    if (quiet) return;
     // No WebGL2 here: nothing to download. Counted once, as the view would.
     if (!_laNoGlSent) { _laNoGlSent = true; try { if (typeof telemetry === "function") telemetry("house3d_fallback:no_webgl"); } catch (_) {} }
     _laNoGl = true;
@@ -4279,6 +4284,7 @@ function _laLoad(slot, mount, telemetry){
   }
   _laWaiting.set(slot, mount);
   if (_laLoading) return;
+  _laQuiet = quiet;
   _laLoading = import(`./live_aboard.js${_laQ()}`)
     .then(m => {
       _LA = m;
@@ -4288,6 +4294,7 @@ function _laLoad(slot, mount, telemetry){
       for (const fn of waiting) { try { fn(); } catch (_) { /* each mount counts its own failures */ } }
     })
     .catch(err => {
+      if (_laQuiet) { _laLoading = null; _laWaiting.clear(); return; }   // the notes' own: nothing recorded (see quiet)
       console.warn("PadSpan: live_aboard failed to load", err);
       _laLoadFailed = true;
       const waiting = [..._laWaiting.values()];
@@ -7166,7 +7173,8 @@ export function buildLightsMapCard(hostIn){
     const explodeHere = () => { const v = _laPrefs.get("explode"); return v === "1" || (v !== "0" && !WALL); };
     // Every line this screen offers, once each: the view showing's own rows (its "not set up" notes and links), then the
     // other view's, which say where they act ("In 3D", "On the flat map").
-    const lineRows = () => {
+    // notes: drawn for the Layers panel (its 3D-only lines may ask for Live Aboard's own set-up notes); This screen never.
+    const lineRows = (notes = false) => {
       const M = _showList;
       if (!M) return [];
       const h = H3(), view3 = !!h, out = new Map();
@@ -7198,7 +7206,7 @@ export function buildLightsMapCard(hostIn){
         // Live Aboard's file not asked for yet on this page (a screen that never showed 3D): asked now, as the 3D button
         // would, where 3D can show at all (a screen that cannot is never made to say so here); once in, the card draws
         // again (mount3d) and these lines with it.
-        if (!live && !fromData && !_LA && !_laLoading && !_laCannotHere() && _laHasGl()) _laLoad(h3.slot, mount3d, h3.telemetry);
+        if (notes && !live && !fromData && !_LA && !_laLoading && !_laNotesAsked && !_laCannotHere() && _laHasGl()) { _laNotesAsked = true; _laLoad(h3.slot, mount3d, h3.telemetry, true); }
         // People and tags off for the house: known here as in 3D (the house's settings), said the same way.
         for (const k of ["people", "tags"]) if (!hv[k]) ready[k] = M.setupLine(k, (host.house3d || {}).admin === true);
         for (const [k, r] of Object.entries(ready)) if (!r.note) on[k] = false;
@@ -7329,7 +7337,7 @@ export function buildLightsMapCard(hostIn){
     const layers = () => {
       const M = _showList, heat = heatKinds.includes(host.heatmap) ? host.heatmap : null;
       const hp = host.house3d || {}, c = M ? choice() : null;
-      return { rows: lineRows(), row: _showList ? _showList.showRow : null, toggle: (r) => { toggleLine(r); repaint(); }, setup: setupLine, go: goLine, canGo: canGoLine,
+      return { rows: lineRows(true), row: _showList ? _showList.showRow : null, toggle: (r) => { toggleLine(r); repaint(); }, setup: setupLine, go: goLine, canGo: canGoLine,
         // The ⋯ list's feature tip (views/tips.js menuTip, the host's): none on a wall (the host hands none there).
         tip: typeof hp.tip === "function" && hp.kiosk !== true && !WALL ? (keys) => hp.tip(keys) : null,
         key: [heat, heatKinds, abSet.atlas_3d_people === true, abSet.atlas_3d_tags === true, host.classFilter || "all"],

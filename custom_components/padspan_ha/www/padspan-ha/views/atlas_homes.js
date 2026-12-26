@@ -250,14 +250,21 @@ const CSS = `
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge{position:relative;inset:auto;top:auto!important;width:auto;flex-direction:row;
     flex-wrap:nowrap;justify-content:space-between;align-items:center;gap:6px;padding:6px 6px;z-index:auto}
   /* One row (the review's Choice 7: Go to ▾ wrapped alone onto a second): the boxes as tight as their 44 px targets
-     and the 8 px between them let them be. */
+     let them be (and on a narrow phone, below). */
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge > .lv-homes-box{flex:none}
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge :is(.lv-homes-floors,.lv-homes-seg){padding:0}
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-btn{padding:0 8px;width:auto;white-space:nowrap}
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-seg > button{white-space:nowrap;padding:0 6px}
-  /* Any phone from 360 px, in every language (German's words are the longest): what does not fit goes onto a second
-     row, centred, never past the screen's edge; the words, the 44 px targets and the 8 px between them stay. */
-  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge{flex-wrap:wrap;justify-content:center;gap:6px}
+  /* Any phone from 360 px, in every language: one row wherever it fits (the owner's pick), its boxes 2 px apart and the
+     floor's button giving way first (its name cut short, never under 44 px); only what still does not fit takes a
+     second row, and then two even rows (the floors and Flat | 3D, then − Fit + and Go to ▾: place() marks it
+     lv-homes-two), never one button alone. The words and the 44 px targets stay. */
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge{gap:2px;padding:6px 2px}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge > .lv-homes-floors{flex:0 1 auto;min-width:44px;overflow:hidden}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-floors > .lv-homes-floor{max-width:100%;min-width:44px;overflow:hidden}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge.lv-homes-two{flex-wrap:wrap;justify-content:space-evenly;row-gap:6px}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge.lv-homes-two::after{content:"";flex-basis:100%;order:1}
+  .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge.lv-homes-two > :is(.lv-homes-zbox,.lv-homes-gbox){order:2}
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-edge .lv-homes-floor{min-width:44px;justify-content:center;padding:0 6px;gap:4px}
   .lv-mapcard.lv-display.lv-homes:not(.lv-wall) > .lv-homes-foot{position:relative;inset:auto;justify-content:center;padding:0 6px 6px;z-index:auto}
   /* Live Aboard leaves room for the rail layout's row on a phone (its .lv-rail ~ .la3d rule); here the rows come after
@@ -417,6 +424,32 @@ export function mountHomes(card, h0){
     return [...root.querySelectorAll(FOCUSABLE)].filter(n => n.getAttribute("tabindex") !== "-1" && !n.disabled
       && (typeof n.getClientRects !== "function" || n.getClientRects().length > 0));
   }
+  // A control in a panel by what it is, not where it stands: the element naming it (its line, set, kind, press, door,
+  // fold or tip; ✕ and Back to house defaults by their own), and which of its keys (a line's tick or its link).
+  const KEYED = ["data-line", "data-setup", "data-set", "data-kind", "data-homes-act", "data-homes-door", "data-homes-fold", "data-homes-tip-act"];
+  function focusKey(root){
+    const a = focusedNow();
+    if (!a || !root.contains(a) || typeof a.closest !== "function") return null;
+    if (a._psKey) return { own: a._psKey };
+    if (a.closest(".lv-homes-foot2")) return { own: "foot2", i: focusables(a.closest(".lv-homes-foot2")).indexOf(a) };
+    const by = a.closest(KEYED.map(k => `[${k}]`).join(","));
+    if (!by || !root.contains(by)) return null;
+    const attr = KEYED.find(k => by.hasAttribute(k));
+    return { attr, val: by.getAttribute(attr), i: by === a ? -1 : focusables(by).indexOf(a) };
+  }
+  // Never a text field on a screen with no keyboard of its own (a wall, a phone): its keyboard would rise over the map.
+  const touchOnly = () => !!h.wall || (typeof matchMedia === "function" && matchMedia("(any-hover: none)").matches);
+  function refocus(root, k){
+    let to = null;
+    if (k.own === "close") to = [...root.querySelectorAll(".lv-homes-x")][0] || null;
+    else if (k.own === "foot2") { const f = root.querySelector(".lv-homes-foot2"); to = f ? focusables(f)[k.i] || null : null; }
+    else {
+      const by = [...root.querySelectorAll(`[${k.attr}]`)].find(n => n.getAttribute(k.attr) === k.val);
+      to = by ? (k.i < 0 ? by : focusables(by)[k.i] || null) : null;
+    }
+    if (!to || !to.focus || (/^(INPUT|TEXTAREA|SELECT)$/.test(to.tagName) && touchOnly())) return;
+    to.focus({ preventScroll: true });
+  }
   function focusedNow(){
     const rn = card.getRootNode ? card.getRootNode() : null;
     return (rn && rn.activeElement) || doc.activeElement || null;
@@ -523,8 +556,8 @@ export function mountHomes(card, h0){
   }
   function drawPanel(){
     const was = panel ? panel.querySelector(".lv-homes-body") : null, top = was ? was.scrollTop : 0;
-    // The key the keyboard was on (a tick pressed by Space draws the panel again): on the same one after (review C-8).
-    const had = panel ? focusables(panel).indexOf(focusedNow()) : -1;
+    // The key the keyboard was on (a tick pressed by Space draws the panel again): on the same one after (review C-8, B5).
+    const had = panel ? focusKey(panel) : null;
     const p = d("div", "lv-homes-panel");
     p.setAttribute("role", "dialog");
     p.setAttribute("data-homes-panel", panelName);
@@ -533,7 +566,7 @@ export function mountHomes(card, h0){
     const title = panelName === "layers" ? t("Layers") : panelName === "scenes" ? t("Scenes") : t("This screen");
     p.setAttribute("aria-label", title);
     head.append(d("b", null, title), d("span", null, panelName === "scenes" ? t("For the whole house") : t("Only this screen changes")),
-      btn("lv-homes-x", "✕", () => close(), t("Close")));
+      Object.assign(btn("lv-homes-x", "✕", () => close(), t("Close")), { _psKey: "close" }));
     const body = d("div", "lv-homes-body");
     const footer = d("div", "lv-homes-foot2");
     if (panelName === "layers") layersInto(body, footer);
@@ -546,7 +579,7 @@ export function mountHomes(card, h0){
     body.scrollTop = top;
     place();
     paintRail();
-    if (had >= 0) { const ks = focusables(p), k = ks[Math.min(had, ks.length - 1)]; if (k && k.focus) k.focus({ preventScroll: true }); }
+    if (had) refocus(p, had);
   }
   const sec = (into, words, count) => {
     const s = d("div", "lv-homes-sec");
@@ -822,14 +855,14 @@ export function mountHomes(card, h0){
       if (why) { const w = d("div", "lv-homes-why", why); w.setAttribute("role", "note"); w.addEventListener("click", () => { h.la3d.retry(); paint(); }); box.appendChild(w); }
       parts.push(box);
     }
-    const zbox = d("div", "lv-homes-box");
+    const zbox = d("div", "lv-homes-box lv-homes-zbox");
     const z = d("div", "lv-homes-seg lv-homes-zoom");
     z.setAttribute("data-homes-zoom", "");
     const zb = (text, fn, title) => { const b = btn(null, text, () => { fn(); paintSoon(); }, title); return b; };
     z.append(zb("−", h.zoom.out, t("Zoom out")), zb(t("Fit"), h.zoom.fit, `${t("The whole house")} (${h.zoom.pct()})`), zb("+", h.zoom.in, t("Zoom in")));
     zbox.appendChild(z);
     parts.push(zbox);
-    const gbox = d("div", "lv-homes-box");
+    const gbox = d("div", "lv-homes-box lv-homes-gbox");
     const g = btn("lv-homes-btn", t("Go to ▾"), () => { if (menuFrom !== g) h.count("ctl:menu:goto"); openMenu(g, h.go(), "left"); }, t("Go to a room, a saved view or the whole house"));
     g.removeAttribute("aria-label");
     g.setAttribute("data-homes-goto", "");
@@ -954,6 +987,11 @@ export function mountHomes(card, h0){
     if (h.phone()) {
       if (!full) edge.style.top = "";
       if (!compact) { compact = true; paintEdge(); }
+      // One row where it fits; else two even rows (the CSS's lv-homes-two), asked afresh at each place.
+      if (edge.classList) {
+        edge.classList.remove("lv-homes-two");
+        if ((edge.scrollWidth || 0) > (edge.clientWidth || 0) + 1) edge.classList.add("lv-homes-two");
+      }
       const rows = `${Math.round((edge.offsetHeight || 0) + (foot.style.display === "none" ? 0 : (foot.offsetHeight || 0)) + (h.view.railHidden ? 0 : (rail.offsetHeight || 0)))}px`;
       if (typeof card.style.setProperty === "function" && card.style.getPropertyValue("--lv-homes-rows") !== rows) card.style.setProperty("--lv-homes-rows", rows);
     }
