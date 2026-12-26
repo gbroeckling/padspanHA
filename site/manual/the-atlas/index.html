@@ -136,6 +136,23 @@ floor's badge for the floor's sheet.</li>
 out.</li>
 <li>On a touchscreen, pinch zooms the map, and a pan survives the map's refresh.</li>
 </ul>
+<h2 id="atlas-layout">Atlas layout</h2>
+<p>With PadSpan Pro the Atlas has three layouts, one choice for all the house's screens:
+<b>Settings → Atlas → Atlas layout</b> (Mapping → Atlas builder offers the same).</p>
+<ul>
+<li><b>Classic</b>: the bars above the map.</li>
+<li><b>Icon rail</b>: the map fills the screen and the controls fold into a rail down the left, with a
+word under each icon.</li>
+<li><b>Regrouped (try it)</b>: the rail's controls sorted into Layers, Scenes, Announce and This screen,
+with more at the map's edge. Off for every house until someone picks it.</li>
+</ul>
+<p>A wall screen (<a href="/manual/wall-screens-and-kiosks/">chapter 18</a>) draws Icon rail, or Regrouped when the
+house has picked it; never Classic. Without Pro the Atlas page draws Classic, and a wall the rail
+layout's map.</p>
+<p>One screen can try a layout without changing the house's: add <code>?layout=classic</code>, <code>?layout=rail</code> or
+<code>?layout=homes</code> to the Atlas page's address (<code>/padspan-lights?layout=homes</code>). That browser keeps it
+from then on; <code>?layout=house</code> goes back to the house's choice. A layout your edition doesn't have
+is not drawn.</p>
 <h2 id="doors-windows-and-locks">Doors, windows and locks</h2>
 <p>A door or window marked on a wall (<a href="/manual/walls-and-signal-loss/#doors-and-windows-that-open">chapter 10</a>)
 shows open or shut from its sensor. <b>Invert</b>, next to <b>Delete</b> in the wall list, flips a sensor

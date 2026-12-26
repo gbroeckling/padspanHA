@@ -238,7 +238,7 @@ folding heading on that tab.
 | Wall screens: Calmer 3D at night | off | on or off | While the wall is dimmed, rain, fans and other moving things in the 3D house move about 10 times a second. | `wall_night_low_fps` |
 | Overview — the Atlas as your main map: Show the Atlas as Overview | off | on or off | Pro: the Overview shows the Atlas; the classic Overview is under Live Tracker. | `overview_atlas` |
 | 📣 Open screens: List open screens, and let Home Assistant reload them and show announcements | off | on or off | Off by default. Open PadSpan pages are listed; padspan_ha.reload_screens and padspan_ha.announce reach them. | `screens_remote_enabled` |
-| Atlas layout | on | on or off | One of the two keys of the one choice Atlas layout (Classic, Icon rail or Regrouped; Mapping → Atlas builder offers the same, Pro): off is Classic, on is Icon rail or Regrouped. Wall screens use the rail layout. | `atlas_layout_v2` |
+| Atlas layout | on | on or off | One of the two keys of the one choice Atlas layout (Classic, Icon rail or Regrouped; Mapping → Atlas builder offers the same, Pro): off is Classic, on is Icon rail or Regrouped. A wall screen draws Icon rail, or Regrouped when it is picked; never Classic. | `atlas_layout_v2` |
 | Atlas layout | off | on or off | The other key of Atlas layout: on, with the key above on, is Regrouped (Layers, Scenes, Announce, This screen, and the map's edge); off, Classic or Icon rail. Off for every house until chosen. | `atlas_layout_homes` |
 
 ### Settings → UI Structure

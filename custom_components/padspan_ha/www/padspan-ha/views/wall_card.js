@@ -52,8 +52,8 @@ export function wallCard(ctx, el, settings){
     "sized the way control rooms size it: by how big it looks from there, not by how many pixels the screen has."));
   if (!wallOk || (pro && !s.atlas_layout_v2)) {
     card.appendChild(el("div", { style: "font-size:12px;color:#fbbf24;line-height:1.5" },
-      !wallOk ? "Wall screens come with PadSpan Pro (Settings → Features → PadSpan licence), on the Atlas's new layout."
-           : "Wall screens need the Atlas's new layout: Mapping → Atlas builder → ▦ New layout."));
+      !wallOk ? "Wall screens come with PadSpan Pro (Settings → Features → PadSpan licence), on the Atlas's Icon rail or Regrouped layout."
+           : "Wall screens need the Atlas's Icon rail or Regrouped layout: Settings → Atlas → Atlas layout."));
     return card;
   }
 

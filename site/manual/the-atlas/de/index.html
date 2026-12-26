@@ -148,6 +148,24 @@ darauf.</li>
 <li>Auf einem Touchscreen zoomen zwei Finger die Karte, und ein Verschieben übersteht das
 Aktualisieren der Karte.</li>
 </ul>
+<h2 id="atlas-anordnung">Atlas-Anordnung</h2>
+<p>Mit PadSpan Pro hat der Atlas drei Anordnungen, eine Wahl für alle Bildschirme des Hauses:
+<b>Einstellungen → Atlas → Atlas-Anordnung</b> (Karten → Atlas-Editor bietet dieselbe).</p>
+<ul>
+<li><b>Klassisch</b>: die Leisten über der Karte.</li>
+<li><b>Symbolleiste</b>: Die Karte füllt den Bildschirm, und die Bedienelemente klappen sich in eine
+Leiste am linken Rand, mit einem Wort unter jedem Symbol.</li>
+<li><b>Neu geordnet (ausprobieren)</b>: die Bedienelemente der Leiste, sortiert in „Ebenen“, „Szenen“,
+„Ansage“ und „Dieser Bildschirm“, und mehr am Rand der Karte. Für jedes Haus aus, bis jemand sie
+wählt.</li>
+</ul>
+<p>Ein Wandbildschirm (<a href="/manual/wall-screens-and-kiosks/de/">Kapitel 18</a>) zeichnet die Symbolleiste, oder
+„Neu geordnet“, wenn das Haus es gewählt hat; nie „Klassisch“. Ohne Pro zeichnet die Atlas-Seite
+„Klassisch“ und eine Wand die Karte der Symbolleiste.</p>
+<p>Ein Bildschirm kann eine Anordnung ausprobieren, ohne die des Hauses zu ändern: Häng
+<code>?layout=classic</code>, <code>?layout=rail</code> oder <code>?layout=homes</code> an die Adresse der Atlas-Seite
+(<code>/padspan-lights?layout=homes</code>). Dieser Browser behält sie ab dann; <code>?layout=house</code> kehrt zur Wahl
+des Hauses zurück. Eine Anordnung, die deine Ausgabe nicht hat, wird nicht gezeichnet.</p>
 <h2 id="türen-fenster-und-schlösser">Türen, Fenster und Schlösser</h2>
 <p>Eine Tür oder ein Fenster, auf einer Wand markiert
 (<a href="/manual/walls-and-signal-loss/de/#türen-und-fenster-die-aufgehen">Kapitel 10</a>), zeigt nach seinem Sensor

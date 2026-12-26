@@ -168,6 +168,66 @@ def test_gathering_writes_the_changelog_and_removes_the_notes(tmp_path, monkeypa
         R.gather_notes("0.38.193")
 
 
+_LEAD = ("# What changes from 0.38.192\n\n### Before you update\n- **Reload the panel.** After updating.\n\n"
+         "### New, and off until you turn it on\n- **A switch.** Settings → Atlas.\n")
+
+
+def test_a_beta_leaves_the_stables_own_note_for_the_stable(tmp_path, monkeypatch):
+    (tmp_path / "CHANGELOG.md").write_text(_HEAD + _OLD, encoding="utf-8")
+    notes = tmp_path / "changelog.d"
+    notes.mkdir()
+    (notes / R.STABLE_NOTE).write_text(_LEAD, encoding="utf-8")
+    (notes / "steps.md").write_text("# Steps\n\n### New\n- **Steps.** new\n", encoding="utf-8")
+    monkeypatch.setattr(R, "ROOT", tmp_path)
+    monkeypatch.setattr(R, "NOTES_DIR", notes)
+    assert [p.name for p in R.note_files()] == ["steps.md"]
+    assert R.gather_notes("0.38.193") == 1
+    text = (tmp_path / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert "## 0.38.193 — Steps (" in text and "Reload the panel" not in text
+    assert (notes / R.STABLE_NOTE).exists() and not (notes / "steps.md").exists()
+
+
+def test_a_stable_puts_its_own_note_first_as_written(tmp_path, monkeypatch):
+    (tmp_path / "CHANGELOG.md").write_text(_HEAD + _OLD, encoding="utf-8")
+    notes = tmp_path / "changelog.d"
+    notes.mkdir()
+    (notes / R.STABLE_NOTE).write_text(_LEAD, encoding="utf-8")
+    (notes / "steps.md").write_text("# Steps\n\n### Fixed\n- **Steps.** fixed\n", encoding="utf-8")
+    monkeypatch.setattr(R, "ROOT", tmp_path)
+    monkeypatch.setattr(R, "NOTES_DIR", notes)
+    assert R.gather_notes("0.38.193", stable=True) == 2
+    assert not (notes / R.STABLE_NOTE).exists() and not (notes / "steps.md").exists()
+    sec = R.changelog_sections((tmp_path / "CHANGELOG.md").read_text(encoding="utf-8"))[0]
+    assert sec["version"] == "0.38.193" and sec["title"] == "What changes from 0.38.192; Steps"
+    body = sec["body_markdown"]
+    # Its own headings stay in its own order, before the gathered notes' headings.
+    assert body.startswith("### Before you update\n- **Reload the panel.** After updating.\n\n### New, and off until")
+    assert body.index("### New, and off until") < body.index("### Fixed\n- **Steps.** fixed")
+    # A stable with only its own note still makes its section.
+    (tmp_path / "CHANGELOG.md").write_text(_HEAD + _OLD, encoding="utf-8")
+    (notes / R.STABLE_NOTE).write_text(_LEAD, encoding="utf-8")
+    assert R.gather_notes("0.38.193", stable=True) == 1
+    assert R._changelog_section("0.38.193")[0] == "What changes from 0.38.192"
+    with pytest.raises(ValueError):
+        R.changelog_from_notes(_HEAD, [], "1.0.0", "2026-10-29", lead="no title, only text")
+
+
+def test_the_waiting_stable_note_is_short_and_reads_as_a_note():
+    """The stable's own note leads the update dialog: a few minutes' read."""
+    p = _ROOT / "changelog.d" / R.STABLE_NOTE
+    if not p.is_file():
+        pytest.skip("no stable note waiting (the last stable gathered it)")
+    text = p.read_text(encoding="utf-8")
+    assert len(text) < 7000, len(text)
+    out = R.changelog_from_notes(_HEAD, [], "9.9.9", "2026-12-26", lead=text)
+    assert R.changelog_sections(out)[0]["body_markdown"].startswith("###")
+
+
+def test_main_gathers_the_stables_own_note_only_for_a_stable():
+    src = _RELEASE_PY.read_text(encoding="utf-8")
+    assert 'gather_notes(version, stable=channel == "stable")' in src[src.index("def main():"):]
+
+
 def test_the_notes_travel_in_the_release_commit():
     src = _RELEASE_PY.read_text(encoding="utf-8")
     assert '"changelog.d",' in src and "git add -A --" in src
@@ -207,6 +267,6 @@ def test_main_takes_the_lock_and_syncs_before_anything_else():
     src = _RELEASE_PY.read_text(encoding="utf-8")
     m = src[src.index("def main():"):]
     order = [m.index(k) for k in ("acquire_release_lock(version)", "atexit.register(release_release_lock", "sync_with_origin()",
-                                  "next_free_version(", "preflight_checks()", "run_tests()", "gather_notes(version)",
+                                  "next_free_version(", "preflight_checks()", "run_tests()", "gather_notes(version",
                                   "update_version_files(", "git_commit_tag_push(", "wait_for_ci(tag)")]
     assert order == sorted(order)

@@ -41,6 +41,7 @@ Add these to the PadSpan HA page's address:
 | `/padspan-ha?kiosk=1` | Hides PadSpan's own menu and bars, and never shows trial or invite offers; the Overview becomes a wall screen (below) |
 | `/padspan-ha?view=follow` | Opens on one screen (`overview`, `follow`, `traceback`, `maps`…), whatever the browser last used |
 | `/padspan-ha?view=maps&tab=lights&light=light.kitchen` | Opens Mapping → Atlas builder with one light picked |
+| `/padspan-lights?layout=homes` | The Atlas page in one layout on this browser only: `classic`, `rail` (Icon rail) or `homes` (Regrouped). The browser keeps it from then on; `?layout=house` goes back to the house's choice ([chapter 15](15-the-atlas.md#atlas-layout)) |
 
 They combine: `/padspan-ha?view=follow&kiosk=1`. To hide Home Assistant's own header and sidebar
 too, use a kiosk add-on (such as kiosk-mode from HACS) or the tablet's kiosk browser.
@@ -87,9 +88,10 @@ Open the Atlas page with `?kiosk=1` and it becomes a wall:
 - the controls over the map fade 30 seconds after the last touch, and come back with the next.
 
 The plain wall mode is free, with no key.
-With PadSpan Pro it needs the Atlas's new layout, the one with the rail (**Mapping → Atlas builder →
-▦ New layout**); with the classic layout, `?kiosk=1` only drops the header. Without PadSpan Pro, a
-wall always draws the new layout's map.
+With PadSpan Pro it needs the Atlas's Icon rail or Regrouped layout (**Settings → Atlas → Atlas
+layout**); with Classic, `?kiosk=1` only drops the header. Without PadSpan Pro, a wall always draws
+the rail layout's map. A wall draws Regrouped once the house has picked it, or its own address asks
+for it (below).
 
 **Making the map fill the screen**: **⛶** (bottom right) makes it full screen. Zoom in past the whole
 house and the bars step aside; **☰** or **Escape** brings them back. Double-tap a room to zoom to it.

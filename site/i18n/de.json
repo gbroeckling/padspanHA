@@ -651,12 +651,12 @@
    "de": "85 <small style=\"font-size:14px;font-weight:600\">CAD (etwa 55 € / 59 US$) für zwei Jahre</small>"
   },
   {
-   "en": "Two years of PadSpan Pro, paid once. <span data-life-hide>The lifetime offer ended December 15.</span> Every new PadSpan feature is included while it runs. Already have a PadSpan key? Pay with the same email and the two years are added to it.",
-   "de": "Zwei Jahre PadSpan Pro, einmal bezahlt. <span data-life-hide>Das Lebenszeit-Angebot endete am 15. Dezember.</span> Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann kommen die zwei Jahre dazu."
+   "en": "Two years of PadSpan Pro, paid once. <span data-life-hide>Lifetime keys are no longer sold, apart from December 26, 2026.</span> Every new PadSpan feature is included while it runs. Already have a PadSpan key? Pay with the same email and the two years are added to it.",
+   "de": "Zwei Jahre PadSpan Pro, einmal bezahlt. <span data-life-hide>Lebenszeit-Schlüssel werden nicht mehr verkauft, außer am 26. Dezember 2026.</span> Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann kommen die zwei Jahre dazu."
   },
   {
-   "en": "Pro for life comes back for one day: Boxing Day (December 26), $99 CAD (about €64 / US$69), once.",
-   "de": "PadSpan Pro auf Lebenszeit kommt für einen Tag zurück: am 26. Dezember, 99 CAD (etwa 64 € / 69 US$), einmalig."
+   "en": "Pro for life, one day only: December 26, 2026 (Boxing Day), $99 CAD (about €64 / US$69), once.",
+   "de": "PadSpan Pro auf Lebenszeit, nur an einem Tag: am 26. Dezember 2026, 99 CAD (etwa 64 € / 69 US$), einmalig."
   },
   {
    "en": "Requires PadSpan HA v0.22.0 or newer. The current stable release is <span data-latest-version></span>. Enter your key under Settings → Features → PadSpan licence.",

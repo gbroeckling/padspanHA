@@ -48,7 +48,7 @@ Each of these works on its own, and they all share one map of your house.
 
 - **What you see:** your floors stacked one above the other, each room drawn to scale. Live Aboard turns the same map into the house in 3D, like looking into a house in The Sims, with split levels, lofts and room heights as they really are.
 - **What you do:** bring in a plan however you have one: a picture or a PDF, a photo of your own sketch, a blank floor you type the size of, a rough house from your Home Assistant areas, a plan file from Easy Floorplan, DXF or Floorplanner, an iPhone or iPad Pro LiDAR room scan, or your robot vacuum's map (experimental). All but two are free: a LiDAR scan needs Pro or the Advanced map creation add-on, and a robot vacuum's map needs Pro, the Robot vacuum add-on or a Bright Pro key. Then trace the rooms and mark the walls, doors and windows.
-- **Needs:** Home Assistant. A LiDAR scan needs an iPhone 12 Pro or a newer Pro model, or an iPad Pro from 2020 or later, and a RoomPlan app that shares USDZ. The 3D house needs a browser with WebGL. [See the 3D house in the demo](https://padspan.traks.ca/demo/?page=atlas3d)
+- **Needs:** Home Assistant. A LiDAR scan needs an iPhone 12 Pro or a newer Pro model, or an iPad Pro from 2020 or later, and a RoomPlan app that shares USDZ or DXF (OpenPlan3D, Polycam). The 3D house needs a browser with WebGL. [See the 3D house in the demo](https://padspan.traks.ca/demo/?page=atlas3d)
 
 ### Every light where it hangs
 
@@ -98,11 +98,11 @@ With PadSpan Pro you can:
 
 One key covers up to five homes; with more than two, each home keeps its usage report on. A key keeps working for 14 days after its end date. Then the paid features switch off, but nothing you set up is deleted, and it stays readable and exportable.
 
-**Try all of Pro free for 90 days, no card.** An administrator starts it in **Settings → Features → PadSpan licence**, one trial per home, and the anonymous usage report stays on until it ends. Testers get a year of Pro while their usage report stays on, and until December 31 the first 20 people to ask get a year ([details](https://github.com/gbroeckling/padspanHA/discussions/92)).
+**Try all of Pro free for 90 days, no card.** An administrator starts it in **Settings → Features → PadSpan licence**, one trial per home, and the anonymous usage report stays on until it ends. Testers get a year of Pro while their usage report stays on, and until December 31, 2026 the first 20 people to ask get a year ([details](https://github.com/gbroeckling/padspanHA/discussions/92)).
 
 Everything Pro does: [padspan.traks.ca/pro](https://padspan.traks.ca/pro/). Prices and buying: [padspan.traks.ca/#pro](https://padspan.traks.ca/#pro). The trial, keys and homes: [PadSpan Pro](./docs/PADSPAN_PRO.md).
 
-Pro for life comes back for one day: Boxing Day (December 26), $99 CAD, once.
+Pro for life, one day only: December 26, 2026 (Boxing Day), $99 CAD, once.
 
 ### Add-ons
 

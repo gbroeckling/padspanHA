@@ -5908,7 +5908,7 @@ function _settingsAtlas(ctx, el){
   // whatever is stored is kept for when a key comes back.
   const partsHead = el("div",{style:"font-size:12px;font-weight:700;color:#e2e8f0;margin-top:14px","data-settings":"atlas-card-parts"}, t("In the room's card"));
   const partsNote = el("div",{style:"font-size:11px;color:#94a3b8;margin:2px 0 2px"},
-    t("For the whole house on the classic layout; on the new layout (\u25A6 New layout) and on a wall screen, each screen ticks these in its \u22EF list instead. Off: none."));
+    t("For the whole house on the classic layout; on the Icon rail or Regrouped layout (Atlas layout, on this page) and on a wall screen, each screen ticks these in its \u22EF list instead. Off: none."));
   let partsShown = false;
   // adminOnly: an administrator's (ws_settings refuses anyone else): drawn for everyone, greyed with its note for them.
   const partsAdmin = !!(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin);

@@ -73,6 +73,6 @@ def test_the_preflight_stops_the_release_on_an_untracked_file(monkeypatch, capsy
 def test_the_check_runs_before_anything_is_changed_or_zipped():
     src = _RELEASE_PY.read_text(encoding="utf-8")
     main = src[src.index("def main():"):]
-    assert main.index("preflight_checks()") < main.index("gather_notes(version)") < main.index("build_zip()")
+    assert main.index("preflight_checks()") < main.index("gather_notes(version") < main.index("build_zip()")
     pre = src[src.index("def preflight_checks():"):src.index("def run_tests():")]
     assert "untracked_integration_files()" in pre

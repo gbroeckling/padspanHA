@@ -76,6 +76,26 @@ placed device; tick several to set them at once.
   out.
 - On a touchscreen, pinch zooms the map, and a pan survives the map's refresh.
 
+## Atlas layout
+
+With PadSpan Pro the Atlas has three layouts, one choice for all the house's screens:
+**Settings → Atlas → Atlas layout** (Mapping → Atlas builder offers the same).
+
+- **Classic**: the bars above the map.
+- **Icon rail**: the map fills the screen and the controls fold into a rail down the left, with a
+  word under each icon.
+- **Regrouped (try it)**: the rail's controls sorted into Layers, Scenes, Announce and This screen,
+  with more at the map's edge. Off for every house until someone picks it.
+
+A wall screen ([chapter 18](18-wall-screens-and-kiosks.md)) draws Icon rail, or Regrouped when the
+house has picked it; never Classic. Without Pro the Atlas page draws Classic, and a wall the rail
+layout's map.
+
+One screen can try a layout without changing the house's: add `?layout=classic`, `?layout=rail` or
+`?layout=homes` to the Atlas page's address (`/padspan-lights?layout=homes`). That browser keeps it
+from then on; `?layout=house` goes back to the house's choice. A layout your edition doesn't have
+is not drawn.
+
 ## Doors, windows and locks
 
 A door or window marked on a wall ([chapter 10](10-walls-and-signal-loss.md#doors-and-windows-that-open))

@@ -1598,7 +1598,7 @@ SETTINGS_ENTRIES: dict[str, tuple] = {
     "beacon_profiling_enabled": ("Manage → Beacon Characteristics", "Beacon Signal Profiles", "Beacon profiles", "Shows or hides the beacon profiles report."),
     "beacon_tune_disabled": ("Manage → Beacon Characteristics", "Beacon Signal Profiles", "", "Beacons left out of calibration tuning."),
     "beacon_group_overrides": ("Manage → Beacon Characteristics", "Beacon Signal Profiles", "", "Beacons moved to another model group."),
-    "atlas_layout_v2": ("Settings → Atlas", "Atlas layout", "", "One of the two keys of the one choice Atlas layout (Classic, Icon rail or Regrouped; Mapping → Atlas builder offers the same, Pro): off is Classic, on is Icon rail or Regrouped. Wall screens use the rail layout."),
+    "atlas_layout_v2": ("Settings → Atlas", "Atlas layout", "", "One of the two keys of the one choice Atlas layout (Classic, Icon rail or Regrouped; Mapping → Atlas builder offers the same, Pro): off is Classic, on is Icon rail or Regrouped. A wall screen draws Icon rail, or Regrouped when it is picked; never Classic."),
     "atlas_layout_homes": ("Settings → Atlas", "Atlas layout", "", "The other key of Atlas layout: on, with the key above on, is Regrouped (Layers, Scenes, Announce, This screen, and the map's edge); off, Classic or Icon rail. Off for every house until chosen."),
     "lights_showcase": ("Mapping → Atlas builder", "Showcase", "", "Bright Pro, Pro or the Looks pack add-on: the Atlas's presentation look."),
     "lights_showcase_theme": ("Mapping → Atlas builder", "Showcase", "Theme", "Showcase's theme."),
