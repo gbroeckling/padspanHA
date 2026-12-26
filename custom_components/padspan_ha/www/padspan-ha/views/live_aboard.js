@@ -1275,7 +1275,7 @@ function createSlot(slotKey){
     // Views: every floor (to go straight to one), the whole house, and views
     // saved from the camera on this browser.
     const vbtn = seg(null, [[t("Views ▾"), t("A floor, the whole house, or a view you saved"),
-      () => openMenu(vbtn, [...floorItems(), ...(floorSteps ? [null] : []), ...viewItems(false)]), "views"]]);
+      () => { if (!opensAgain(vbtn)) ctl("menu:views"); openMenu(vbtn, [...floorItems(), ...(floorSteps ? [null] : []), ...viewItems(false)]); }, "views"]]);
     vbtn.classList.add("la3d-w");
     vbtn.setAttribute("data-la3d-saved", "");
     // A narrow screen: one row — Walls ▾, View ▾, the floor stepper, full screen.
@@ -1285,12 +1285,12 @@ function createSlot(slotKey){
       ...(STOREY ? [null, ...(oneRoof ? [{ seg: ROOF.map(([t, , v]) => ({ text: t, on: roofPick() === v, act: () => { ctl("walls:roof"); setRoof(v); } })) }]
         : ROOF.map(([t, title, v]) => ({ text: t, title, on: roofPick() === v, act: () => { ctl("walls:roof"); setRoof(v); } })))] : [])];
     wallWordOf = (m) => { const w = WALLS.find(x => x[2] === m); return w ? w[0] : ""; };
-    const wbtn = seg(null, [[t("Walls ▾"), t("Cut, Up, Down or Glass, and the roof"), () => openMenu(wbtn, wallItemsOf()), "walls_menu"]]);
+    const wbtn = seg(null, [[t("Walls ▾"), t("Cut, Up, Down or Glass, and the roof"), () => { if (!opensAgain(wbtn)) ctl("menu:walls"); openMenu(wbtn, wallItemsOf()); }, "walls_menu"]]);
     wbtn.classList.add("la3d-n");
-    const abtn = seg(null, [[t("View ▾"), t("Angles, the floors, the whole house and your views"), () => openMenu(abtn, [
+    const abtn = seg(null, [[t("View ▾"), t("Angles, the floors, the whole house and your views"), () => { if (!opensAgain(abtn)) ctl("menu:view_3d"); openMenu(abtn, [
       ...ANGLES.map(([t, , n]) => ({ text: t, act: () => { ctl(ANGLE_CTL[n]); angle(n); } })),
       ...(floorSteps ? [null, ...floorItems()] : []), null, ...viewItems(),
-      ...(WALK ? [null, { text: t("Walk"), title: t("Walk through the house at eye height"), data: "la3d-walk", act: () => { ctl("walk"); startWalk(); } }] : [])]), "view_menu"]]);
+      ...(WALK ? [null, { text: t("Walk"), title: t("Walk through the house at eye height"), data: "la3d-walk", act: () => { ctl("walk"); startWalk(); } }] : [])]); }, "view_menu"]]);
     abtn.classList.add("la3d-n");
     abtn.setAttribute("data-la3d-view", "");
     // Walk through the house at eye height (live_aboard_walk.js); on a narrow screen, in View ▾.
@@ -1935,6 +1935,7 @@ function createSlot(slotKey){
     prefSet(LOOKPICK.lookPrefKey(slotKey), LOOKPICK.writeLook(next));
     // The opt-in report: its kind only, never which theme (Same as Settings is not a pick of a look).
     if (pick !== LOOKPICK.SETTINGS) HOUSE.countHouse3d(`house3d_look:${pick === "classic" || pick === "studio" ? pick : "theme"}`, send);
+    else ctl("screen:look");                                 // (the other picks: house3d_look, counted as screen:look by the host)
     // A look with colours of its own needs this screen's ⋯ Theme colours (unticked, it stays Classic).
     if (SHOW && pick !== LOOKPICK.SETTINGS && pick !== "classic") {
       const o = showOver();
@@ -1981,6 +1982,8 @@ function createSlot(slotKey){
    *  on is its tick)}, {head} (a group's small heading), {note} (a plain
    *  line), {seg: [{text, on, act}]} (a row of choices) or null (a line
    *  between). A second tap on its button closes it. */
+  /** The press on `anchor` closes the menu it opened (openMenu's again): the count of the Atlas's controls takes opens only. */
+  function opensAgain(anchor){ return !!(menuEl && menuEl._from === anchor); }
   function openMenu(anchor, items){
     const again = !!(menuEl && menuEl._from === anchor);
     closeMenu();
@@ -5571,7 +5574,7 @@ function createSlot(slotKey){
     if (!SHOW || edgecutOn() === on) return;
     if (!frame) edgeAt = null;
     prefSet(SHOW.prefKey(slotKey), JSON.stringify(SHOW.withTick(showOver(), "edgecut", on, SHOW.houseOn(showHouse, "edgecut"))));
-    showSend(`house3d_show:${on ? "show" : "hide"}:edgecut`);
+    if (frame) showSend(`house3d_show:${on ? "show" : "hide"}:edgecut`);   // let go for another view: no press on the line
     applyShow();                                             // edgeSync, on the way: framed, or not
   }
   /** Another view picked in Views ▾ (the whole house, a saved view): Edgecut goes off first. */

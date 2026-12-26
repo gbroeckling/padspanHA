@@ -260,7 +260,8 @@ function fullChanged(st){
 /**
  * The flat map's screen ways on one new card (the sidebar host only).
  * o = {slot, card (the map card), stage (its stage), zoom (the view's now),
- *      shown() (false while Live Aboard shows instead)}
+ *      shown() (false while Live Aboard shows instead), count() (optional: a press on ⛶ by hand, for the
+ *      Atlas page's count of its controls)}
  * → {anchor (☰ and ⛶: put it right after the stage), zoomed(z, byHand)
  *    (after any zoom: only one by hand steps the bars aside; any zoom back
  *    out brings them back), paint(), state()}
@@ -278,7 +279,7 @@ export function flatScreen(o){
     const b = document.createElement("button");
     b.type = "button"; b.className = cls; b.textContent = text;
     if (title) { b.title = title; b.setAttribute("aria-label", title); }
-    b.addEventListener("click", (e) => { e.stopPropagation(); act(); });
+    b.addEventListener("click", (e) => { e.stopPropagation(); act(e); });
     b.addEventListener("pointerdown", (e) => e.stopPropagation());
     anchor.appendChild(b);
     return b;
@@ -291,7 +292,8 @@ export function flatScreen(o){
   soloWord.className = "lv-railword";
   soloWord.textContent = t("Controls");
   solo.appendChild(soloWord);
-  const full = btn("lv-alone-full", "", "", () => toggleFull(st));
+  // Counted only for a real press: the regrouped layout's This screen clicks it itself, and counts its own press.
+  const full = btn("lv-alone-full", "", "", (e) => { if (e && e.isTrusted && typeof o.count === "function") o.count(); toggleFull(st); });
   st.cur = { card: o.card, stage: o.stage, shown: typeof o.shown === "function" ? o.shown : null, anchor, full };
   // Where the stage's foot is (seen once the card is in the page, and on
   // every scroll that moves it past the screen's edge; nothing at rest).

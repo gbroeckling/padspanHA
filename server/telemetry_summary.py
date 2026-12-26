@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from collections import Counter, defaultdict
@@ -1269,16 +1270,29 @@ _ATLAS_CONTROLS = (
 )
 
 
-def atlas_controls_section(reports: list[dict]) -> list[str]:
+# The first version whose reports can carry the presses (0.38.375 and older count the layout's page loads only).
+_ATLAS_CTL_FROM = (0, 38, 376)
+
+
+def _carries_presses(r: dict) -> bool:
+    m = re.match(r"^(\d+)\.(\d+)\.(\d+)", str(r.get("version") or ""))
+    return bool(m) and tuple(int(x) for x in m.groups()) >= _ATLAS_CTL_FROM
+
+
+def atlas_controls_section(reports: list[dict], exclude: set[str] | frozenset[str] = frozenset()) -> list[str]:
     """Every Atlas control over the window, one row per control by what it changes, one column per layout: presses and
-    the installs that pressed it there; the page loads of each layout first. Then the controls of the fixed list no
-    install pressed in any layout (said only once some install has counted any)."""
+    the installs that pressed it there; the page loads of each layout first, only from versions that can carry the
+    presses (_ATLAS_CTL_FROM), so a layout's presses per load are not read against loads that could send none. Then
+    the controls of the fixed list no install pressed in any layout, with how many installs reported any (said only once
+    some install has). `exclude`: installs left out (--exclude-install-id: the owner's own house)."""
     use: Counter = Counter()
     who: dict[tuple[str, str], set] = defaultdict(set)
     loads: Counter = Counter()
     load_who: dict[str, set] = defaultdict(set)
     known = set(_ATLAS_CONTROLS)
     for r in reports:
+        if r.get("install_id") in exclude or not _carries_presses(r):
+            continue
         for k, v in (r.get("usage") or {}).items():
             parts = str(k).split(":", 2)
             n = int(_num(v) or 0)
@@ -1299,8 +1313,11 @@ def atlas_controls_section(reports: list[dict]) -> list[str]:
     rows += [f"  {c:<24}" + "".join(f"{cell(use[(c, lay)], len(who[(c, lay)])):>14}" for lay in _ATLAS_LAYOUTS) for c in pressed]
     if not pressed:
         return head + rows + ["  none reported"]
+    rows.append("  (-: no press; a control a layout does not offer, such as menu:filter outside the rail, stays -)")
     never = [c for c in _ATLAS_CONTROLS if c not in pressed]
-    out = head + rows + ["", f"Atlas controls never pressed in any install ({len(never)} of {len(_ATLAS_CONTROLS)})"]
+    reporting = len(set().union(*who.values()))
+    out = head + rows + ["", f"Atlas controls never pressed in any install ({len(never)} of {len(_ATLAS_CONTROLS)}; "
+                             f"{reporting} install(s) reported any)"]
     line = " "
     for c in never:
         if len(line) + len(c) + 1 > 110:
@@ -2259,7 +2276,7 @@ def main() -> int:
     for line in atlas_homes_section(reports):
         print(line)
     print()
-    for line in atlas_controls_section(reports):
+    for line in atlas_controls_section(reports, set(a.exclude_install_id)):
         print(line)
     print()
     for line in clean_no_backup_section(reports):
