@@ -574,18 +574,21 @@ def _services_block() -> str:
 EVENTS: dict[str, dict] = {
     "padspan_device_arrived": {
         "when": "A named device is heard again after being away (not on the first poll after Home Assistant starts).",
-        "data": {"device_key": "PadSpan's key for the device.", "label": "Its name, never a phone's key: a phone named only by its key goes by its PadSpan ID.",
+        "data": {"device_key": "PadSpan's key for the device.", "label": ("Its name, never a phone's key: a phone named only by its key goes by its PadSpan ID (earlier "
+                           "versions sent its key). To pick out a device in an automation, use `device_key`, which is as before."),
                  "room": "The room it arrived in, if known."},
     },
     "padspan_device_departed": {
         "when": "A named device has gone unheard for the away timeout.",
-        "data": {"device_key": "PadSpan's key for the device.", "label": "Its name, never a phone's key: a phone named only by its key goes by its PadSpan ID."},
+        "data": {"device_key": "PadSpan's key for the device.", "label": ("Its name, never a phone's key: a phone named only by its key goes by its PadSpan ID (earlier "
+                           "versions sent its key). To pick out a device in an automation, use `device_key`, which is as before.")},
     },
     "padspan_room_change": {
         "when": "A followed device moves to another room, with **Room-change tag events** on (Settings → Tracking → "
                 "Home Assistant and integrations → HA Tags Integration; off unless switched on). At most one every "
                 "30 seconds per device: a move inside that time is sent when it ends, if the device is still elsewhere.",
-        "data": {"object_key": "PadSpan's key for the device.", "label": "Its name, never a phone's key: a phone named only by its key goes by its PadSpan ID.",
+        "data": {"object_key": "PadSpan's key for the device.", "label": ("Its name, never a phone's key: a phone named only by its key goes by its PadSpan ID (earlier "
+                           "versions sent its key). To pick out a device in an automation, use `object_key`, which is as before."),
                  "from_room": "The room it left.",
                  "to_room": "The room it is in now.", "tag_id": "The Home Assistant tag id sent with it (`padspan_…`).",
                  "timestamp": "When, in seconds since 1970 (UTC)."},
