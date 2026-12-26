@@ -219,15 +219,11 @@ def _json(value) -> bytes:
     return json.dumps(value, default=repr).encode()
 
 
-class FakeConnection:
-    """Home Assistant's ActiveConnection as 2026.10 has it: every message, made by send_result, send_event,
-    send_error or async_handle_exception, goes out through its send_message attribute."""
+class _ConnectionBody:
+    """What Home Assistant's ActiveConnection does with a message, in both its forms below: every message, made by
+    send_result, send_event, send_error or async_handle_exception, goes out through self.send_message."""
 
-    def __init__(self, admin: bool) -> None:
-        self.user = SimpleNamespace(is_admin=admin, id="u-member", name="member")
-        self.sent: list[bytes] = []
-        self.subscriptions: dict = {}
-        self.send_message = self._send
+    __slots__ = ()
 
     def _send(self, message) -> None:
         self.sent.append(message if isinstance(message, bytes) else
@@ -262,6 +258,50 @@ class FakeConnection:
             code, text = "unknown_error", ""
         self.send_message({"id": msg["id"], "type": "result", "success": False,
                            "error": {"code": code, "message": text or "Unknown error"}})
+
+
+class FakeConnection(_ConnectionBody):
+    """Home Assistant's ActiveConnection as 2024.8 to 2026.11 have it: send_message is an attribute (a slot there)
+    holding the socket's writer, so anything could replace it."""
+
+    def __init__(self, admin: bool) -> None:
+        self.user = SimpleNamespace(is_admin=admin, id="u-member", name="member")
+        self.sent: list[bytes] = []
+        self.subscriptions: dict = {}
+        self.send_message = self._send
+
+
+class SlottedFakeConnection(_ConnectionBody):
+    """Home Assistant's ActiveConnection as 2026.12 has it (the owner's 2026.12.2): slotted, its send_message a METHOD
+    that hands the message to the _send_message slot, so nothing can replace send_message on the instance. The guard
+    did, and every member's answer failed there (2026-12-25)."""
+
+    __slots__ = ("_send_message", "user", "sent", "subscriptions")
+
+    def __init__(self, admin: bool) -> None:
+        self.user = SimpleNamespace(is_admin=admin, id="u-member", name="member")
+        self.sent = []
+        self.subscriptions = {}
+        self._send_message = self._send
+
+    def send_message(self, message) -> None:
+        self._send_message(message)
+
+
+_CONNECTION_FORMS = {"ha-2026.11-and-older": FakeConnection, "ha-2026.12": SlottedFakeConnection}
+
+
+@pytest.fixture(autouse=True, params=sorted(_CONNECTION_FORMS))
+def _connection_form(request, monkeypatch):
+    """Every test in this file runs with Home Assistant's connection in both its forms: the 2026.12 one fails the
+    moment anything replaces a method on the connection."""
+    monkeypatch.setitem(globals(), "FakeConnection", _CONNECTION_FORMS[request.param])
+
+
+def test_the_2026_12_connection_refuses_a_replaced_send_message_as_home_assistant_does():
+    conn = SlottedFakeConnection(admin=False)
+    with pytest.raises(AttributeError):
+        conn.send_message = lambda message: None
 
 
 _ADMIN_ONLY = {c for c, (_m, adm, _g) in _commands().items() if adm}
