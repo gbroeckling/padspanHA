@@ -12,6 +12,7 @@
 //   waiting(cfg)                on Auto-detect and the house not saved yet: it goes where it went before until it is
 //   waitWords(list, where)      what a house not saved yet waits for, in words, and what ends it (an alert, the alarms)
 //   keepRows(cfg, rows)         the rows being edited, kept on the open form's alert until Save
+//   alertsRead(state), readingAlerts(el, title)   no alert form until follow_alert_get has answered
 //   shownState(cfg)             what the form showed, for its Test (places_state)
 //   savedAs(state, addr, r)     after a Save, the alert as stored replaces the form's; justSaved(state, addr) once after
 //   recipientRows(el, ctx, opt) the editor: {node, rows()}. opt: {rows, picked (the rows PadSpan picked at the update,
@@ -72,6 +73,19 @@ export function waitWords(list, where) {
 export function keepRows(cfg, rows) {
   cfg.recipients = rows;
   cfg.recipients_of = [String(cfg.notify_service || "").trim(), String(cfg.email || "").trim()];
+}
+
+/** Whether the Follow alerts have been read (follow_alert_get answered): until then no alert form is drawn. */
+export function alertsRead(state) {
+  return !!state && !!state.followAlertConfig && typeof state.followAlertConfig === "object";
+}
+
+/** The card shown in place of the alerts while they are still being read (the panel reads them again by itself). */
+export function readingAlerts(el, title) {
+  return el("div", { class: "card", "data-alerts-reading": "" }, [
+    el("div", { style: "font-weight:700;font-size:14px;margin-bottom:4px" }, title),
+    el("div", { class: "muted", style: "font-size:12px" }, t("Reading your alerts. They show here once PadSpan has loaded them.")),
+  ]);
 }
 
 /** What the form showed, sent with its Test as the save sends it in the config: its _places_state, which decides what

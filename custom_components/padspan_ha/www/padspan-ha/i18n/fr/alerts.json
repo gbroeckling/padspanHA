@@ -23,6 +23,7 @@
 "or an email address": "ou une adresse e-mail",
 "PadSpan will save {places} as its places: the automatic pick.": "PadSpan enregistrera {places} comme ses destinations : le choix automatique.",
 "Alarms go to {places} through this alert.": "Les alarmes vont à {places} par cette alerte.",
+"Reading your alerts. They show here once PadSpan has loaded them.": "Lecture de vos alertes. Elles s'affichent ici dès que PadSpan les a chargées.",
 "Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it goes where Auto-detect sent it.": "Tant que PadSpan n’a pas enregistré où part cette alerte (dès que Home Assistant a fini de se configurer), elle part là où la détection auto l’envoyait.",
 "Its room changes were never sent: nobody to tell for them. Save to send them to these places too.": "Ses changements de pièce n’ont jamais été envoyés : personne à prévenir pour eux. Enregistrez pour les envoyer aussi à ces destinations.",
 "Leak, smoke, gas and CO alarms and the robovac's beacon notice go to these places. Vacation Mode turned off goes to the same, but never to the one PadSpan picked.": "Les alarmes de fuite, de fumée, de gaz et de CO et l’avis sur la balise du robot aspirateur partent vers ces destinations. L’arrêt du mode vacances part vers les mêmes, mais jamais vers celle que PadSpan a choisie.",

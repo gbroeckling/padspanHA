@@ -39,7 +39,6 @@ export function render(ctx) {
 
   // ── Persistent state ────────────────────────────────────────────────────────
   if (!ctx.state.followAddr) ctx.state.followAddr = "";
-  if (!ctx.state.followAlertConfig) ctx.state.followAlertConfig = {}; // addr → {email, on_change, watch_rooms:[]}
 
   // ?follow=<tag> in the page's link (panel.js): once the tags are in, the one
   // whose key, address or name it is becomes the followed one, for this page
@@ -572,6 +571,9 @@ function _buildLog(el, history) {
 
 // ── Alert configuration (per-device, inline in Follow) ────────────────────────
 function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic) {
+  // addr → {on_room_change, on_arrive, on_depart, recipients, watch_rooms...}, as follow_alert_get answered. None read
+  // yet (PadSpan's alerts still loading): no form, which would show a stored alert as a new one and save over it.
+  if (!REC.alertsRead(ctx.state)) return REC.readingAlerts(el, t("Movement Alerts"));
   const cfg = ctx.state.followAlertConfig[addr] || {};
   const name = deviceName(chosen, addr || t("tag"));
   // Active: saved with somewhere to send it and something ticked (views/alert_recipients.js).

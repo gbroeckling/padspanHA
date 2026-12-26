@@ -1073,6 +1073,47 @@ async def test_n_2_a_form_drawn_with_rows_and_all_removed_means_nobody(monkeypat
     assert err is None and store.data[TAG]["recipients"] == [] and "notice_places" not in store.data[TAG]
 
 
+async def test_b_2_no_form_is_drawn_from_a_non_answer_and_an_owners_alert_survives_the_start(monkeypatch):
+    """While PadSpan's alerts are not loaded (a start), follow_alert_get refuses not_ready, as the save and the Test do:
+    an empty answer was drawn as no alert, and a Save from that blank form wrote over the alert the owner gave his phone
+    (its share of the leak alarm went to the stand-in). Through the whole start the alert keeps its phone."""
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}}, {})
+    await _settle(monkeypatch, h)
+    await _owner_saves(h, store, TAG, {"on_arrive": True, "recipients": [["notify.mobile_app_pixel", ""]]})
+    mine = json.loads(json.dumps(store.data[TAG]))
+    assert await _alarm_here(h) == Counter([json.dumps(["mobile_app_pixel", {}])])
+    alerts = h.hass.data[DOMAIN].pop(DATA_ALERTS)                            # a start: not loaded yet
+    conn = MagicMock()
+    await ws_follow.ws_follow_alert_get(h.hass, conn, {"id": 1})
+    assert not conn.send_result.called and conn.send_error.call_args.args[1] == "not_ready"
+    conn = MagicMock()
+    conn.user = NS(is_admin=True)
+    await ws_follow.ws_follow_alert_save(h.hass, conn, {"id": 2, "type": "padspan_ha/follow_alert_save", "addr": TAG,
+                                                         "config": {"recipients": []}})   # a blank form's Save
+    assert conn.send_error.call_args.args[1] == "not_ready"
+    h.hass.data[DOMAIN][DATA_ALERTS] = alerts
+    page = await _page(h, TAG)
+    assert AR.recipients(page) == [("notify.mobile_app_pixel", "")], "the form is drawn from the alert as stored"
+    await _owner_saves(h, store, TAG, {**page, "recipients": [list(p) for p in AR.recipients(page)]})
+    assert _places_of(store.data[TAG]) == _places_of(mine)
+    assert await _alarm_here(h) == Counter([json.dumps(["mobile_app_pixel", {}])]), "the phone keeps the leak alarm"
+
+
+@pytest.mark.parametrize("form", ["follow-basic", "follow-advanced", "manage"])
+def test_b_2_a_page_whose_read_was_refused_draws_no_form_and_saves_nothing(run, form):
+    got = run[form]["unread"]
+    assert got["reading"] and got["buttons"] == [] and got["saved"] == 0, got
+    assert "Reading your alerts. They show here once PadSpan has loaded them." in got["text"]
+
+
+def test_b_2_the_panel_keeps_what_it_read_and_reads_again_until_an_answer(run):
+    """panel.js _loadAlertConfigs, run on its own: a refusal leaves the configs as they were (none: still none, and a
+    read again is set); an answer is kept and drawn."""
+    got = run["panelRead"]
+    assert got == {"refusedFirst": None, "again": True, "answered": {"x": {"on_arrive": True}}, "drawn": True,
+                   "refusedLater": {"x": {"on_arrive": True}}}, got
+
+
 def test_n_1_one_function_decides_what_no_rows_means():
     """left_as_stored is the one judgment: the save, the writer and the Test ask it, and nothing else asks whether an
     alert is still waiting to decide a save (the third re-check's N-1: two judgments that disagreed)."""

@@ -2005,6 +2005,12 @@ function _buildNotifications(ctx, el){
   const disabled = dataMode !== "live";
 
   const wrap = el("div",{style:"display:flex;flex-direction:column;gap:12px"});
+  // None read yet (PadSpan's alerts still loading at a start): no list and no forms, which would show every stored
+  // alert as a new one and save over it (views/alert_recipients.js alertsRead).
+  if(!REC.alertsRead(ctx.state)){
+    wrap.appendChild(REC.readingAlerts(el, t("Saved Alerts")));
+    return wrap;
+  }
 
   // ── Saved Alerts summary table — read-only view of all persisted configs ──
   // An email or a picked notify target: a phone-only alert (no email) is a

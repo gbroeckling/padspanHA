@@ -81,6 +81,28 @@ async function form(which, cfg, { refuse = null, use = false } = {}) {
            savedState: save ? (save[1].config._places_state ?? null) : undefined };
 }
 
+// A page whose read of the alerts was refused (not_ready while PadSpan's alerts load): followAlertConfig never set. It
+// draws no form (no Save, no Test) and so can save nothing.
+async function unread(which) {
+  const saves = [];
+  const tag = { key: "ble:x", address: "AA:00", user_label: "Keys", room: "Hall", kind: "ble" };
+  const state = { dataMode: "live", complexity: which === "follow-basic" ? "basic" : "advanced", followedAddrs: new Set(), settings: {},
+    model: { areas: [], floors: [] }, live: { snapshot: { objects: { list: [tag] }, ble: { radios: [], advertisements: [] } } },
+    followAddr: "ble:x", manageTab: "events", _objectLabelsLoaded: true };
+  const ctx = orAny({ state, toast() {}, hass: { states: {}, user: { is_admin: true } },
+    helpers: orAny({ el, esc: String, radioShortId: () => "", helpBtn: () => el("button"), errorText: (e) => e.message }),
+    actions: orAny({ wsCall: async (cmd) => (cmd === "padspan_ha/notify_services_list" ? SERVICES : {}),
+                     followAlertSave: async (p) => { saves.push(p); return { ok: true }; }, renderRooms() {},
+                     objectLabelList: async () => ({}), followAlertGet: async () => false }) });
+  const root = (which === "manage" ? MANAGE : FOLLOW).render(ctx);
+  await wait();
+  const buttons = root._all().filter(n => n.localName === "button" && /^(Save|Save Alert|Send Test|Test Notification)$/.test(n.textContent));
+  buttons.forEach(b => b.click());
+  await wait();
+  return { reading: root._all().some(n => n.getAttribute && n.getAttribute("data-alerts-reading") !== null),
+           buttons: buttons.map(b => b.textContent), saved: saves.length, text: root.textContent };
+}
+
 // The form after its own Save, with no reload: drawn waiting, a row picked and saved; the server's answer (the alert as
 // stored, as follow_alert_get shows it) is drawn; then the row removed and saved again. That second Save must say what
 // the form showed then (rows: none, so nobody), never the state it was first drawn in.
@@ -144,7 +166,32 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     unusedNamed: await form(which, { on_arrive: true, email: ME, recipients: [["", ME]], recipients_of: ["notify.smtp_home", ME],
                                      notify_service: "notify.smtp_home", address_not_used: ME }),
     resave: await resave(which),
+    unread: await unread(which),
   };
+}
+
+// panel.js _loadAlertConfigs on its own (its source, on a stand-in panel): a refusal keeps what was read, and with
+// nothing read sets a read again; an answer is kept, and the read again draws it.
+{
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(join(process.argv[2], "panel.js"), "utf-8");
+  const at = src.indexOf("  async _loadAlertConfigs(){");
+  let i = src.indexOf("{", at), depth = 0, end = i;
+  for (; end < src.length; end++) { if (src[end] === "{") depth++; else if (src[end] === "}" && --depth === 0) break; }
+  const body = src.slice(src.indexOf("(", at), end + 1);
+  const timers = [];
+  let answer = null, drawn = false;
+  const panel = { state: {}, _scheduleRender() { drawn = true; },
+    async _callWS() { if (!answer) throw Object.assign(new Error("not loaded"), { code: "not_ready" }); return answer; } };
+  panel._loadAlertConfigs = new Function("setTimeout", `return async function${body}`)((fn) => { timers.push(fn); return 1; });
+  await panel._loadAlertConfigs();
+  const refusedFirst = panel.state.followAlertConfig ?? null, again = timers.length === 1;
+  answer = { configs: { x: { on_arrive: true } } };
+  await timers[0]();
+  const answered = panel.state.followAlertConfig;
+  answer = null;
+  await panel._loadAlertConfigs();
+  out.panelRead = { refusedFirst, again, answered, drawn, refusedLater: panel.state.followAlertConfig };
 }
 
 // Settings' "Where alarms go" (views/alert_recipients.js noticePlaces, under the alarm notification's switch): drawn

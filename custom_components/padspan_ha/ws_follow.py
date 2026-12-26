@@ -76,10 +76,15 @@ async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
     _places_state (alert_recipients): "waiting", it goes by v0.38.374's rule until it is saved with its places (the
     house not saved yet, or an alert from before the update restored since), with _places_now, whom that rule tells
     now and the save will keep (alert_recipients.places_now); "nobody", changed back to Auto-detect after it was saved:
-    it goes to nobody until its places are picked. Never stored."""
+    it goes to nobody until its places are picked. Never stored. While the alerts are not loaded it refuses
+    (not_ready), as the save and the Test do: an empty answer then would be drawn as no alert at all, and a Save
+    from that form would write a blank alert over the stored one."""
     from .const import DATA_ALERTS
     alert_store = hass.data.get(DOMAIN, {}).get(DATA_ALERTS)
-    configs = alert_store.all() if alert_store else {}
+    if alert_store is None:
+        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        return
+    configs = alert_store.all()
     configs = {k: _as_shown(hass, c) for k, c in configs.items()}
     connection.send_result(msg["id"], {"configs": configs})
 

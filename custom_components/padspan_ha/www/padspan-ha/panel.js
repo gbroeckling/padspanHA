@@ -3252,11 +3252,22 @@ class PadSpanHaApp extends HTMLElement {
       }
     }
   }
+  // The Follow alerts, read whole. Only an answer is kept: a refusal (not_ready while PadSpan's alerts load at a start)
+  // or a failed read leaves the configs as they were, and with none read yet the alert forms show that they are still
+  // being read (views/follow.js, manage.js), never a blank form whose Save would write over a stored alert. Read again
+  // every few seconds until one answer has come, then drawn.
   async _loadAlertConfigs(){
     try{
       const res = await this._callWS({ type: "padspan_ha/follow_alert_get" });
-      if(res?.configs) this.state.followAlertConfig = res.configs;
+      if(res && res.configs && typeof res.configs === "object"){ this.state.followAlertConfig = res.configs; return true; }
     }catch(e){}
+    if(!this.state.followAlertConfig && !this._alertConfigsAgain){
+      this._alertConfigsAgain = setTimeout(async ()=>{
+        this._alertConfigsAgain = null;
+        if(await this._loadAlertConfigs()) this._scheduleRender(true);
+      }, 5000);
+    }
+    return false;
   }
 
   // ── Data Loading ────────────────────────────────────────────────────────────
@@ -4883,12 +4894,7 @@ class PadSpanHaApp extends HTMLElement {
           await this._callWS({ type:"padspan_ha/follow_alert_delete", addr });
           delete this.state.followAlertConfig[addr];
         },
-        followAlertGet: async ()=>{
-          try {
-            const res = await this._callWS({ type:"padspan_ha/follow_alert_get" });
-            if(res && res.configs) this.state.followAlertConfig = res.configs;
-          } catch(e){ /* non-fatal */ }
-        },
+        followAlertGet: async ()=>await this._loadAlertConfigs(),
         showHelp: (key)=>this._showHelp(key),
         // A device's quiet lines (name links). "list": a row, never in Basic.
         // "own": its own view. Neither on a wall, where nobody is there to answer.
