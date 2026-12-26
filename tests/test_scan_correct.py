@@ -49,6 +49,9 @@ _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _NODE = shutil.which("node")
 
+_NO_ROOM = ("No plan of this floor has a room traced that this scan could be. Trace the room on the floor's plan "
+            "(Mapping, Edit, Rooms), then check again.")
+
 
 def _scan_map(pts: list, name: str = "Kitchen scan", floor: str = "main", walls: list | None = None) -> tuple[dict, dict]:
     """A room scan as ws_maps_scan_create stores it: the outline in fractions of its picture, the walls' ends (`walls`,
@@ -354,7 +357,7 @@ def test_a_scan_with_no_room_to_match_says_so_plainly(monkeypatch, tmp_path, dis
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     ms.get_map("n1")["room_bounds"] = {}
     p = _preview(h, conn)
-    assert p["ok"] is True and p["map_id"] is None and p["rooms"] == [] and p["message"] == S.NO_ROOM
+    assert p["ok"] is True and p["map_id"] is None and p["rooms"] == [] and p["message"] == _NO_ROOM and p["why"] == "no_room_on_floor"
     out = _apply(h, conn, outline="rectangle")
     assert out["ok"] is False and out["code"] == "no_room" and out["message"] == "That room is not traced on the plan."
     ms.get_map("n1")["room_bounds"] = {"Den": {"type": "poly", "points": [[0.1, 0.125], [0.5, 0.125], [0.5, 0.5], [0.1, 0.5]]}}
@@ -763,7 +766,7 @@ def test_an_overlay_corrects_a_plan_with_no_room_traced(monkeypatch, tmp_path, d
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     ms.get_map("n1")["room_bounds"] = {}
     before = json.loads(_everything(h, mdl, ms, cal))
-    assert _preview(h, conn)["message"] == S.NO_ROOM
+    assert _preview(h, conn)["message"] == _NO_ROOM
     start = _hand_preview(h, conn, {"with": "n1"})
     assert start["hand"]["overlay"] == {"factor": [1.0, 1.0], "turn_rad": 0.0, "at": [0.5, 0.5]}, "no fit and the scan nowhere yet: the picture's middle"
     ov = {"factor": [0.85, 0.8], "turn_rad": 0.0, "at": [0.3, 0.3125]}

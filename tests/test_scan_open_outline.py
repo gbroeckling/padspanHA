@@ -251,7 +251,7 @@ def test_a_corner_the_scan_missed_by_more_than_a_doorway_is_said_as_that():
     walls = [((0, 0), (4, 0)), ((6, 2), (6, 5)), ((6, 5), (0, 5)), ((0, 5), (0, 0))]
     p = PF.parse_plan_file(_dxf(_m(walls)))
     assert p["rooms"] == [] and p["outline"] == {"closed": False, "why": "gap", "gap_m": 2.0, "corner": True}, p["outline"]
-    words = S._no_outline_words({"scan": {"outline": p["outline"], "source": "dxf"}})  # noqa: SLF001
+    words = S.say(*S._no_outline_words({"scan": {"outline": p["outline"], "source": "dxf"}}))  # noqa: SLF001
     assert "stop 2.0 m short of the corner" in words and "gap" not in words, words
 
 

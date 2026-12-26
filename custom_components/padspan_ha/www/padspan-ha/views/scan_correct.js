@@ -32,6 +32,7 @@ const { btn, P, MUTED, row } = PM;
 const { t, tn } = await import(`./i18n.js${V}`);
 // Lining the scan up by hand, where the fit has a question or the owner doubts it (scan_lineup.js).
 const LINEUP = await import(`./scan_lineup.js${V}`);
+const SAID = await import(`./scan_words.js${V}`);       // the server's sentences, in the page's language
 // The rooms a correction learns from, where there are several (scan_rooms.js).
 const ROOMS = await import(`./scan_rooms.js${V}`);
 
@@ -185,7 +186,7 @@ async function apply(ctx) {
   try { r = await ctx.actions.callWS(q); }
   catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
   s.busy = false;
-  if (!r || r.ok === false) { tell(ctx, "refused_" + (r && r.code)); s.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
+  if (!r || r.ok === false) { tell(ctx, "refused_" + (r && r.code)); s.msg = SAID.said(r); ctx.actions.renderRooms(); return; }
   await corrected(ctx, r);
 }
 
@@ -196,7 +197,7 @@ async function undo(ctx, mapId) {
   try { r = await ctx.actions.callWS({ type: "padspan_ha/scan_correct_undo", map_id: mapId }); }
   catch (e) { r = { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
   s.busy = false;
-  if (!r || r.ok === false) { s.msg = (r && r.message) || t("Nothing was changed."); ctx.actions.renderRooms(); return; }
+  if (!r || r.ok === false) { s.msg = SAID.said(r); ctx.actions.renderRooms(); return; }
   s.msg = r.left_as_is ? tn(r.left_as_is, "Put back as it was, but for 1 thing changed since, left as it is.", "Put back as it was, but for {n} things changed since, left as they are.")
     : t("Put back as it was.");
   Object.assign(s, { pv: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [], leavePlans: [] });
@@ -408,7 +409,7 @@ function card(ctx, scan, maps, opts) {
   // Refused: the server's words, the room picker (when it says which rooms the scan could be), and the line-up.
   if (pv.ok === false) {
     tell(ctx, "refused_" + pv.code);
-    box.appendChild(P(ctx, pv.message || t("Nothing was changed."), "color:#f59e0b"));
+    box.appendChild(P(ctx, SAID.said(pv), "color:#f59e0b"));
     box.appendChild(row(ctx, rooms.length && pv.map_id ? [pick(), close] : [close]));
     const o = LINEUP.opener(ctx, s, pv, false); if (o) box.appendChild(o);
     tail();                       // the last correction's Undo and its message stay, refused or not
@@ -417,7 +418,7 @@ function card(ctx, scan, maps, opts) {
   if (!pv.map_id) {
     if (!rooms.length) tell(ctx, "refused_no_room");             // no room on the floor's plans it could be: as refused
     { const k = ROOMS.pickLine(ctx, pv); if (k) box.appendChild(k); }
-    box.appendChild(P(ctx, pv.message || t("Which room is this scan of? Its name doesn't say, so pick the room traced on the floor's plan.")));
+    box.appendChild(P(ctx, SAID.said(pv, t("Which room is this scan of? Its name doesn't say, so pick the room traced on the floor's plan."))));
     box.appendChild(row(ctx, rooms.length ? [pick(), close] : [close]));
     const o = LINEUP.opener(ctx, s, pv, false); if (o) box.appendChild(o);
     tail();
@@ -434,7 +435,7 @@ function card(ctx, scan, maps, opts) {
   if (ways) tell(ctx, "way_asked");
   if (pv.check) tell(ctx, pv.check.agrees ? "check_agrees" : "check_differs");
   // A poor match or a stretch: said, with its reason; the owner may still correct it (a backup and Undo).
-  if (pv.warning) box.appendChild(P(ctx, pv.warning.message || "", "color:#f59e0b"));
+  if (pv.warning) box.appendChild(P(ctx, SAID.said(pv.warning, ""), "color:#f59e0b"));
   { const c = ROOMS.checkLine(ctx, pv); if (c) box.appendChild(c); }
   if (ways) box.appendChild(waysBlock(ctx, s, pv, (maps || []).find(m => m.id === (pv.ways_map_id || pv.map_id))));   // the plan asked about
   else box.appendChild(offBlock(ctx, fit));

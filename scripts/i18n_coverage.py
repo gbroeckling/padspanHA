@@ -72,6 +72,9 @@ GROUPS: dict[str, tuple[str, ...]] = {
                "views/scan_lofts.js", "views/scan_zip.js",
                # A scan's stairs, its history and its place, and the floor-stacking line (2026-12-21).
                "views/scan_stairs.js", "views/scan_history.js", "views/floor_stack.js"),
+    # What the plan correction from a room scan says, the server's sentences by their ids (2026-12-25): their own group,
+    # as plans and lineup are near their budgets.
+    "lineup2": ("views/scan_words.js",),
     "calibration": ("views/calibration.js", "views/calibration_results.js", "views/calibration_walk.js", "views/radio_verifier.js"),
     "beacon": ("views/calibration.js#beacon",),
     "screens": ("views/overview.js", "views/location_health.js", "views/whos_where.js", "views/receiver_room.js", "views/map_text.js",

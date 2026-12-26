@@ -32,6 +32,25 @@ def ha_devices(dev_reg: Any) -> list[Any]:
     return list(devices)
 
 
+def ha_device_by_identifier(dev_reg: Any, identifier: tuple[str, str], config_entry_id: str | None) -> Any:
+    """The device (DeviceEntry) holding `identifier` in the config entry `config_entry_id`, or None.
+
+    The one place PadSpan looks a device up by its identifier. HA 2026.8 gave
+    every device a single config entry and made identifiers unique per config
+    entry, not across them; it added `async_get_device_by_identifier(identifier,
+    config_entry_id)`, and from 2026.9 `async_get_device(identifiers=...)` logs
+    a warning asking the owner to report a bug to PadSpan and stops working in
+    2027.8. Asked in the entry, the answer is the device Home Assistant would
+    refuse a second holder for (its `async_update_device` checks the same).
+    Before 2026.8 identifiers were unique across all entries, `config_entry_id`
+    is not needed, and the old call is the only one.
+    """
+    by_identifier = getattr(dev_reg, "async_get_device_by_identifier", None)
+    if by_identifier is not None:
+        return by_identifier(identifier, config_entry_id)
+    return dev_reg.async_get_device(identifiers={identifier})
+
+
 def ha_device_config_entries(dev: Any) -> set[str]:
     """The config entry ids a device belongs to, read without HA's deprecation shim.
 

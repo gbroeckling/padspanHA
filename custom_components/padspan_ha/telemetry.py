@@ -993,6 +993,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "plan_carry",                                   # a moved plan's line in the Library, and what could move with it
     "scan_correct",                                 # a room scan corrects its floor's plan, and "This plan's size looks wrong"
     "scan_lineup",                                  # a room scan lined up with its plan by hand: laid over it, or tie points
+    "scan_words",                                   # what the plan correction from a room scan says, in the page's language
     "scan_lofts",                                   # the lofts a room scan shows: Keep, Not a loft, Undo
     "scan_stairs",                                  # the stairs a room scan shows: Keep, Not stairs, Undo
     "scan_history",                                 # a scan's history and the place's scans built on one another
