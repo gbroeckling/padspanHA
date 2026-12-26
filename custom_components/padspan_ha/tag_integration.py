@@ -373,9 +373,12 @@ class TagIntegration:
 
         tag_id = room_change_tag_id(self.hass, key)
 
-        # Get display label
+        # Its name in the event, which goes to automations and anyone who listens: the device's words
+        # (entity_identity.device_words), never a phone's key, as every name PadSpan sends beyond the
+        # administrators' own screens. A phone whose only name is its key goes by its PadSpan ID.
+        from .entity_identity import device_words  # noqa: PLC0415
         obj = result.get(key) or {}
-        label = obj.get("user_label") or obj.get("name") or key
+        label = device_words(self.hass, key, obj.get("user_label") or obj.get("name") or key)
 
         try:
             from homeassistant.components.tag import async_scan_tag
