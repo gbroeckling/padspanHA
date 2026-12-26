@@ -182,7 +182,9 @@ export function recipientRows(el, ctx, opt) {
     // Saved at the update and not changed since: the alarms still take what they took from it then (notice_places),
     // also when it has no place of its own (alert_recipients._from_follow).
     if (!(opt.waiting && !now.length) && Array.isArray(opt.picked) && _same(now, opt.picked)) alarmsToo(now, opt.alarms);
-    if (opt.unused) {
+    // An address nothing here could mail at the update (alert_recipients.work_out), until a row tells it: the server
+    // drops the mark then (with_recipients), and the form says nothing that contradicts "Goes to".
+    if (opt.unused && !now.some((p) => p[1] && p[1].toLowerCase() === String(opt.unused).trim().toLowerCase())) {
       note(t("{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.", { address: opt.unused }), "#94a3b8");
     }
   }

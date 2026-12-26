@@ -188,7 +188,8 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
         none such: as they were, so it sends where it sent before this save; no place at all (nothing ticked): none.
     What the update's save wrote (picked_at_update, notice_places, address_not_used) is the server's, never the page's:
     kept from the stored alert while the places are its places, and picked_at_update and notice_places dropped once the
-    owner changes them (they are his then, and the house's alarms take his rows). Changes and returns `cfg`."""
+    owner changes them (they are his then, and the house's alarms take his rows); address_not_used stays true of the
+    address until one of his rows is told it, and goes then. Changes and returns `cfg`."""
     if left_as_stored(hass, before, pairs, cfg.get("_places_state")):
         # The owner said nothing about its places: as the server has them now, whatever the page sent for them.
         for key in ("recipients", "recipients_of", *_UPDATE_MARKS, "address_not_used"):
@@ -207,7 +208,16 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
         cfg.pop(key, None)
         if key in was and (same or key not in _UPDATE_MARKS):
             cfg[key] = was[key]
+    if _names_address(pairs, cfg.get("address_not_used")):
+        cfg.pop("address_not_used")         # his own rows tell it now: "nothing could mail it" would contradict them
     return cfg
+
+
+def _names_address(pairs: list[tuple[str, str]], address: Any) -> bool:
+    """Whether one of these rows is told this address (as typed, any case: one mailbox)."""
+    from .presence_coordinator import _typed_address  # noqa: PLC0415
+    want = _typed_address(address) if isinstance(address, str) and address else ""
+    return bool(want) and any(a and _typed_address(a) == want for _t, a in pairs)
 
 
 def left_as_stored(hass: Any, before: Any, pairs: list[tuple[str, str]], shown: Any) -> bool:
@@ -641,8 +651,11 @@ def _due(hass: Any, cfg: Any) -> bool:
 
 def work_out(hass: Any) -> dict[str, Any]:
     """What saving now would write, from what the house has: {"fallback": the notices' stand-in (None when the house is
-    saved already), "alerts": {key: (places, what the notices take from it, the address never told or "")}}. Nobody to
-    pick: nobody ([]). Read only from the alerts' own fields, so it gives the same answer every time."""
+    saved already), "alerts": {key: (places, what the notices take from it, the address nothing here could mail or
+    "")}}. Nobody to pick: nobody ([]). Read only from the alerts' own fields, so it gives the same answer every time.
+    The address "not used" (address_not_used) is one thing only: typed, and nothing the house has could mail it
+    (can_mail), whatever is ticked; so it was told neither an alert nor an alarm. An alert that sends nothing because
+    nothing is ticked is not that: its address may still get the alarms (notices)."""
     out: dict[str, Any] = {"fallback": None if house_saved(hass) else
                            [list(p) for p in todays_notice_pick(hass, [("", "")], True) or []], "alerts": {}}
     for key, cfg in (_configs(hass) or {}).items():
@@ -650,9 +663,10 @@ def work_out(hass: Any) -> dict[str, Any]:
             continue
         orig = _old_fields(cfg)
         worked = todays_alert_pick(hass, cfg, True) if sends_today(cfg) else None
-        places, told = worked if worked else ([], False)
+        places = worked[0] if worked else []
         notices = (todays_notice_pick(hass, [orig], True) or []) if any(orig) else []
-        out["alerts"][key] = ([list(p) for p in places], [list(p) for p in notices], orig[1] if orig[1] and not told else "")
+        unused = orig[1] if orig[1] and not can_mail(hass, orig[1]) else ""
+        out["alerts"][key] = ([list(p) for p in places], [list(p) for p in notices], unused)
     return out
 
 

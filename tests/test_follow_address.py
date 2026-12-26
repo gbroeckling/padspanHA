@@ -1276,6 +1276,31 @@ async def test_the_report_counts_how_the_update_saved_the_alerts_numbers_only(mo
     T.assert_shareable({"install_id": "", "env": {"alert_counts": got}})
 
 
+@pytest.mark.parametrize("mails", [True, False], ids=["the house mails it", "nothing here mails it"])
+@pytest.mark.parametrize("ticked", [False, True], ids=["nothing ticked", "leaves ticked"])
+async def test_b_1_an_address_is_not_used_only_when_nothing_here_could_mail_it(monkeypatch, mails, ticked):
+    """address_not_used means one thing: typed with Auto-detect, and nothing the house has could mail it at the update,
+    whatever is ticked (an alert with nothing ticked sends nothing, but its address may get the alarms). The report's
+    update_unused counts only that. It stays true of the address while the owner's rows do not tell it (he gives it the
+    phone), and goes once one does (he set up mail and put the address on a row)."""
+    services = {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE} if mails else {"mobile_app_pixel": PHONE}
+    h, store = await _saved_house(monkeypatch, {"services": services}, {TAG: {"email": ME, **({"on_depart": True} if ticked else {})}})
+    await _settle(monkeypatch, h)
+    d = store.data[TAG]
+    assert AR.can_mail(h.hass, ME) is mails
+    assert ("address_not_used" in d) is (not mails), d
+    assert AR.report_counts(h.hass)["update_unused"] == (0 if mails else 1)
+    if mails:
+        assert ["", ME] in d["notice_places"], "its address gets the alarms: never said to be unused"
+    phone = await _owner_saves(h, store, TAG, {**await _page(h, TAG), "recipients": [["notify.mobile_app_pixel", ""]]})
+    assert ("address_not_used" in phone) is (not mails), "still true of the address: no row tells it"
+    # Mail set up since (a house that mails it), the owner puts the address on a row: the mark goes.
+    h2, store2 = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX)}}, {TAG: json.loads(json.dumps(d))})
+    await _settle(monkeypatch, h2)
+    row = await _owner_saves(h2, store2, TAG, {**await _page(h2, TAG), "recipients": [["", ME]]})
+    assert "address_not_used" not in row and AR.report_counts(h2.hass)["update_unused"] == 0
+
+
 async def test_the_report_counts_which_way_each_alert_went(monkeypatch):
     """telemetry.ALERT_SENT_EVENTS: an alert sent by the old rule while it waits, to its saved places, or to nobody;
     the summary sums the counts and the events, and the Install Base names every key."""
@@ -1783,7 +1808,10 @@ def test_c5_a_saved_alert_with_no_place_says_the_alarms_it_still_gives(run, form
     _from_follow reads it): the form says so in the waiting form's words, beside "nobody gets these alerts"."""
     lines = run[form]["alarmsOnly"]["lines"]
     assert "Nobody gets these alerts until you pick where to send them." in lines
-    assert "Alarms go to jordan@example.com by mail through this alert." in lines, lines
+    assert "Alarms go to notify.smtp_home; jordan@example.com by mail through this alert." in lines, lines
+    assert not any("could mail it" in l for l in lines), "B-1: its address is mailed, never said to be unused"
+    named = run[form]["unusedNamed"]["lines"]
+    assert "Goes to: jordan@example.com by mail." in named and not any("could mail it" in l for l in named), named
     assert not any(l.startswith("Alarms go to") for l in run[form]["frozen"]["lines"]), "nothing beyond its own places: not said"
 
 

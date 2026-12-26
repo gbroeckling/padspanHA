@@ -141,7 +141,8 @@ Alarm einmal mit den Zielen, an die er ging:
   gingen sie bis dahin. Du kannst es ändern.** Niemand Neues bekommt ihn, und niemand verliert ihn.
   Ein Alarm, der ohne eigenes Ziel gespeichert ist und dessen Adresse noch die Alarme des Hauses bekommt,
   sagt das: **Alarme gehen über diesen Hinweis an ….**
-  Eine Adresse, an die nichts mailen konnte, bekam nie etwas, und das Formular sagt das. Ein Haus ganz
+  Eine dazu eingetippte Adresse, an die beim Update nichts im Haus mailen konnte, bekam nie etwas, und das
+  Formular sagt das, bis du sie in eine Zeile setzt. Ein Haus ganz
   ohne notify-Ziel wird auf niemanden gespeichert: Seine Alarme senden wie zuvor nichts, und ein
   später hinzugefügtes Ziel wird nie für sie gewählt. Du wählst.
 - **Nie gesendete Raumwechsel bleiben ungesendet.** Ein Alarm ohne Adresse und ohne Ziel schickte

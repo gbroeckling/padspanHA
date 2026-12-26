@@ -131,7 +131,8 @@ was going to, once:
   needs a place. The form shows the places with **PadSpan picked this when it was updated: it is
   where these went until then. You can change it.** Nobody new is told and nobody stops being told. An
   alert saved with no place of its own whose address still gets your alarms says so: **Alarms go to …
-  through this alert.** An address that nothing could mail was never told, and the form says so. A house with no notify target
+  through this alert.** An address typed with it that nothing in the house could mail at the update was never told, and the form says
+  so until you put it on a row. A house with no notify target
   at all is saved to nobody: alerts send nothing, as before, and a target added later is never picked
   for them. You pick.
 - **Room changes never sent stay unsent.** An alert with no address and no target never sent its room

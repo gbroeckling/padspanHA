@@ -136,8 +136,13 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     // A phone chosen with an address typed beside it before the update (the owner's own alert): the phone ignores it.
     phone: await form(which, { on_arrive: true, notify_service: "notify.mobile_app_pixel", email: ME }),
     refused: await form(which, { on_arrive: true }, { refuse: "Pick where to send this alert. Nobody gets it until you do." }),
-    // Saved at the update with no place of its own, its address still given to the house's alarms (notice_places).
-    alarmsOnly: await form(which, { email: ME, recipients: [], recipients_of: ["", ME], picked_at_update: [], notice_places: [["", ME]] }),
+    // Saved at the update with no place of its own (nothing ticked) in a house whose mail service mails the address:
+    // its address and the old pick still get the house's alarms (notice_places), exactly as the update's save writes it.
+    alarmsOnly: await form(which, { email: ME, recipients: [], recipients_of: ["", ME], picked_at_update: [],
+                                    notice_places: [["notify.smtp_home", ""], ["", ME]] }),
+    // An address nothing could mail at the update, now on a row of the owner's: nothing says it was never told.
+    unusedNamed: await form(which, { on_arrive: true, email: ME, recipients: [["", ME]], recipients_of: ["notify.smtp_home", ME],
+                                     notify_service: "notify.smtp_home", address_not_used: ME }),
     resave: await resave(which),
   };
 }
