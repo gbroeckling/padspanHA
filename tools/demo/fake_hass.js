@@ -244,6 +244,9 @@ export async function startDemo(page){
       case "padspan_ha/private_ble_status": return fresh ? { devices: clone(FRESH_PHONES) } : {};
       case "padspan_ha/object_label_list": return { labels: clone(labels), registry_labels: {} };
       case "padspan_ha/object_label_set": labels[String(m.address).toUpperCase()] = m.label; return { ok: true };
+      // As the server answers (ws_follow.py): the finished house's own alerts, the classic house none. {} is no
+      // answer, and the panel would say it cannot read the alerts.
+      case "padspan_ha/follow_alert_get": return finished ? finished.route(m) : { configs: {} };
       case "padspan_ha/occupancy_estimate": return occupancy();
       // Clear unidentified (ws_objects.py): the demo's devices come back with the next snapshot, so nothing is removed.
       case "padspan_ha/objects_clear_history": return { ok: true, removed: 0, kept: 0 };

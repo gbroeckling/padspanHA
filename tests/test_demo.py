@@ -69,6 +69,16 @@ def test_the_fixture_is_the_harness_house():
     assert "export function harnessFixture(q)" in fix and "return { MODEL, STATES };" in fix
 
 
+def test_the_alerts_are_answered_as_the_server_answers_them():
+    """follow_alert_get answers {configs: {...}} (ws_follow.py); the panel reads anything else as no answer and says the
+    alerts cannot be read (panel.js _loadAlertConfigs). Both demo houses answer so: the classic one itself, the estate
+    through the sample house, which answers as Sample mode does (the fifth re-check's C-d: {} left Follow and Manage
+    waiting for good)."""
+    fake = _text(_DEMO / "fake_hass.js")
+    assert re.search(r'case "padspan_ha/follow_alert_get": return finished \? finished\.route\(m\) : \{ configs: \{\} \};', fake)
+    assert 'case "padspan_ha/follow_alert_get": return { configs: {} };' in _text(_WWW / "sample_house.js")
+
+
 def test_writes_stay_in_the_page_and_the_banner_shows():
     fake = _text(_DEMO / "fake_hass.js")
     page = _text(_DEMO / "index.html")
