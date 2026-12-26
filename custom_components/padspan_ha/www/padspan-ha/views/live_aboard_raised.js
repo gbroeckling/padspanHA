@@ -109,20 +109,28 @@ export function chooseSpot(spots, cur, others, L = LIFT){
 }
 /** Words that lie on each other, apart, by the panel's one placer (marker_groups.js placeNames): units [{parts (their
  *  boxes, px, as drawn now), dy (px: how far it is moved down now), h (px: its height)}], over: what they keep clear of
- *  besides each other ([{x0, y0, x1, y1}]: the view's controls). In order, each keeps clear of those before it where
- *  they went (the first moves only for a control): at its spot or a step of SPREAD.step of its height up or down, at
- *  most SPREAD.steps either way, nearest first, LIFT.pad clear; it stays where it stood while that is clear, moves only
- *  to a spot clear by LIFT.keep, and goes home the first time home is clear by that. Returns each one's dy. */
-export function placeWords(units, over = [], L = LIFT){
+ *  besides each other ([{x0, y0, x1, y1}]: the view's controls), bounds: the view's edges ([x0, y0, x1, y1]; none: no
+ *  edge), past which a word is cut off. In order, each keeps clear of those before it where they went (the first moves
+ *  only for a control or the edge): at its spot or a step of SPREAD.step of its height up or down, SPREAD.steps either
+ *  way and as many more as take it wholly past a control that tall (a bar along the view's foot, from a spot anywhere
+ *  under it; never far off past a tall column), nearest first, LIFT.pad clear; it stays where it
+ *  stood while that is clear, moves only to a spot clear by LIFT.keep, and goes home the first time home is clear by
+ *  that. Past the view's edge counts as covered (the placer's bounds): a word pushed off a control goes where the view
+ *  shows it whole, never under the screen's edge while there is room (the owner's wall, 2026-12-25: an outdoor chip
+ *  stepped down off the regrouped foot row, cut in half by the screen's foot). Returns each one's dy. */
+export function placeWords(units, over = [], L = LIFT, bounds = null){
   const fixed = over.slice(), out = [];
   for (const U of units) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of U.parts) { x0 = Math.min(x0, p.x0); y0 = Math.min(y0, p.y0); x1 = Math.max(x1, p.x1); y1 = Math.max(y1, p.y1); }
     if (!(x1 > x0 && y1 > y0)) { out.push(0); continue; }
     const step = Math.max(1, U.h * SPREAD.step), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 - U.dy, spots = [];
-    for (let i = 0; i <= SPREAD.steps; i++) for (const k of i ? [-i, i] : [0]) spots.push([cx, cy + k * step, i]);
+    const reach = SPREAD.steps + Math.ceil((y1 - y0 + 2 * L.pad + L.keep) / step);
+    for (let i = 0; i <= reach; i++) for (const k of i ? [-i, i] : [0]) spots.push([cx, cy + k * step, i]);
     const N = { spots, hw: (x1 - x0 + L.pad) / 2, hh: (y1 - y0 + L.pad) / 2, prefer: spots.findIndex(s => Math.abs(s[1] - cy - U.dy) < 0.5) };
-    const at = MG.placeNames([N], fixed, { keep: L.keep })[0].at, y = at ? at[1] : cy;
+    // The edge only for a word the view can show whole, and that shows now (walking past one, it stands over the view).
+    const edge = bounds && x0 >= bounds[0] && x1 <= bounds[2] && y1 - y0 < bounds[3] - bounds[1] && cy + U.dy - (y1 - y0) / 2 < bounds[3] && cy + U.dy + (y1 - y0) / 2 > bounds[1] ? bounds : null;
+    const at = MG.placeNames([N], fixed, { keep: L.keep, bounds: edge })[0].at, y = at ? at[1] : cy;
     fixed.push({ x0: cx - N.hw, y0: y - N.hh, x1: cx + N.hw, y1: y + N.hh });
     out.push(Math.round((y - cy) * 100) / 100);
   }
@@ -328,7 +336,7 @@ export function createRaisedLayer(ctx){
     if (!ctx.words) return false;
     const units = ctx.words();
     const dys = off ? units.map(() => 0)
-      : placeWords(units.map(U => ({ h: U.h, dy: U.dy, parts: U.parts.map(p => spriteBox(_v, p.sprite, c, W, H, p.tw, p.th)) })), covers);
+      : placeWords(units.map(U => ({ h: U.h, dy: U.dy, parts: U.parts.map(p => spriteBox(_v, p.sprite, c, W, H, p.tw, p.th)) })), covers, LIFT, [0, 0, W, H]);
     let changed = false;
     units.forEach((U, i) => {
       const from = U.dy, to = dys[i];

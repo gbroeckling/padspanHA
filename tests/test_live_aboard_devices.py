@@ -120,7 +120,7 @@ def test_the_hosts_hand_over_only_what_they_hold() -> None:
     reg = lm[lm.index("export function ensureLightsRegistry("):]
     reg = reg[:reg.index("\n}\n")]
     assert reg.count("callWS(") == 2 and "regIds[e.id] = e.entity_id" in reg and "doorLockMap, regIds };" in reg
-    mount = lm[lm.index("const mount3d = () => {"):lm.index("const pick3d = (on) => {")]
+    mount = lm[lm.index("const la3dData = () => {"):lm.index("const pick3d = (on) => {")]
     assert "entities: h3.entities || null, regIds: h3.regIds || null, emergency: h3.emergency || null," in mount
     lp = _js(_WWW / "lights_panel.js")
     block = lp[lp.index("house3d: this.state._house3d ?"):]

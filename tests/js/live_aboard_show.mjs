@@ -751,5 +751,29 @@ await tryCase("prefs: a saved choice shows on its button from the first draw: Ro
     { first, after, again });
 });
 
+// ── the same notes from the data alone (the regrouped Atlas's flat Layers before 3D has shown: review C-6) ──
+await tryCase("setup: worked out from the data alone, never drawn, the notes are the drawn view's own", async () => {
+  H.settings = SET({ atlas_3d_weather: true });
+  H.weather = null;
+  await open("show-ready");
+  const rows = slot.homes().rows().flatMap(g => g.rows), listed = rows.map(r => r.key);
+  const drawn = rows.filter(r => r.setup).map(r => r.key).sort();
+  const data = (await P().load()).data;
+  // A screen that never drew 3D: its slot asked, nothing attached.
+  const cold = LA.liveAboardSlot("show-ready-cold");
+  const got = cold.readyFor(P(), data, null, false), keys = Object.keys(got).sort();
+  // A house with no doors, windows, lock or stairs: those lines are not set up, said in the 3D view's own words.
+  const bare = { ...MODEL, rf_barriers_m: [], light_positions_m: Object.fromEntries(Object.entries(MODEL.light_positions_m).filter(([e]) => !e.startsWith("lock."))) };
+  const none = cold.readyFor({ ...P(), model: bare }, { ...data, pieces: {} }, null, false);
+  const win = none && none.windows;
+  LA.releaseLiveAboardSlot("show-ready");
+  LA.releaseLiveAboardSlot("show-ready-cold");
+  check("setup: worked out from the data alone, never drawn, the notes are the drawn view's own",
+    drawn.length > 0 && JSON.stringify(keys.filter(k => listed.includes(k))) === JSON.stringify(drawn)
+      && !keys.includes("windows") && !keys.includes("doors") && !keys.includes("locks")
+      && none && ["doors", "windows", "locks", "stairs", "covers"].every(k => none[k]) && win && /window/i.test(win.text),
+    { drawn, keys, none: none && Object.keys(none).sort(), win });
+});
+
 LA.releaseLiveAboardSlot("show-a");
 console.log(JSON.stringify({ cases, failures, lists: { events: SHOW.SHOW_EVENTS, keys: SHOW.SHOW_KEYS } }));

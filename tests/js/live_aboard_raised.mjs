@@ -279,6 +279,22 @@ await tryCase("spread: the first stays, the next moves to the nearest clear spot
     && held[0] === 0 && held[1] === 20 && home[1] === 0
     && ctl[0] > 0 && RA.costOf([shifted(box(120, 104, 220, 120), ctl[0])], [box(100, 40, 240, 121)]) === 0, { a, held, home, ctl, step });
 });
+await tryCase("spread: a word pushed off a bar at the view's foot stays whole on the view, never cut by its edge", async () => {
+  // The owner's wall, 2026-12-25: an outdoor chip on the regrouped foot row stepped down off it, half under the screen's
+  // foot, and stayed there. The view 800 x 600, a bar along its foot; a word 24 px high on the bar's top.
+  const view = [0, 0, 800, 600], bar = box(0, 530, 340, 582), word = box(280, 518, 390, 542);
+  const U = (b, dy = 0) => ({ parts: [box(b.x0, b.y0 + dy, b.x1, b.y1 + dy)], dy, h: 24 });
+  const whole = (b, dy, ctl) => { const s = box(b.x0, b.y0 + dy, b.x1, b.y1 + dy);
+    return s.y0 >= 0 && s.y1 <= 600 && s.x0 >= 0 && s.x1 <= 800 && RA.costOf([s], [ctl], RA.LIFT.pad) === 0; };
+  const rest = RA.placeWords([U(word)], [bar], RA.LIFT, view)[0];
+  // One that stood where the bar pushed it, 12 steps down, half past the edge: back on the view.
+  const was = RA.placeWords([U(word, 72)], [bar], RA.LIFT, view)[0];
+  // One deep under a taller bar, more than SPREAD.steps from clear: still out from under it, whole.
+  const tall = box(0, 510, 340, 580), deep = box(280, 556, 390, 580);
+  const under = RA.placeWords([U(deep)], [tall], RA.LIFT, view)[0];
+  check("spread: a word pushed off a bar at the view's foot stays whole on the view, never cut by its edge",
+    rest < 0 && whole(word, rest, bar) && was < 0 && whole(word, was, bar) && under < 0 && whole(deep, under, tall), { rest, was, under });
+});
 await tryCase("words: a room's name and an outdoor chip on it stand apart once the camera stops, both shown, still while it moves", async () => {
   const s = await newSlot("raised-words", CROWD);
   const look = (t = 0) => s._look(0.3 + t, 0.0015, [1.5, 0, 0.8], 60);

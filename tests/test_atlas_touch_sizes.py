@@ -301,3 +301,31 @@ def test_the_type_sign_keeps_its_place_in_3d_while_free(gfx_demo):
         assert not errors, errors
     finally:
         pg.context.close()
+
+
+_EDGE_ROW = r"""() => { const all = []; const walk = (r) => { for (const n of r.querySelectorAll('*')) { all.push(n); if (n.shadowRoot) walk(n.shadowRoot); } }; walk(document);
+  const e = all.find(n => n.hasAttribute && n.hasAttribute('data-homes-edge')); if (!e) return null;
+  return [...e.querySelectorAll('button')].filter(b => b.getClientRects().length).map(b => { const r = b.getBoundingClientRect();
+    return { word: (b.textContent || '').trim().slice(0, 20), l: r.left, r: r.right, w: r.width, h: r.height }; }); }"""
+
+
+def test_the_regrouped_phone_edge_row_fits_any_phone_in_every_language(gfx_demo):
+    """The regrouped Atlas on a phone: the edge row (the floors, Flat | 3D, − Fit +, Go to ▾) lies inside the screen
+    from 360 px wide, in en, de, nl and fr (it was 398 px wide on a 390 px phone in English, Go to ▾ cut off); every
+    press stays 44 px and whole."""
+    for width in (360, 390):
+        pg, errors = _open_touch(gfx_demo, "page=atlas&layout=homes", (width, 800), mobile=True)
+        try:
+            for lang in ("en", "de", "nl", "fr"):
+                if lang != "en":
+                    pg.evaluate(_LANG, lang)
+                    pg.wait_for_timeout(1500)
+                row = pg.evaluate(_EDGE_ROW)
+                assert row, (width, lang, "no edge row")
+                out = [b for b in row if b["l"] < -0.5 or b["r"] > width + 0.5]
+                small = [b for b in row if b["w"] < 43.5 or b["h"] < 43.5]
+                assert not out, (width, lang, "past the screen's edge", out)
+                assert not small, (width, lang, "under 44 px", small)
+            assert not errors, errors
+        finally:
+            pg.context.close()

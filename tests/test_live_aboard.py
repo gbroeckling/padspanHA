@@ -215,7 +215,10 @@ def test_the_3d_module_is_imported_once_behind_the_switch_and_cache_busted() -> 
             '  && tierAtLeast(host.tier, house3dTier(host.house3d.settings)) ? host.house3d : null);')
     assert gate in lm.replace("\r\n", "\n") and "let h3 = _cardH3(host);" in lm
     assert "if (h3) mount3d();" in lm
-    assert lm.count("_laLoad(") == 2, "one definition, one call (in mount3d)"
+    # One definition and two calls: mount3d, and the regrouped Atlas's flat Layers on a screen that never showed 3D
+    # (lineRows: Live Aboard's set-up notes from data alone, readyFor), the same import behind the same switch.
+    assert lm.count("_laLoad(") == 3, "one definition, two calls (mount3d, the regrouped flat Layers)"
+    assert "if (!live && !fromData && !_LA && !_laLoading && !_laCannotHere() && _laHasGl()) _laLoad(h3.slot, mount3d, h3.telemetry);" in lm
     # No other code in the panel names the 3D modules (prose in a comment may).
     for p in _WWW.rglob("*.js"):
         if "vendor" in p.parts or p.name in ("lights_map.js", "live_aboard.js", "live_aboard_house.js", "live_aboard_draft.js",

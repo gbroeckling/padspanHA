@@ -135,7 +135,7 @@ def test_the_floors_work_as_the_atlas_floor_chips_do() -> None:
     screen), never in the browser; the first-time card says how floors change
     with the map alone; the line tool draws on the floor picked."""
     lm = _js(_VIEWS / "lights_map.js")
-    mount = lm[lm.index("const mount3d = () => {"):lm.index("const pick3d = (on) => {")]
+    mount = lm[lm.index("const la3dData = () => {"):lm.index("const pick3d = (on) => {")]
     assert "counts: sortedLevels.map(lv => {" in mount
     assert "floorAggregate(Object.values(host.lightsByEid || {}), host.model, floorIdsOnSlab(_frame, host.model, floors, lv))" in mount
     assert "return { on: a ? a.lightsOn + a.fansOn : 0, motion: a ? a.motionActive : 0 };" in mount

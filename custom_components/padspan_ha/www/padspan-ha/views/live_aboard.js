@@ -236,6 +236,107 @@ const [
   import(`./unsaved_work.js${new URL(import.meta.url).search}`),
 ]);
 const NO_FILE = DRAFT.ownedOf(null);
+
+// ── What this house has ready, line by line (the ⋯ list's "not set up" notes) ──
+// Worked out from data alone (the map, the 3D file and what the host hands in), so the same words come out whether the
+// 3D view is drawn or not: its own ⋯ list (showReady) and, before 3D has shown on a screen, the flat map's Layers in the
+// regrouped Atlas (the slot's readyFor; review C-6: a first visit that never showed 3D said nothing of them).
+const onObj = (x) => !!(x && typeof x === "object");
+/** What the host hands in for the scene row (p.scenes: lights_map.js), or nothing. */
+function scenesOf(p){
+  const sc = p && p.scenes && typeof p.scenes === "object" ? p.scenes : null;
+  return sc && Array.isArray(sc.tiles) ? sc : { tiles: [] };
+}
+/** Is a weather source set up (Settings → Atlas → Outdoor weather, and something to read)? */
+function weatherReady(p){
+  const w = p && p.weather && p.weather.settings ? p.weather : null;
+  if (!w || !AW) return false;
+  const s = AW.weatherSettingsFrom(w.settings);
+  return s.enabled && !!(s.rainEntity || s.conditionEntity || s.warningEntity || AW.firstWeatherEntity(w.states || (p && p.states) || {}));
+}
+const _wallFacts = new WeakMap();
+/** What the walls the view builds from `house` (the map read, the 3D file's doors and windows cut in: buildShell) have
+ *  of the lines that wait on them, as the view builds them: each piece of 2 cm and more, drawn by HOUSE.wallElements;
+ *  a door that follows something or a lock as setupOpening and typeDoor read it (states: the card's). {kinds (a Set of
+ *  the pieces' kinds), rails (a part no cut lowers: a railing), cover (a door following a cover), lock (a door with a
+ *  lock linked)}. Kept for each reading (a new one comes with every change to the walls). */
+function wallFacts(house, states){
+  if (!house || !(house.perFloor instanceof Map)) return { kinds: new Set(), rails: false, cover: false, lock: false };
+  const kept = _wallFacts.get(house);
+  if (kept) return kept;
+  const f = { kinds: new Set(), rails: false, cover: false, lock: false };
+  for (const [fl, per] of house.perFloor) {
+    for (const pc of per.pieces) {
+      if (Math.hypot(pc.x1 - pc.x0, pc.y1 - pc.y0) < 0.02) continue;
+      f.kinds.add(pc.kind);
+      const els = HOUSE.wallElements(pc, fl.h);
+      if (els.some(e => !e.cuttable)) f.rails = true;
+      const link = STOREY && pc.kind === "door" && pc.override && typeof pc.override.link === "string" ? pc.override.link : null;
+      const eid = link || (pc.barrier && pc.barrier.linked_entity_id ? String(pc.barrier.linked_entity_id) : null);
+      if (!eid || !STOREY || pc.kind !== "door" || !els.some(e => e.leaf)) continue;
+      if (STOREY.linkKind(eid, states ? states[eid] : null) === "cover") f.cover = true;
+      if (pc.barrier && pc.barrier.linked_lock_entity_id) f.lock = true;
+    }
+  }
+  _wallFacts.set(house, f);
+  return f;
+}
+/** What this house has ready, line by line: {key: setupLine} for each that is not. p: what the host handed in (as the
+ *  view reads it: its Look applied); vd: the 3D file as shown; house: the walls' reading (wallFacts); scan: a scanned
+ *  plan's furniture; scanTicked: Furniture from scans ticked on this screen. */
+function readyLines(p, { vd = {}, house = null, scan = null, scanTicked = false } = {}){
+  const out = {};
+  if (!p || !SHOW) return out;
+  const s = p.settings3d && typeof p.settings3d === "object" ? p.settings3d : null;
+  const pos = (p.model && p.model.light_positions_m) || {}, lb = p.lightsByEid || {}, zs = (vd && vd.lights) || {};
+  const n = {};
+  for (const eid of Object.keys(pos)) { const k = HOUSE.showKindOf(lb[eid], pos[eid], zs[eid], (p.shapeOverrides || {})[eid]); if (k) n[k] = (n[k] || 0) + 1; }
+  const pieces = Object.values((vd && vd.pieces) || {}).filter(q => q && q.recipe);
+  const stairs = pieces.filter(q => STOREY && STOREY.isStairs(q)).length, dev = pieces.filter(q => !(STOREY && STOREY.isStairs(q)) && typeof q.entity_id === "string" && q.entity_id).length;
+  const W = wallFacts(house, p.states);
+  const look = p.look3d === "atlas" ? (LOOKS ? LOOKS.atlasLook(p.atlasLook) : null) : null;
+  const admin = p.admin === true;
+  const not = {
+    lights: !n.light, light_taps: !n.light && !n.strip, light_buttons: !n.light && !n.strip, room_switch: !n.light && !n.strip, strips: !n.strip, fans: !n.fan, motion_sensors: !n.motion, motion_rooms: !n.motion, motion_reach: !n.motion,
+    readouts: !n.readout, locks: !n.lock && !W.lock,
+    doors: !W.kinds.has("door"), windows: !W.kinds.has("window"), covers: !W.cover,
+    railings: !W.rails
+      && !pieces.some(q => STOREY && STOREY.isStairs(q) && q.recipe.params && q.recipe.params.rail && q.recipe.params.rail !== "none"),
+    radios: !Object.keys((p.model && p.model.scanner_positions_m) || {}).length,
+    tags: s ? s.atlas_3d_tags !== true : !onObj(p.tags), people: s ? s.atlas_3d_people !== true : !onObj(p.people),
+    trails: !(TRAILS && (onObj(p.people) || onObj(p.tags)) && onObj(p.trails) && typeof p.trails.read === "function"),
+    furniture: !(pieces.length - stairs - dev), devices: !dev, stairs: !stairs,
+    // Said only while the line is off: ticked with no scan to draw, it stays a line a press can untick.
+    scan_furniture: !(scan && Object.keys(scan).length) && !scanTicked,
+    room_names: !(house && house.rooms.length), room_outlines: !(house && house.rooms.length), room_row: !(house && house.rooms.some(r => r && r.name)),
+    floor_outlines: !look, roof: !STOREY, rain: !weatherReady(p),
+    theme: !(p.look3d === "atlas" || p.look3d === "studio" || (LOOKS && p.showcase3d === true && p.showcase && p.showcase.key && p.showcase.key !== "classic")),
+    forest: !(look && look.on && look.theme === "west_coast_forest"),
+    scenes: !scenesOf(p).tiles.length,
+  };
+  const canGo = typeof p.goTo === "function", kiosk = p.kiosk === true;
+  for (const [k, v] of Object.entries(not)) {
+    // A new scene is made in Home Assistant, through the row's own way there (an administrator's, never a wall's).
+    if (v) out[k] = SHOW.setupLine(k, admin, k === "scenes" ? typeof scenesOf(p).add === "function" : canGo, null, kiosk);
+  }
+  // People or tags on with no history to read (sample data): trails wait on that, not on them.
+  if (out.trails && (onObj(p.people) || onObj(p.tags))) out.trails = SHOW.setupLine("trails", admin, canGo, SHOW.setupLine("trails_live", admin).text);
+  return out;
+}
+/** The lines that wait on others: [line, the lines it waits on (any one of them does), what it says]. Lights as
+ *  buttons and Rooms as light switches do nothing while a tap switches no light (buttonsOn, roomSwitchOn). */
+const SHOW_WAITS = [
+  ["forest", ["theme"], () => t("Comes back with Theme colours")], ["floor_outlines", ["theme"], () => t("Comes back with Theme colours")],
+  ["trails", ["people", "tags"], () => t("Comes back with People or Beacons and tags")],
+  ["light_buttons", ["light_taps"], () => t("Comes back with Tap a light to switch it")],
+  ["room_switch", ["light_taps"], () => t("Comes back with Tap a light to switch it")],
+];
+/** What a line that waits on another says, or null: ticked, while every line it waits on is off (on: the lines as
+ *  shown, those not set up off). */
+export function waitsOf(key, on){
+  const w = SHOW_WAITS.find(([k]) => k === key);
+  return w && on[key] && w[1].every(k => !on[k]) ? w[2]() : null;
+}
 // A menu's rows as the Atlas draws every menu (lights_map.js menuRows), in this view's classes.
 const MENU_CLS = { row: "la3d-mrow", head: "la3d-mhead", note: "la3d-mnote", seg: "la3d-mseg", x: "la3d-mx", sw: "la3d-sw" };
 
@@ -949,6 +1050,8 @@ function createSlot(slotKey){
   // A scanned plan's furniture ({id: piece}; house3d_get's scan_pieces): beside the file, never in it or in a draft.
   // Drawn only while this screen's ⋯ list has "Furniture from scans" ticked (piecesNow).
   let scanPieces = null;
+  // The walls' reading readyFor last worked out from data alone ({sig, house}), for the flat map's Layers.
+  let readyHouse = null;
   // The furniture the robot vacuum's map shows ({id: piece}; house3d_get's robot_pieces) and its map picture
   // (robot_map), beside the file the same way: only Furnish draws them (live_aboard_furnish.js, the Robot map).
   let robotPieces = null, robotMap = null;
@@ -7480,7 +7583,6 @@ function createSlot(slotKey){
   const shownHere = (key) => !showOn || showSuspended() || showOn[key] !== false;
   const showSuspended = () => !!((editor && editor.active) || furnishOn || quiet);
   const showOver = () => (SHOW ? SHOW.readShown(prefGet(SHOW.prefKey(slotKey))) : {});
-  const onObj = (x) => !!(x && typeof x === "object");
   /** The ⋯ list's Glass walls line, followed: ticked, Cut becomes Glass;
    *  unticked, Glass becomes Cut (Up and Down stay as they are). */
   function syncGlass(){
@@ -7564,62 +7666,10 @@ function createSlot(slotKey){
     if (e.leaf) return k === "door" ? !shownHere(cover ? "covers" : "doors") : k === "window" ? !shownHere("windows") : false;
     return !e.cuttable && (k === "rail" || k === "open") && !shownHere("railings");
   }
-  /** Is a weather source set up (Settings → Atlas → Outdoor weather, and something to read)? */
-  function weatherReady(p){
-    const w = p && p.weather && p.weather.settings ? p.weather : null;
-    if (!w || !AW) return false;
-    const s = AW.weatherSettingsFrom(w.settings);
-    return s.enabled && !!(s.rainEntity || s.conditionEntity || s.warningEntity || AW.firstWeatherEntity(w.states || (p && p.states) || {}));
-  }
-  /** What this house has ready, line by line: {key: setupLine} for each that is not. */
+  /** What this house has ready, line by line (readyLines): {key: setupLine} for each that is not. */
   function showReady(){
-    const p = houseP, out = {};
-    if (!p || !SHOW) return out;
-    const s = p.settings3d && typeof p.settings3d === "object" ? p.settings3d : null;
-    const pos = (p.model && p.model.light_positions_m) || {}, lb = p.lightsByEid || {}, vd = viewData() || {}, zs = vd.lights || {};
-    const n = {};
-    for (const eid of Object.keys(pos)) { const k = HOUSE.showKindOf(lb[eid], pos[eid], zs[eid], (p.shapeOverrides || {})[eid]); if (k) n[k] = (n[k] || 0) + 1; }
-    const pieces = Object.values(vd.pieces || {}).filter(q => q && q.recipe);
-    const stairs = pieces.filter(q => STOREY && STOREY.isStairs(q)).length, dev = pieces.filter(q => !(STOREY && STOREY.isStairs(q)) && typeof q.entity_id === "string" && q.entity_id).length;
-    const walls = floorsUi.flatMap(F => F.pieces);
-    const has = (kind) => walls.some(P => P.pc.kind === kind);
-    const look = p.look3d === "atlas" ? (LOOKS ? LOOKS.atlasLook(p.atlasLook) : null) : null;
-    const admin = p.admin === true;
-    const not = {
-      lights: !n.light, light_taps: !n.light && !n.strip, light_buttons: !n.light && !n.strip, room_switch: !n.light && !n.strip, strips: !n.strip, fans: !n.fan, motion_sensors: !n.motion, motion_rooms: !n.motion, motion_reach: !n.motion,
-      readouts: !n.readout, locks: !n.lock && !openings.some(({ P }) => P.open && P.open.lock),
-      doors: !has("door"), windows: !has("window"), covers: !openings.some(({ P }) => P.open && P.open.cover),
-      railings: !walls.some(P => P.els.some(e => !e.cuttable))
-        && !pieces.some(q => STOREY && STOREY.isStairs(q) && q.recipe.params && q.recipe.params.rail && q.recipe.params.rail !== "none"),
-      radios: !Object.keys((p.model && p.model.scanner_positions_m) || {}).length,
-      tags: s ? s.atlas_3d_tags !== true : !onObj(p.tags), people: s ? s.atlas_3d_people !== true : !onObj(p.people),
-      trails: !(TRAILS && (onObj(p.people) || onObj(p.tags)) && onObj(p.trails) && typeof p.trails.read === "function"),
-      furniture: !(pieces.length - stairs - dev), devices: !dev, stairs: !stairs,
-      // Said only while the line is off: ticked with no scan to draw, it stays a line a press can untick.
-      scan_furniture: !(scanPieces && Object.keys(scanPieces).length) && !(showOn && showOn.scan_furniture === true),
-      room_names: !(house && house.rooms.length), room_outlines: !(house && house.rooms.length), room_row: !(house && house.rooms.some(r => r && r.name)),
-      floor_outlines: !look, roof: !STOREY, rain: !weatherReady(p),
-      theme: !(p.look3d === "atlas" || p.look3d === "studio" || (LOOKS && p.showcase3d === true && p.showcase && p.showcase.key && p.showcase.key !== "classic")),
-      forest: !(look && look.on && look.theme === "west_coast_forest"),
-      scenes: !scenesOf(p).tiles.length,
-    };
-    const canGo = typeof p.goTo === "function", kiosk = p.kiosk === true;
-    for (const [k, v] of Object.entries(not)) {
-      // A new scene is made in Home Assistant, through the row's own way there (an administrator's, never a wall's).
-      if (v) out[k] = SHOW.setupLine(k, admin, k === "scenes" ? typeof scenesOf(p).add === "function" : canGo, null, kiosk);
-    }
-    // People or tags on with no history to read (sample data): trails wait on that, not on them.
-    if (out.trails && (onObj(p.people) || onObj(p.tags))) out.trails = SHOW.setupLine("trails", admin, canGo, SHOW.setupLine("trails_live", admin).text);
-    return out;
+    return readyLines(houseP, { vd: viewData() || {}, house, scan: scanPieces, scanTicked: !!(showOn && showOn.scan_furniture === true) });
   }
-  /** The lines that wait on others: [line, the lines it waits on (any one of them does), what it says]. Lights as
-   *  buttons and Rooms as light switches do nothing while a tap switches no light (buttonsOn, roomSwitchOn). */
-  const SHOW_WAITS = [
-    ["forest", ["theme"], () => t("Comes back with Theme colours")], ["floor_outlines", ["theme"], () => t("Comes back with Theme colours")],
-    ["trails", ["people", "tags"], () => t("Comes back with People or Beacons and tags")],
-    ["light_buttons", ["light_taps"], () => t("Comes back with Tap a light to switch it")],
-    ["room_switch", ["light_taps"], () => t("Comes back with Tap a light to switch it")],
-  ];
   /** The list's lines now: ticks, set-up lines, and a line waiting on another. */
   function showRows(){
     const on = { ...(showOn || {}) }, ready = showReady();
@@ -7657,8 +7707,8 @@ function createSlot(slotKey){
       if (ready[r.key]) continue;
       // A tick that waits on another line says so (a wall keeps the note: waits), by one rule: ticked, while every line
       // it waits on is off.
-      const w = SHOW_WAITS.find(([key]) => key === r.key);
-      if (w && on[r.key] && w[1].every(k => !on[k])) { r.hint = w[2](); r.waits = true; }
+      const w = waitsOf(r.key, on);
+      if (w) { r.hint = w; r.waits = true; }
     }
     return groups;
   }
@@ -7707,11 +7757,6 @@ function createSlot(slotKey){
     if (!line.go) return;
     showSend(`house3d_show:setup_go:${key}`);
     showGo(line.go);
-  }
-  /** What the host hands in for the scene row (p.scenes: lights_map.js), or nothing. */
-  function scenesOf(p){
-    const sc = p && p.scenes && typeof p.scenes === "object" ? p.scenes : null;
-    return sc && Array.isArray(sc.tiles) ? sc : { tiles: [] };
   }
   /** The scene row as this screen shows it: hidden from the ⋯ list, or while
    *  Edit, Furnish or the Plans tool's map has the view. A preset's ✎ opens
@@ -8082,6 +8127,26 @@ function createSlot(slotKey){
         full: guard(() => { if (fsOn) leaveFull(); else if (bare) setBare(false, true); else toggleFull(); }),
         fullOn: () => !!(fsOn || bare),
       };
+    },
+    /** What this view's ⋯ list would say of this screen's lines that are not set up ({key: setupLine}, readyLines),
+     *  from the data alone, drawn or not: the regrouped Atlas's flat Layers before 3D has shown on this screen (review
+     *  C-6). p0: as attach takes it (with its prefs: this screen's Look), data: the 3D file (house3d_get's), scan: its
+     *  scanned plan's furniture, scanTicked: Furniture from scans ticked here. The map read again only when it changed. */
+    readyFor(p0, data, scan, scanTicked){
+      try {
+        if (!p0 || !p0.model) return null;
+        let p = HOUSE.splitLevels ? { ...p0, model: HOUSE.splitLevels(p0.model) } : p0;
+        if (LOOKPICK) {
+          const key = LOOKPICK.lookPrefKey(slotKey), L = LOOKPICK.readLook(p0.prefs && typeof p0.prefs.get === "function" ? p0.prefs.get(key) : prefGet(key));
+          p = LOOKPICK.lookP(p, LOOKPICK.pickNow(L, L.night !== null && nightNow(p)), themesOf(p));
+        }
+        const vd = DRAFT.ownedOf(data);
+        const sig = HOUSE.shellSignature(p.model, p.floors, p.lightsByEid) + DRAFT.openingsSignature(vd);
+        if (!readyHouse || readyHouse.sig !== sig) {
+          readyHouse = { sig, house: DRAFT.applyOpenings(HOUSE.readingCopy(HOUSE.readHouse(p.model, p.floors, p.lightsByEid, p.hidden, p.shapeOverrides, 0)), vd.openings) };
+        }
+        return readyLines(p, { vd, house: readyHouse.house, scan, scanTicked: scanTicked === true });
+      } catch (err) { console.warn("PadSpan: the 3D view's set-up notes could not be worked out", err); return null; }
     },
     /** The feature is off: the flat Atlas back and the GL context given up. */
     release(){ try { writeCam(); cancelNorth(); endScreen(); showFlat(); teardown(); } catch (_) { /* best effort */ } },
