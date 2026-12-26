@@ -1895,6 +1895,7 @@ function createSlot(slotKey){
     return L.night === null ? w(L.day) : t("{day}, {night} after sunset", { day: w(L.day), night: w(L.night) });
   }
   /** The list: Same as Settings, Live Aboard's own looks, the Showcase themes this tier has, and By the sun. */
+  // i18n context: homes
   function lookItems(){
     const L = lookHere(), themes = themesOf(rawP), sun = L.night !== null, cur = sun && lookFor === "night" ? L.night : L.day;
     const G = LOOKPICK.lookGroups(themes, LOOKS ? LOOKS.SHOWCASE_LOOKS : null, STUDIO);   // Studio's module: its sky for the swatch, nothing run
@@ -1915,6 +1916,7 @@ function createSlot(slotKey){
     if (G.note) out.push({ note: G.note });
     return out;
   }
+  // i18n context: -
   /** The list over Views ▾ (View ▾ on a narrow screen), where the Look line was. */
   function openLookMenu(){
     if (homesOn) return;                                     // the regrouped Atlas lists the looks in its own panel

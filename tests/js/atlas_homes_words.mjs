@@ -6,13 +6,14 @@
 // (lights_map.js), the language loaded from the panel's own files as the Atlas page loads it (lights_panel.js
 // I18N_GROUPS through views/i18n.js):
 //
-//   strings   every word, title and label of the rail, the edge column, each panel (Layers, Scenes with and without
-//             scenes, This screen) and Go to ▾'s list (tests/test_atlas_homes_words.py: none left in English)
+//   drawn     every word, title and label of the rail, the edge column, each panel (Layers, Scenes with and without
+//             scenes, This screen) and Go to ▾'s list, in the order drawn, the old layouts' own nodes the panels hold
+//             included (tests/test_atlas_homes_words.py compares it with the English run's, place by place)
 //   old       the rail layout's card drawn before the regrouped one and after it (its panels opened, its words asked
 //             for) is the same, word for word: the regrouped layout's words reach no old control
 //
 // usage: atlas_homes_words.mjs <www/padspan-ha dir> <en|de|fr|nl>
-// prints one JSON line: { lang, strings: [...], failures: [...] }
+// prints one JSON line: { lang, drawn: [...], failures: [...] }
 
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -98,15 +99,11 @@ const HOMES = { layoutHomes: true, homesDoors: { settings() {}, builder() {}, pa
 const wordsOf = (c) => [c, ...c._all()].filter(n => n.localName !== "style" && !(n.parentNode && n.parentNode.localName === "style"))
   .map(n => [n._text, typeof n.title === "string" ? n.title : "", n.attributes && n.attributes["aria-label"], n.attributes && n.attributes.placeholder]
     .filter(Boolean).join(" | ")).filter(Boolean).join("\n");
-const strings = new Set();
-// The old layouts' own nodes the panels hold as they are (the whole-house presets' bar, the saved looks' bar, the flat
-// map's layout group, Save view and Reset view): built for every layout, never asked for in its words.
-const OLD = /(^|\s)(lv-presetbar|lv-ctrlgroup|lv-act|lv-status)(\s|$)/;
-const shared = (n, root) => { for (let q = n; q && q !== root.parentNode; q = q.parentNode) if (typeof q.className === "string" && OLD.test(q.className)) return true; return false; };
+const drawn = [];
 const take = (root) => {
   if (!root) return;
-  for (const n of [root, ...root._all()].filter(x => !shared(x, root))) {
-    for (const s of [n._text, typeof n.title === "string" ? n.title : "", n.attributes && n.attributes["aria-label"]]) if (s && /[A-Za-z]/.test(s)) strings.add(String(s).trim());
+  for (const n of [root, ...root._all()].filter(x => x.localName !== "style" && !(x.parentNode && x.parentNode.localName === "style"))) {
+    for (const s of [n._text, typeof n.title === "string" ? n.title : "", n.attributes && n.attributes["aria-label"]]) if (s && /[A-Za-z]/.test(s)) drawn.push(String(s).trim());
   }
 };
 const homesParts = (c) => [...byAttr(c, "data-homes-rail"), ...byAttr(c, "data-homes-edge"), ...byAttr(c, "data-homes-foot"),
@@ -158,5 +155,5 @@ document.body.removeChild(c2);
 
 const after = await oldCard();
 if (before !== after) failures.push({ name: "old", detail: "the rail layout's card differs after the regrouped one drew" });
-console.log(JSON.stringify({ lang: LANG, strings: [...strings].sort(), failures }));
+console.log(JSON.stringify({ lang: LANG, drawn, failures }));
 process.exit(0);

@@ -716,10 +716,12 @@ export async function toggleEntity(hass, eid, { render, toast, shake } = {}){
 // because a fan's place on the ceiling is context for the light beside it.
 export const LIGHT_CLASSES = [["all","All"],["light","Lights"],["strip","Strips"],["fan","Fans"],["motion","Motion"],["temp","Temps"],["humidity","Humidity"],["air","Air"],["lock","Locks"],["door","Doors/Windows"],["flood","Emergency"],["wifi","Wi-Fi"]];
 // The same list in the panel's language (LIGHT_CLASSES stays the English one), and each class's word inside a sentence.
+// i18n context: homes
 const LIGHT_CLASS_WORDS = { all: () => t("All"), light: () => t("Lights"), strip: () => t("Strips"), fan: () => t("Fans"), motion: () => t("Motion"), temp: () => t("Temps"),
   humidity: () => t("Humidity"), air: () => t("Air"), lock: () => t("Locks"), door: () => t("Doors/Windows"), flood: () => t("Emergency"), wifi: () => t("Wi-Fi") };
 const LIGHT_CLASS_LOWER = { all: () => t("all"), light: () => t("lights"), strip: () => t("strips"), fan: () => t("fans"), motion: () => t("motion"), temp: () => t("temps"),
   humidity: () => t("humidity"), air: () => t("air"), lock: () => t("locks"), door: () => t("doors/windows"), flood: () => t("emergency"), wifi: () => t("wi-fi") };
+// i18n context: -
 const lightClasses = () => LIGHT_CLASSES.map(([cls]) => [cls, LIGHT_CLASS_WORDS[cls]()]);
 
 // Automorph's style dropdown vocabulary — derived from AUTOMORPH_STYLE_LABELS
@@ -2101,7 +2103,9 @@ export function menuRows(m, items, o){
     row.appendChild(b);
     if (it.del) {
       const x = d("button", c.x);
+      // i18n context: homes
       x.type = "button"; x.textContent = "✕"; x.title = t("Forget \"{name}\"", { name: it.text });
+      // i18n context: -
       x.setAttribute("aria-label", x.title);
       x.addEventListener("click", o.pick(it.del));
       row.appendChild(x);
@@ -6753,7 +6757,9 @@ export function buildLightsMapCard(hostIn){
     return lightClasses().filter(([cls]) => cls === "all" || present.has(cls)).map(([cls, label]) => ({
       cls, label, on: cur === cls,
       n: cls === "all" ? allLights.length : allLights.filter(l => lightClassOf(l) === cls).length,
+      // i18n context: homes
       title: cls === "all" ? t("Every device class") : t("Show {what} — the rest dim and stop taking taps", { what: LIGHT_CLASS_LOWER[cls]() }),
+      // i18n context: -
       pick: () => host.onClassFilter(cls === cur && cls !== "all" ? "all" : cls),
     }));
   };

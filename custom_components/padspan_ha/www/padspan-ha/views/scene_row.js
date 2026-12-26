@@ -39,6 +39,8 @@
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
   .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
+// The regrouped Atlas's Scenes shows these tiles with its own words (views/i18n.js within).
+// i18n context: homes
 export const NEW_SCENE_PATH = "/config/scene/edit/new";
 export const SCENE_LIST_PATH = "/config/scene/dashboard";
 /** Where a scene's ✎ goes: its own page in the editor, or the list when it has

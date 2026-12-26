@@ -80,6 +80,7 @@ export function lookP(p, pick, themes){
            codes: p.codes && typeof p.codes === "object" ? { ...p.codes, showcase: true } : p.codes };
 }
 
+// i18n context: homes
 /** What Settings gives this screen, in words: "the Atlas's look" (with its
  *  Showcase theme when on), "Live Aboard's own" or "Studio". p: the card's data. */
 export function settingsWords(p, themes){
@@ -126,3 +127,4 @@ export function lookGroups(themes, rows, studio){
   if (light.length) groups.push({ head: t("Showcase themes, light"), items: light });
   return { groups, note: null };
 }
+// i18n context: -
