@@ -252,7 +252,13 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
         # see the list and make any: nothing is awaited from here until it is in hass.data (entity_identity).
         try:
             from .entity_identity import move_to_padspan_ids  # noqa: PLC0415
-            move_to_padspan_ids(hass, dev_reg)
+            moved = move_to_padspan_ids(hass, dev_reg)
+            # Its numbers in the opt-in report, only while it is on (telemetry.ID_RENAME_EVENTS): once, as later
+            # starts find nothing to move.
+            from .telemetry import bump  # noqa: PLC0415
+            for _word in ("renamed", "aside", "devices"):
+                if isinstance(moved, dict) and isinstance(moved.get(_word), int) and moved[_word] > 0:
+                    bump(hass, f"id_rename:{_word}", moved[_word])
         except Exception as err:  # noqa: BLE001 - the next start tries again; the entities keep their old ids
             _quiet_error("setup:padspan_ids")
             _LOGGER.warning("PadSpan's entities could not be moved to their PadSpan IDs: %s", err)

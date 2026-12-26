@@ -739,7 +739,8 @@ def median_bucket(m: Any) -> str | None:
 
 def report_buckets(res: dict[str, Any] | None) -> dict[str, str] | None:
     """env.heldout: each method's held-out rooms-right and median error as a
-    bucket word, and which one did better. None when there is nothing."""
+    bucket word, how many spots it could not place (a count bucket), and which
+    one did better. None when there is nothing."""
     if not res:
         return None
     out: dict[str, str] = {}
@@ -750,6 +751,11 @@ def report_buckets(res: dict[str, Any] | None) -> dict[str, str] | None:
             out[f"{word}_room"] = rb
         if mb:
             out[f"{word}_med"] = mb
+        # 2026-12-25 (0.38.371 counts a spot a method can't place as a miss): how many it could not place.
+        if isinstance(m.get("spots"), int) and isinstance(m.get("placed"), int):
+            ub = count_bucket(max(0, m["spots"] - m["placed"]))
+            if ub:
+                out[f"{word}_unplaced"] = ub
     if res.get("better") in BETTER_WORDS:
         out["better"] = res["better"]
     # 2026-11-23: how many rooms couldn't be tested and spots disagree with

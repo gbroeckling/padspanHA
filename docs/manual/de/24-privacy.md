@@ -64,6 +64,23 @@ es länger als 10 Minuten nicht gehört wurde, getrennt für die Zeit, in der da
 wo seine eigene Companion App das sagt); Fehler nach PadSpan-Dateiname. Er enthält eine zufällige Installations-ID, damit
 Installationen gezählt werden, nicht Anfragen.
 
+Außerdem enthält er: welchen Kanal deine PadSpan-Kopie hat (stabil oder Beta); für jeden Bildschirm,
+auf dem PadSpan offen ist, die Engine des Browsers und den Hersteller seines Grafikchips (nie ein
+Modell oder einen Namen) und wie flüssig jede Seite zeichnet und wie lange der erste Bildschirm und
+das 3D-Haus brauchen, in Stufen; was die Ortung von PadSpan getan hat, als Zahlen (gehaltene
+Messungen, „Etage unsicher“, Wechsel, die die Verbindungen der Räume, geschlossene Türen oder die
+Treppe zurückhielten, verschobene abgestellte Dinge, ein Radar, das jemanden platziert); einige
+Messwerte deiner Pläne und Wände als Stufen, nie eine Größe oder ein Ort (wie weit ein Plan danebenlag,
+wie gut ein Raumscan passte, die Dämpfung einer Wandart oder einer Etage in dB, richtige Räume vor und
+nach dem eigenen Test des Hauses); wie die Frage zur Erweiterten Sicherheit beantwortet wurde; und bei
+den neueren Funktionen, welche ihrer Schaltflächen benutzt wurden und wie jede ausging (geklappt,
+abgelehnt oder ausgewichen): die eigenen Bedienelemente des Atlas je Layout, der Schlüsselleser, die
+Rundgänge der iPhone-App, die Alarme (wie viele das Haus hat und wohin sie gehen und wie viele
+gesendet wurden, als Zahlen, nie wer oder wohin; und ob eine Mitteilung jemanden erreicht hat),
+Handy-Schlüssel, die jemandem vorenthalten wurden, der kein Administrator ist, und die
+Einstellung „wie lange eine Messung angezeigt bleibt“, wenn sie geändert ist. Jedes Feld steht in der
+README.
+
 **Nie**: Bluetooth-Adressen, Handy-Schlüssel oder Lizenzschlüssel, den Namen oder die ID eines
 Geräts, Raums, einer Etage oder Entität, IP-Adressen, Koordinaten oder Zeiten genauer als der Tag.
 Vor jedem Senden prüft PadSpan jeden Wert und verweigert den ganzen Bericht, wenn einer wie eine

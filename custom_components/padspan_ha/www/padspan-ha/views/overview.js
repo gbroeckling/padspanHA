@@ -1055,7 +1055,11 @@ export function renderClassic(ctx, opts){
     // The house turned a quarter at a time (⟳ 90°, in the row below), as this browser keeps it (_ovKeptTurn). A wall
     // draws it unturned: it arranges its floors for its screen, and keeps no passer-by's turn, as the Atlas's wall
     // (review A1 of 0.38.371).
-    if(ctx.state._overviewTurn===undefined) ctx.state._overviewTurn = _ovKeptTurn();
+    if(ctx.state._overviewTurn===undefined){
+      ctx.state._overviewTurn = _ovKeptTurn();
+      // Opened already turned, as this browser keeps it: once a page load in the opt-in report (telemetry.py OVERVIEW_TURN_EVENTS).
+      if (ctx.state._overviewTurn && !ovWall && ctx.actions.telemetryOnce) ctx.actions.telemetryOnce("overview_turn:opened_turned");
+    }
     // The turn this map is drawn at: this browser's, 0 on a wall.
     const _turnNow = () => (ovWall ? 0 : ctx.state._overviewTurn);
     // The one maker of this map's frames: the house at a Gap and L/R and a turn, the map's own unless said
@@ -2974,6 +2978,7 @@ export function renderClassic(ctx, opts){
     };
     _syncTurnLock();
     ovTurnBtn.addEventListener("click", ()=>{
+      if (ctx.actions.telemetryEvent) ctx.actions.telemetryEvent("overview_turn:pressed");
       ctx.state._overviewTurn = (ctx.state._overviewTurn + 90) % 360;
       _ovKeepTurn(ctx.state._overviewTurn);
       ctx.state._ovMarkMemo = {};

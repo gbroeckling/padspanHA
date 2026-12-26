@@ -953,7 +953,7 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
         if err.code == "nothing":
             _report(hass, ["refused_nothing"])
         raise
-    SH.same_as_shown(shown, _move_said(p))           # the evidence changed since the card was shown: nothing moves
+    SH.same_as_shown(shown, _move_said(p), lambda words: _report(hass, words))           # the evidence changed since the card was shown: nothing moves
     warn = _warning(p)
     if warn and not accept_warning:
         raise Refused(warn["code"], warn["message"], needs="accept_warning")
@@ -1144,7 +1144,7 @@ async def undo(hass: HomeAssistant, floor_id: str, shown: str | None = None) -> 
     if not moves:
         raise Refused("nothing", "There is no move of this floor to undo.")
     led = moves[-1]
-    SH.same_as_shown(shown, _undo_said(led))
+    SH.same_as_shown(shown, _undo_said(led), lambda words: _report(hass, words))
     pl = led.get("placements") or {}
     if any(SC._fp(mdl.map_transform(mid)) != v.get("after") for mid, v in pl.items()):  # noqa: SLF001
         _report(hass, ["undo_refused"])

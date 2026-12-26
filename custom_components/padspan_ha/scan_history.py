@@ -711,15 +711,20 @@ def shown_token(what: Any) -> str:
 OLD_PAGE_MESSAGE = "This page is from before PadSpan was updated. Reload the page, then press again. Nothing was changed."
 
 
-def same_as_shown(shown: Any, what: Any) -> None:
+def same_as_shown(shown: Any, what: Any, report: Any = None) -> None:
     """The one check every such press makes, before anything is written: refused ("changed", nothing done) unless what
     the press works out now is what the card showed (`shown`, the card's shown_token). A press with no `shown` at all
     comes from a page loaded before the presses sent it (the review of batch 2): refused the same way, in words that say
     to reload ("old_page"), as the panel's bar says when its page is older than PadSpan; so every command whose press
-    asks this takes `shown` as optional, never as a required field Home Assistant would refuse in its own words."""
+    asks this takes `shown` as optional, never as a required field Home Assistant would refuse in its own words.
+    report(words): the caller's opt-in count of the refusal (refused_old_page, refused_changed: telemetry.SCAN_SHOWN_WORDS)."""
     if shown is None:
+        if report is not None:
+            report(["refused_old_page"])
         raise Refused("old_page", OLD_PAGE_MESSAGE)
     if not isinstance(shown, str) or shown != shown_token(what):
+        if report is not None:
+            report(["refused_changed"])
         raise Refused("changed", "What the card showed has changed since. Look at it again, then press again. Nothing was changed.")
 
 
@@ -1750,7 +1755,7 @@ async def take(hass: HomeAssistant, map_id: str, room: str, accept_turn: bool = 
     if row is None or "outline_m" not in row:
         _report(hass, ["refused_no_outline"])
         raise Refused("no_outline", "This scan has no outline of that room alone to take.")
-    same_as_shown(shown, _what_take_writes(w, row))
+    same_as_shown(shown, _what_take_writes(w, row), lambda words: _report(hass, words))
     turn_shown = accept_turn and turn_deg is not None and abs(float(turn_deg) - w["turn_deg"]) <= TURN_SHOWN_DEG
     if w["ask"] and w["moved_m"] >= 0.01 and not turn_shown:
         _report(hass, ["turn_asked"])

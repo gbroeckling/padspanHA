@@ -1033,6 +1033,8 @@ function MapControls({ ctx }) {
   // While the house is turned (the Overview's ⟳ 90°), the layout every screen shares is set at 0°: Gap, L/R and Save
   // stay, greyed, as on the Overview's own row.
   const turned = !!ctx.state._overviewTurn;
+  // Drawn turned: once a page load in the opt-in report (telemetry.py OVERVIEW_TURN_EVENTS).
+  if (turned && ctx.actions && ctx.actions.telemetryOnce) ctx.actions.telemetryOnce("overview_turn:tracker_turned");
   const [walls, setWalls] = useState(!!ctx.state._overviewShowWalls);
   // Off by default (2026-09-06): "the tracking line" reads as
   // clutter until asked for; shared with Overview's own toggle since both

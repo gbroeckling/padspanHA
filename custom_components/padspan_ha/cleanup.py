@@ -369,6 +369,8 @@ async def async_act(hass, pid: str, action: str, gate=None) -> dict:
         await cal.async_delete_points({str(p["id"]) for p in snaps})
         if not walk:
             vi.count_event(hass, "robot_cleanup:point_deleted")
+        else:
+            vi.count_event(hass, "robot_cleanup:walk_removed")     # a LiDAR walk (telemetry.IPHONE_APP_EVENTS)
     uid = f"cu_{os.urandom(4).hex()}"
     st["undo"].append({"id": uid, "at": time.time(), "kind": "point", "action": action, "label": row.get("label") or "",
                        "n": len(snaps), "points": snaps, "done": False, **({"walk": True} if walk else {})})

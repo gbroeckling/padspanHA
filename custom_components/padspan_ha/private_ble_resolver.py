@@ -128,7 +128,7 @@ class PrivateBLEResolver:
             display name is upgradeable.
 
             `via` is where a PadSpan-saved key came from before it was saved
-            ("irk_capture"); only the usage report reads it. `source` stays
+            ("irk_capture", "key_reader"); only the usage report reads it. `source` stays
             "padspan", which is what the panel's Remove button goes by.
             """
             # Normalise: we always store the hex of the byte order that actually matches.
@@ -276,7 +276,7 @@ class PrivateBLEResolver:
                         irk_bytes = _parse_irk(irk_raw)
                         if irk_bytes:
                             _add_device(irk_bytes, irk_name, "padspan",
-                                        via="irk_capture" if irk_entry.get("via") == "irk_capture" else "")
+                                        via=irk_entry.get("via") if irk_entry.get("via") in ("irk_capture", "key_reader") else "")
             except Exception as _ps_err:
                 _quiet_error("resolver:load_padspan_irks")
                 _LOGGER.debug("PadSpan IRK load: %s", _ps_err)
@@ -392,9 +392,10 @@ class PrivateBLEResolver:
     # The identity sources async_load() draws from. Fixed set, so an
     # unexpected value can never travel in the usage report as a label.
     # "irk_capture": a PadSpan key saved from an irk-capture ESP32 (its
-    # record's `via`), counted apart from "padspan".
+    # record's `via`), counted apart from "padspan"; "key_reader" likewise, a
+    # key the key reader (a spare iPhone, ws_key_reader.py) saved.
     IDENTITY_SOURCES = ("private_ble_device", "bluetooth_bond", "mobile_app",
-                        "companion_sensor", "padspan", "irk_capture", "other")
+                        "companion_sensor", "padspan", "irk_capture", "key_reader", "other")
 
     def identities(self) -> list[tuple[str, str, str, str, str]]:
         """(canonical id, source label, name, config entry id, entity id) for

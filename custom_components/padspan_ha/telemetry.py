@@ -352,6 +352,89 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         held back, and the owner's changes (ROOM_CONNECTIONS_EVENTS); never
         a room, a place, a link or a device
 
+    And, made complete for the stable after 0.38.360 (2026-12-25), every
+    other closed list the report counts from, each named here:
+    which channel the build is, stable or beta (env.channel, CHANNEL_WORDS:
+        build_info.CHANNEL, stamped by the release)
+    the held-out test of the house's own spots (env.heldout): each method's
+        rooms right and median error in bands, how many spots it could not
+        place, rooms it could not test and spots against their drawing (count
+        bands), which method did better; never a spot, a room or a distance
+    the tabs and sub-tabs opened (TAB_EVENTS) and what the Overview drew
+        (OVERVIEW_EVENTS); once, how long a new install took to its first
+        device in a room and its first calibration point, in bands
+        (ONBOARDING_EVENTS); a Bluetooth proxy hearing far fewer adverts than
+        usual, in bands (PROXY_DROP_EVENTS)
+    the free-Pro cards, the invites and the tester card (PRO_OFFER_EVENTS,
+        OFFER_EVENTS); the trial's end card (TRIAL_END_CARD_EVENTS); the
+        licence's own field signals: a refusal by the server's status word,
+        the report's hold let go (LICENCE_EVENTS)
+    the Atlas's outdoor weather: what it showed, what decided it, what it
+        set aside, its failures by kind (WEATHER_EVENTS)
+    Live Aboard, the 3D house: opened or not and why, its graphics, its ⋯
+        list's lines ticked and unticked, its looks, rooms, walk-through,
+        floors and walls chosen in Furnish, the robovac's furniture
+        (HOUSE3D_EVENTS, HOUSE3D_SHOW_EVENTS, HOUSE3D_FINISH_EVENTS,
+        HOUSE3D_ROBOT_EVENTS); "Where your house is" (HOUSE3D_COMPASS_EVENTS);
+        each bottom-bar button and "How it works" (HOUSE3D_BAR_EVENTS); the
+        names of what is tracked laid out or crowded (HOUSE3D_NAME_EVENTS);
+        a wall back at rest with its bars (house3d_rest, in HOUSE3D_EVENTS);
+        stairs drawn, where their flights land, their shapes and styles
+        (STAIR_USE_EVENTS)
+    a steady temperature shown because its sensor still reports
+        (READING_EVENTS)
+    AI reads: a furniture photo's step and kind, stairs read off a plan, Add
+        data via plans, Build from plans, Let Claude draw your rooms and its
+        scale steps, the AI credit tracker, each by how it ended and in time
+        bands (PHOTO_EVENTS, STAIR_EVENTS, PLAN_AI_EVENTS, PLAN_BUILD_EVENTS,
+        AI_WIZARD_EVENTS, AI_USAGE_EVENTS, WIZARD_DRAW_EVENTS); never a
+        picture, a word read or an answer
+    Mapping's steps: a plan uploaded and how, its scale set right after,
+        ways to get a plan, a rough house from Home Assistant's rooms, a
+        moved plan's carry-along (and receivers held back), Suggest a fit,
+        the Plans tool's walls, the Open edges tool (PLAN_UPLOAD_EVENTS,
+        SCALE_NUDGE_EVENTS, ROUGH_PLAN_EVENTS, STARTER_HOUSE_EVENTS,
+        PLAN_CARRY_EVENTS, FIT_SUGGEST_EVENTS, PLANS_TOOL_EVENTS,
+        OPEN_EDGE_EVENTS); the guided Setup's steps (SETUP_EVENTS)
+    Calibration's Results opened and which next step was pressed
+        (CAL_RESULTS_EVENTS); its Radio verifier's verdicts and what was done
+        there (RADIO_VERIFY_EVENTS)
+    how long a reading stays shown, only when changed from its 1 hour:
+        reading_2h, reading_4h or reading_6h in features.ov_atlas
+    the Atlas page's rail drawers, type filter and wheel zoom
+        (ATLAS_RAIL_EVENTS); the layout a page drew, the regrouped Atlas's
+        homes opened and Layers sets picked (ATLAS_HOMES_EVENTS), and where a
+        page's layout came from, the house's setting or the screen's own link
+        (ATLAS_LAYOUT_SRC_EVENTS); the house's regrouped setting is "homes"
+        in features.ov_atlas
+    the robovac's Wi-Fi survey (ROBOT_WIFI_EVENTS)
+    a non-administrator answered without signal readings or addresses under
+        Enhanced security (nonadmin_trimmed, in EVENTS); what PadSpan holds
+        and how long its update loop takes (health.perf objects_held_n,
+        snap_loop_ms)
+    the Overview's ⟳ 90°: pressed, opened turned, Live Tracker drawn turned
+        (OVERVIEW_TURN_EVENTS)
+    the key reader (a spare iPhone that reads a visitor's phone key): armed,
+        keys offered and refused by why, saved or saved again, a person made,
+        the tracker given now, later or not (KEY_READER_EVENTS); its keys
+        apart in health.irks_by_source
+    the PadSpan iPhone app's side: its page opened, Walk for true positions
+        started, refused, saved in point bands, ended unsaved and why, a walk
+        removed on the Cleanup card (IPHONE_APP_EVENTS)
+    a press refused because calibration's backup could not be made, a map's
+        delete refused while calibration loads (CAL_BACKUP_EVENTS)
+    what the one rule makes of a robovac clean: the signal map cut where the
+        tag came off, dock readings left out, a clean begun under the standing
+        alarm (ROBOT_RULE_EVENTS, in ROBOT_DWELL_EVENTS)
+    a room scan's Move, Undo or Take refused because the card changed or the
+        page is old (SCAN_SHOWN_EVENTS, in SCAN_HISTORY_EVENTS and
+        FLOOR_STACK_EVENTS)
+    the one-time move of phones' entities off ids made from their keys:
+        how many renamed, set aside, devices changed (ID_RENAME_EVENTS)
+    a notice about the house (an alarm, the robovac's beacon, Vacation
+        Mode): sent, only shown in Home Assistant, shown nowhere, or after the
+        start (HOUSE_NOTICE_EVENTS)
+
 The reason, in one sentence: the developer has one house to test on, and
 this is how features that only exist elsewhere (an iPhone with an IRK, a
 Bermuda install, twelve floors, a lighting-only house) get seen at all.
@@ -1771,14 +1854,16 @@ SCAN_HISTORY_WORDS: tuple[str, ...] = ("record", "rescan", "place_2", "place_3_5
                                        "lined_up", "not_lined_up", "changes_shown", "change_accepted", "change_kept", "change_asked",
                                        "dropped", "restored", "taken", "kept_drawn", "undone", "refused_no_outline", "refused_backup_failed",
                                        "refused_failed", "left_out_not_lined_up", "left_out_apart", "turn_asked", "taken_turned",
-                                       "refused_not_lined_up")
+                                       "refused_not_lined_up",
+                                       "refused_changed", "refused_old_page")      # 2026-12-25: SCAN_SHOWN_WORDS
 SCAN_HISTORY_EVENTS: frozenset[str] = frozenset(f"scan_history:{w}" for w in SCAN_HISTORY_WORDS)
 # The floor-stacking check (floor_stack.py, 2026-12-21): what the Library's line said, once a page (views/floor_stack.js:
 # a floor off, all lined up, unsure, nothing to go on); a floor moved, by the source that said so, by how far in bands,
 # turned, after a warning; Undo, an Undo refused (moved again since), a move refused by its code. Counts only.
 FLOOR_STACK_WORDS: tuple[str, ...] = ("seen_offset", "seen_lined_up", "seen_unsure", "seen_none", "moved", "moved_by_scan", "moved_by_stairs",
                                       "moved_by_outline", "shift_lt20", "shift_20_50", "shift_gt50", "turned", "moved_warned", "undone",
-                                      "undo_refused", "refused_nothing", "refused_backup_failed", "refused_failed")
+                                      "undo_refused", "refused_nothing", "refused_backup_failed", "refused_failed",
+                                      "refused_changed", "refused_old_page")       # 2026-12-25: SCAN_SHOWN_WORDS
 FLOOR_STACK_EVENTS: frozenset[str] = frozenset(f"floor_stack:{w}" for w in FLOOR_STACK_WORDS)
 # Align's "Suggest a fit" (views/maps.js; the server's fit_to_floor): a fit shown, or none to suggest.
 FIT_SUGGEST_EVENTS: frozenset[str] = frozenset({"fit_suggest:shown", "fit_suggest:none"})
@@ -2394,7 +2479,9 @@ ROBOT_DWELL_WORDS: tuple[str, ...] = (
     "signal_kept",
     "earlier_looked", "earlier_none",
     "earlier_points_0", "earlier_points_1_5", "earlier_points_6_20", "earlier_points_21_up",
-    "link_refused")
+    "link_refused",
+    # What the one rule makes of a clean (2026-12-25, ROBOT_RULE_WORDS below: their comment says each).
+    "signal_cut_tag_off", "dock_left_out", "begun_under_alarm")
 ROBOT_DWELL_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_DWELL_WORDS)
 # Its tightening (robot_tighten.py, 2026-11-29, both switches off by default): on a day the robot's room corrections
 # were live, applied a day one moved a guess; batch_made a batch of corrections made after a clean, rollback the one
@@ -2663,6 +2750,97 @@ OVERVIEW_SHOWN: tuple[str, ...] = ("house", "house_empty", "floor_plan", "room_g
                                    "flat", "atlas", "atlas_3d", "basic")
 OVERVIEW_EVENTS: frozenset[str] = frozenset(f"overview_shown:{k}" for k in OVERVIEW_SHOWN)
 
+# ── The opt-in made complete for the stable after 0.38.360 (2026-12-25, the owner: "Make sure opt in is complete, and
+# includes info for all new features"). Each family is counted only while the report is on (bump), in words from these
+# lists only; never a name, a room, a device, a key, an address or a place. Held by tests/test_telemetry_optin_complete.py.
+#
+# Where a page's Atlas layout came from (lights_panel.js _layoutSay, beside atlas_layout:<layout>, once a page load):
+# the house's own setting (house), or this screen's own ?layout=, kept by its browser (link). The house's setting itself
+# is the word "homes" in features.ov_atlas.
+ATLAS_LAYOUT_SRC_EVENTS: frozenset[str] = frozenset(f"atlas_layout_src:{w}" for w in ("house", "link"))
+# The Overview's ⟳ 90° (views/overview.js): each press (pressed); the Overview opened already turned, as this browser
+# keeps it (opened_turned, once a page load); Live Tracker drawn turned the same (tracker_turned, once a page load,
+# views/purelive.js).
+OVERVIEW_TURN_WORDS: tuple[str, ...] = ("pressed", "opened_turned", "tracker_turned")
+OVERVIEW_TURN_EVENTS: frozenset[str] = frozenset(f"overview_turn:{w}" for w in OVERVIEW_TURN_WORDS)
+# The key reader (ws_key_reader.py: a spare iPhone that reads a visitor's phone key): Add a phone pressed (armed); a key
+# offered while PadSpan waits, not heard on the air now, or heard (offer, offer_verified); an offer refused: not
+# waiting, unreadable, a beacon's id (offer_refused_not_armed, offer_refused_invalid, offer_refused_not_an_irk); a Save:
+# the key saved, or one PadSpan already had (saved, saved_again), refused for want of a backup or by the key store
+# (save_backup_failed, save_refused); a Home Assistant person made by it (person_new); the person's tracker given at
+# once, left for when the phone is heard, or not given (tracker_now, tracker_later, tracker_none), and one left for
+# later given once the phone was heard (tracker_given). The keys it saves count apart in health.irks_by_source
+# ("key_reader").
+KEY_READER_WORDS: tuple[str, ...] = ("armed", "offer", "offer_verified", "offer_refused_not_armed", "offer_refused_invalid",
+                                     "offer_refused_not_an_irk", "saved", "saved_again", "save_backup_failed",
+                                     "save_refused", "person_new", "tracker_now", "tracker_later", "tracker_none",
+                                     "tracker_given")
+KEY_READER_EVENTS: frozenset[str] = frozenset(f"key_reader:{w}" for w in KEY_READER_WORDS)
+# The PadSpan iPhone app's side in Home Assistant. Its page opened (app_page:opened, lights_panel.js _screenReport, once
+# a page load, two and a half minutes in, as the screens are counted; the page is never a wall screen, so not among them). Walk for true positions (lidar_walk.py): a walk started;
+# a start refused: not a room scan, the scan not placed, the phone not heard (start_refused_no_scan,
+# start_refused_not_placed, start_refused_unknown_device); a Stop saved, by the points it added in bands, or none
+# (saved_1_5, saved_6_20, saved_21_up, saved_none), and one that left poses out for being off the scan's floor
+# (off_floor); a Stop refused: PadSpan loading, the scan not placed or gone, no backup (stop_refused_not_ready,
+# stop_refused_not_placed, stop_refused_no_scan, backup_failed); a walk ended unsaved: the app silent an hour, a new walk
+# of the same phone, a save that failed partway (ended_silent, ended_replaced, ended_failed); a scan's placement read
+# again (arkit_read). And a LiDAR walk removed on the Cleanup card (robot_cleanup:walk_removed, cleanup.async_act).
+LIDAR_WALK_WORDS: tuple[str, ...] = ("started", "start_refused_no_scan", "start_refused_not_placed",
+                                     "start_refused_unknown_device", "saved_1_5", "saved_6_20", "saved_21_up",
+                                     "saved_none", "off_floor", "stop_refused_not_ready", "stop_refused_not_placed",
+                                     "stop_refused_no_scan", "backup_failed", "ended_silent", "ended_replaced",
+                                     "ended_failed", "arkit_read")
+IPHONE_APP_EVENTS: frozenset[str] = frozenset({"app_page:opened", "robot_cleanup:walk_removed"}
+                                              | {f"lidar_walk:{w}" for w in LIDAR_WALK_WORDS})
+# Backups before presses that change calibration (calibration_store.async_backup_first, 0.38.371-374): a press refused
+# because calibration's backup could not be made, whichever press it was (refused: a tool, the verifier, a walk, a map's
+# delete, a robovac's Undo); of those, a map's delete (map_delete_refused) and a robovac's Undo (undo_refused); and a
+# map's delete refused while calibration was still loading (map_delete_not_loaded, ws_maps._refused_for). Each should
+# stay near none: a count is a house whose storage could not be written, or a delete pressed during a start.
+CAL_BACKUP_WORDS: tuple[str, ...] = ("refused", "map_delete_refused", "undo_refused", "map_delete_not_loaded")
+CAL_BACKUP_EVENTS: frozenset[str] = frozenset(f"cal_backup:{w}" for w in CAL_BACKUP_WORDS)
+# What a robovac clean may teach, the one rule (robot_beacon_score.refused / drive_rule, 0.38.374), once a clean as it
+# is written (robot_beacon._write_outing), only for a clean whose map check passed: its tag came off, so the signal map
+# stops at its last reading with the tag on (signal_cut_tag_off), and of those, one whose dock readings are left out
+# (dock_left_out); a clean begun under the last clean's standing "fell off" alarm, which counts only from the moment it
+# was back on (begun_under_alarm).
+# In ROBOT_DWELL_WORDS too, as every robot_dwell word (tests/test_robot_beacon_counters.py).
+ROBOT_RULE_WORDS: tuple[str, ...] = ("signal_cut_tag_off", "dock_left_out", "begun_under_alarm")
+ROBOT_RULE_EVENTS: frozenset[str] = frozenset(f"robot_dwell:{w}" for w in ROBOT_RULE_WORDS)
+# A room scan's press refused, nothing done, because what its card showed has changed since (refused_changed) or its
+# page is older than PadSpan (refused_old_page) (scan_history.same_as_shown, 0.38.374): scan_history:* for a place's
+# Take, floor_stack:* for Floors stacked's Move and its Undo. In SCAN_HISTORY_WORDS and FLOOR_STACK_WORDS, as every
+# word of those families (tests/test_scan_storeys.py).
+SCAN_SHOWN_WORDS: tuple[str, ...] = ("refused_changed", "refused_old_page")
+SCAN_SHOWN_EVENTS: frozenset[str] = frozenset(f"{f}:{w}" for f in ("scan_history", "floor_stack") for w in SCAN_SHOWN_WORDS)
+# The one-time move of PadSpan's entities off ids made from a phone's key onto PadSpan IDs (entity_identity
+# .move_to_padspan_ids, 0.38.371), at the start that does it: entities renamed, entities set aside (another held the
+# id), devices changed, each counted by its number. Later starts find nothing and count nothing.
+ID_RENAME_WORDS: tuple[str, ...] = ("renamed", "aside", "devices")
+ID_RENAME_EVENTS: frozenset[str] = frozenset(f"id_rename:{w}" for w in ID_RENAME_WORDS)
+# A notice about the house (an alarm, the robovac's beacon, Vacation Mode; presence_coordinator.async_send_follow_notice)
+# and what came of it: a target took it (sent), only Home Assistant's own notification showed it (shown), not even that
+# (none), or it waited for Home Assistant to finish starting (later). count_house_notice is the one call; shown and none
+# are the field signal of an alarm that reached nobody.
+HOUSE_NOTICE_KINDS: tuple[str, ...] = ("alarm", "robovac", "vacation")
+HOUSE_NOTICE_RESULTS: tuple[str, ...] = ("sent", "shown", "none", "later")
+HOUSE_NOTICE_EVENTS: frozenset[str] = frozenset(f"house_notice:{k}:{r}" for k in HOUSE_NOTICE_KINDS for r in HOUSE_NOTICE_RESULTS)
+OPTIN_COMPLETE_EVENTS: frozenset[str] = (ATLAS_LAYOUT_SRC_EVENTS | OVERVIEW_TURN_EVENTS | KEY_READER_EVENTS | IPHONE_APP_EVENTS
+                                         | CAL_BACKUP_EVENTS | ROBOT_RULE_EVENTS | SCAN_SHOWN_EVENTS | ID_RENAME_EVENTS
+                                         | HOUSE_NOTICE_EVENTS)
+# Which channel the installed build is (build_info.CHANNEL, stamped by scripts/release.py at each release: "stable" for a
+# stable, "beta" for a beta), env.channel, one word: so the stable's houses are read apart from the testers'.
+CHANNEL_WORDS: tuple[str, ...] = ("stable", "beta")
+# On a day too full for every usage counter, the rarest go first, but these endings last (build_payload): a refusal, a
+# failure, a backup that could not be made are what a fix's field signal is.
+_KEPT_LAST: tuple[str, ...] = ("refused", "_failed", ":failed", ":fail", "not_backed_up", "backup_failed")
+
+
+def count_house_notice(hass: HomeAssistant, kind: str, result: str) -> None:
+    """One notice about the house and what came of it (HOUSE_NOTICE_EVENTS): result is the sender's answer, "sent",
+    "shown", "later", or "" for none. A kind or result off the lists counts nothing."""
+    bump(hass, f"house_notice:{kind}:{result or 'none'}")
+
 # The switches whose ON/OFF is reported (booleans only, by name). Every name
 # here must be READ by something outside the settings plumbing — a switch
 # that drives nothing is not a feature, and reporting it would put a fiction
@@ -2794,7 +2972,10 @@ OVERVIEW_SET: dict[str, tuple[str, ...]] = {
     # stack; listed once, here.
     "ov_house": ("gap_tight", "gap_wide", "gap_custom", "offset", "one_floor", "trails"),
     "ov_atlas": ("zoom_lt1", "zoom_1_2", "zoom_gt2", "classic", "no_emergency", "no_weather",
-                 "weather_lt1", "weather_gt1"),
+                 "weather_lt1", "weather_gt1",
+                 "homes",         # the regrouped Atlas, "five homes", as the house's setting (atlas_layout_homes)
+                 # How long a temperature or humidity stays shown (atlas_reading_fresh_h, 1 by default: 1, 2, 4 or 6 h).
+                 "reading_2h", "reading_4h", "reading_6h"),
     "ov_3d": ("q_low", "q_high", "people", "tags", "library", "contrast", "no_weather", "look_own", "look_studio"),
 }
 
@@ -2818,6 +2999,10 @@ def _overview_features(settings: dict[str, Any]) -> dict[str, Any]:
         atlas.append("zoom_lt1" if zoom < 1.0 else "zoom_1_2" if zoom <= 2.0 else "zoom_gt2")
     if g("atlas_layout_v2") is False:
         atlas.append("classic")
+    elif g("atlas_layout_homes") is True:          # editions.js atlasLayoutOf: regrouped only on the rail layout
+        atlas.append("homes")
+    if g("atlas_reading_fresh_h") in (2, 4, 6) and not isinstance(g("atlas_reading_fresh_h"), bool):
+        atlas.append(f"reading_{g('atlas_reading_fresh_h')}h")
     if g("atlas_emergency_button") is False:
         atlas.append("no_emergency")
     if g("atlas_weather_enabled") is False:
@@ -3077,6 +3262,8 @@ def enabled(hass: HomeAssistant) -> bool:
 
 
 def event_allowed(name: str) -> bool:
+    if name in OPTIN_COMPLETE_EVENTS:
+        return True
     return (name in EVENTS or name in TAB_EVENTS or name in UI_ERRORS or ui_error_at_allowed(name) or name in OFFER_EVENTS
             or name in ROBOT_ATLAS_EVENTS
             or name in WEATHER_EVENTS or name in HOUSE3D_EVENTS or name in PHOTO_EVENTS or name in STAIR_EVENTS or name in READING_EVENTS
@@ -4232,6 +4419,10 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     except Exception:
         _quiet_error("telemetry:payload_hw")
         pass
+    # Which channel this build is (CHANNEL_WORDS: build_info.CHANNEL, stamped by the release), one word.
+    from .build_info import CHANNEL as _channel  # noqa: PLC0415
+    if _channel in CHANNEL_WORDS:
+        env["channel"] = _channel
     # Split levels (room_meta floor_raise_m, 0.38.190), only from a house
     # with one: how many rooms are raised and how many sunk. Counts, never
     # which rooms or by how much.
@@ -4808,7 +4999,8 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     # more kinds of event than fit still reports; how many went is said.
     if len(json.dumps(payload)) > _MAX_BYTES and usage:
         dropped = 0
-        for k in sorted(usage, key=lambda k: (usage[k], k)):
+        # A refusal or a failure is rare and the field signal itself (the audit's C13): those go last.
+        for k in sorted(usage, key=lambda k: (k.endswith(_KEPT_LAST) or ":refused" in k, usage[k], k)):
             del usage[k]
             dropped += 1
             health["usage_dropped"] = dropped
@@ -4888,6 +5080,24 @@ def _check_load_sections(payload: dict[str, Any]) -> None:
             raise ValueError(f"not a count in {path}")
 
     env = payload.get("env")
+    # The opt-in made complete (2026-12-25): the channel one word; the walls' and rooms' maps keyed by fixed words only
+    # (materials.CLASSES and "open" an open edge; presence_rules' outdoor kinds), each with a count; and the plain
+    # counts whole numbers. They come from code lists today: this holds them there (the audit's C12).
+    if isinstance(env, dict):
+        if "channel" in env and env["channel"] not in CHANNEL_WORDS:
+            raise ValueError("env.channel not in the vocabulary")
+        from .materials import CLASSES as _wall_kinds  # noqa: PLC0415
+        for key, kinds in (("wall_classes", (*_wall_kinds, "open")), ("linked_walls", (*_wall_kinds, "open")),
+                           ("outdoor_rooms", ("open", "covered"))):
+            if key in env:
+                m = env[key]
+                if not isinstance(m, dict) or not all(k in kinds for k in m):
+                    raise ValueError(f"env.{key} not in the vocabulary")
+                for k, v in m.items():
+                    _num(v, f"env.{key}.{k}")
+        for key in ("radars_linked", "parked_things", "nested_rooms", "inverted_walls"):
+            if key in env and (isinstance(env[key], bool) or not isinstance(env[key], int) or env[key] < 0):
+                raise ValueError(f"env.{key} is not a count")
     if isinstance(env, dict) and "quiet_hidden" in env and env["quiet_hidden"] not in QUIET_HIDDEN_BUCKETS:
         raise ValueError("env.quiet_hidden not in the vocabulary")
     if isinstance(env, dict) and "heldout" in env:
@@ -4895,7 +5105,8 @@ def _check_load_sections(payload: dict[str, Any]) -> None:
         ho = env["heldout"]
         words = {"knn_room": ROOM_BUCKETS, "sp_room": ROOM_BUCKETS, "knn_med": MEDIAN_BUCKETS,
                  "sp_med": MEDIAN_BUCKETS, "better": BETTER_WORDS,
-                 "untest": COUNT_BUCKETS, "disagree": COUNT_BUCKETS}
+                 "untest": COUNT_BUCKETS, "disagree": COUNT_BUCKETS,
+                 "knn_unplaced": COUNT_BUCKETS, "sp_unplaced": COUNT_BUCKETS}
         if not isinstance(ho, dict) or not all(k in words and v in words[k] for k, v in ho.items()):
             raise ValueError("env.heldout not in the vocabulary")
     if isinstance(env, dict) and "location_truth" in env:

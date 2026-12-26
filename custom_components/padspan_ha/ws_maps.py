@@ -573,7 +573,7 @@ async def ws_maps_replace_image(hass: HomeAssistant, connection, msg) -> None:
 _MAP_BACKUP_FAILED = "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again."
 
 
-async def _refused_for(connection, msg: dict, cal: Any, map_id: str) -> bool:
+async def _refused_for(connection, msg: dict, cal: Any, map_id: str, hass: Any = None) -> bool:
     """True when a map must not be deleted now for its calibration points, the refusal sent; False: it may. Calibration's
     backup (the store's own, async_backup_first) first when a point is on that map (none: nothing of calibration
     changes, so none is made); none could be made: refused. Calibration not loaded (starting up, or a file that could
@@ -581,6 +581,9 @@ async def _refused_for(connection, msg: dict, cal: Any, map_id: str) -> bool:
     is gone, so refused as well (the review of 2026-12-24), as a robovac's Undo is. A refusal changes nothing at all."""
     code = "not_ready" if cal is None else await _backup_for(cal, map_id)
     if code:
+        if hass is not None:
+            from .telemetry import bump  # noqa: PLC0415 — the opt-in report's count (CAL_BACKUP_EVENTS), only while on
+            bump(hass, "cal_backup:" + ("map_delete_not_loaded" if code == "not_ready" else "map_delete_refused"))
         connection.send_error(msg["id"], code, NOT_LOADED_MESSAGE if code == "not_ready" else _MAP_BACKUP_FAILED)
     return bool(code)
 
@@ -635,7 +638,7 @@ async def ws_maps_delete(hass: HomeAssistant, connection, msg) -> None:
         return
     map_id = msg.get("map_id") or ""
     cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
-    if await _refused_for(connection, msg, cal, map_id):
+    if await _refused_for(connection, msg, cal, map_id, hass):
         return
     # Clean up calibration data for the deleted map. Not caught: if it fails the map stays, never deleted with its
     # points left behind (the backup just made holds them as they were).
@@ -733,7 +736,7 @@ async def ws_maps_delete_migrate(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "not_found", "Target map not found")
         return
     # Its calibration points are taken to the target plan: calibration's backup before anything changes, else refused.
-    if await _refused_for(connection, msg, hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION), src_id):
+    if await _refused_for(connection, msg, hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION), src_id, hass):
         return
 
     _mdl_x = hass.data.get(DOMAIN, {}).get(DATA_MODEL)

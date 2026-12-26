@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Turn the telemetry JSONL files into the answers the reports exist for.
 
-    python telemetry_summary.py /path/to/telemetry [--days 30] [--exclude-install-id ID] [--tips-out FILE]
+    python telemetry_summary.py /path/to/telemetry [--days 30] [--exclude-install-id ID] [--tips-out FILE] [--channel stable|beta]
 
-Prints: installs by version / edition / tier / HA; environment distributions
+Prints: installs by channel (stable or beta, --channel keeps one), version / edition / tier / HA; environment distributions
 (scanners, floors, rooms, lights, IRKs, integrations); which features are on
 in how many installs; which tabs and tools are used and how much; how well
 the Apple Find My (AirTag) tools follow tags, where they run; how each kind of
@@ -879,11 +879,12 @@ _SCAN_HISTORY = tuple(f"scan_history:{w}" for w in ("record", "rescan", "place_2
                                                      "added_lofts", "compared", "lined_up", "not_lined_up", "changes_shown", "change_accepted",
                                                      "change_kept", "change_asked", "dropped", "restored", "taken", "kept_drawn", "undone",
                                                      "refused_no_outline", "refused_backup_failed", "refused_failed", "left_out_not_lined_up",
-                                                     "left_out_apart", "turn_asked", "taken_turned", "refused_not_lined_up"))
+                                                     "left_out_apart", "turn_asked", "taken_turned", "refused_not_lined_up",
+                                                     "refused_changed", "refused_old_page"))
 _FLOOR_STACK = tuple(f"floor_stack:{w}" for w in ("seen_offset", "seen_lined_up", "seen_unsure", "seen_none", "moved", "moved_by_scan",
                                                    "moved_by_stairs", "moved_by_outline", "shift_lt20", "shift_20_50", "shift_gt50", "turned",
                                                    "moved_warned", "undone", "undo_refused", "refused_nothing", "refused_backup_failed",
-                                                   "refused_failed"))
+                                                   "refused_failed", "refused_changed", "refused_old_page"))
 
 
 def scan_history_section(reports: list[dict]) -> list[str]:
@@ -2111,6 +2112,192 @@ def phones_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
     return out
 
 
+# ── The opt-in made complete for the stable after 0.38.360 (2026-12-25): which channel each install runs, the sections
+# for the counts the reader did not print, and the new families (telemetry.py OPTIN_COMPLETE_EVENTS). Held by
+# tests/test_telemetry_optin_complete.py.
+#
+# The channel: env.channel (telemetry.CHANNEL_WORDS, the build's own, stamped by the release); a report from before it
+# says by its version, against the versions released as stable (each release's stamped channel, read from its tag).
+_CHANNELS = ("stable", "beta")
+_STABLE_BEFORE_CHANNEL = frozenset({
+    "0.38.5", "0.38.11", "0.38.12", "0.38.13", "0.38.20", "0.38.21", "0.38.22", "0.38.27", "0.38.28", "0.38.29",
+    "0.38.36", "0.38.38", "0.38.40", "0.38.48", "0.38.82", "0.38.85", "0.38.104", "0.38.105", "0.38.122", "0.38.124",
+    "0.38.135", "0.38.144", "0.38.157", "0.38.166", "0.38.199", "0.38.224", "0.38.231", "0.38.274", "0.38.303",
+    "0.38.331", "0.38.332", "0.38.360"})
+
+
+def channel_of(r: dict) -> str:
+    """stable or beta: the report's own word, else by its version."""
+    told = (r.get("env") or {}).get("channel")
+    if told in _CHANNELS:
+        return told
+    return "stable" if str(r.get("version") or "") in _STABLE_BEFORE_CHANNEL else "beta"
+
+
+def channel_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    """Installs and reports by channel, the versions of each, and how many installs said their channel themselves."""
+    out = ["Channels: the stable's houses and the testers' (latest report per install; reports over the window)"]
+    for ch in _CHANNELS:
+        mine = {iid: r for iid, r in latest.items() if channel_of(r) == ch}
+        told = sum(1 for r in mine.values() if (r.get("env") or {}).get("channel") == ch)
+        vers = Counter(str(r.get("version") or "?") for r in mine.values())
+        out.append(f"  {ch:<7} {len(mine):>5} installs ({told} said so themselves), "
+                   f"{sum(1 for r in reports if channel_of(r) == ch):>6} reports; versions: "
+                   + (", ".join(f"{v} {n}" for v, n in vers.most_common(6)) or "-"))
+    return out
+
+
+def _use(reports: list[dict], keys) -> tuple[Counter, dict[str, set]]:
+    use: Counter = Counter()
+    who: dict[str, set] = defaultdict(set)
+    keys = set(keys)
+    for r in reports:
+        for k, v in (r.get("usage") or {}).items():
+            if k in keys and _num(v):
+                use[k] += int(_num(v))
+                who[k].add(r.get("install_id"))
+    return use, who
+
+
+def _labelled(title: str, reports: list[dict], rows: tuple, width: int = 44) -> list[str]:
+    """A section of (key, label) rows: each count over the window and its installs, the rows not seen left out."""
+    use, who = _use(reports, (k for k, _ in rows))
+    return [title] + ([f"  {name:<{width}} {use[k]:>7}  {len(who[k]):>4} installs" for k, name in rows if use[k]]
+                      or ["  none reported"])
+
+
+def _installs_with(latest: dict[str, dict], feature: str) -> int:
+    return sum(1 for r in latest.values() if (r.get("features") or {}).get(feature) is True)
+
+
+# Screens (client_screen:*, telemetry.CLIENT_SCREEN, each screen once per report window; wall_screen:*, once a page
+# load): the kinds of screen PadSpan runs on.
+_SCREEN_KINDS = (("client_screen:kind_phone", "phones"), ("client_screen:kind_tablet", "tablets"),
+                 ("client_screen:kind_desktop", "desktops"), ("client_screen:kind_large", "large screens"),
+                 ("client_screen:res_lt720", "under 720p"), ("client_screen:res_720", "720p"), ("client_screen:res_1080", "1080p"),
+                 ("client_screen:res_1440", "1440p"), ("client_screen:res_4k", "4K"), ("client_screen:res_5k_up", "5K and up"),
+                 ("client_screen:screens_1", "one monitor"), ("client_screen:screens_2up", "two monitors or more"),
+                 ("wall_screen:panel:kiosk", "the panel with ?kiosk=1 (page loads)"),
+                 ("wall_screen:panel:fullscreen_idle", "the panel full screen, untouched (page loads)"),
+                 ("wall_screen:atlas:kiosk", "the sidebar Atlas with ?kiosk=1 (page loads)"),
+                 ("wall_screen:atlas:fullscreen_idle", "the sidebar Atlas full screen, untouched (page loads)"))
+
+
+def screens_section(reports: list[dict]) -> list[str]:
+    return _labelled("Screens PadSpan runs on (screens, each once per report; walls: page loads; installs)", reports, _SCREEN_KINDS)
+
+
+# Sent and not printed before (the audit's B10): a radar's distance, closed doors, the non-administrator answers trimmed,
+# a clean's reading kept out for another link, and the ⋯ list's Ripple links and visitors lines.
+_RADAR = (("radar_distance:placed", "a radar placed the one person in its room"),
+          ("radar_distance:crowd", "passed over: two or more people in its room"))
+_CLOSED_DOORS = (("closed_doors:held", "a shut door turned a move far"),
+                 ("closed_doors:not_alone", "a door had another way beside it (days)"))
+_TRIMMED = (("nonadmin_trimmed", "answers to a non-administrator trimmed"),)
+_SHOW_LINES = (("house3d_show:show:ripple_links", "Ripple's links ticked"), ("house3d_show:hide:ripple_links", "Ripple's links unticked"),
+               ("house3d_show:show:visitors", "visitors card ticked"), ("house3d_show:hide:visitors", "visitors card unticked"))
+
+
+def sent_unread_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    radars = sum(1 for r in latest.values() if _num((r.get("env") or {}).get("radars_linked")))
+    return (_labelled(f"A radar's distance: {radars} installs with a radar linked (events; installs)", reports, _RADAR)
+            + _labelled(f"Closed doors are walls: on in {_installs_with(latest, 'closed_doors')} installs (events; installs)",
+                        reports, _CLOSED_DOORS)
+            + _labelled(f"Enhanced security: on in {_installs_with(latest, 'enhanced_security')} installs (events; installs)",
+                        reports, _TRIMMED)
+            + _labelled("The ⋯ list's Ripple links and visitors lines (events; installs)", reports, _SHOW_LINES))
+
+
+# What a robovac clean may teach, the one rule (telemetry.ROBOT_RULE_WORDS, and link_refused): once a clean each.
+_CLEAN_RULE = (("robot_dwell:signal_cut_tag_off", "tag came off: signal map cut at the last reading with it on"),
+               ("robot_dwell:dock_left_out", "of those, dock readings left out"),
+               ("robot_dwell:begun_under_alarm", "begun under the standing alarm: counts from back on"),
+               ("robot_dwell:link_refused", "a reading kept out: recorded through another link"))
+
+
+def clean_rule_section(reports: list[dict]) -> list[str]:
+    return _labelled("What a robovac clean may teach, the one rule (cleans; installs)", reports, _CLEAN_RULE, 60)
+
+
+# Backups before presses that change calibration (telemetry.CAL_BACKUP_EVENTS): each should stay near none.
+_CAL_BACKUP = (("cal_backup:refused", "a press refused: calibration's backup failed"),
+               ("cal_backup:map_delete_refused", "of them, a map's delete"),
+               ("cal_backup:undo_refused", "of them, a robovac's Undo"),
+               ("cal_backup:map_delete_not_loaded", "a map's delete refused: calibration loading"))
+
+
+def cal_backup_section(reports: list[dict]) -> list[str]:
+    return _labelled("Backups before calibration changes: presses refused (events; installs)", reports, _CAL_BACKUP)
+
+
+# The held-out test (env.heldout, heldout.report_buckets), latest report per install: which method won, and how many
+# spots each could not place, in bands.
+_HELDOUT_BANDS = ("0", "1_2", "3_5", "6_10", "gt10")
+
+
+def heldout_section(latest: dict[str, dict]) -> list[str]:
+    told = [h for h in ((r.get("env") or {}).get("heldout") for r in latest.values()) if isinstance(h, dict) and h]
+    out = [f"The house's own held-out test: {len(told)} installs (env.heldout, latest report per install)"]
+    if not told:
+        return out + ["  none reported"]
+    out.append("  better: " + ", ".join(f"{w} {sum(1 for h in told if h.get('better') == w)}" for w in ("knn", "spatial", "tie")))
+    for key, name in (("knn_room", "k-NN rooms right"), ("sp_room", "spatial rooms right"), ("knn_med", "k-NN median m"),
+                      ("sp_med", "spatial median m"), ("knn_unplaced", "k-NN spots not placed"),
+                      ("sp_unplaced", "spatial spots not placed"), ("untest", "rooms not testable"),
+                      ("disagree", "spots against their drawing")):
+        c = Counter(str(h[key]) for h in told if key in h)
+        if c:
+            out.append(f"  {name:<28} " + ", ".join(f"{b} {n}" for b, n in sorted(c.items())))
+    return out
+
+
+# The new families (telemetry.py OPTIN_COMPLETE_EVENTS).
+_LAYOUT_SRC = (("atlas_layout_src:house", "the house's setting"), ("atlas_layout_src:link", "this screen's own ?layout="))
+_OVERVIEW_TURN = (("overview_turn:pressed", "⟳ 90° pressed"), ("overview_turn:opened_turned", "Overview opened turned (page loads)"),
+                  ("overview_turn:tracker_turned", "Live Tracker drawn turned (page loads)"))
+_KEY_READER = tuple((f"key_reader:{w}", w.replace("_", " ")) for w in (
+    "armed", "offer", "offer_verified", "offer_refused_not_armed", "offer_refused_invalid", "offer_refused_not_an_irk",
+    "saved", "saved_again", "save_backup_failed", "save_refused", "person_new", "tracker_now", "tracker_later",
+    "tracker_none", "tracker_given"))
+_IPHONE_APP = ((("app_page:opened", "the app's page opened (page loads)"),)
+               + tuple((f"lidar_walk:{w}", "walk: " + w.replace("_", " ")) for w in (
+                   "started", "start_refused_no_scan", "start_refused_not_placed", "start_refused_unknown_device",
+                   "saved_1_5", "saved_6_20", "saved_21_up", "saved_none", "off_floor", "stop_refused_not_ready",
+                   "stop_refused_not_placed", "stop_refused_no_scan", "backup_failed", "ended_silent", "ended_replaced",
+                   "ended_failed", "arkit_read"))
+               + (("robot_cleanup:walk_removed", "a LiDAR walk removed on the Cleanup card"),))
+_ID_RENAME = (("id_rename:renamed", "entities renamed"), ("id_rename:aside", "entities set aside"),
+              ("id_rename:devices", "devices changed"))
+_HOUSE_NOTICE = tuple((f"house_notice:{k}:{r}", f"{k}: {r}") for k in ("alarm", "robovac", "vacation")
+                      for r in ("sent", "shown", "none", "later"))
+OPTIN_COMPLETE_KEYS = frozenset(k for rows in (_LAYOUT_SRC, _OVERVIEW_TURN, _KEY_READER, _IPHONE_APP, _CAL_BACKUP, _ID_RENAME,
+                                               _HOUSE_NOTICE) for k, _ in rows)
+
+
+def optin_complete_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
+    homes = sum(1 for r in latest.values() if "homes" in ((r.get("features") or {}).get("ov_atlas") or []))
+    keys = sum(1 for r in latest.values() if _num(((r.get("health") or {}).get("irks_by_source") or {}).get("key_reader")))
+    out = (_labelled(f"Where a page's Atlas layout came from; regrouped as the house's setting in {homes} installs "
+                     "(page loads; installs)", reports, _LAYOUT_SRC)
+           + _labelled("The Overview's ⟳ 90° (events; installs)", reports, _OVERVIEW_TURN)
+           + _labelled(f"The key reader (a spare iPhone): {keys} installs with keys it saved (events; installs)", reports,
+                       _KEY_READER)
+           + _labelled("The iPhone app: its page, Walk for true positions (events; installs)", reports, _IPHONE_APP)
+           + cal_backup_section(reports)
+           + _labelled("Phones' entities moved off ids made from their keys, once (counts; installs)", reports, _ID_RENAME)
+           + _labelled("Notices about the house: what came of each (shown and none: it reached nobody) (events; installs)",
+                       reports, _HOUSE_NOTICE))
+    dropped = [(iid, r) for iid, r in latest.items() if _num((r.get("health") or {}).get("usage_dropped"))]
+    out.append(f"Reports too full for every usage count: {len(dropped)} installs (health.usage_dropped, latest report)")
+    return out
+
+
+def optin_sections(latest: dict[str, dict], reports: list[dict]) -> list[list[str]]:
+    """Every section of this block, in the order main prints them."""
+    return [channel_section(latest, reports), screens_section(reports), sent_unread_section(latest, reports),
+            clean_rule_section(reports), heldout_section(latest), optin_complete_section(latest, reports)]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("dir")
@@ -2119,8 +2306,13 @@ def main() -> int:
                     help="leave this install out of the one-screen line and the tips' ranking (the owner's own house); may be repeated")
     ap.add_argument("--tips-out", metavar="FILE",
                     help="also write the feature tips' ranking here, as {\"tips\": [ids]} (server/version.php merges it)")
+    ap.add_argument("--channel", choices=_CHANNELS,
+                    help="only the installs on this channel (stable or beta; channel_of): every section, the headline too")
     a = ap.parse_args()
     rows, reports = load(Path(a.dir), a.days)
+    if a.channel:
+        rows = {k: r for k, r in rows.items() if channel_of(r) == a.channel}
+        reports = [r for r in reports if channel_of(r) == a.channel]
     if not rows:
         print("no reports")
         return 0
@@ -2138,7 +2330,9 @@ def main() -> int:
             removed.discard(iid)
         latest[iid] = r
     n = len(latest)
-    print(f"{n} installs, {len(rows)} install-days, last {a.days} days\n")
+    print(f"{n} installs, {len(rows)} install-days, last {a.days} days"
+          + (f", {a.channel} only" if a.channel else "")
+          + " (" + ", ".join(f"{ch} {sum(1 for r in latest.values() if channel_of(r) == ch)}" for ch in _CHANNELS) + ")\n")
     for line in new_installs_section(Path(a.dir), date.today()):
         print(line)
     print()
@@ -2241,6 +2435,10 @@ def main() -> int:
     for line in screen_up_section(latest, set(a.exclude_install_id)):
         print(line)
     print()
+    for sec in optin_sections(latest, reports):
+        for line in sec:
+            print(line)
+        print()
 
     def dist(title, key):
         c = Counter(key(r) for r in latest.values())
@@ -2249,7 +2447,7 @@ def main() -> int:
             print(f"  {str(k):<28} {v:>4}")
         print()
 
-    dist("Versions", lambda r: r.get("version"))
+    dist("Versions", lambda r: f"{r.get('version')} ({channel_of(r)})")
     dist("Edition / tier", lambda r: f"{r.get('edition')}/{r.get('tier')}")
     dist("Home Assistant", lambda r: r.get("ha_version"))
     dist("Country", lambda r: r.get("country") or "?")
@@ -2499,13 +2697,16 @@ def main() -> int:
 
     err: Counter = Counter()
     err_installs: dict[str, set] = defaultdict(set)
+    err_by: dict[tuple[str, str], set] = defaultdict(set)      # (module, channel) -> installs
     for r in reports:
         for k, v in (r.get("errors") or {}).items():
             err[k] += int(v or 0)
             err_installs[k].add(r.get("install_id"))
-    print("WARNING/ERROR by module (lines over the window; installs affected) — the fix list")
+            err_by[(k, channel_of(r))].add(r.get("install_id"))
+    print("WARNING/ERROR by module (lines over the window; installs affected, and of them on stable / beta) — the fix list")
     for k, v in sorted(err.items(), key=lambda kv: (-len(err_installs[kv[0]]), -kv[1])):
-        print(f"  {k:<40} {v:>7}  {len(err_installs[k]):>4} installs")
+        print(f"  {k:<40} {v:>7}  {len(err_installs[k]):>4} installs"
+              f"  ({len(err_by[(k, 'stable')])} stable / {len(err_by[(k, 'beta')])} beta)")
     return 0
 
 

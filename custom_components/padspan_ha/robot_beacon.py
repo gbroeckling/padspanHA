@@ -1315,6 +1315,16 @@ class BeaconEngine:
                "came_off": o["came_off"], "track": o["track"], "published": o["published"],
                "versions": {"padspan": (o.get("versions") or {}).get("padspan")}, "judged": JUDGE_V, **_on_at(o)}
         await store.async_append(self._robot_rec(rec))
+        # What the one rule (robot_beacon_score.refused / drive_rule) makes of this clean, once a clean, with its map
+        # check passed (telemetry.ROBOT_RULE_EVENTS): the tag came off, so the signal map stops at its last reading with
+        # the tag on, and its dock readings are left out; begun under the last clean's standing alarm (on_at).
+        if o["frame"] == "ok":
+            if o["came_off"]:
+                vi.count_event(hass, "robot_dwell:signal_cut_tag_off")
+                if o["docks"]:
+                    vi.count_event(hass, "robot_dwell:dock_left_out")
+            if "on_at" in o:
+                vi.count_event(hass, "robot_dwell:begun_under_alarm")
         self._grow(store.data, o, lk, ended, pct)
         await store.async_save_manifest()
         cfg = self._cfgw()
@@ -1761,6 +1771,7 @@ class BeaconEngine:
             removed = await vu.async_take_out(cal, list(self.vs.data.get("runs") or []) + owners, me, backup=lambda: (
                 cal.async_backup_first("Before a robovac clean's calibration points were taken out by its Undo")))
         except PointsChangeRefused:
+            vi.count_event(self.hass, "cal_backup:undo_refused")
             raise vr.RunRefused("undo_no_backup", vu.UNDO_NO_BACKUP) from None
         entry["undone"], entry["undone_at"], entry["removed"] = True, _iso(_now()), removed
         await store.async_save_manifest()

@@ -372,7 +372,7 @@ async def test_save_with_an_existing_person(rig, caplog):
     assert rig.backups == [("Before saving a phone's key from the key reader", ["padspan_ha.settings"],
                             {"slot": "key_reader", "slot_keep": 3})]
     # Into PadSpan's own key store, followed, named, carried: as the key reader's steps save one.
-    assert rig.settings.data["irk_devices"] == [{"name": "Kim's iPhone", "irk_hex": _KEY}]
+    assert rig.settings.data["irk_devices"] == [{"name": "Kim's iPhone", "irk_hex": _KEY, "via": "key_reader"}]
     assert rig.settings.data["followed_addrs"] == [f"IRK:{_KEY.upper()}"]
     assert rig.labels == [(f"irk:{_KEY}", "Kim's iPhone")]
     assert rig.settings.data["atlas_3d_carries"] == {"person.sam": [f"irk:{_KEY}"]}
@@ -399,7 +399,7 @@ async def test_save_with_nobody(rig):
     assert c.error is None
     assert c.result == {"saved_as": "Hall tablet", "padspan_id": "ps_visitor", "person_entity_id": None,
                         "verified": True, "already": False, "tracker": "", "could_not": []}
-    assert rig.settings.data["irk_devices"] == [{"name": "Hall tablet", "irk_hex": _KEY}]
+    assert rig.settings.data["irk_devices"] == [{"name": "Hall tablet", "irk_hex": _KEY, "via": "key_reader"}]
     assert rig.settings.data["followed_addrs"] == [] and rig.settings.data["atlas_3d_carries"] == {}
     assert not rig.people.created and not rig.people.updated
 
@@ -645,7 +645,7 @@ async def test_an_unverified_offer_is_saved_as_save_unverified_saves_one(rig):
     oid = (await _armed_offer(rig)).result["offer_id"]
     c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=oid, name="Kim's iPhone")
     assert c.error is None and c.result["verified"] is False
-    assert rig.settings.data["irk_devices"] == [{"name": "Kim's iPhone", "irk_hex": _KEY}]
+    assert rig.settings.data["irk_devices"] == [{"name": "Kim's iPhone", "irk_hex": _KEY, "via": "key_reader"}]
 
 
 async def test_save_refusals_keep_the_offer(rig):

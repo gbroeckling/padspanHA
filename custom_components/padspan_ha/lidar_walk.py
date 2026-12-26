@@ -451,9 +451,17 @@ def _ended(hass: HomeAssistant) -> dict[str, dict]:
     return hass.data.setdefault(DOMAIN, {}).setdefault(DATA_ENDED, {})
 
 
+def _count(hass: HomeAssistant, word: str) -> None:
+    """One walk event in the opt-in report (telemetry.LIDAR_WALK_WORDS), only while it is on; never a device or a place."""
+    from .telemetry import bump  # noqa: PLC0415
+    bump(hass, "lidar_walk:" + word)
+
+
 def _end(hass: HomeAssistant, walk: Walk, reason: str, answer: dict | None = None, why: str | None = None) -> None:
     """A walk over (reason saved, or ended with its why): its sampling stopped, out of the walks under way, its end kept
     for its user (the last ENDED_KEPT)."""
+    if why in ("silent", "replaced", "failed"):
+        _count(hass, "ended_" + why)
     walk.stop()
     _walks(hass).pop(walk.id, None)
     ended = _ended(hass)
@@ -548,6 +556,7 @@ async def ws_scan_arkit(hass: HomeAssistant, connection, msg) -> None:
     scan = await SH.async_arkit_now(hass, msg["map_id"])
     if scan is None:
         return _no(connection, msg, "no_scan_world")
+    _count(hass, "arkit_read")
     connection.send_result(msg["id"], {"ok": True, "arkit": _arkit(scan)})
 
 
@@ -561,12 +570,15 @@ async def ws_walk_start(hass: HomeAssistant, connection, msg) -> None:
     from . import scan_history as SH  # noqa: PLC0415
     scan = await SH.async_arkit_now(hass, msg["map_id"])
     if scan is None:
+        _count(hass, "start_refused_no_scan")
         return _no(connection, msg, "no_scan_world")
     if not scan["placed"]:
+        _count(hass, "start_refused_not_placed")
         return _no(connection, msg, "not_placed")
     dom = hass.data.get(DOMAIN, {})
     key = _device_key(dom, msg["device_id"])
     if key is None:
+        _count(hass, "start_refused_unknown_device")
         return _no(connection, msg, "unknown_device")
     user = _user(connection)
     for w in list(_walks(hass).values()):
@@ -583,6 +595,7 @@ async def ws_walk_start(hass: HomeAssistant, connection, msg) -> None:
     walk.sampler.tick()                                # its addresses' samplers on now, before the answer
     _walks(hass)[walk.id] = walk
     walk.task = hass.async_create_background_task(walk.run(), "padspan_ha LiDAR walk")
+    _count(hass, "started")
     connection.send_result(msg["id"], {"ok": True, "walk_id": walk.id, "map_id": scan["map_id"], "floor_id": scan["floor_id"],
                                        "poll_s": POLL_S, "silent_s": SILENT_S, "hold_s": HOLD_S, "max_s": WALK_MAX_S,
                                        "addresses": walk.sampler.addresses, "sampler": walk.sampler.mode,
@@ -645,6 +658,8 @@ async def ws_walk_stop(hass: HomeAssistant, connection, msg) -> None:
         ready = await _async_pair(hass, w)
     except _Refused as e:
         w.saving = False
+        _count(hass, {"not_ready": "stop_refused_not_ready", "not_placed": "stop_refused_not_placed",
+                      "no_scan_world": "stop_refused_no_scan"}.get(e.code, ""))
         return _no(connection, msg, e.code)
     except Exception:
         w.saving = False
@@ -655,6 +670,7 @@ async def ws_walk_stop(hass: HomeAssistant, connection, msg) -> None:
         res = await cal.async_add_lidar_walk(ready["points"], w.id)
     except PointsChangeRefused:
         w.saving = False
+        _count(hass, "backup_failed")
         return _no(connection, msg, "backup_failed")
     except Exception:
         _quiet_error("lidar_walk:save")
@@ -663,6 +679,10 @@ async def ws_walk_stop(hass: HomeAssistant, connection, msg) -> None:
     # Saved: from here a stop again hears so, whatever comes next.
     answer: dict[str, Any] = {"ok": True, "walk_id": w.id, "saved": res["added"], "backup_id": res["backup_id"]}
     _end(hass, w, "saved", answer)
+    n = res["added"] if isinstance(res["added"], int) else 0
+    _count(hass, "saved_none" if n < 1 else "saved_1_5" if n <= 5 else "saved_6_20" if n <= 20 else "saved_21_up")
+    if any((ready["got"].get("skipped") or {}).get(k) for k in ("poses_below_floor", "poses_above_floor", "poses_floor_unknown")):
+        _count(hass, "off_floor")
     try:
         coord = hass.data.get(DOMAIN, {}).get("presence_coordinator")
         seq = coord.heldout_rerun() if res["added"] and coord is not None and hasattr(coord, "heldout_rerun") else None

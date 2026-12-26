@@ -1937,6 +1937,7 @@ class RunEngine:
                 removed = await vu.async_take_out(cal, self._owners(), run, backup=lambda: (
                     cal.async_backup_first("Before a robovac run's calibration points were taken out by its Undo")))
             except PointsChangeRefused:
+                vi.count_event(self.hass, "cal_backup:undo_refused")
                 raise RunRefused("undo_no_backup", vu.UNDO_NO_BACKUP) from None
             run["undone"], run["undone_at"], run["removed"] = True, _now_iso(), removed
             run["stops"] = [s for s in run.get("stops") or [] if not s.get("held")]    # no answer for a run undone

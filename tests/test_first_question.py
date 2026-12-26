@@ -323,7 +323,8 @@ def test_the_usage_reports_description_says_the_answer_or_the_skip():
     assert "what you want PadSpan for, if you answered" not in settings
     for lang, words in (("de", "oder dass du die Frage übersprungen hast;"), ("fr", "ou que vous avez passé la question"),
                         ("nl", "of dat je de vraag hebt overgeslagen;")):
-        data = json.loads((_WWW / "i18n" / lang / "tracking.json").read_text(encoding="utf-8"))
+        # tracking3.json since 2026-12-25 (the description grew past tracking.json's budget).
+        data = json.loads((_WWW / "i18n" / lang / "tracking3.json").read_text(encoding="utf-8"))
         hits = [v for k, v in data.items() if "or that you skipped the question;" in k]
         assert len(hits) == 1 and words in hits[0], lang
 

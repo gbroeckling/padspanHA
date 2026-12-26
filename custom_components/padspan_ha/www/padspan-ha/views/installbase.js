@@ -512,8 +512,10 @@ function renderUnlocked(ctx, root) {
     // Things people did, things PadSpan did by itself, and what the panel saw of its screen.
     const _auto = /^(irk_resolved|irk_unresolved_rpa|irk_cache_cleared|scan_mode_flip|lost_and_found|tagged_(arrived|departed)|findmy_|label_link_(linked|asked|held|old_back|wrong_after_undo|capped)|mqtt_publish_failed|proxy_rate_drops|vacation_resumed|bermuda_history_purged|merge_addresses_capped|merge_nrpa_kept_apart|nrpa_history_(purged|dropped)|nrpa_espresense_pruned|shared_beacon_|beacon_address_change_|poll_skipped_busy|poll_loop_moved_off|house3d_fallback|map_placement_refused|weather_note|weather_source|weather_shown|wall_reload|view_link|ui_error_while|leak_skipped_|alarm_still_wet_kept)/;
     const _screen = /^(client_|wall_screen:|overview_shown:|house3d_wall_draw:|overview_live:|atlas_poll:|house3d_(context_restored|retry|frame|quality|rebuild|ambient)\b)/;
+    // And what PadSpan's positioning and its own checks did by themselves (the opt-in made complete, 2026-12-25).
+    const _autoMore = /^(held_readings|room_connections:(held|better|kept|too_few)|closed_doors|floor_unsure|floor_loss|heights:|stairs:|room_rules|wall_fix|linked_doors|parked_outside|radar_distance|team_switch|robot_dwell|id_rename|house_notice|cal_backup|nonadmin_trimmed|lidar_walk:ended_)/;
     const usePeople = {}, useAuto = {}, useScreen = {};
-    for (const [k, v] of Object.entries(s.usage || {})) (_screen.test(k) ? useScreen : _auto.test(k) ? useAuto : usePeople)[k] = v;
+    for (const [k, v] of Object.entries(s.usage || {})) (_screen.test(k) ? useScreen : (_auto.test(k) || _autoMore.test(k)) ? useAuto : usePeople)[k] = v;
     section("Usage", `What people actually use, over the last ${W} days. The first number is how many times; the person icon is how many installs.`, [
       grid([
         pairCard(el, `Tabs opened (${W} days)`, "Which parts of PadSpan people open", s.tabs, "count", 12, "tab"),
@@ -1062,6 +1064,57 @@ for (const [c, cw] of [["interior", "inside walls"], ["exterior", "outside walls
     W_EVENT[`wall_fix:${c}_${b}`] = `Wall materials: ${cw} learnt ${bw} what was drawn`;
   }
 }
+// The opt-in made complete for the stable after 0.38.360 (2026-12-25; telemetry.py OPTIN_COMPLETE_EVENTS): their words.
+Object.assign(W_EVENT, {
+  "atlas_layout_src:house": "Atlas: a page on the house's own layout setting", "atlas_layout_src:link": "Atlas: a page on the screen's own ?layout= link",
+  "overview_turn:pressed": "Overview: ⟳ 90° pressed", "overview_turn:opened_turned": "Overview: opened turned, as the browser kept it",
+  "overview_turn:tracker_turned": "Live Tracker: drawn turned with the Overview",
+  "key_reader:armed": "Key reader: Add a phone pressed", "key_reader:offer": "Key reader: a phone's key offered, not heard on the air now",
+  "key_reader:offer_verified": "Key reader: a key offered, heard on the air now",
+  "key_reader:offer_refused_not_armed": "Key reader: a key refused, PadSpan was not waiting",
+  "key_reader:offer_refused_invalid": "Key reader: a key refused, unreadable", "key_reader:offer_refused_not_an_irk": "Key reader: a key refused, a beacon's id",
+  "key_reader:saved": "Key reader: a key saved", "key_reader:saved_again": "Key reader: a key PadSpan already had, saved again",
+  "key_reader:save_backup_failed": "Key reader: a save refused, the backup failed", "key_reader:save_refused": "Key reader: a save refused by the key store",
+  "key_reader:person_new": "Key reader: a Home Assistant person made", "key_reader:tracker_now": "Key reader: the person's tracker given at once",
+  "key_reader:tracker_later": "Key reader: the tracker left for when the phone is heard", "key_reader:tracker_none": "Key reader: no tracker given",
+  "key_reader:tracker_given": "Key reader: a tracker left for later, given",
+  "app_page:opened": "iPhone app: its page opened",
+  "lidar_walk:started": "Walk for true positions: started", "lidar_walk:start_refused_no_scan": "Walk: start refused, not a room scan",
+  "lidar_walk:start_refused_not_placed": "Walk: start refused, the scan not placed", "lidar_walk:start_refused_unknown_device": "Walk: start refused, the phone not heard",
+  "lidar_walk:saved_1_5": "Walk saved: 1 to 5 points", "lidar_walk:saved_6_20": "Walk saved: 6 to 20 points", "lidar_walk:saved_21_up": "Walk saved: 21 points or more",
+  "lidar_walk:saved_none": "Walk saved: no point", "lidar_walk:off_floor": "Walk saved: some places left out, off the scan's floor",
+  "lidar_walk:stop_refused_not_ready": "Walk: Stop refused, PadSpan loading", "lidar_walk:stop_refused_not_placed": "Walk: Stop refused, the scan not placed",
+  "lidar_walk:stop_refused_no_scan": "Walk: Stop refused, the scan gone", "lidar_walk:backup_failed": "Walk: Stop refused, the backup failed",
+  "lidar_walk:ended_silent": "Walk ended unsaved: the app silent an hour", "lidar_walk:ended_replaced": "Walk ended unsaved: a new walk of the same phone",
+  "lidar_walk:ended_failed": "Walk ended: its save failed partway", "lidar_walk:arkit_read": "iPhone app: a scan's placement read again",
+  "robot_cleanup:walk_removed": "Cleanup card: a LiDAR walk removed",
+  "cal_backup:refused": "A press refused: calibration's backup could not be made", "cal_backup:map_delete_refused": "A map's delete refused: no backup",
+  "cal_backup:undo_refused": "A robovac's Undo refused: no backup", "cal_backup:map_delete_not_loaded": "A map's delete refused: calibration still loading",
+  "robot_dwell:signal_cut_tag_off": "A clean whose tag came off: its signal map cut at the last reading with it on",
+  "robot_dwell:dock_left_out": "...and its dock readings left out", "robot_dwell:begun_under_alarm": "A clean begun under the fell-off alarm: counted from back on",
+  "id_rename:renamed": "Phones' entities moved off ids made from their key", "id_rename:aside": "Phones' entities set aside (the id was taken)",
+  "id_rename:devices": "Devices changed by that move",
+  // Words that showed tidied before (the audit's C1).
+  "preset_bar:set_empty": "Preset bar: Whole house Set found nothing to remember",
+  "preset_bar:refused:set": "Preset bar refused: Whole house Set", "preset_bar:refused:delete": "Preset bar refused: Whole house Delete",
+  "preset_bar:refused:apply": "Preset bar refused: Whole house Apply", "preset_bar:refused:vacation": "Preset bar refused: Vacation Mode",
+  "preset_bar:refused:look_apply": "Preset bar refused: a look's Apply", "preset_bar:refused:look_save": "Preset bar refused: a look's Save current",
+  "preset_bar:refused:look_delete": "Preset bar refused: a look's Delete",
+  "overview_ui:alarm_pill": "Overview: the phone's alarm pill opened", "overview_ui:flat_zoom_wheel": "Overview: Flat map zoomed by the wheel",
+  "overview_ui:flat_zoom_pinch": "Overview: Flat map zoomed by a pinch", "overview_ui:flat_zoom_keys": "Overview: Flat map zoomed by keys",
+  "overview_ui:flat_zoom_button": "Overview: Flat map zoomed by a button", "overview_ui:flat_place_position": "Overview: a Flat-map device placed by its position",
+  "overview_ui:flat_place_room": "Overview: a Flat-map device placed by its room",
+  "house3d_names:laid": "Live Aboard: names laid out", "house3d_names:grouped": "Live Aboard: a chip for names on each other",
+  "house3d_names:opened": "Live Aboard: a names chip opened", "house3d_names:crowded": "Live Aboard: names that could not all be kept apart",
+  "house3d_rest:bars_back": "Live Aboard: a wall back at rest with its bars",
+  "team_switch:off_kept": "Power team: someone else's off left standing", "team_switch:bulb_left_off": "Power team: a bulb turned off by hand left off",
+  "reading_reported:shown": "A steady temperature shown: its sensor still reports",
+});
+for (const [k, kw] of [["alarm", "An alarm's notice"], ["robovac", "The robovac's beacon notice"], ["vacation", "Vacation Mode's notice"]]) {
+  for (const [r, rw] of [["sent", "reached a target"], ["shown", "shown only in Home Assistant"], ["none", "shown nowhere"], ["later", "waited for the start"]]) {
+    W_EVENT[`house_notice:${k}:${r}`] = `${kw} ${rw}`;
+  }
+}
 // Whether Claude can read plans (plan_ai.unlock_event): plan_build_unlock and env.ai.claude.
 const W_UNLOCK = { opus: "Claude Opus (unlocked)", fable: "Claude Fable (unlocked)", other: "another Claude tier (unlocked)", not_anthropic: "not Anthropic's integration (locked)", below_opus_5_5: "below Opus 5.5 (locked)", unknown_model: "model unknown (locked)", sources_disagree: "model names disagree (locked)", no_ai_task: "no AI Task (locked)" };
 // Getting to a map (env.mapping, ai_wizard.py): each field's words, and env.ai's Claude words beside them.
@@ -1520,13 +1573,15 @@ function word(kind, k) {
         refused_no_outline: "a take refused: no outline of that room alone", refused_backup_failed: "refused: the safety backup failed",
         refused_failed: "a take refused: it failed and was put back", left_out_not_lined_up: "a later scan left out: it wouldn't line up",
         left_out_apart: "a later scan left out: it met no wall known yet", turn_asked: "a take asked first: it turns the plan",
-        taken_turned: "...taken turned", refused_not_lined_up: "a take refused: the scan isn't lined up" }[b] || b}`;
+        taken_turned: "...taken turned", refused_not_lined_up: "a take refused: the scan isn't lined up",
+        refused_changed: "a take refused: the card changed since", refused_old_page: "a take refused: the page is from before an update" }[b] || b}`;
       if (a === "floor_stack") return `Floor stacking: ${{ seen_offset: "a floor said to sit off the one below (page loads)", seen_lined_up: "the floors said to line up (page loads)",
         seen_unsure: "the check unsure (page loads)", seen_none: "nothing to check by (page loads)", moved: "a floor moved", moved_by_scan: "...as a scan of both storeys said",
         moved_by_stairs: "...as the stairwells said", moved_by_outline: "...as the outside walls said", shift_lt20: "...by under 20 cm", shift_20_50: "...by 20 to 50 cm",
         shift_gt50: "...by over 50 cm", turned: "...turned too", moved_warned: "...after a warning", undone: "a move undone",
         undo_refused: "an Undo refused (a plan moved again since)", refused_nothing: "a move refused: nothing to move",
-        refused_backup_failed: "a move refused: the safety backup failed", refused_failed: "a move refused: it failed and was put back" }[b] || b}`;
+        refused_backup_failed: "a move refused: the safety backup failed", refused_failed: "a move refused: it failed and was put back",
+        refused_changed: "a move or Undo refused: the card changed since", refused_old_page: "a move or Undo refused: the page is from before an update" }[b] || b}`;
       if (a === "rough_plan") return `No floor plan: ${{ opened: "the ways to get one opened", have: "\"a drawing you already have\" opened", scan: "the LiDAR room scan opened",
         vacuum: "the robovac's map opened", sketch: "\"draw it yourself\" opened", blank: "the blank floor opened", walk: "the phone's walk-through started",
         sketch_upload: "\"I have my sketch\" pressed", scan_made: "a plan drawn from a room scan", scan_refused: "a scan file refused",
