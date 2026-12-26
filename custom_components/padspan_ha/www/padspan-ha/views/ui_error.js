@@ -211,6 +211,22 @@ export function errorText(e) {
   }
 }
 
+/** A read refused because PadSpan has not loaded the store it answers from (not_ready, ws_common.loaded_or_refuse),
+ *  as a view shows it and reads again; the rule panel.js _loadAlertConfigs gave the alerts in 0.38.378. not_ready is
+ *  "still reading" for 300 s from the first of an unbroken run of them, read again every 5 s (300 s: what Home
+ *  Assistant gives one integration's setup, SLOW_SETUP_MAX_WAIT; still not_ready after it is a load that failed).
+ *  Any other error, or not_ready past that, is failing: the view shows the server's words, read again every minute.
+ *  since: when the run began (0 for none). Returns {since, failing, againMs}. The view draws no form and offers no
+ *  save from a refused read. */
+export function refusedRead(err, since, now) {
+  if (err && err.code === "not_ready") {
+    const first = since || now;
+    const failing = now - first >= 300000;
+    return { since: first, failing, againMs: failing ? 60000 : 5000 };
+  }
+  return { since: 0, failing: true, againMs: 60000 };
+}
+
 // Shared by every copy of this module on the page. panel.js and
 // lights_panel.js import it under different cache-buster queries, i.e. as
 // two module instances; the throttle has to be one, or both panels count

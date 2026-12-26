@@ -26,6 +26,8 @@ const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 // A receiver's room, picked where this card says it has none.
 const RR = await import(`./receiver_room.js${new URL(import.meta.url).search}`).catch(() => null);
+// A read refused while PadSpan loads its names: still reading, or failing, and when to read again.
+const { errorText, refusedRead } = await import(`./ui_error.js${new URL(import.meta.url).search}`);
 const okRoom = (r) => typeof r === "string" && r !== "" && r !== "unknown" && r !== "not_home";
 const up = (a) => String(a || "").toUpperCase();
 
@@ -120,10 +122,19 @@ export function followedOf(o, settings, byList){
 
 const othersText = (n) => tn(n, "{n} other Bluetooth device", "{n} other Bluetooth devices");
 
+/** Whether PadSpan's names have been read (object_label_list answered: `labels` is its answer) and none of them is
+ *  this key's. Only then is a phone offered a Track: until they are read, any phone may be one the owner named, and
+ *  Track would write Home Assistant's name over the owner's. */
+export function unnamed(labels, key){
+  return !!labels && typeof labels === "object" && !Object.keys(labels).some(k => up(k) === up(key));
+}
+
 /** Phones in Private BLE Device that no one tracks yet and that aren't heard
- *  right now (the snapshot only holds phones in range): [{name, key}]. */
+ *  right now (the snapshot only holds phones in range): [{name, key}]. None
+ *  while PadSpan's names are not read (labels null: unnamed). */
 export function phonesNotHeard(devices, labels, heardKeys, followed){
-  const lab = new Set(Object.keys(labels || {}).map(up));
+  if (!labels || typeof labels !== "object") return [];
+  const lab = new Set(Object.keys(labels).map(up));
   const heard = new Set([...(heardKeys || [])].map(up));
   return (devices || [])
     .filter(d => d && d.canonical_id && d.source === "private_ble_device")
@@ -168,8 +179,8 @@ export function whosWhereCard(ctx){
     btn.textContent = t("Tracking…");
     try {
       await ctx.actions.wsCall("padspan_ha/object_label_set", { address: p.key, label: p.name });
-      // Before the toggle: it redraws at once, and the new card must re-read.
-      ctx.state._whosWherePhones = null;
+      // Before the toggle: it redraws at once, and the new card must re-read (keeping these names until it has).
+      ctx.state._whosWherePhones = { ...(ctx.state._whosWherePhones || {}), again: true };
       if (!ctx.actions.followedHas(p.key)) ctx.actions.followedToggle(p.key);
       ctx.toast(t("Tracking {name}: it now has its own room and home/away sensors in Home Assistant.", { name: p.name }));
     } catch (e) {
@@ -206,12 +217,16 @@ export function whosWhereCard(ctx){
     // Heard = listed above: a phone the snapshot still holds but shows as
     // away or stale is "not heard right now", not nowhere.
     const heard = rows.flatMap(r => r.people.map(x => x.key)).filter(Boolean);
-    const notHeard = phonesNotHeard(ctx.state._whosWherePhones?.devices, ctx.state._whosWherePhones?.labels, heard,
-      (k) => ctx.actions.followedHas(k));
+    const phones = ctx.state._whosWherePhones || {};
+    const notHeard = phonesNotHeard(phones.devices, phones.labels, heard, (k) => ctx.actions.followedHas(k));
+    // A heard phone with no name in the snapshot is offered a Track only once PadSpan's names are read and none is its.
+    const offer = (p) => p.track && unnamed(phones.labels, p.key);
+    const reading = phones.labels ? "" : phones.failed ? "failed" : "reading";
     // The counts of other devices change on most polls: they're updated in
     // place, so the rows (and their Track buttons) are rebuilt only when
     // who is where changed.
-    const key = JSON.stringify([scanners, rows.map(r => [r.room, r.people, r.others > 0]), notHeard]);
+    const key = JSON.stringify([scanners, rows.map(r => [r.room, r.people.map(p => [p, offer(p)]), r.others > 0]), notHeard,
+      reading, phones.failed?.why || ""]);
     if (key === shown) {
       const spans = [...roomsEl.querySelectorAll("[data-others]")];
       for (const r of rows) {
@@ -239,7 +254,7 @@ export function whosWhereCard(ctx){
       r.people.forEach((p, i) => {
         if (i) who.appendChild(document.createTextNode(" · "));
         who.appendChild(el("span", { style: p.track ? "color:#5eead4" : "font-weight:600;color:#d8f3dc" }, p.name));
-        const tb = p.track ? trackBtn(p) : null;
+        const tb = offer(p) ? trackBtn(p) : null;
         if (tb) who.appendChild(tb);
       });
       if (r.others) {
@@ -251,6 +266,12 @@ export function whosWhereCard(ctx){
     }
     // Phones Home Assistant knows but doesn't hear right now.
     awayEl.replaceChildren();
+    // PadSpan's names not read yet (a start) or failing: no Track, and why (ui_error.js refusedRead).
+    if (reading && canTrack) {
+      awayEl.appendChild(el("div", { class: "muted", "data-names-reading": reading, style: "font-size:12px;margin-bottom:4px" },
+        reading === "reading" ? t("Reading your device names. Track shows here once PadSpan has loaded them.")
+          : t("Your device names could not be read: {why}", { why: phones.failed.why }) + " " + t("PadSpan tries again every minute.")));
+    }
     if (!canTrack && (notHeard.length || rows.some(r => r.people.some(x => x.track)))) {
       awayEl.appendChild(el("div", { class: "muted", style: "font-size:12px;margin-bottom:4px" },
         t("Enhanced security is on: an administrator can track these phones.")));
@@ -268,17 +289,40 @@ export function whosWhereCard(ctx){
   };
 
   // Private BLE Device phones and PadSpan's labels: once, then on each redraw
-  // after a Track (the snapshot alone has only the phones in range).
-  if (ctx.state._whosWherePhones === undefined || ctx.state._whosWherePhones === null) {
-    ctx.state._whosWherePhones = { devices: [], labels: {} };
+  // after a Track (the snapshot alone has only the phones in range). The names
+  // are kept only as object_label_list answered them (labels: null until then);
+  // a refusal (PadSpan still loading them) is read again by itself, one timer at
+  // a time, and keeps an answer it had.
+  const readPhones = () => {
+    const was = ctx.state._whosWherePhones || {};
+    ctx.state._whosWherePhones = { devices: was.devices || [], labels: was.labels || null, failed: was.failed || null,
+      since: was.since || 0, reading: true };
     Promise.all([
       ctx.actions.wsCall("padspan_ha/private_ble_status", {}).catch(() => ({})),
-      ctx.actions.wsCall("padspan_ha/object_label_list", {}).catch(() => ({})),
+      ctx.actions.wsCall("padspan_ha/object_label_list", {}).then(r => ({ r }), e => ({ e: e || {} })),
     ]).then(([st, lb]) => {
-      ctx.state._whosWherePhones = { devices: st?.devices || [], labels: lb?.labels || {} };
+      const now = ctx.state._whosWherePhones || {};
+      const next = { devices: st?.devices || now.devices || [], labels: now.labels, failed: null, since: 0 };
+      if (lb.r && lb.r.labels && typeof lb.r.labels === "object") next.labels = lb.r.labels;
+      else if (!now.labels) {
+        const r = refusedRead(lb.e || {}, now.since, Date.now());
+        next.since = r.since;
+        next.failed = r.failing ? { code: String(lb.e?.code || ""), why: errorText(lb.e || {}) } : null;
+        if (!ctx.state._whosWhereAgain) {
+          ctx.state._whosWhereAgain = setTimeout(() => {
+            ctx.state._whosWhereAgain = null;
+            if (ctx.state._whosWherePhones?.labels) return;
+            ctx.state._whosWherePhones = { ...(ctx.state._whosWherePhones || {}), again: true };
+            if (card.isConnected !== false) { readPhones(); draw(); }
+          }, r.againMs);
+        }
+      }
+      ctx.state._whosWherePhones = next;
       if (card.isConnected !== false) draw();
     });
-  }
+  };
+  const phonesNow = ctx.state._whosWherePhones;
+  if (!phonesNow || (phonesNow.again && !phonesNow.reading)) readPhones();
 
   const foot = el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" });
   const mapBtn = el("button", { class: "btn inline", style: "font-size:12px", title: t("Upload a floor plan (or a photo of one) and trace your rooms") }, t("Make it a map"));

@@ -26,7 +26,7 @@ from .device_detail import describe as _describe
 from .telemetry import bump as _bump
 from .beacon_identity import own_address
 from .shared_beacons import is_shared_id, other_names_of
-from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, trimmed_for, trims_for, _DEFAULT_IBEACON_UUIDS, _invalidate_snapshot_cache, id_text, name_text
+from .ws_common import admin_if_enhanced_security, loaded_or_refuse, trim_if_enhanced_security, trimmed_for, trims_for, _DEFAULT_IBEACON_UUIDS, _invalidate_snapshot_cache, id_text, name_text
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -378,9 +378,14 @@ async def ws_object_label_delete(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.async_response
 @trim_if_enhanced_security
 async def ws_object_label_list(hass: HomeAssistant, connection, msg) -> None:
-    """Return all stored object labels from ObjectStore + DeviceRegistry."""
-    obj_store = hass.data.get(DOMAIN, {}).get(DATA_OBJECTS)
-    labels = obj_store.all() if obj_store else {}
+    """Return all stored object labels from ObjectStore + DeviceRegistry. While the names are not loaded (a start) it
+    refuses (ws_common.loaded_or_refuse): an empty answer showed every named phone as one nobody tracks, and a Track
+    from it wrote Home Assistant's name over the owner's. The device list loads after the names; until it does its
+    part (registry_labels, which no view reads) is empty."""
+    obj_store = loaded_or_refuse(hass, connection, msg, DATA_OBJECTS)
+    if obj_store is None:
+        return
+    labels = obj_store.all()
     # Enrich with DeviceRegistry data
     _reg_labels = {}
     try:

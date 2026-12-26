@@ -69,6 +69,7 @@ from .const import (
     DATA_LOST_AND_FOUND,
     LOST_AND_FOUND_STORE_KEY,
     LIGHT_SHAPE_KINDS,
+    NOT_LOADED_MESSAGE,
 )
 from . import low_memory as _low_memory
 from .device_registry import DEVICE_REGISTRY_STORE_KEY
@@ -341,6 +342,19 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
 # each command behaves exactly as it did before the switch existed.
 ENHANCED_SECURITY_CODE = "admin_only"
 ENHANCED_SECURITY_MESSAGE = "Only an admin can change this while Enhanced security is on"
+
+
+def loaded_or_refuse(hass: HomeAssistant, connection, msg, key: str) -> Any:
+    """The store a read answers from, or None once the read is refused not_ready (NOT_LOADED_MESSAGE) because the store
+    is not in hass.data: PadSpan is still loading it (the first seconds of a start, __init__._ensure_stores' deferred
+    stores) or it failed to load. An empty answer then would be drawn as nothing stored, and a form drawn from it
+    would save over what is (2026-12-26; follow_alert_get found it first). The one rule for every such read; a view
+    shows that it is still reading and reads again (tests/test_stores_not_loaded.py holds that each read of a store
+    that loads late uses it, or is one that only shows)."""
+    store = hass.data.get(DOMAIN, {}).get(key)
+    if store is None:
+        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+    return store
 
 
 def enhanced_security_on(hass: HomeAssistant) -> bool:
