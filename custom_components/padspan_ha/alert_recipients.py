@@ -1040,7 +1040,8 @@ def report_counts(hass: Any) -> dict[str, Any] | None:
       owner_none     saved by the owner with no place (nothing ticked)
       waiting        still going by v0.38.374's rule (_due)
       unseen         of those, from before the update and not saved yet (a restore, an older PadSpan's save)
-      chosen_before  a target chosen before the update, never saved in this version's form (its fields alone)
+      chosen_before  a target in its old fields alone, not saved by this version's form since it was set: chosen
+                     before the update, or by an older PadSpan after a save here (recipients_of no longer matches)
       set_back       saved, then set back to Auto-detect by an older PadSpan: they tell nobody
       house_saved    the house itself is saved (house_saved)
     total = update_placed + update_none + owner + owner_none + waiting + chosen_before + set_back."""

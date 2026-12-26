@@ -1440,6 +1440,11 @@ async def test_the_report_counts_how_the_update_saved_the_alerts_numbers_only(mo
                           "recipients_of": ["notify.pushover", ""]}        # set back to Auto-detect in 0.38.360
     got = counts(h.hass)
     assert got["unseen"] == got["waiting"] == got["set_back"] == 1 and got["total"] == 5
+    # Saved here, then given another target by an older PadSpan: a target chosen outside this version's form, as the
+    # report's words say (C-f), beside the one chosen before the update.
+    store.data["older"] = {"on_arrive": True, "notify_service": "notify.other", "email": "", "recipients": [["notify.pushover", ""]],
+                           "recipients_of": ["notify.pushover", ""]}
+    assert counts(h.hass)["chosen_before"] == 1 and AR.send_way(h.hass, store.data["older"]) == "places"
     nobody, nstore = await _saved_house(monkeypatch, {}, {TAG: {"on_arrive": True}})
     await _settle(monkeypatch, nobody)
     got = counts(nobody.hass)
@@ -1520,6 +1525,18 @@ async def test_the_report_counts_which_way_each_alert_went(monkeypatch):
     monkeypatch.setattr(T, "bump", _fails)
     await _arrive(h, store.data[TAG])
     assert _sent(h) == [("pushover", {})], "sent, then counted: the count can't cost it"
+    # Every count of the alert failing (the two older ones too), and the way it goes unreadable before the send:
+    # still sent, nothing raised (C-h).
+    h.calls.clear()
+
+    def _alert_counts_fail(_h, word, n=1):
+        if word.startswith(("follow_alert_", "alert_sent:")):
+            raise RuntimeError("no report")
+        return True
+    monkeypatch.setattr(T, "bump", _alert_counts_fail)
+    monkeypatch.setattr(AR, "send_way", _boom)
+    await _arrive(h, store.data[TAG])
+    assert _sent(h) == [("pushover", {})], "no count, of any kind, can cost an alert"
     spec = importlib.util.spec_from_file_location("telemetry_summary", _ROOT / "server" / "telemetry_summary.py")
     summ = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(summ)

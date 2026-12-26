@@ -1197,7 +1197,7 @@ const W_FIELD = {
   radars_linked: "Radars linked to a distance (Mapping, Sub-zones)",
   parked_things: "Things chosen as parked things (Parked things outside on)",
   alerts_waiting: "Alerts on Auto-detect not saved yet: why (still sent by the old rule)",
-  alert_counts: "How the update saved the alerts on Auto-detect: how many, with a place or none, picked by the owner, still waiting",
+  alert_counts: "How the update saved the alerts on Auto-detect: how many, with a place or none, picked by the owner, still waiting, a target chosen outside this version's form (before the update or in an older PadSpan since), set back to Auto-detect",
   split_levels: "Split levels (rooms raised or sunk)", room_surfaces: "Outdoor spaces paved with grey 2 ft tiles",
   temp_fresh: "Temperature sensors reporting on time",
   hw: "The machine Home Assistant runs on", maps_www: "Plans moved out of the public folder",

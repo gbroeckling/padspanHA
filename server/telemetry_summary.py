@@ -937,7 +937,7 @@ _ALERT_COUNTS = (("total", "Follow alerts"), ("update_placed", "saved by the upd
                  ("update_unused", "  of those, with an address nothing could mail"),
                  ("owner", "places picked by the owner"), ("owner_none", "saved by the owner with no place"),
                  ("waiting", "still sent by the old rule"), ("unseen", "  of those, from before the update, not saved yet"),
-                 ("chosen_before", "a target chosen before the update, not saved since"),
+                 ("chosen_before", "a target chosen outside this form (before the update, or in an older PadSpan since)"),
                  ("set_back", "set back to Auto-detect by an older PadSpan (tell nobody)"))
 _ALERT_SENT = (("alert_sent:old_rule", "by the old rule"), ("alert_sent:places", "to their saved places"),
                ("alert_sent:nobody", "to nobody (no place)"))
