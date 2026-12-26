@@ -429,6 +429,7 @@ def _sample_reports():
               "client_screen:kind_desktop", "client_screen:res_4k", "wall_screen:atlas:kiosk", "robot_dwell:link_refused"):
         T.bump(h, e)
     beta = T.build_payload(h)
+    beta["env"]["channel"] = "beta"      # a tester's house, whatever this checkout's build_info.CHANNEL says
     beta["env"]["heldout"] = {"knn_room": "70_85", "sp_room": "50_70", "knn_unplaced": "0", "sp_unplaced": "6_10",
                               "better": "knn"}
     beta["errors"] = {"WARNING:telemetry": 2}

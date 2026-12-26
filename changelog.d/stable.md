@@ -43,4 +43,4 @@ Backups, licence and report:
 - **Off until you turn each on:** Settings → Atlas → Wall screens → Calmer 3D at night; Settings → Atlas → In the room's card → Ripple's radio links; Settings → Tracking → Performance → Low-power refresh; the robovac card's Also read small rooms as it cleans.
 - For the PadSpan iPhone app (coming soon): Walk for true positions, the Atlas full screen, and a spare iPhone as the key reader.
 
-Below: what this version adds, then every version since 0.38.360, newest first.
+Below: every version since 0.38.360, newest first.
