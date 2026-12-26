@@ -223,6 +223,7 @@ presence:address_send
 presence:address_targets
 presence:registered_notify
 presence:alert_link_refused
+presence:alert_send_way
 presence:alert_link_phone
 presence:notice_picked
 presence:notice_send

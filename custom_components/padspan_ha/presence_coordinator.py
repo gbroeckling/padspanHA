@@ -6986,7 +6986,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             way = send_way(self.hass, cfg)
         except Exception:  # noqa: BLE001 — not counted, still sent
-            _quiet_error("presence:alert_sent_count")
+            _quiet_error("presence:alert_send_way")
             way = None
         sent = False
         for target, address, label, err in await async_send_alert(
@@ -7001,7 +7001,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # which way it went (ALERT_SENT_EVENTS), real alerts only, never a Test.
         try:
             from .telemetry import bump  # noqa: PLC0415
-            bump(self.hass, "follow_alert_sent" if sent else "follow_alert_failed")
+            if sent:
+                bump(self.hass, "follow_alert_sent")
+            else:
+                bump(self.hass, "follow_alert_failed")
             if way:
                 bump(self.hass, f"alert_sent:{way}")
         except Exception:  # noqa: BLE001 — counts, after the send
