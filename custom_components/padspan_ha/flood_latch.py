@@ -224,7 +224,7 @@ async def _async_first_notice(hass: HomeAssistant, entity_id: str, triggered_at:
         was = rec.get("said")
         saying.add(entity_id)
     try:
-        said = await _async_say(hass, entity_id, "latched", triggered_at)
+        said = await _async_say(hass, entity_id, "latched", triggered_at, again=was == "shown")
     finally:
         saying.discard(entity_id)
     if said not in ("sent", "shown") and was == "shown":
@@ -322,9 +322,11 @@ def notice(hass: HomeAssistant, entity_id: str, what: str, ts: float, rec: Any =
             "If the sensor goes off again, that is a new alarm.")
 
 
-async def _async_say(hass: HomeAssistant, entity_id: str, what: str, ts: float, rec: Any = None) -> str:
+async def _async_say(hass: HomeAssistant, entity_id: str, what: str, ts: float, rec: Any = None, *,
+                     again: bool = False) -> str:
     """Send one notice to where the house's notices go, else to Home Assistant's own notifications: what
-    presence_coordinator.async_send_follow_notice answers ("sent", "shown", "later"), "" if nobody can see it."""
+    presence_coordinator.async_send_follow_notice answers ("sent", "shown", "later"), "" if nobody can see it.
+    `again`: the first notice said again after it was shown (the opt-in report counts it at its first say only)."""
     try:
         title, message = notice(hass, entity_id, what, ts, rec)
         from .alert_link import atlas_page  # noqa: PLC0415
@@ -333,7 +335,7 @@ async def _async_say(hass: HomeAssistant, entity_id: str, what: str, ts: float, 
         # every other notice is kept by the sender to be said once it is.
         return str(await async_send_follow_notice(hass, title, message, "Emergency alarm notice", atlas_page(hass),
                                                   notification_id=f"padspan_ha_alarm_{entity_id}",
-                                                  held=what != "latched") or "")
+                                                  held=what != "latched", again=again) or "")
     except Exception:  # noqa: BLE001 — a notice must never stop the latch
         _quiet_error("flood_latch:notify")
         return ""

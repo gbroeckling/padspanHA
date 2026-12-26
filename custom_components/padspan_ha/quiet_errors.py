@@ -227,6 +227,7 @@ presence:alert_send_way
 presence:alert_link_phone
 presence:notice_picked
 presence:notice_send
+presence:notice_count
 presence:notice_shown
 presence:notice_told
 ai_usage:bump

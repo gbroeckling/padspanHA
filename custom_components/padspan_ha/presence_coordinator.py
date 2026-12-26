@@ -1046,9 +1046,25 @@ def ha_started(hass: HomeAssistant) -> bool:
     return bool(now)
 
 
+def _notice_counted(hass: HomeAssistant, kind: str, what: str, result: str, again: bool) -> str:
+    """The opt-in report's count of a notice about the house (telemetry.HOUSE_NOTICE_EVENTS), once per notice: its
+    outcome, and "later" when it waits to be said again by this sender (Home Assistant starting, or the alerts not
+    loaded and the notice held), whose second call counts the outcome. `again`: said again by its own sender (an
+    alarm's first notice its latch repeats), counted at its first say only. The robovac's notice is told by `what`
+    (its caller gives no kind). A counting error never touches the notice. Returns `result`."""
+    if not again:
+        try:
+            from .telemetry import count_house_notice  # noqa: PLC0415
+            count_house_notice(hass, "vacation" if kind == "vacation"
+                               else "robovac" if what == "Robovac beacon notice" else "alarm", result)
+        except Exception:  # noqa: BLE001 — a count, never the notice
+            _quiet_error("presence:notice_count")
+    return result
+
+
 async def async_send_follow_notice(
     hass: HomeAssistant, title: str, message: str, what: str, link: str = "", *, notification_id: str,
-    kind: str = "alarm", held: bool = True,
+    kind: str = "alarm", held: bool = True, again: bool = False,
 ) -> str:
     """A notice that isn't about one device (an alarm, the robovac's beacon,
     Vacation Mode) to where the house's notices go (alert_recipients.async_send_notice: the Follow alerts' places, read
@@ -1067,33 +1083,38 @@ async def async_send_follow_notice(
     notice is sent as here once it has started, and the answer is "later".
     Nor while PadSpan's alerts have not loaded (alert_recipients.NOT_KNOWN): nobody is sent it, Home Assistant's
     notification shows it ("shown"), and it is said once to all its places when they have loaded: kept for that
-    (`held`, alert_recipients.hold_notice), but for an alarm's first notice, which its latch says again."""
+    (`held`, alert_recipients.hold_notice), but for an alarm's first notice, which its latch says again.
+    The opt-in report counts each notice once (_notice_counted; `again`: a notice its caller says again)."""
     if not ha_started(hass):
         from homeassistant.core import callback  # noqa: PLC0415
         from homeassistant.helpers import start as ha_start  # noqa: PLC0415
         ha_start.async_at_started(hass, callback(lambda _hass: hass.async_create_task(async_send_follow_notice(
-            hass, title, message, what, link, notification_id=notification_id, kind=kind, held=held))))
-        return "later"
+            hass, title, message, what, link, notification_id=notification_id, kind=kind, held=held, again=again))))
+        return _notice_counted(hass, kind, what, "later", again)
     from .alert_recipients import NOT_KNOWN, async_send_notice, hold_notice  # noqa: PLC0415
     try:
         sent = await async_send_notice(hass, title, message, what, link, kind)
     except Exception:  # noqa: BLE001 — where it goes not known: shown now, said once it is
         _quiet_error("presence:notice_send")
         sent = NOT_KNOWN
+    kept = False
     if sent is NOT_KNOWN:
         if held:
             hold_notice(hass, {"title": title, "message": message, "what": what, "link": link,
                                "notification_id": notification_id, "kind": kind, "held": held})
+            kept = True             # said again once the alerts have loaded: that call counts what came of it
     elif sent:
-        return "sent"
+        return _notice_counted(hass, kind, what, "sent", again)
+    shown = ""
     try:
         from homeassistant.components.persistent_notification import async_create  # noqa: PLC0415
         from .alert_link import in_notification  # noqa: PLC0415
         async_create(hass, in_notification(message, link), title=title, notification_id=notification_id)
-        return "shown"
+        shown = "shown"
     except Exception:  # noqa: BLE001
         _quiet_error("presence:notice_shown")
-        return ""
+    _notice_counted(hass, kind, what, "later" if kept else shown, again)
+    return shown
 
 
 async def async_send_follow_notify(
