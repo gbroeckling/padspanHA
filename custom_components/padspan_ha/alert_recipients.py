@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from typing import Any
 
@@ -208,25 +209,45 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
         cfg.pop(key, None)
         if key in was and (same or key not in _UPDATE_MARKS):
             cfg[key] = was[key]
-    if _names_address(pairs, cfg.get("address_not_used")):
-        cfg.pop("address_not_used")         # his own rows tell it now: "nothing could mail it" would contradict them
+    if unused_told(pairs, cfg.get("address_not_used")):
+        cfg.pop("address_not_used")         # his own rows tell it now: "it never got these" would contradict them
     return cfg
 
 
 def told_as(address: Any) -> str:
     """The one mailbox a row must be told for this address to count as told (address_not_used): the address as every
     send reads it (presence_coordinator._typed_address: one address, in lower case); "" when it is not one email address
-    at all (two with a comma, a word), which no row can be told. The one rule; follow_alert_get gives it to the form
-    (_unused_one_address), which compares its rows' addresses with it."""
+    at all (two with a comma, a word). follow_alert_get gives it to the form (_unused_one_address) for the reason its
+    line gives: one address nothing here could mail, or text that is not one email address."""
     from .presence_coordinator import _typed_address  # noqa: PLC0415
     return _typed_address(address) if isinstance(address, str) and address else ""
 
 
-def _names_address(pairs: list[tuple[str, str]], address: Any) -> bool:
-    """Whether one of these rows is told this address (told_as: as typed, any case: one mailbox)."""
+def unused_mailboxes(address: Any) -> list[str]:
+    """The mailboxes found in an address nothing could mail at the update (address_not_used), each as every send reads
+    one (presence_coordinator._typed_address: in lower case), in the order typed: one for one address, each of two
+    typed with a comma, none for a word. What is not an address is shown to be none and asks nothing of a row."""
     from .presence_coordinator import _typed_address  # noqa: PLC0415
-    want = told_as(address)
-    return bool(want) and any(a and _typed_address(a) == want for _t, a in pairs)
+    if not isinstance(address, str):
+        return []
+    out: list[str] = []
+    for part in re.split(r"[,;\s]+", address):
+        box = _typed_address(part) if part else ""
+        if box and box not in out:
+            out.append(box)
+    return out
+
+
+def unused_told(pairs: list[tuple[str, str]], address: Any) -> bool:
+    """Whether the owner's rows have answered the address nothing could mail at the update: he has rows, and every
+    mailbox found in it (unused_mailboxes) is told by one of them. Then the mark goes (with_recipients) and the form's
+    line "typed here before ... never got these" with it; until then both stay. The one rule: follow_alert_get gives
+    the form the mailboxes (_unused_mailboxes), which the form checks its rows against the same way."""
+    from .presence_coordinator import _typed_address  # noqa: PLC0415
+    if not (isinstance(address, str) and address.strip()):
+        return False                        # no such address: nothing to answer
+    told = {_typed_address(a) for _t, a in pairs if a}
+    return bool(pairs) and all(box in told for box in unused_mailboxes(address))
 
 
 def left_as_stored(hass: Any, before: Any, pairs: list[tuple[str, str]], shown: Any) -> bool:

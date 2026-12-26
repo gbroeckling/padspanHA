@@ -2180,7 +2180,65 @@ async def test_c_o_a_row_tells_the_address_by_one_rule_the_form_reads_from_the_s
     _a, err = await _try_save(h, store, TAG, {**page, "recipients": [["", row]]})
     assert err is None
     kept = "address_not_used" in store.data[TAG]
-    assert any("typed here before" in l for l in shown) is kept, (typed, row, shown, store.data[TAG])
+    # A word has no mailbox a row could tell: its line stays until this Save of rows, which drops it (C-10).
+    from custom_components.padspan_ha.alert_recipients import unused_mailboxes
+    assert any("typed here before" in l for l in shown) is (kept or not unused_mailboxes(typed)), (typed, row, shown, store.data[TAG])
+
+
+# Every kind of alert an address nothing could mail can be on: decided at the update (its rows the update's pick),
+# or set back to Auto-detect by an older PadSpan after that save (now on "nobody").
+_DECIDED = {"on_arrive": True, "email": "", "notify_service": "notify.mobile_app_pixel",
+            "recipients": [["notify.mobile_app_pixel", ""]], "recipients_of": ["notify.mobile_app_pixel", ""]}
+_SET_BACK = {"on_arrive": True, "email": ME, "notify_service": "", "recipients": [["notify.mobile_app_pixel", ""]],
+             "recipients_of": ["notify.mobile_app_pixel", ""]}
+
+
+@pytest.mark.parametrize("kind,typed,rows", [
+    ("nobody", ME, []), ("nobody", ME, [ME]), ("nobody", f"{ME}, {ALEX}", [ALEX]),
+    ("decided", f"{ME}, {ALEX}", [ME]), ("decided", f"{ME}, {ALEX}", [ALEX, ME.upper()]), ("decided", f"{ME}; {ALEX}", [ME, ALEX]),
+    ("decided", "not an address", []), ("decided", "not an address", [ME]), ("decided", TYPO, [ME])],
+    ids=["nobody-one-no-row", "nobody-one-on-a-row", "nobody-two-one-on-a-row", "decided-two-one-on-a-row",
+         "decided-two-both-on-rows", "decided-two-semicolon-both", "decided-word-no-row", "decided-word-a-row",
+         "decided-another-address"])
+async def test_c_9_c_10_the_typed_before_line_is_true_for_every_kind_of_alert(monkeypatch, run, kind, typed, rows):
+    """The line "<text> was typed here before ... never got these" is worked out from one answer of the server's
+    (follow_alert_get's _unused_one_address and _unused_mailboxes), right for every kind of alert: its reason is the
+    true one (one address nothing here could mail, or text that is not one email address), also for an alert set back
+    to "nobody" (C-9: it said "not one email address" of one address); and it goes exactly when a Save drops the mark:
+    once the owner has rows and every mailbox found in the text is told by one (C-10: two addresses typed together
+    kept it for good, both on rows or not)."""
+    from custom_components.padspan_ha import alert_recipients as AR
+    one = AR.told_as(typed)
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}},
+                                  {TAG: {**(_SET_BACK if kind == "nobody" else _DECIDED), "address_not_used": typed}},
+                                  {"notice_fallback": []} if kind == "nobody" else None)
+    if kind != "nobody":
+        await _settle(monkeypatch, h)
+    page = await _page(h, TAG)
+    assert page.get("_places_state") == ("nobody" if kind == "nobody" else None), page
+    assert page["_unused_one_address"] == one and page["_unused_mailboxes"] == AR.unused_mailboxes(typed), page
+    pairs = [["", a] for a in rows]
+    if not rows:
+        lines = _form_lines(run, page)
+        said = [l for l in lines if "typed here before" in l]
+        reason = "nothing in your Home Assistant could mail it" if one else "it is not one email address"
+        assert len(said) == 1 and reason in said[0], (lines, page)
+        return
+    shown = _form_lines(run, {**{k: v for k, v in page.items() if not k.startswith("_places")}, "recipients": pairs,
+                              "recipients_of": [page.get("notify_service") or "", page.get("email") or ""]})
+    _a, err = await _try_save(h, store, TAG, {**page, "recipients": pairs})
+    assert err is None, err
+    kept = "address_not_used" in store.data[TAG]
+    boxes = AR.unused_mailboxes(typed)
+    assert kept is not all(any(a.strip().lower() == box for a in rows) for box in boxes), store.data[TAG]
+    said = [l for l in shown if "typed here before" in l]
+    # The line goes with the mark; text with no mailbox in it (a word), which no row can tell, keeps its line until
+    # the Save of the owner's rows, which drops it.
+    assert bool(said) is (kept or not boxes), (shown, store.data[TAG])
+    if said:
+        assert ("could mail it" in said[0]) is bool(one), said
+    after = _form_lines(run, await _page(h, TAG))
+    assert any("typed here before" in l for l in after) is kept, after
 
 
 def _form_lines(run, cfg):

@@ -230,7 +230,7 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     changed: await form(which, { on_arrive: true, notify_service: "notify.pushover", email: "", recipients: [["notify.pushover", ""]],
                                  recipients_of: ["notify.pushover", ""], picked_at_update: FROZEN }),
     unused: await form(which, { on_arrive: true, notify_service: "notify.pushover", recipients: [["notify.pushover", ""]],
-                                recipients_of: ["notify.pushover", ""], address_not_used: TYPO, _unused_one_address: TYPO }),
+                                recipients_of: ["notify.pushover", ""], address_not_used: TYPO, _unused_one_address: TYPO, _unused_mailboxes: [TYPO] }),
     waiting: await form(which, { on_arrive: true, email: ME, _places_state: "waiting" }),
     // Waiting, with what the automatic pick tells now (follow_alert_get's _places_now): shown, not rows.
     waitingNow: await form(which, { on_arrive: true, email: ME, _places_state: "waiting",
@@ -248,16 +248,17 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
                                     notice_places: [["notify.smtp_home", ""], ["", ME]] }),
     // An address nothing could mail at the update, now on a row of the owner's: nothing says it was never told.
     unusedNamed: await form(which, { on_arrive: true, email: ME, recipients: [["", ME]], recipients_of: ["notify.smtp_home", ME],
-                                     notify_service: "notify.smtp_home", address_not_used: ME, _unused_one_address: ME }),
+                                     notify_service: "notify.smtp_home", address_not_used: ME, _unused_one_address: ME, _unused_mailboxes: [ME] }),
     // Two addresses typed with a comma in the old field: not one email address, so never mailed (the server says so:
     // _unused_one_address ""); with one of them on a row the line stays, as the server keeps its mark (C-o: one rule,
     // alert_recipients.told_as). One address in another case and with spaces, on a row: told, so no line.
     notOne: await form(which, { on_arrive: true, notify_service: "notify.pushover", recipients: [["notify.pushover", ""]],
-                                recipients_of: ["notify.pushover", ""], address_not_used: `${ME}, alex@example.com`, _unused_one_address: "" }),
+                                recipients_of: ["notify.pushover", ""], address_not_used: `${ME}, alex@example.com`, _unused_one_address: "",
+                                _unused_mailboxes: [ME, "alex@example.com"] }),
     notOneNamed: await form(which, { on_arrive: true, recipients: [["", ME]], recipients_of: ["", ""], address_not_used: `${ME}, alex@example.com`,
-                                     _unused_one_address: "" }),
+                                     _unused_one_address: "", _unused_mailboxes: [ME, "alex@example.com"] }),
     oneNamed: await form(which, { on_arrive: true, recipients: [["", ` ${ME.toUpperCase()} `]], recipients_of: ["", ""],
-                                  address_not_used: ME.toUpperCase(), _unused_one_address: ME }),
+                                  address_not_used: ME.toUpperCase(), _unused_one_address: ME, _unused_mailboxes: [ME] }),
     resave: await resave(which),
     unread: await unread(which),
     notAnAlert: {},

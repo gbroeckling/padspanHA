@@ -96,23 +96,27 @@ def _as_shown(hass: HomeAssistant, key: str, c: Any) -> Any:
     cannot show costs only its own words, never the read: a stored value that is not an alert (a damaged or
     hand-edited file) is returned as it is, as every other reader of the store skips it, so Manage can still list and
     delete it; a word that cannot be worked out is left unsaid (places_now, alarms_read). An address the update found
-    nothing to mail (address_not_used) carries _unused_one_address, the mailbox a row must be told for it to count as
-    told (alert_recipients.told_as, by the rule every send uses; "" when it is not one email address at all, two with
-    a comma, a word), so the form gives the true reason, and hides it under a row exactly when a Save drops it."""
+    nothing to mail (address_not_used) carries, whatever kind of alert it is (decided, waiting, set back to nobody),
+    what its form's line is worked out from: _unused_one_address, the address as one mailbox (alert_recipients.told_as;
+    "" when the text is not one email address: two with a comma, a word), for the true reason; and _unused_mailboxes,
+    the mailboxes its rows must tell (alert_recipients.unused_mailboxes), so the form hides the line exactly when a
+    Save drops the mark (alert_recipients.unused_told)."""
     if not isinstance(c, dict):
         return c
-    from .alert_recipients import alarms_read, house_saved, places_now, told_as, unseen, waiting  # noqa: PLC0415
+    from .alert_recipients import (  # noqa: PLC0415
+        alarms_read, house_saved, places_now, told_as, unseen, unused_mailboxes, waiting)
+    typed = c.get("address_not_used")
+    unused = ({"_unused_one_address": told_as(typed), "_unused_mailboxes": unused_mailboxes(typed)}
+              if isinstance(typed, str) and typed.strip() else {})
     read = alarms_read(hass, key)
     if not waiting(c):
-        typed = c.get("address_not_used")
-        return {**c, **({} if read or not c.get("notice_places") else {"_alarms_read": False}),
-                **({"_unused_one_address": told_as(typed)} if isinstance(typed, str) and typed.strip() else {})}
+        return {**c, **({} if read or not c.get("notice_places") else {"_alarms_read": False}), **unused}
     if house_saved(hass) and not unseen(c):
-        return {**c, "_places_state": "nobody"}
+        return {**c, "_places_state": "nobody", **unused}
     now = places_now(hass, c)
     if now is not None and not read:
         now = {**now, "alarms": []}
-    return {**c, "_places_state": "waiting", **({"_places_now": now} if now is not None else {})}
+    return {**c, "_places_state": "waiting", **({"_places_now": now} if now is not None else {}), **unused}
 
 
 @websocket_api.websocket_command(
@@ -173,6 +177,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     config.pop("_places_now", None)
     config.pop("_alarms_read", None)
     config.pop("_unused_one_address", None)
+    config.pop("_unused_mailboxes", None)
     # Persist to AlertStore (disk-backed) — resolve padspan_id for stable identity
     from .const import DATA_DEVICE_REGISTRY
     _pid = None
