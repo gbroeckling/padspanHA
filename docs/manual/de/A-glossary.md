@@ -40,7 +40,7 @@ Ein **gepinnter Beacon** ist einer, den du an einer festen Stelle auf die Karte 
 (Kalibrierung → Beacon-Abgleich) und der von selbst Kalibrierpunkte hinzufügen kann.
 
 **Benanntes Gerät, Label.** Ein Gerät, dem du in PadSpan einen Namen gegeben hast. Nur benannte
-Geräte bekommen Entitäten in Home Assistant, Ereignisse und Alarme.
+Geräte bekommen Entitäten in Home Assistant, Ereignisse und Hinweise.
 
 **Bereich.** Ein Bereich in Home Assistant (Einstellungen → Bereiche, Labels & Zonen). Normalerweise
 ist ein Raum in PadSpan ein Bereich von Home Assistant, und sein Name ist überall der Name des Raums.
@@ -107,7 +107,7 @@ Live-Messwerte eines Geräts den nächstliegenden Fingerabdrücken zu. In einem 
 entscheidet zuerst die aus den Empfängern berechnete Position über den Raum
 ([Kapitel 11](11-calibration.md)).
 
-**Folgen.** Einem Gerät zu folgen (auf dem Bildschirm Folgen) heißt, es genauer zu beobachten: Alarme,
+**Folgen.** Einem Gerät zu folgen (auf dem Bildschirm Folgen) heißt, es genauer zu beobachten: Hinweise,
 wenn es den Raum wechselt, ankommt oder geht, und, wenn Tag-Ereignisse bei Raumwechsel an ist, das
 Ereignis `padspan_room_change`.
 

@@ -233,18 +233,18 @@ was Daten nach außen schickt, brauchen einen Administrator von Home Assistant, 
 eingeschalteter erweiterter Sicherheit gilt das auch für jede Änderung an der gemeinsamen
 Konfiguration.</li>
 </ul>
-<h2 id="alarme-werden-nicht-gesendet">Alarme werden nicht gesendet</h2>
-<p><b>Zuerst ansehen:</b> <b>Folgen</b>, die Alarm-Einstellungen für dieses Gerät und <b>Test senden</b>.</p>
+<h2 id="hinweise-werden-nicht-gesendet">Hinweise werden nicht gesendet</h2>
+<p><b>Zuerst ansehen:</b> <b>Folgen</b>, die Hinweis-Einstellungen für dieses Gerät und <b>Test senden</b>.</p>
 <ol>
 <li><b>Nichts wurde gespeichert.</b> Hak an, worüber du informiert werden willst, dann <b>Speichern</b>:
 Nichts ist aktiv, bevor es gespeichert ist.</li>
-<li><b>Kein Weg zum Senden.</b> Alarme gehen über die notify-Dienste von Home Assistant raus. Für ein
+<li><b>Kein Weg zum Senden.</b> Hinweise gehen über die notify-Dienste von Home Assistant raus. Für ein
 Handy muss die Companion App eingerichtet sein; für E-Mail eine Mail-Integration wie SMTP
 (Einstellungen → Geräte &amp; Dienste). <b>Test senden</b> sagt klar, wenn es dein Handy oder deinen
 Maildienst nicht erreichen konnte.</li>
-<li><b>Zu dicht hintereinander.</b> Die Raum-Alarme eines Geräts liegen mindestens 60 Sekunden
+<li><b>Zu dicht hintereinander.</b> Die Raum-Hinweise eines Geräts liegen mindestens 60 Sekunden
 auseinander; ein Wechsel innerhalb dieser Zeit wird nicht eigens gesendet.</li>
-<li><b>Kommen- und Gehen-Alarme kommen spät oder früh</b>: Sie folgen dem Abwesenheits-Timeout, so wie
+<li><b>Kommen- und Gehen-Hinweise kommen spät oder früh</b>: Sie folgen dem Abwesenheits-Timeout, so wie
 <code>not_home</code> (oben).</li>
 <li><b>Deine eigene Automation löst nie aus</b>: PadSpans Ereignisse gibt es nur für benannte Geräte, und
 <code>padspan_room_change</code> nur für Geräte, denen du folgst, wenn Tag-Ereignisse bei Raumwechsel

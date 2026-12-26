@@ -28,7 +28,7 @@ löschen.
 - Räume, Etagen, Wände, platzierte Lichter und Empfänger (das Layout und das Raummodell)
 - Kalibrierpunkte und das Kalibriermodell
 - deine Gerätenamen und PadSpans Liste der Geräte
-- die Alarme aus Folgen
+- die Hinweise aus Folgen
 - den Bewegungsverlauf, den letzten Tag von Traceback und den letzten Raum jedes Geräts (Lost & Found)
 - den Objektverlauf und die Forensik-Sitzungen
 - was PadSpan sich über jedes WLED-Gerät merkt
@@ -90,7 +90,7 @@ installiert bleibt. Es geht nur im Live-Modus, braucht einen Administrator und v
 `FACTORY RESET` eintippst, bevor sich **Erase All Data & Reset** drücken lässt.
 
 Es löscht die Kalibrierung, die Grundrisse und ihre Bilder, Räume und Empfänger, deine Gerätenamen,
-die Alarme aus Folgen, den Verlauf und Traceback, Forensik, gelernte Daten, die Möbel in Live
+die Hinweise aus Folgen, den Verlauf und Traceback, Forensik, gelernte Daten, die Möbel in Live
 Aboard, Gast-Tags, Nachrichten, die auf jemanden warten, Teilzonen, jede Einstellung und **alle
 eigenen Backups von PadSpan**. Mach
 vorher ein Backup von Home Assistant, wenn du davon vielleicht etwas zurückhaben willst.

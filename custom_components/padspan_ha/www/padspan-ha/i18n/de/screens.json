@@ -44,7 +44,7 @@
 "Room": "Raum",
 "First seen": "Zum ersten Mal gesehen",
 "tag": "Tag",
-"Movement Alerts": "Bewegungsalarme",
+"Movement Alerts": "Bewegungshinweise",
 "Active": "Aktiv",
 "Alerts to your phone or by email when this tag moves rooms, arrives home or leaves. Sent through Home Assistant's notify service.": "Meldungen aufs Handy oder per E-Mail, wenn dieser Tag den Raum wechselt, nach Hause kommt oder geht. Gesendet über den Benachrichtigungsdienst von Home Assistant.",
 "Save": "Speichern",

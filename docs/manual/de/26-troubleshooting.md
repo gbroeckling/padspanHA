@@ -179,19 +179,19 @@ auf dem Haus wird nichts gezeichnet.
   eingeschalteter erweiterter Sicherheit gilt das auch für jede Änderung an der gemeinsamen
   Konfiguration.
 
-## Alarme werden nicht gesendet
+## Hinweise werden nicht gesendet
 
-**Zuerst ansehen:** **Folgen**, die Alarm-Einstellungen für dieses Gerät und **Test senden**.
+**Zuerst ansehen:** **Folgen**, die Hinweis-Einstellungen für dieses Gerät und **Test senden**.
 
 1. **Nichts wurde gespeichert.** Hak an, worüber du informiert werden willst, dann **Speichern**:
    Nichts ist aktiv, bevor es gespeichert ist.
-2. **Kein Weg zum Senden.** Alarme gehen über die notify-Dienste von Home Assistant raus. Für ein
+2. **Kein Weg zum Senden.** Hinweise gehen über die notify-Dienste von Home Assistant raus. Für ein
    Handy muss die Companion App eingerichtet sein; für E-Mail eine Mail-Integration wie SMTP
    (Einstellungen → Geräte & Dienste). **Test senden** sagt klar, wenn es dein Handy oder deinen
    Maildienst nicht erreichen konnte.
-3. **Zu dicht hintereinander.** Die Raum-Alarme eines Geräts liegen mindestens 60 Sekunden
+3. **Zu dicht hintereinander.** Die Raum-Hinweise eines Geräts liegen mindestens 60 Sekunden
    auseinander; ein Wechsel innerhalb dieser Zeit wird nicht eigens gesendet.
-4. **Kommen- und Gehen-Alarme kommen spät oder früh**: Sie folgen dem Abwesenheits-Timeout, so wie
+4. **Kommen- und Gehen-Hinweise kommen spät oder früh**: Sie folgen dem Abwesenheits-Timeout, so wie
    `not_home` (oben).
 5. **Deine eigene Automation löst nie aus**: PadSpans Ereignisse gibt es nur für benannte Geräte, und
    `padspan_room_change` nur für Geräte, denen du folgst, wenn Tag-Ereignisse bei Raumwechsel

@@ -73,7 +73,7 @@ wie du es ein- oder ausschaltest.</p>
 <div style="overflow-x:auto">
 <table>
   <tr><th>Was</th><th>Wo es erscheint</th><th>Einschalten</th></tr>
-  <tr><td>Ein Gerät wechselt den Raum, kommt nach Hause oder geht</td><td>Dein Handy oder deine E-Mail</td><td>Folgen → <b>Bewegungsalarme</b></td></tr>
+  <tr><td>Ein Gerät wechselt den Raum, kommt nach Hause oder geht</td><td>Dein Handy oder deine E-Mail</td><td>Folgen → <b>Bewegungshinweise</b></td></tr>
   <tr><td>Ein Alarm wegen eines Wasserlecks, Rauch, Gas oder Kohlenmonoxid</td><td>Ein rotes Banner auf jedem PadSpan-Bildschirm; der Raum bekommt im Atlas einen roten Ring</td><td>Immer an</td></tr>
   <tr><td>Deine Alarmanlage löst aus (die Alarmzentrale in Home Assistant)</td><td>Dasselbe rote Banner auf jedem PadSpan-Bildschirm, und auf dem Notfallknopf im Atlas</td><td>Immer an, in jeder Ausgabe</td></tr>
   <tr><td>Eine offen gelassene Tür, oder ein offenes Fenster im Regen</td><td>Der Raum bekommt im Atlas einen gelben Ring; ein Banner auf einem Wandbildschirm</td><td><b>Einstellungen → Atlas → Atlas — Mapped Light Control → Alert pulse</b></td></tr>
@@ -128,12 +128,12 @@ Link an das Handy, das du gewählt hast.</li>
 </ul>
 <p>Lehnt Home Assistant eine Nachricht mit ihrem Link ab, schickt PadSpan sie sofort noch einmal ohne den
 Link. Was danach geschieht, auf dem Weg zum Handy, kann PadSpan nicht sehen.</p>
-<h2 id="bewegungsalarme-folgen">Bewegungsalarme (Folgen)</h2>
+<h2 id="bewegungshinweise-folgen">Bewegungshinweise (Folgen)</h2>
 <p>Sie sagen dir, wenn ein Gerät von Raum zu Raum geht, nach Hause kommt oder geht.</p>
 <ol>
 <li><p>Öffne <b>Folgen</b> und wähle das Gerät unter <b>Tag zum Folgen wählen</b>.</p></li>
-<li><p>Unter der Karte des Geräts findest du <b>Bewegungsalarme</b>.</p></li>
-<li><p>Wähle unter <b>Senden an</b>, wohin die Alarme gehen. Jede Zeile ist ein Ziel:</p>
+<li><p>Unter der Karte des Geräts findest du <b>Bewegungshinweise</b>.</p></li>
+<li><p>Wähle unter <b>Senden an</b>, wohin die Hinweise gehen. Jede Zeile ist ein Ziel:</p>
 <ul>
 <li><b>Dein Handy</b> (oder ein anderes notify-Ziel): Wähle es in der Liste. Eine Adresse ist nicht
 nötig.</li>
@@ -143,20 +143,20 @@ ersten SMTP- oder Gmail-Dienst von Home Assistant (oder die SMTP-Entität, die d
 der sie annimmt. Die Adresse bekommt den Hinweis, nicht der Dienst; ist ein Maildienst weg und ein
 anderer da, wird sie trotzdem gemailt. Ohne jeden Maildienst sagt das Speichern das.</li>
 <li><b>Ein Ziel mit einer Adresse daneben</b> gibt diesem Ziel die Adresse, wie früher gespeicherte
-Alarme. Für eine neue Zeile braucht das einen Maildienst oder eine Gruppe mit einem darin; für
+Hinweise. Für eine neue Zeile braucht das einen Maildienst oder eine Gruppe mit einem darin; für
 ein Handy sagt das Speichern, die Adresse in eine eigene Zeile zu setzen. Eine Zeile von vor dem
 Update bleibt, wie sie ist.</li>
 <li><b>Noch ein Ziel hinzufügen</b> sendet an mehrere. Eine Adresse ist ein Ziel mehr, zusätzlich zu
 den anderen, nie stattdessen.</li>
 </ul>
-<p>Unter den Zeilen nennt <b>Geht an:</b> jedes Ziel. Nichts wird für dich gewählt: Ein Alarm ohne
+<p>Unter den Zeilen nennt <b>Geht an:</b> jedes Ziel. Nichts wird für dich gewählt: Ein Hinweis ohne
 gewähltes Ziel wird nicht gesendet, und <b>Speichern</b> sagt das. Dabei wird das Ziel vorgeschlagen,
 das Automatisch früher genommen hat, mit einem Knopf, um es zu nehmen.</p></li>
 <li><p>Hak an, worüber du informiert werden willst. In Einfach: <b>Melde mir, wenn … sich bewegt</b>,
 <b>… nach Hause kommt</b>, <b>… geht</b>. In Erweitert: <b>Bei jedem Raumwechsel von „…“ melden</b>,
 <b>Melden, wenn „…“ nach Hause kommt</b>, <b>Melden, wenn „…“ geht</b>, und
 <b>Nur für diese Räume melden (nichts angehakt = alle):</b>, um nur einige Räume zu beobachten (ein
-Alarm kommt dann, wenn das Gerät einen davon betritt).</p></li>
+Hinweis kommt dann, wenn das Gerät einen davon betritt).</p></li>
 <li><p>Wähle <b>Speichern</b>. Nichts ist aktiv, bevor du speicherst; die Karte zeigt dann <b>Aktiv</b>.</p></li>
 <li><p><b>Test senden</b> schickt sofort einen, genau an die gezeigten Ziele, und sagt für jedes, das ihn
 nicht bekam, warum (nicht verfügbar, in Home Assistant nicht gefunden).</p></li>
@@ -252,24 +252,24 @@ oder eine Adresse. Wer kein Administrator ist, sieht unter <b>Wohin Alarme gehen
 nur, dass ein Administrator wählt, wohin Alarme gehen, und worauf PadSpan wartet, ohne Namen.</p>
 <p>Ein paar Regeln:</p>
 <ul>
-<li><b>Höchstens ein Raumwechsel-Alarm pro Minute für jedes Gerät.</b> Ein Wechsel innerhalb dieser
-Minute geht nicht verloren: Wenn die Minute um ist, sagt ein Alarm, wohin es gegangen ist,
+<li><b>Höchstens ein Raumwechsel-Hinweis pro Minute für jedes Gerät.</b> Ein Wechsel innerhalb dieser
+Minute geht nicht verloren: Wenn die Minute um ist, sagt ein Hinweis, wohin es gegangen ist,
 ausgehend vom zuletzt gemeldeten Raum.</li>
 <li><b>Kommen und Gehen</b> nutzen dasselbe Abwesenheits-Timeout wie das Abzeichen <b>Weg</b>, 5 Minuten,
 wenn du es nicht unter <b>Einstellungen → Ortung → Räume und Zeiten → Zuhause/Abwesend-Timeout</b>
 änderst.</li>
-<li><b>Kein Alarm nach einem Neustart.</b> Der erste Raum eines Geräts nach dem Start von Home Assistant
+<li><b>Kein Hinweis nach einem Neustart.</b> Der erste Raum eines Geräts nach dem Start von Home Assistant
 ist kein Wechsel.</li>
 <li><b>Ein verliehener Gast-Tag</b> schickt stattdessen die Hinweise seines Aufenthalts (unten), nicht
 diese.</li>
 </ul>
-<p><b>Verwalten → Ereignisse</b> hat dieselben Alarme für alle Geräte an einem Ort: <b>Saved Alerts</b> listet
-jeden, wohin er geht, mit einem Löschknopf, und <b>Configure Alerts</b> richtet Raumwechsel-Alarme für
-jedes verfolgte Gerät mit denselben Zeilen ein, mit <b>Test Notification</b>.</p>
+<p><b>Verwalten → Ereignisse</b> hat dieselben Hinweise für alle Geräte an einem Ort: <b>Gespeicherte Hinweise</b> listet
+jeden, wohin er geht, mit einem Löschknopf, und <b>Hinweise einrichten</b> richtet Raumwechsel-Hinweise für
+jedes verfolgte Gerät mit denselben Zeilen ein, mit <b>Testbenachrichtigung</b>.</p>
 <p>Kommen, Gehen und Raumwechsel lösen auch Ereignisse in Home Assistant aus (<code>padspan_device_arrived</code>,
 <code>padspan_device_departed</code>, <code>padspan_room_change</code>), für deine eigenen Automationen: siehe
 <a href="/manual/home-assistant-reference/de/">Kapitel 14</a>.</p>
-<p><b>Kommt kein Alarm an?</b> Nimm zuerst <b>Test senden</b>: Es sagt für jedes Ziel, was schiefgegangen ist. Steht gar kein
+<p><b>Kommt kein Hinweis an?</b> Nimm zuerst <b>Test senden</b>: Es sagt für jedes Ziel, was schiefgegangen ist. Steht gar kein
 notify-Dienst in der Liste, füg in Home Assistant die Companion App (für ein Handy) oder eine
 Mail-Integration hinzu. Mehr in <a href="/manual/troubleshooting/de/">Kapitel 26</a>.</p>
 <h2 id="wasser--rauch--gas--und-co-alarme-der-alarm-bleibt-stehen">Wasser-, Rauch-, Gas- und CO-Alarme: der Alarm bleibt stehen</h2>
@@ -459,7 +459,7 @@ Administrator).</p>
 <li><b>Senden um</b>: die Uhrzeit, in der Zeitzone von Home Assistant (am Anfang 08:00). Ist Home
 Assistant dann aus, geht die Nachricht, sobald es wieder läuft, am selben Tag. Nach der heutigen
 Uhrzeit eingeschaltet, kommt die erste Nachricht morgen.</li>
-<li><b>Senden an</b>: ein Handy oder ein anderes notify-Ziel (die Liste, die auch die Alarme aus Folgen
+<li><b>Senden an</b>: ein Handy oder ein anderes notify-Ziel (die Liste, die auch die Hinweise aus Folgen
 nutzen), oder <b>Eine Benachrichtigung in Home Assistant</b> (die Voreinstellung).</li>
 <li><b>Was sie sagt</b>: hake die Zeilen an, die du willst.</li>
 </ul>

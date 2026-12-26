@@ -128,7 +128,7 @@
 "RoomPlan import is off (Settings -> Features)": "Der RoomPlan-Import ist aus (Einstellungen → Funktionen)",
 "Could not decode the uploaded file": "Die hochgeladene Datei ließ sich nicht lesen",
 "File exceeds the {mb} MB limit": "Die Datei ist größer als die Grenze von {mb} MB",
-"These alert settings are too large to save.": "Diese Alarm-Einstellungen sind zu groß zum Speichern.",
+"These alert settings are too large to save.": "Diese Hinweis-Einstellungen sind zu groß zum Speichern.",
 "Pick an area first.": "Wähle zuerst einen Bereich.",
 "Area not found": "Bereich nicht gefunden",
 "{entity} isn't in Home Assistant any more.": "{entity} ist nicht mehr in Home Assistant.",
