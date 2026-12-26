@@ -36,7 +36,7 @@ _T_RE = re.compile(r"(?<![\w.$])t\(\s*" + _JS_STR)
 _TN_RE = re.compile(r"(?<![\w.$])tn\(\s*[^,()]+,\s*" + _JS_STR + r"\s*,\s*" + _JS_STR)
 _PH_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 _PLURAL_CATS = {"zero", "one", "two", "few", "many", "other"}
-_HELPER_BUDGET = 4106        # bytes, comments included, the product's name not (4066 before wanted(), graphics review item 4)
+_HELPER_BUDGET = 4580        # bytes, comments included, the product's name not (4106 before within(), the regrouped Atlas's own words; 4066 before wanted(), graphics review item 4)
 _GROUP_BUDGET = 60 * 1024    # bytes per language group file
 # The help group is the exception: its keys are whole English paragraphs
 # (~60 KB on their own) beside the translation, so one language is ~120-130 KB
@@ -72,6 +72,13 @@ def _catalog() -> dict[str, set[str]]:
         for m in _TN_RE.finditer(src):
             one, other = _unjs(m.group(1)), _unjs(m.group(2))
             cat[other] = set(_PH_RE.findall(one)) | set(_PH_RE.findall(other)) | {"n"}
+    # A part's words of its own (views/i18n.js within): "<context>|<English>" for each of its strings
+    # (scripts/i18n_coverage.py CONTEXTS; a tree without the script: for any string, as the code may ask).
+    script = _ROOT / "scripts" / "i18n_coverage.py"
+    cov = _coverage() if script.is_file() else None
+    own = {c: cov.context_keys(c) for c in cov.CONTEXTS} if cov else {"homes": list(cat)}
+    for c, keys in own.items():
+        cat.update({f"{c}|{k}": cat.get(k, set(_PH_RE.findall(k))) for k in keys})
     return cat
 
 
@@ -375,7 +382,7 @@ def _check_group(cov, group: str, keys: dict) -> None:
     assert set(figures) == set(_SHIPPED)
     for lang in _SHIPPED:
         data = json.loads((_LANG_DIR / lang / f"{group}.json").read_text(encoding="utf-8"))
-        extra = sorted(set(data) - set(keys))
+        extra = sorted(set(data) - set(keys) - cov.own_entries(group))
         assert not extra, (lang, group, "not asked for", extra[:5])
         if group in _GERMAN_FIRST and lang != "de":
             continue

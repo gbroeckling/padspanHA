@@ -13,6 +13,8 @@
 //             stays English; a call overtaken by a newer one changes nothing
 //   text      placeholders by name in any order, {product} from PRODUCT,
 //             markup-looking values come back as the same plain text
+//   within    a part's own words ("homes|English") only while within("homes")
+//             runs, the shared entry else; English and other parts unchanged
 //
 // usage: panel_i18n.mjs <www/padspan-ha dir>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -34,7 +36,8 @@ globalThis.localStorage = { getItem: (k) => { storageReads++; return k in STORE 
 const FILES = {
   "nl/core.json": { "Restore": "Herstellen", "Remove IRK for \"{name}\"?": "IRK voor \"{name}\" verwijderen?",
                     "{a} then {b}": "{b} en dan {a}", "{n} devices": { "one": "{n} apparaat", "other": "{n} apparaten" },
-                    "About {product}": "Over {product}", "<b>x</b>": "<b>y</b>" },
+                    "About {product}": "Over {product}", "<b>x</b>": "<b>y</b>",
+                    "homes|Restore": "Terugzetten", "homes|{n} devices": { "one": "{n} toestel", "other": "{n} toestellen" } },
   "nl/help.json": { "Help": "Hulp" },
 };
 let gate = null;          // a promise: fetches wait on it (a slow network)
@@ -60,6 +63,7 @@ check("english_unknown_placeholder_kept", I.t("Hi {who}") === "Hi {who}");
 check("english_product", I.t("About {product}") === "About " + I.PRODUCT);
 check("english_plural", I.tn(1, "{n} device", "{n} devices") === "1 device" && I.tn(3, "{n} device", "{n} devices") === "3 devices");
 check("english_markup_is_text", I.t("<b>x</b>") === "<b>x</b>");
+check("english_within", I.within("homes", () => I.t("Restore") + I.tn(2, "{n} device", "{n} devices")) === "Restore2 devices");
 
 check("lang_of", I.langOf({ locale: { language: "de-AT" }, language: "fr" }) === "de"
   && I.langOf({ language: "pt_BR" }) === "pt" && I.langOf(null) === "en" && I.langOf({}) === "en");
@@ -92,6 +96,14 @@ await I.useLanguage({ language: "nl" }, ["core", "help"], ["nl"]);
 const again = fetched.slice(before).map(p => p.split("/i18n/")[1].split("?")[0]).sort();
 check("groups_load_once", again.join() === "nl/help.json,nl/missing.json" && I.t("Help") === "Hulp" && I.t("Restore") === "Herstellen"
   && I.loaded("help"), fetched.slice(before));
+// A part's own words: only inside within(), wherever the call comes from; the shared entry, then English, else.
+const inside = I.within("homes", () => [I.t("Restore"), I.tn(1, "{n} device", "{n} devices"), I.t("Remove IRK for \"{name}\"?", { name: "P" }),
+  I.t("Cancel"), I.within("other", () => I.t("Restore")), I.t("Restore")]);
+let threw = false;
+try { I.within("homes", () => { throw new Error("x"); }); } catch (_) { threw = true; }
+check("within_own_words_first", inside.join("|") === "Terugzetten|1 toestel|IRK voor \"P\" verwijderen?|Cancel|Herstellen|Terugzetten", inside);
+check("within_never_outside", threw && I.t("Restore") === "Herstellen" && I.tn(3, "{n} device", "{n} devices") === "3 apparaten"
+  && I.t("homes|Restore") === "Terugzetten" && I.within("homes", () => 7) === 7);
 check("proto_key_harmless", I.t("__proto__") === "__proto__" && I.t("constructor") === "constructor");
 await I.useLanguage({ language: "en" }, ["core"], ["nl"]);
 check("back_to_english", I.t("Restore") === "Restore" && I.currentLanguage() === "en");

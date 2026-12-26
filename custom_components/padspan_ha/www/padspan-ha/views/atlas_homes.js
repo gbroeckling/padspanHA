@@ -21,8 +21,25 @@
 // Loaded only where a screen shows this arrangement (lights_map.js host.layoutHomes); off, it is never asked for.
 // Asked for again after a failed download under its own address with &retry=n (lights_map.js homesModule): the panel's
 // words it asks for under the page's stamp (_shared), the one copy the page holds (lights_map.js has it at load).
+// Its words are its own (i18n.js within, entries "homes|English"): what it draws and what the host builds for it ask for
+// them first, so an old layout's control with the same English keeps its word.
+// i18n context: homes
 const _shared = new URL(import.meta.url).search.replace(/[?&]retry=\d+/, "");
-const { t } = await import(`./i18n.js${_shared}`);
+const I18N = await import(`./i18n.js${_shared}`);
+const own = (fn) => (typeof fn === "function" ? (...a) => I18N.within("homes", () => fn(...a)) : fn);
+const t = own(I18N.t);
+/** The host as this file uses it: what builds words (the lists, the rows, the menus, a panel's parts) runs with this
+ *  layout's words; the presses (a floor, a set, a tick) do not, so what they draw elsewhere keeps its own. */
+const ownWords = (o, names) => (o ? Object.assign({ ...o }, ...names.map(n => ({ [n]: own(o[n]) }))) : o);
+const withExtra = (o) => (o && o.extra ? { ...o, extra: ownWords(o.extra, Object.keys(o.extra)) } : o);
+const ownHost = (h) => ({
+  ...ownWords(h, ["floors", "go", "menuRows"]),
+  la3d: ownWords(h.la3d, ["why"]),
+  walls: own(() => ownWords(h.walls(), ["items"])),
+  layers: own(() => withExtra(ownWords(h.layers(), ["row", "tip"]))),
+  scenes: own(() => ownWords(h.scenes(), ["vacation", "tiles"])),
+  screen: own(() => withExtra(ownWords(h.screen(), ["row"]))),
+});
 
 /** The homes on the rail, in order: [name, words, icon path]. Announce only where the house has it. */
 export const HOMES = [
@@ -283,7 +300,7 @@ export function setNow(over, resolved, heat, firstHeat){
  * Returns {paint(h), open(name), close(), get isOpen, dispose()}.
  */
 export function mountHomes(card, h0){
-  let h = h0;
+  let h = ownHost(h0);
   const doc = card.ownerDocument || document;
   const d = (tag, cls, text) => { const n = doc.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; };
   const btn = (cls, text, onclick, title) => {
@@ -930,7 +947,7 @@ export function mountHomes(card, h0){
     later(() => { placeAsked = false; paint(); });
   }
   function paint(next){
-    if (next) h = next;
+    if (next) h = ownHost(next);
     if (pressing) { owed = true; return; }
     paintRail();
     paintEdge();

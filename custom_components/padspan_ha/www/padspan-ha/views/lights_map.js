@@ -7089,6 +7089,7 @@ export function buildLightsMapCard(hostIn){
   // The same parts as the rail layout's, in five homes: every press below is one the rail and classic layouts make
   // too (the lifted zoom, floor and Find active presses, the flat list's options, the bars' own nodes, Live Aboard's
   // own through its slot), every tick a line of this screen's list under its key. HOMES only.
+  // i18n context: homes
   if (HOMES && _HOMES) {
     const HM = _HOMES, doors = host.homesDoors || {};
     if (!_showList) _loadShowList().then(() => { if (homes && mapCard.isConnected) homes.paint(homesHost()); });
@@ -7440,6 +7441,7 @@ export function buildLightsMapCard(hostIn){
       },
       freePlace: (self, w, hh, area, places) => _freePlace(mapCard, self, w, hh, area, places),
     });
+    // i18n context: -
     homes = HM.mountHomes(mapCard, homesHost());
     mapCard._psHomes = homes;                 // the card's own (a harness, the console): gone with the card
     // The scene row's ✎ on a preset tile: Scenes, that preset chosen (whFocus).

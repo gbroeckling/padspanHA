@@ -38,8 +38,8 @@ def _src(rel: str) -> str:
     return (_WWW / rel).read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
-def _node(script: str, www: Path) -> dict:
-    r = subprocess.run([_NODE, str(_JS / script), str(www)], capture_output=True, text=True, encoding="utf-8", timeout=240)
+def _node(script: str, www: Path, *args: str) -> dict:
+    r = subprocess.run([_NODE, str(_JS / script), str(www), *args], capture_output=True, text=True, encoding="utf-8", timeout=240)
     assert r.returncode == 0, r.stdout + r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -91,29 +91,29 @@ def _git(*args: str) -> bytes | None:
     return r.stdout if r.returncode == 0 else None
 
 
-def test_off_draws_every_layout_exactly_as_the_release_did(tmp_path):
+@pytest.mark.parametrize("lang", ["en", "de", "nl", "fr"])
+def test_off_draws_every_layout_exactly_as_the_release_did(tmp_path, lang):
     """With the arrangement off, the rail, classic, wall and builder cards (and every press on their rails) are the same,
-    character for character, as the release this branch started from drew them. Skipped where that release is not at
-    hand (a shallow checkout) or is this very code (after the merge)."""
+    character for character, as the release this branch started from drew them, in English and in each shipped
+    language (its words loaded from each copy's own files). Skipped where that release is not at hand (a shallow
+    checkout) or is this very code (after the merge)."""
     if _NODE is None:
         pytest.skip("node is not installed")
     base = _git("merge-base", "HEAD", "origin/main")
     if not base:
         pytest.skip("no origin/main to compare with")
-    base = base.decode().strip()
-    rel = "custom_components/padspan_ha/www/padspan-ha/views/lights_map.js"
-    old = _git("show", f"{base}:{rel}")
-    if old is None or old.replace(b"\r\n", b"\n") == (_ROOT / rel).read_bytes().replace(b"\r\n", b"\n"):
-        pytest.skip("the release's lights_map.js is this one: nothing to compare")
-    tar = _git("archive", "--format=tar", base, "custom_components/padspan_ha/www")
+    tar = _git("archive", "--format=tar", base.decode().strip(), "custom_components/padspan_ha/www")
     assert tar, "git archive failed"
     with tarfile.open(fileobj=io.BytesIO(tar)) as tf:
+        if all((_ROOT / m.name).is_file() and tf.extractfile(m).read().replace(b"\r\n", b"\n")
+               == (_ROOT / m.name).read_bytes().replace(b"\r\n", b"\n") for m in tf.getmembers() if m.isfile()):
+            pytest.skip("the release's panel files are these: nothing to compare")
         tf.extractall(tmp_path, filter="data")
-    then = _node("atlas_homes_off.mjs", tmp_path / "custom_components" / "padspan_ha" / "www" / "padspan-ha")["cases"]
-    now = _node("atlas_homes_off.mjs", _WWW)["cases"]
+    then = _node("atlas_homes_off.mjs", tmp_path / "custom_components" / "padspan_ha" / "www" / "padspan-ha", lang)["cases"]
+    now = _node("atlas_homes_off.mjs", _WWW, lang)["cases"]
     assert set(then) == set(now)
     for name in then:
-        assert now[name] == then[name], f"{name}: the card with the arrangement off differs from the release's"
+        assert now[name] == then[name], f"{name} ({lang}): the card with the arrangement off differs from the release's"
 
 
 def test_off_changes_no_word_on_a_dutch_or_french_screen():

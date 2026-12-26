@@ -9,6 +9,8 @@
 // {"English": "Translation"} map; a string missing there stays English.
 // Plurals: tn(n, "1 device", "{n} devices"), the entry {"one", "other"} keyed
 // by the English "other". Plain text out: callers use textContent or esc().
+// A part with words of its own: within("homes", fn) runs fn with the entry
+// "homes|English" first, so no other control showing that English changes.
 // Nothing runs on import. tests/test_panel_i18n.py holds the files to it.
 
 // Filled into {product}. The Bright build's rename rewrites this one literal,
@@ -26,6 +28,7 @@ let _cat = null;           // the loaded language's strings, null = English
 let _groups = new Set();
 const _want = new Set();   // every group asked for: each call loads them all
 let _req = 0;              // the latest useLanguage() call
+let _ctx = "";             // the part whose words are asked for (within)
 
 /** This browser's base language: its own choice (localStorage padspan_lang),
  *  the HA profile, then HA's own. de-AT -> de. */
@@ -64,6 +67,15 @@ export async function useLanguage(hass, groups = ["core"], shipped = LANGUAGES) 
   return lang;
 }
 
+/** fn() with ctx's own words first, wherever it asks (the host's code too). */
+export function within(ctx, fn) {
+  const was = _ctx;
+  _ctx = ctx;
+  try { return fn(); } finally { _ctx = was; }
+}
+
+const entry = (k) => (_cat ? (_ctx && _cat[`${_ctx}|${k}`]) || _cat[k] : undefined);
+
 function fill(s, vars) {
   if (s.indexOf("{") < 0) return s;
   return s.replace(_PH, (m, k) => (vars && Object.prototype.hasOwnProperty.call(vars, k)) ? String(vars[k])
@@ -72,14 +84,14 @@ function fill(s, vars) {
 
 /** t("Remove IRK for \"{name}\"?", {name}) -> plain text. */
 export function t(text, vars) {
-  const tr = _cat ? _cat[text] : undefined;
+  const tr = entry(text);
   return fill(typeof tr === "string" ? tr : text, vars);
 }
 
 /** tn(n, "1 device", "{n} devices", vars) -> plain text, {n} filled. */
 export function tn(n, one, other, vars) {
   const v = Object.assign({ n }, vars);
-  const e = _cat ? _cat[other] : undefined;
+  const e = entry(other);
   if (e && typeof e === "object") {
     let c = "other";
     try { c = new Intl.PluralRules(_lang).select(n); } catch (_) { /* other */ }
