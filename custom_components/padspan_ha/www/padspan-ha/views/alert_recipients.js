@@ -13,7 +13,8 @@
 //   waitWords(list, where)      what a house not saved yet waits for, in words, and what ends it (an alert, the alarms)
 //   keepRows(cfg, rows)         the rows being edited, kept on the open form's alert until Save
 //   isAlert(cfg)                a stored value is an alert (one that is not is listed in Manage only to delete)
-//   alertsRead(state), readingAlerts(el, title)   no alert form until follow_alert_get has answered
+//   alertsRead(state), readingAlerts(el, title, state)   no alert form until follow_alert_get has answered: the card
+//                               says they are being read, or why the read fails
 //   shownState(cfg)             what the form showed, for its Test (places_state)
 //   savedAs(state, addr, r)     after a Save, the alert as stored replaces the form's; justSaved(state, addr) once after
 //   recipientRows(el, ctx, opt) the editor: {node, rows()}. opt: {rows, picked (the rows PadSpan picked at the update,
@@ -87,11 +88,18 @@ export function alertsRead(state) {
   return !!state && !!state.followAlertConfig && typeof state.followAlertConfig === "object";
 }
 
-/** The card shown in place of the alerts while they are still being read (the panel reads them again by itself). */
-export function readingAlerts(el, title) {
-  return el("div", { class: "card", "data-alerts-reading": "" }, [
+/** The card shown in place of the alerts until they are read, as the panel's read stands (panel.js _loadAlertConfigs,
+ *  which reads them again by itself): still being read; or the read failing (state.followAlertReadError), in the
+ *  server's own words and what to do. Its not_ready words say what to do themselves; any other error's do not. */
+export function readingAlerts(el, title, state) {
+  const failed = state && state.followAlertReadError;
+  const lines = !failed ? [t("Reading your alerts. They show here once PadSpan has loaded them.")]
+    : [t("Your alerts could not be read: {why}", { why: failed.why }),
+       failed.code === "not_ready" ? t("PadSpan tries again every minute.")
+         : t("PadSpan tries again every minute. If this stays, restart Home Assistant and look for PadSpan in its log.")];
+  return el("div", { class: "card", "data-alerts-reading": "", ...(failed ? { "data-alerts-failed": "" } : {}) }, [
     el("div", { style: "font-weight:700;font-size:14px;margin-bottom:4px" }, title),
-    el("div", { class: "muted", style: "font-size:12px" }, t("Reading your alerts. They show here once PadSpan has loaded them.")),
+    ...lines.map((line) => el("div", { class: "muted", style: "font-size:12px" }, line)),
   ]);
 }
 
@@ -105,8 +113,8 @@ export function shownState(cfg) {
  *  form's, and the caller draws the form again from it (true). A form left as it was drawn would show places that are
  *  no longer so, and send its old state with the next Save. */
 export function savedAs(state, addr, r) {
-  if (!r || !r.config || typeof r.config !== "object") return false;
-  if (!state.followAlertConfig) state.followAlertConfig = {};
+  // One alert's answer is not the house's read: with none read (the house changed meanwhile) it starts none.
+  if (!r || !r.config || typeof r.config !== "object" || !alertsRead(state)) return false;
   state.followAlertConfig[addr] = r.config;
   state._alertSaved = addr;
   return true;

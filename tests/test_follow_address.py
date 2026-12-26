@@ -1117,12 +1117,54 @@ def test_b_new_2_a_stored_value_that_is_not_an_alert_costs_no_form_and_manage_de
             assert got == {"form": True, "saved": [[["notify.pushover", ""]]]}, (value, got)
 
 
+NOT_LOADED = ("PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and "
+              "look for PadSpan in its log.")
+
+
 def test_b_2_the_panel_keeps_what_it_read_and_reads_again_until_an_answer(run):
-    """panel.js _loadAlertConfigs, run on its own: a refusal leaves the configs as they were (none: still none, and a
-    read again is set); an answer is kept and drawn."""
+    """panel.js _loadAlertConfigs, run on its own: a refusal leaves the configs as they were (none: still none, and one
+    read again is set however often it is refused); an answer is kept and drawn; refused after an answer, kept."""
+    got = run["panelRead"]["start"]
+    assert got == {"config": None, "error": None, "timers": [5000], "oneTimer": True, "answered": {"x": {"on_arrive": True}},
+                   "drawn": 1, "after": 0, "kept": True}, got
+
+
+def test_b_new_2_the_panel_tells_a_read_that_keeps_failing_from_one_not_done_yet(run):
+    """The read has three states, not two: not read yet (not_ready: read again every 5 s), read, and failing: any
+    other error at once, and not_ready still after the 300 s Home Assistant gives one integration's setup. Failing
+    keeps the server's own words, reads again every minute, and an answer then ends it."""
     got = run["panelRead"]
-    assert got == {"refusedFirst": None, "again": True, "answered": {"x": {"on_arrive": True}}, "drawn": True,
-                   "refusedLater": {"x": {"on_arrive": True}}}, got
+    stuck = got["stuck"]
+    assert stuck["failedAfter"] == 300000 and stuck["every5"] and stuck["error"] == {"code": "not_ready", "why": NOT_LOADED}
+    assert stuck["nextIn"] == [60000] and stuck["drawn"] == 1 and stuck["stillFailing"] and stuck["healed"], stuck
+    assert got["other"]["error"] == {"code": "unknown_error", "why": "Unknown error"} and got["other"]["nextIn"] == [60000]
+    assert got["other"]["empty"] == {"config": None, "failing": True}, "an answer with no configs is no read"
+
+
+def test_c_b_the_read_again_never_replaces_configs_an_owner_is_editing(run):
+    """Refused, then a refresh answers before the timer: the timer asks nothing and replaces nothing."""
+    assert run["panelRead"]["editing"] == {"askedAgain": 0, "kept": [["notify.pixel", ""]], "drawn": 0}
+
+
+def test_c_c_an_answer_counts_only_for_the_house_it_was_asked_of(run):
+    """Sample mode -> Live (or the other way) while a read is out: its answer was the other house's, not kept; and the
+    switch drops what was read with the house's other caches, so Live forms wait for Live's own answer."""
+    got = run["panelRead"]
+    assert got["otherHouse"] == {"config": None, "error": None}
+    assert got["dropped"] == {"config": None, "error": None, "since": 0}
+
+
+@pytest.mark.parametrize("form", ["follow-basic", "follow-advanced", "manage"])
+def test_b_new_2_a_read_that_fails_says_the_servers_words_and_what_to_do(run, form):
+    got = run[form]["failing"]
+    for case in got.values():
+        assert case["reading"] and case["failed"] and case["buttons"] == [] and case["saved"] == 0, case
+        assert "They show here once" not in case["text"], "never a promise the failing read does not keep"
+    assert got["notReady"]["lines"] == [f"Your alerts could not be read: {NOT_LOADED}", "PadSpan tries again every minute."]
+    assert got["other"]["lines"] == ["Your alerts could not be read: Unknown error",
+                                     "PadSpan tries again every minute. If this stays, restart Home Assistant and look for "
+                                     "PadSpan in its log."]
+    assert not run[form]["unread"]["failed"], "not read yet is not failing"
 
 
 @pytest.mark.parametrize("before", [4, 5], ids=["the fifth alert", "the sixth alert"])

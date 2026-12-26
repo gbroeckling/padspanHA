@@ -2008,7 +2008,7 @@ function _buildNotifications(ctx, el){
   // None read yet (PadSpan's alerts still loading at a start): no list and no forms, which would show every stored
   // alert as a new one and save over it (views/alert_recipients.js alertsRead).
   if(!REC.alertsRead(ctx.state)){
-    wrap.appendChild(REC.readingAlerts(el, t("Saved Alerts")));
+    wrap.appendChild(REC.readingAlerts(el, t("Saved Alerts"), ctx.state));
     return wrap;
   }
 

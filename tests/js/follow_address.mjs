@@ -82,13 +82,13 @@ async function form(which, cfg, { refuse = null, use = false } = {}) {
 }
 
 // A page whose read of the alerts was refused (not_ready while PadSpan's alerts load): followAlertConfig never set. It
-// draws no form (no Save, no Test) and so can save nothing.
-async function unread(which) {
+// draws no form (no Save, no Test) and so can save nothing. failed: the read failing (panel.js followAlertReadError).
+async function unread(which, failed = null) {
   const saves = [];
   const tag = { key: "ble:x", address: "AA:00", user_label: "Keys", room: "Hall", kind: "ble" };
   const state = { dataMode: "live", complexity: which === "follow-basic" ? "basic" : "advanced", followedAddrs: new Set(), settings: {},
     model: { areas: [], floors: [] }, live: { snapshot: { objects: { list: [tag] }, ble: { radios: [], advertisements: [] } } },
-    followAddr: "ble:x", manageTab: "events", _objectLabelsLoaded: true };
+    followAddr: "ble:x", manageTab: "events", _objectLabelsLoaded: true, followAlertReadError: failed };
   const ctx = orAny({ state, toast() {}, hass: { states: {}, user: { is_admin: true } },
     helpers: orAny({ el, esc: String, radioShortId: () => "", helpBtn: () => el("button"), errorText: (e) => e.message }),
     actions: orAny({ wsCall: async (cmd) => (cmd === "padspan_ha/notify_services_list" ? SERVICES : {}),
@@ -99,7 +99,9 @@ async function unread(which) {
   const buttons = root._all().filter(n => n.localName === "button" && /^(Save|Save Alert|Send Test|Test Notification)$/.test(n.textContent));
   buttons.forEach(b => b.click());
   await wait();
-  return { reading: root._all().some(n => n.getAttribute && n.getAttribute("data-alerts-reading") !== null),
+  const card = root._all().find(n => n.getAttribute && n.getAttribute("data-alerts-reading") !== null);
+  return { reading: !!card, failed: !!card && card.getAttribute("data-alerts-failed") !== null,
+           lines: card ? card.children.slice(1).map(c => c.textContent) : [],
            buttons: buttons.map(b => b.textContent), saved: saves.length, text: root.textContent };
 }
 
@@ -211,28 +213,105 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
   for (const v of [null, "x", 3, [], ["", ME]]) out[which].notAnAlert[JSON.stringify(v)] = await notAnAlert(which, v);
 }
 
-// panel.js _loadAlertConfigs on its own (its source, on a stand-in panel): a refusal keeps what was read, and with
-// nothing read sets a read again; an answer is kept, and the read again draws it.
+// panel.js _loadAlertConfigs and _dropHouseCaches on their own (their source, on a stand-in panel with its own clock
+// and timers): the read's three states (not read yet / read / failing with the server's words), one timer that does
+// nothing once an answer has come, and an answer counted only for the house it was asked of.
 {
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(join(process.argv[2], "panel.js"), "utf-8");
-  const at = src.indexOf("  async _loadAlertConfigs(){");
-  let i = src.indexOf("{", at), depth = 0, end = i;
-  for (; end < src.length; end++) { if (src[end] === "{") depth++; else if (src[end] === "}" && --depth === 0) break; }
-  const body = src.slice(src.indexOf("(", at), end + 1);
-  const timers = [];
-  let answer = null, drawn = false;
-  const panel = { state: {}, _scheduleRender() { drawn = true; },
-    async _callWS() { if (!answer) throw Object.assign(new Error("not loaded"), { code: "not_ready" }); return answer; } };
-  panel._loadAlertConfigs = new Function("setTimeout", `return async function${body}`)((fn) => { timers.push(fn); return 1; });
-  await panel._loadAlertConfigs();
-  const refusedFirst = panel.state.followAlertConfig ?? null, again = timers.length === 1;
-  answer = { configs: { x: { on_arrive: true } } };
-  await timers[0]();
-  const answered = panel.state.followAlertConfig;
-  answer = null;
-  await panel._loadAlertConfigs();
-  out.panelRead = { refusedFirst, again, answered, drawn, refusedLater: panel.state.followAlertConfig };
+  const method = (head) => {
+    const at = src.indexOf(head);
+    let end = src.indexOf("{", at), depth = 0;
+    for (; end < src.length; end++) { if (src[end] === "{") depth++; else if (src[end] === "}" && --depth === 0) break; }
+    return src.slice(src.indexOf("(", at), end + 1);
+  };
+  const NOT_LOADED = "PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and look for PadSpan in its log.";
+  const refused = () => Object.assign(new Error(NOT_LOADED), { code: "not_ready" });
+  const make = () => {
+    const p = { state: {}, _houseGen: 1, timers: [], clock: { now: 1_766_700_000_000 }, asked: 0, drawn: 0, answer: refused,
+      _scheduleRender() { p.drawn++; }, _errorText: (e) => (e && e.message) || "Something went wrong. Try again.",
+      async _callWS() { p.asked++; const a = p.answer(); if (a instanceof Error) throw a; return a; } };
+    const clock = { now: () => p.clock.now };
+    p._loadAlertConfigs = new Function("setTimeout", "Date", `return async function${method("  async _loadAlertConfigs(){")}`)(
+      (fn, ms) => { p.timers.push({ fn, ms }); return p.timers.length; }, clock);
+    p._dropHouseCaches = new Function(`return function${method("  _dropHouseCaches(){")}`)();
+    p.fire = async () => { const tm = p.timers.shift(); await tm.fn(); return tm.ms; };
+    return p;
+  };
+  const read = { x: { on_arrive: true } };
+  const res = {};
+  {  // not_ready at a start, then the answer: reading, read again every 5 s, then read and drawn
+    const p = make();
+    await p._loadAlertConfigs();
+    res.start = { config: p.state.followAlertConfig ?? null, error: p.state.followAlertReadError ?? null, timers: p.timers.map(t => t.ms) };
+    await p._loadAlertConfigs();                                 // a refresh refused too: still one timer
+    res.start.oneTimer = p.timers.length === 1;
+    p.answer = () => ({ configs: read });
+    await p.fire();
+    res.start.answered = p.state.followAlertConfig; res.start.drawn = p.drawn; res.start.after = p.timers.length;
+    p.answer = refused;
+    await p._loadAlertConfigs();                                 // a restart: refused after an answer, the answer kept
+    res.start.kept = p.state.followAlertConfig === read && !p.state.followAlertReadError && p.timers.length === 0;
+  }
+  {  // C-b: refused, then a refresh answers within the 5 s and the owner edits: the timer reads nothing, replaces nothing
+    const p = make();
+    await p._loadAlertConfigs();
+    p.answer = () => ({ configs: { x: { on_arrive: true } } });
+    await p._loadAlertConfigs();
+    p.state.followAlertConfig.x.recipients = [["notify.pixel", ""]];   // his edit, not saved
+    const asked = p.asked;
+    await p.fire();
+    res.editing = { askedAgain: p.asked - asked, kept: p.state.followAlertConfig.x.recipients, drawn: p.drawn };
+  }
+  {  // not_ready that does not end: reading for 300 s, then the server's words, read again every minute, then answered
+    const p = make();
+    const states = [];
+    await p._loadAlertConfigs();
+    const t0 = p.clock.now;
+    while (!p.state.followAlertReadError && p.clock.now - t0 < 400000) { p.clock.now += 5000; states.push(await p.fire()); }
+    res.stuck = { failedAfter: p.clock.now - t0, error: p.state.followAlertReadError, nextIn: p.timers.map(t => t.ms), drawn: p.drawn,
+                  every5: states.every(ms => ms === 5000) };
+    await p.fire();
+    res.stuck.stillFailing = !!p.state.followAlertReadError && p.timers[0].ms === 60000 && p.drawn === 1;
+    p.answer = () => ({ configs: read });
+    await p.fire();
+    res.stuck.healed = p.state.followAlertConfig === read && p.state.followAlertReadError === null && p.drawn === 2;
+  }
+  {  // any other error: failing at once, in the server's words
+    const p = make();
+    p.answer = () => Object.assign(new Error("Unknown error"), { code: "unknown_error" });
+    await p._loadAlertConfigs();
+    res.other = { error: p.state.followAlertReadError, nextIn: p.timers.map(t => t.ms) };
+    const q = make();
+    q.answer = () => ({});                                         // an answer with no configs in it
+    await q._loadAlertConfigs();
+    res.other.empty = { config: q.state.followAlertConfig ?? null, failing: !!q.state.followAlertReadError };
+  }
+  {  // C-c: the house changes while a read is out (Sample mode -> Live): the answer was the other house's; and the
+     // switch itself drops what was read, so Live forms wait for Live's own answer
+    const p = make();
+    let release;
+    p.answer = () => new Promise((r) => { release = () => r({ configs: {} }); });
+    p._callWS = async () => { p.asked++; return p.answer(); };
+    const out1 = p._loadAlertConfigs();
+    p._houseGen++;
+    release();
+    await out1;
+    res.otherHouse = { config: p.state.followAlertConfig ?? null, error: p.state.followAlertReadError ?? null };
+    const s = make();
+    s.state = { followAlertConfig: {}, followAlertReadError: { code: "x", why: "y" }, live: {} };
+    s._alertsRefusedSince = 5;
+    s._dropHouseCaches();
+    res.dropped = { config: s.state.followAlertConfig, error: s.state.followAlertReadError, since: s._alertsRefusedSince };
+  }
+  out.panelRead = res;
+}
+// The card while the read fails: the server's words and what to do (its not_ready words say it themselves).
+for (const which of ["follow-basic", "follow-advanced", "manage"]) {
+  out[which].failing = {
+    notReady: await unread(which, { code: "not_ready", why: "PadSpan hasn't finished loading. Try again in a minute; if this keeps happening, restart Home Assistant and look for PadSpan in its log." }),
+    other: await unread(which, { code: "unknown_error", why: "Unknown error" }),
+  };
 }
 
 // Settings' "Where alarms go" (views/alert_recipients.js noticePlaces, under the alarm notification's switch): drawn
