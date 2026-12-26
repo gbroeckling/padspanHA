@@ -287,6 +287,7 @@ async def test_a_riding_tag_through_a_whole_clean_raises_no_alarm(house, monkeyp
     monkeypatch.setattr(vu, "LIVE_WINDOW_S", 40.0)                          # the rig's sampler: 2 packets a tick
     await _one_clean(rig, ticks=40)
     assert "tag_off" not in rig.cfg and told == [] and "robot_dwell:tag_off_live" not in rig.counted
+    assert not {"robot_dwell:signal_cut_tag_off", "robot_dwell:dock_left_out", "robot_dwell:begun_under_alarm"} & set(rig.counted)
 
 
 async def test_a_tag_lying_still_raises_the_alarm_once_stops_the_pauses_and_tells_the_phone(house, monkeypatch):
@@ -315,6 +316,8 @@ async def test_a_tag_lying_still_raises_the_alarm_once_stops_the_pauses_and_tell
     await rig.dock()
     await rig.drain()
     assert cal.points == []                                                 # nothing from that clean
+    # What the one rule made of it, in the opt-in report (telemetry.ROBOT_RULE_WORDS): the signal map cut where it came off.
+    assert "robot_dwell:signal_cut_tag_off" in rig.counted and "robot_dwell:begun_under_alarm" not in rig.counted
     assert (await rig.eng.async_act("beacon_tag_back"))["done"] == "tag_back"
     assert "tag_off" not in rig.cfg and "robot_dwell:tag_back_owner" in rig.counted
     assert (await rig.eng.async_act("beacon_tag_back"))["done"] == "nothing"
@@ -332,6 +335,9 @@ async def test_a_clean_that_proves_the_tag_rides_clears_the_alarm(house, monkeyp
         await rig.tick()
         await rig.drain()
     assert "tag_off" not in rig.cfg and "robot_dwell:tag_back_on" in rig.counted
+    await rig.dock()
+    await rig.drain()
+    assert "robot_dwell:begun_under_alarm" in rig.counted                  # counted from back on (the one rule)
 
 
 async def test_the_dock_check_finds_a_tag_that_is_not_at_the_dock_after_a_clean(house, monkeypatch):

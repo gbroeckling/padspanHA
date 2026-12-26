@@ -186,7 +186,8 @@ async def add_key(hass: HomeAssistant, name: str, irk_raw: str, *, force: bool =
     A key saved from an irk-capture ESP32 (the phone wizard, or the IRK
     Manager after Auto-detect found it) comes with
     `via: "irk_capture"` and keeps it on its record, so the opt-in report can
-    count those keys apart (PrivateBLEResolver.identity_breakdown).
+    count those keys apart (PrivateBLEResolver.identity_breakdown); the key
+    reader's save (irk_offer_save) comes with `via: "key_reader"` the same way.
 
     `again` (the key reader's save, irk_offer_save): a key PadSpan already
     tracks, from its own key store or any other source (what the offer's
@@ -288,8 +289,8 @@ async def add_key(hass: HomeAssistant, name: str, irk_raw: str, *, force: bool =
             return await _already(_parse_irk(existing.get("irk_hex")), existing.get("name"), matched, rpa_count)
 
     rec = {"name": name, "irk_hex": irk_clean}
-    if via == "irk_capture":
-        rec["via"] = "irk_capture"
+    if via in ("irk_capture", "key_reader"):
+        rec["via"] = via
     if device_id:
         rec["device_id"] = device_id
         rec["tied_at"] = int(time.time())

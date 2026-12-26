@@ -1167,6 +1167,8 @@ class CalibrationStore:
         backup_id = await _auto_backup(self.hass, note, [CALIBRATION_STORE_KEY], slot=BACKUP_SLOT,
                                        slot_keep=_MAX_AUTO_BACKUPS, slot_pinned=self._undo_backups)
         if not backup_id:
+            from .telemetry import bump  # noqa: PLC0415 — the opt-in report's count (CAL_BACKUP_EVENTS), only while on
+            bump(self.hass, "cal_backup:refused")
             raise PointsChangeRefused("backup_failed")
         return backup_id
 

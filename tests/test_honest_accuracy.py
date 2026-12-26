@@ -561,7 +561,8 @@ def test_fusion_on_in_a_house_with_no_sensors_changes_nothing():
 def test_report_buckets_are_words_from_the_list():
     pts = calibration_points()
     b = H.report_buckets(H.evaluate(pts, room_at=room_at, site=_site(), source_area=S2A))
-    assert set(b) <= {"knn_room", "knn_med", "sp_room", "sp_med", "better", "untest", "disagree"}
+    assert set(b) <= {"knn_room", "knn_med", "sp_room", "sp_med", "better", "untest", "disagree", "knn_unplaced", "sp_unplaced"}
+    assert b["knn_unplaced"] in H.COUNT_BUCKETS and b["sp_unplaced"] in H.COUNT_BUCKETS     # spots each could not place
     assert b["better"] in H.BETTER_WORDS and b["knn_room"] in H.ROOM_BUCKETS
     assert H.report_buckets(None) is None
     assert H.room_bucket(94.9) == "85_95" and H.median_bucket(0.4) == "lt1"

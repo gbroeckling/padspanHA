@@ -70,6 +70,12 @@ def _now() -> float:
     return time.time()
 
 
+def _count(hass: HomeAssistant, word: str) -> None:
+    """One key reader event in the opt-in report (telemetry.KEY_READER_WORDS), only while it is on; never a key."""
+    from .telemetry import bump  # noqa: PLC0415
+    bump(hass, "key_reader:" + word)
+
+
 def _iso(ts: float) -> str:
     from homeassistant.util import dt as dt_util  # noqa: PLC0415
     return dt_util.utc_from_timestamp(ts).replace(microsecond=0).isoformat()
@@ -175,6 +181,7 @@ async def ws_key_reader_arm(hass: HomeAssistant, connection, msg) -> None:
         _fire(hass, "disarmed")
     kr["timer"] = hass.loop.call_later(minutes * 60, _expired)
     _fire(hass, "armed", until=until)
+    _count(hass, "armed")
     _LOGGER.info("Key reader: waiting for a phone for %d minutes", minutes)
     connection.send_result(msg["id"], {"armed_until": until})
 
@@ -227,16 +234,19 @@ async def ws_irk_offer(hass: HomeAssistant, connection, msg) -> None:
     kr = _kr(hass)
     _drop_old(kr)
     if not _armed(kr):
+        _count(hass, "offer_refused_not_armed")
         connection.send_error(msg["id"], "not_armed", "PadSpan is not waiting for a phone: press Add a phone first.")
         return
     best = best_key_reading(hass, msg["irk_hex"])
     if best is None:
+        _count(hass, "offer_refused_invalid")
         connection.send_error(msg["id"], "invalid", "Could not parse IRK. Enter 32 hex chars or base64.")
         return
     irk, matched = best["irk_bytes"], len(best["matched"])
     if not matched:
         beacon = _looks_like_a_beacon_uuid(hass, irk)
         if beacon:
+            _count(hass, "offer_refused_not_an_irk")
             connection.send_error(msg["id"], "not_an_irk", beacon)
             return
     name_hint = str(msg.get("name_hint") or "").strip()[:64]
@@ -250,6 +260,7 @@ async def ws_irk_offer(hass: HomeAssistant, connection, msg) -> None:
                          "at": _now()}
     saved_as = (await known_keys(hass)).get(irk.hex())
     _fire(hass, "offer", offer_id=oid, name_hint=name_hint, matched_count=matched)
+    _count(hass, "offer_verified" if matched > 0 else "offer")
     _LOGGER.info("Key reader: a phone's key offered by %s (%d rotating addresses match it)",
                  str(msg.get("reader_name") or "a key reader")[:64], matched)
     connection.send_result(msg["id"], {"offer_id": oid, "matched_count": matched, "verified": matched > 0,
@@ -334,6 +345,8 @@ async def tracker_made(hass: HomeAssistant, key: str, tracker: str) -> None:
         person = (await take_pending_trackers(hass, [key])).get(key)
         if person and carries_key(hass, str(person), key) and not await _add_tracker(hass, str(person), tracker):
             _LOGGER.warning("Key reader: %s could not be given its tracker %s", person, tracker)
+        elif person and carries_key(hass, str(person), key):
+            _count(hass, "tracker_given")
     except Exception:  # noqa: BLE001 — never in the way of the tracker itself
         _quiet_error("key_reader:tracker_made")
 
@@ -404,16 +417,19 @@ async def ws_irk_offer_save(hass: HomeAssistant, connection, msg) -> None:
     from .ws_backup import _auto_backup  # noqa: PLC0415
     if not await _auto_backup(hass, "Before saving a phone's key from the key reader", [SETTINGS_STORE_KEY],
                               slot=BACKUP_SLOT, slot_keep=BACKUPS_KEPT):
+        _count(hass, "save_backup_failed")
         connection.send_error(msg["id"], "backup_failed",
                               "PadSpan could not take its backup first, so nothing was saved. Try again.")
         return
     try:
         saved = await add_key(hass, name, offer["irk"].hex(), force=True, device_id=str(msg.get("device_id") or ""),
-                              follow=bool(msg.get("follow", True)), again=True)
+                              follow=bool(msg.get("follow", True)), again=True, via="key_reader")
     except KeyRefused as refused:
+        _count(hass, "save_refused")
         connection.send_error(msg["id"], refused.code, *refused.args, **refused.kwargs)
         return
     kr["offers"].pop(msg["offer_id"], None)
+    _count(hass, "saved_again" if saved.get("already") else "saved")
     key = saved["canonical_id"]
     # The latest Save of a key decides who gets its tracker: an ask an earlier Save left goes, whatever this one picks
     # (nobody, or a person whose tracker is added now or can't be), and _give_tracker leaves one only for this Save's
@@ -437,10 +453,13 @@ async def ws_irk_offer_save(hass: HomeAssistant, connection, msg) -> None:
             person = ""
         if not person:
             could_not.append("person")
+        else:
+            _count(hass, "person_new")
     if person:
         if key not in ((await add_carried(hass, person, key)) or {}).get(person, []):
             could_not.append("carries")
         tracker = await _give_tracker(hass, person, key)
+        _count(hass, {"added": "tracker_now", "when_heard": "tracker_later"}.get(tracker, "tracker_none"))
         if not tracker:
             could_not.append("tracker")
     _LOGGER.info("Key reader: a phone's key saved as '%s'%s", name, " (already kept)" if saved.get("already") else "")

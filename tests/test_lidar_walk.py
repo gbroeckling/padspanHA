@@ -959,6 +959,7 @@ async def test_the_card_lists_each_walk_and_removes_it_whole_after_its_backup_wi
     assert done["done"] == "delete" and home.backups[-1][2] == "cleanup"
     assert not [p for p in home.cal.data["points"] if p.get("source") == "lidar_walk"]
     assert "robot_cleanup:point_deleted" not in home.counted, "a walk's removal is not counted as a suspect's"
+    assert "robot_cleanup:walk_removed" in home.counted                    # its own word (telemetry.IPHONE_APP_EVENTS)
     listed = await cu.async_check(home.hass)
     assert listed["walks"] == [] and listed["undo"][0]["walk"] is True and listed["undo"][0]["label"] == "Hall, Kitchen"
     await cu.async_undo(home.hass, done["undo"])

@@ -2083,7 +2083,7 @@ class PadSpanHaApp extends HTMLElement {
     card.appendChild(el("div", { style: "font-size:12px;color:#cbd5e1;line-height:1.55;margin-bottom:8px" },
       [t("PadSpan shows your whole house on one screen: who's in which room, your floor plan in 3D and every light in its place."),
        t("It gets better with every release. It is developed against one house, so the biggest help is seeing what other houses look like."),
-       t("Opt in and once a day it sends counts only: scanners, floors, rooms, calibration points, which features are on, whether positioning and identity resolution are actually working, how hard the machine works and what class of machine it is, and how many warnings each part logged."),
+       t("Opt in and once a day it sends counts only: scanners, floors, rooms, calibration points, which features are on and how they get used, whether positioning and identity resolution are actually working, phones by kind and how well each is followed, each screen's browser and graphics chip maker, how hard the machine works and what class of machine it is, and how many warnings each part logged."),
        t("Never addresses, keys, names, coordinates or timestamps. Off until you say yes, and Settings → Tracking turns it off again any time."),
        t("Now and then the developer invites houses that report to try something, like a free year of Pro. You can say no.")].join(" ")));
     const out = el("pre", { class: "pre", style: "display:none;margin:0 0 8px;max-height:260px;overflow:auto;font-size:11px" });
