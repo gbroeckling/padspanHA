@@ -103,6 +103,7 @@ def test_write_panel_notes_writes_the_newest_fourteen(tmp_path, monkeypatch) -> 
     out = tmp_path / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "assets" / "whatsnew.json"
     monkeypatch.setattr(R, "ROOT", tmp_path)
     monkeypatch.setattr(R, "PANEL_NOTES", out)
+    monkeypatch.setattr(R, "last_stable_release", lambda *a, **k: "1.0.10")
     R.write_panel_notes()
     notes = json.loads(out.read_text(encoding="utf-8"))
     assert [n["version"] for n in notes] == [f"1.0.{i}" for i in range(19, 5, -1)]
@@ -110,10 +111,31 @@ def test_write_panel_notes_writes_the_newest_fourteen(tmp_path, monkeypatch) -> 
     assert b"\r\n" not in out.read_bytes()
 
 
+def test_the_panel_notes_reach_back_to_the_last_stable(tmp_path, monkeypatch) -> None:
+    """The Overview's card says the notes cover everything since the version
+    last looked at: someone going stable to stable must find every version in
+    between, however many betas there were (0.38.361 to 0.38.375 was fifteen,
+    one more than the fixed fourteen carried)."""
+    (tmp_path / "CHANGELOG.md").write_text(
+        "".join(f"## 1.0.{i} — Release {i} (2026-09-{i + 1:02d})\n\n- Change {i}.\n\n---\n\n" for i in range(25)),
+        encoding="utf-8")
+    out = tmp_path / "whatsnew.json"
+    monkeypatch.setattr(R, "ROOT", tmp_path)
+    monkeypatch.setattr(R, "PANEL_NOTES", out)
+    R.write_panel_notes(since="1.0.3")
+    assert [n["version"] for n in json.loads(out.read_text(encoding="utf-8"))] == [f"1.0.{i}" for i in range(24, 3, -1)]
+    # GitHub asked when the last stable isn't given; when it can't say, the newest fourteen as before.
+    monkeypatch.setattr(R, "last_stable_release", lambda *a, **k: "1.0.1")
+    assert len(R.write_panel_notes()) == 23
+    monkeypatch.setattr(R, "last_stable_release", lambda *a, **k: None)
+    assert len(R.write_panel_notes()) == R.PANEL_NOTES_COUNT
+
+
 def test_write_panel_notes_refuses_a_changelog_with_no_sections(tmp_path, monkeypatch) -> None:
     (tmp_path / "CHANGELOG.md").write_text("# Changelog\n\nnothing here\n", encoding="utf-8")
     out = tmp_path / "whatsnew.json"
     monkeypatch.setattr(R, "ROOT", tmp_path)
+    monkeypatch.setattr(R, "last_stable_release", lambda *a, **k: None)
     monkeypatch.setattr(R, "PANEL_NOTES", out)
     with pytest.raises(SystemExit):
         R.write_panel_notes()

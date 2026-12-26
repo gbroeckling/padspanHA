@@ -47,6 +47,18 @@ discussion number.
 - Keep it on the entry's own line (the site's What's new takes only the `- `
   lines).
 
+## The stable's own note: `stable.md`
+
+A stable carries every version since the last stable, which after a long run
+of betas is more than anyone reads and more than GitHub takes (it is cut from
+the oldest end). So a stable can have a short note of its own, `stable.md`,
+written for a house owner going from the last stable to this one: what to do
+or know before updating, what changes by itself, and what is new and off.
+Betas leave it here; the stable puts it, as written, at the top of its
+section (its title first, its own headings in its own order), so it leads
+the update dialog, the panel's notes and the site. Keep it to a few minutes'
+read (under about 6,000 characters).
+
 A release with no notes here uses `CHANGELOG.md` as it is (an entry written by
 hand still works). Having both a hand-written section for the version and notes
 stops the release, so nothing is written twice.

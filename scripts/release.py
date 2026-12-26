@@ -283,6 +283,12 @@ LOCK_WAIT_S = 90 * 60        # a release takes ~15 min; wait up to 90 for anothe
 LOCK_POLL_S = 15
 NOTES_DIR = ROOT / "changelog.d"
 NOTE_SECTIONS = ("New", "Changed", "Fixed")   # the order a release's headings go in
+# The stable's own note: what a house going from the last stable to this one
+# should know, in a few lines (changelog.d/README.md). A beta leaves it where it
+# is; a stable puts it, as written, at the top of its CHANGELOG.md section, so
+# it leads the GitHub release, the panel's notes and the site's entry, and a
+# long run of betas is cut from its oldest end below it.
+STABLE_NOTE = "stable.md"
 
 
 def _lock_path():
@@ -415,15 +421,27 @@ def sync_with_origin():
 
 def note_files(notes_dir=None):
     d = pathlib.Path(notes_dir or NOTES_DIR)
-    return sorted(p for p in d.glob("*.md") if p.name.lower() != "readme.md") if d.is_dir() else []
+    return sorted(p for p in d.glob("*.md") if p.name.lower() not in ("readme.md", STABLE_NOTE)) if d.is_dir() else []
 
 
-def changelog_from_notes(changelog, notes, version, date):
+def changelog_from_notes(changelog, notes, version, date, lead=None):
     """CHANGELOG.md's text with one new "## version — title (date)" section on
     top, made of `notes` [(text)]: each note is "# Its title" then "### New" /
     "### Changed" / "### Fixed" (or any other heading) and its lines; lines
-    before any heading count as Changed. Titles join with "; "."""
-    titles, sections = [], {}
+    before any heading count as Changed. Titles join with "; ". `lead`, the
+    stable's own note, goes first as written (its title first too), before
+    the headings of the notes."""
+    titles, sections, top = [], {}, ""
+    if lead:
+        rest = []
+        for ln in lead.splitlines():
+            if ln.startswith("# ") and not ln.startswith("## ") and not titles:
+                titles.append(ln[2:].strip())
+            else:
+                rest.append(ln.rstrip())
+        top = "\n".join(rest).strip()
+        if not titles or not top:
+            raise ValueError(f"changelog.d/{STABLE_NOTE} needs a '# title' line and some text")
     for text in notes:
         head = "Changed"
         for ln in text.splitlines():
@@ -433,10 +451,10 @@ def changelog_from_notes(changelog, notes, version, date):
                 head = ln[4:].strip()
             elif ln.strip():
                 sections.setdefault(head, []).append(ln.rstrip())
-    if not titles or not any(sections.values()):
+    if not titles or not (top or any(sections.values())) or (notes and not any(sections.values())):
         raise ValueError("each changelog.d note needs a '# title' line and at least one entry")
     order = [h for h in NOTE_SECTIONS if h in sections] + [h for h in sections if h not in NOTE_SECTIONS]
-    body = "\n\n".join(f"### {h}\n" + "\n".join(sections[h]) for h in order)
+    body = "\n\n".join([top] * bool(top) + [f"### {h}\n" + "\n".join(sections[h]) for h in order])
     entry = f"## {version} \u2014 {'; '.join(titles)} ({date})\n\n{body}\n\n---\n\n"
     at = changelog.find("\n## ")
     if at == -1:
@@ -444,12 +462,15 @@ def changelog_from_notes(changelog, notes, version, date):
     return changelog[:at + 1] + entry + changelog[at + 1:]
 
 
-def gather_notes(version):
+def gather_notes(version, stable=False):
     """changelog.d/*.md into CHANGELOG.md as this release's section, and the
     notes removed (the release commit records both). None: no notes, and
-    CHANGELOG.md is used as it is."""
+    CHANGELOG.md is used as it is. A stable takes changelog.d/stable.md too,
+    first; a beta leaves it for the stable."""
     notes = note_files()
-    if not notes:
+    lead = NOTES_DIR / STABLE_NOTE
+    lead = lead if stable and lead.is_file() else None
+    if not notes and not lead:
         return None
     path = ROOT / "CHANGELOG.md"
     text = path.read_text(encoding="utf-8")
@@ -458,15 +479,17 @@ def gather_notes(version):
         sys.exit(1)
     date = datetime.date.today().isoformat()
     try:
-        new = changelog_from_notes(text, [n.read_text(encoding="utf-8") for n in notes], version, date)
+        new = changelog_from_notes(text, [n.read_text(encoding="utf-8") for n in notes], version, date,
+                                   lead=lead.read_text(encoding="utf-8") if lead else None)
     except ValueError as err:
         print(f"  ERROR: {err}")
         sys.exit(1)
     path.write_text(new, encoding="utf-8", newline="\n")
-    for n in notes:
+    used = ([lead] if lead else []) + notes
+    for n in used:
         n.unlink()
-    print(f"  CHANGELOG.md: {version} made from {len(notes)} note(s): {', '.join(n.name for n in notes)}")
-    return len(notes)
+    print(f"  CHANGELOG.md: {version} made from {len(used)} note(s): {', '.join(n.name for n in used)}")
+    return len(used)
 
 
 def colo_host_problem(host=None, run_=None):
@@ -848,8 +871,9 @@ RELEASE_HOW_TO_UPDATE_BETA = " HACS offers a beta only to those who asked it for
 # here; an empty string adds nothing.
 RELEASE_NOTES_FOOTER = (
     "\n\n### PadSpan Pro free\n"
-    "Testers get two years of PadSpan Pro while the anonymous usage report stays on: "
-    "Settings → Tracking → Help improve PadSpan. More ways: https://padspan.traks.ca/#pro-free"
+    "Testers get a year of PadSpan Pro while the anonymous usage report stays on: "
+    "Settings → Tracking → Privacy, updates and feedback → Help improve PadSpan. "
+    "More ways: https://padspan.traks.ca/#pro-free"
 )
 # GitHub refuses a release body over 125,000 characters; a stable after a long
 # run of betas is cut at whole sections below that, with a link to the rest.
@@ -1068,8 +1092,9 @@ def _changelog_section(version):
 # lives under custom_components/, so the zip and the release commit both
 # carry it with no list to add it to.
 PANEL_NOTES = INTEGRATION / "www" / "padspan-ha" / "assets" / "whatsnew.json"
-# Enough to reach back past the last stable: someone going stable to stable
-# (0.38.144 to 0.38.157 was thirteen versions) sees every step in the panel.
+# At least this many, and always every version since the last stable, so
+# someone going stable to stable sees every step in the panel, as the
+# Overview's card says (0.38.361 to 0.38.375 was fifteen versions).
 PANEL_NOTES_COUNT = 14
 _SECTION_HEAD = re.compile(r"^## (\d+\.\d+\.\d+)\s*[—-]\s*(.+?)\s*\((\d{4}-\d{2}-\d{2})\)\s*$")
 
@@ -1093,10 +1118,17 @@ def changelog_sections(changelog):
     return out
 
 
-def write_panel_notes(count=PANEL_NOTES_COUNT):
-    """Write the newest `count` CHANGELOG.md sections to PANEL_NOTES.
-    Returns the sections written."""
-    notes = changelog_sections((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))[:count]
+def write_panel_notes(count=PANEL_NOTES_COUNT, since=None):
+    """Write the newest CHANGELOG.md sections to PANEL_NOTES: at least
+    `count`, and every one after the last stable `since` (GitHub's, when not
+    given). Returns the sections written."""
+    secs = changelog_sections((ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+    since = since or last_stable_release()
+    if since:
+        count = max(count, sum(1 for s in secs if _vkey(s["version"]) > _vkey(since)))
+    else:
+        print(f"  !! GitHub did not say which release was the last stable: the panel's notes carry the newest {count}.")
+    notes = secs[:count]
     if not notes:
         print("  ERROR: CHANGELOG.md has no '## X.Y.Z — title (date)' sections for the panel's notes")
         sys.exit(1)
@@ -1752,7 +1784,7 @@ def main():
     run_tests()
 
     print("\nGathering changelog.d notes...")
-    if gather_notes(version) is None:
+    if gather_notes(version, stable=channel == "stable") is None:
         print("  none: CHANGELOG.md is used as it is")
 
     print("\nUpdating source files...")

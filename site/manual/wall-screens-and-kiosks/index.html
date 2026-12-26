@@ -100,6 +100,7 @@ hide the rail). The Atlas itself is in <a href="/manual/the-atlas/">chapter 15</
   <tr><td><code>/padspan-ha?kiosk=1</code></td><td>Hides PadSpan's own menu and bars, and never shows trial or invite offers; the Overview becomes a wall screen (below)</td></tr>
   <tr><td><code>/padspan-ha?view=follow</code></td><td>Opens on one screen (<code>overview</code>, <code>follow</code>, <code>traceback</code>, <code>maps</code>…), whatever the browser last used</td></tr>
   <tr><td><code>/padspan-ha?view=maps&amp;tab=lights&amp;light=light.kitchen</code></td><td>Opens Mapping → Atlas builder with one light picked</td></tr>
+  <tr><td><code>/padspan-lights?layout=homes</code></td><td>The Atlas page in one layout on this browser only: <code>classic</code>, <code>rail</code> (Icon rail) or <code>homes</code> (Regrouped). The browser keeps it from then on; <code>?layout=house</code> goes back to the house's choice (<a href="/manual/the-atlas/#atlas-layout">chapter 15</a>)</td></tr>
 </table>
 </div>
 <p>They combine: <code>/padspan-ha?view=follow&amp;kiosk=1</code>. To hide Home Assistant's own header and sidebar
@@ -142,9 +143,10 @@ screen's own <code>localhost</code>); otherwise use the screen's own sleep setti
 <li>the controls over the map fade 30 seconds after the last touch, and come back with the next.</li>
 </ul>
 <p>The plain wall mode is free, with no key.
-With PadSpan Pro it needs the Atlas's new layout, the one with the rail (<b>Mapping → Atlas builder →
-▦ New layout</b>); with the classic layout, <code>?kiosk=1</code> only drops the header. Without PadSpan Pro, a
-wall always draws the new layout's map.</p>
+With PadSpan Pro it needs the Atlas's Icon rail or Regrouped layout (<b>Settings → Atlas → Atlas
+layout</b>); with Classic, <code>?kiosk=1</code> only drops the header. Without PadSpan Pro, a wall always draws
+the rail layout's map. A wall draws Regrouped once the house has picked it, or its own address asks
+for it (below).</p>
 <p><b>Making the map fill the screen</b>: <b>⛶</b> (bottom right) makes it full screen. Zoom in past the whole
 house and the bars step aside; <b>☰</b> or <b>Escape</b> brings them back. Double-tap a room to zoom to it.</p>
 <h2 id="sizing-a-wall-for-its-room">Sizing a wall for its room</h2>

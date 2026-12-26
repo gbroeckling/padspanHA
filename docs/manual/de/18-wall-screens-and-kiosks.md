@@ -43,6 +43,7 @@ Häng diese an die Adresse der Seite PadSpan HA an:
 | `/padspan-ha?kiosk=1` | Blendet PadSpans eigenes Menü und seine Leisten aus und zeigt nie Angebote für den Testzeitraum oder Einladungen; die Übersicht wird zu einem Wandbildschirm (unten) |
 | `/padspan-ha?view=follow` | Öffnet einen bestimmten Bildschirm (`overview`, `follow`, `traceback`, `maps`…), egal, welchen der Browser zuletzt benutzt hat |
 | `/padspan-ha?view=maps&tab=lights&light=light.kitchen` | Öffnet Karten → Atlas-Editor mit einem gewählten Licht |
+| `/padspan-lights?layout=homes` | Die Atlas-Seite in einer Anordnung, nur in diesem Browser: `classic` (Klassisch), `rail` (Symbolleiste) oder `homes` (Neu geordnet). Der Browser behält sie ab dann; `?layout=house` kehrt zur Wahl des Hauses zurück ([Kapitel 15](15-the-atlas.md#atlas-anordnung)) |
 
 Sie lassen sich kombinieren: `/padspan-ha?view=follow&kiosk=1`. Um auch die Kopfzeile und die
 Seitenleiste von Home Assistant selbst auszublenden, nimm ein Kiosk-Add-on (etwa kiosk-mode aus
@@ -97,10 +98,11 @@ Sie ist eine Wand auf derselben Stufe wie der einfache Wandmodus des Atlas. Ist 
 - die Bedienelemente über der Karte blenden sich 30 Sekunden nach der letzten Berührung aus und
   kommen mit der nächsten zurück.
 
-Der einfache Wandmodus ist kostenlos, ohne Schlüssel. Mit PadSpan Pro braucht er das neue Layout des
-Atlas, das mit der Leiste
-(**Karten → Atlas-Editor → ▦ New layout**); mit dem klassischen Layout lässt `?kiosk=1` nur die
-Kopfzeile weg. Ohne PadSpan Pro zeichnet eine Wand immer die Karte des neuen Layouts.
+Der einfache Wandmodus ist kostenlos, ohne Schlüssel. Mit PadSpan Pro braucht er die Anordnung
+„Symbolleiste“ oder „Neu geordnet“ des Atlas (**Einstellungen → Atlas → Atlas-Anordnung**); mit
+„Klassisch“ lässt `?kiosk=1` nur die Kopfzeile weg. Ohne PadSpan Pro zeichnet eine Wand immer die
+Karte der Symbolleiste. „Neu geordnet“ zeichnet eine Wand, sobald das Haus es gewählt hat oder ihre
+eigene Adresse danach fragt (unten).
 
 **Die Karte den Bildschirm füllen lassen**: **⛶** (unten rechts) schaltet sie auf Vollbild. Zoom
 weiter hinein als das ganze Haus, und die Leisten gehen zur Seite; **☰** oder **Escape** holt sie

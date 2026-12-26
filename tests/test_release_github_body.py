@@ -125,6 +125,23 @@ def test_a_long_run_of_betas_is_cut_at_whole_sections_under_githubs_limit(monkey
     assert body.endswith(R.RELEASE_NOTES_FOOTER)
 
 
+def test_a_stables_own_note_leads_and_the_oldest_betas_are_cut_below_it():
+    """0.38.361 to 0.38.375 came to 119,040 characters and lost its oldest
+    three, with their advice, at GitHub's limit: the stable's own note now
+    leads, and the cut comes from the oldest end only."""
+    big = "".join(f"## 2.0.{n} — Big {n} (2026-11-01)\n\n### Fixed\n- {'x' * 30000}\n\n---\n\n" for n in range(8, 0, -1))
+    lead = "# What changes from 2.0.0\n\n### Before you update\n- **Reload the panel after updating.**\n"
+    changelog = R.changelog_from_notes("# Changelog\n\n" + big, ["# Last fix\n\n### Fixed\n- Last.\n"], "2.0.9",
+                                       "2026-12-26", lead=lead)
+    body = R.release_body("v2.0.9", "stable", _secs("2.0.9", "stable", since="2.0.0", changelog=changelog), since="2.0.0")
+    assert len(body) <= R.RELEASE_BODY_MAX
+    head = body[:body.index("### 2.0.8")]
+    assert head.index("Everything since the last stable") < head.index("### 2.0.9 — What changes from 2.0.0; Last fix")
+    assert head.index("#### Before you update\n- **Reload the panel after updating.**") < head.index("#### Fixed\n- Last.")
+    shown = re.findall(r"^### (2\.0\.\d+) ", body, re.MULTILINE)
+    assert shown == [f"2.0.{n}" for n in range(9, 9 - len(shown), -1)] and len(shown) < 9, shown
+
+
 def test_the_last_stable_is_read_from_githubs_releases():
     rels = [{"tagName": "v1.0.4", "isPrerelease": True, "isDraft": False},
             {"tagName": "v1.0.3", "isPrerelease": False, "isDraft": True},
@@ -211,3 +228,12 @@ def test_the_notes_file_is_removed_after(monkeypatch, tmp_path):
         re.search(r'--notes-file "([^"]+)"', c).group(1)) or 0, ""))])
     R.create_github_release("v1.0.4", "beta", run_=run_, sleep=lambda s: None)
     assert seen and not Path(seen[0]).exists()
+
+
+def test_the_footer_offers_testers_what_they_get_now():
+    """Since December 16, 2026 a new tester gets one year of Pro (update_check.py,
+    editions.js testerTerm); every release's footer said two years until the
+    stable after that."""
+    R = _load()
+    assert "Testers get a year of PadSpan Pro" in R.RELEASE_NOTES_FOOTER
+    assert "two years" not in R.RELEASE_NOTES_FOOTER

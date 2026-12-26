@@ -141,8 +141,11 @@ def test_a_device_begins_on_the_map_when_it_is_sure_twice_and_stays_through_a_fe
 
 async def test_one_good_minute_in_each_room_is_enough_to_speak_in_a_house_without_a_robot(home, monkeypatch):
     (home.store.dir / "signal" / "bo_1.json.gz").unlink()
+    # Collected yesterday, whatever day the suite runs: a fixed date grew older than signal_evidence's OLD_DAYS
+    # (120) from mid-April 2027 and the points counted as old.
+    yesterday = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 86400))
     home.cal.data["points"] = [
-        {"id": n, "label": "Phone", "x_m": x, "y_m": y, "floor_id": "main", "collected_at": "2026-12-16T10:00:00+00:00",
+        {"id": n, "label": "Phone", "x_m": x, "y_m": y, "floor_id": "main", "collected_at": yesterday,
          "scanner_readings": [{"source": r, "mean_rssi": v, "rssi_samples": [v, v - 1, v + 1]}
                               for r, v in _reading(home.heard, home.rng, x, y, 0, noise=1.0).items()]}
         for n, x, y in (("l", 4.0, 2.5), ("k", 10.0, 2.5), ("h", 3.0, 6.0), ("o", 9.0, 6.0))]

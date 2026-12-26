@@ -740,8 +740,9 @@ def test_every_link_padspan_makes_to_the_site_lands_on_an_anchor(html: str) -> N
 # switch: the box's data-life-from and data-life-until, the line's data-ahead-from, #addons' data-week-from.
 _LIFE_DAY = ("2026-12-26T08:00:00Z", "2026-12-27T08:00:00Z")
 # Each price with about what it is in euros and US dollars after it (tests/test_site_price_about.py holds the rates).
-_LIFE_AHEAD = {"en": "Pro for life comes back for one day: Boxing Day (December 26), $99 CAD (about €64 / US$69), once.",
-               "de": "PadSpan Pro auf Lebenszeit kommt für einen Tag zurück: am 26. Dezember, 99 CAD (etwa 64 € / 69 US$), "
+# Dated, so it stays true for a reader without the switch (a search engine, the page with no script) after the day.
+_LIFE_AHEAD = {"en": "Pro for life, one day only: December 26, 2026 (Boxing Day), $99 CAD (about €64 / US$69), once.",
+               "de": "PadSpan Pro auf Lebenszeit, nur an einem Tag: am 26. Dezember 2026, 99 CAD (etwa 64 € / 69 US$), "
                      "einmalig."}
 _LIFE_BOX = {"en": ("PadSpan Pro for life · Boxing Day only", "$99 CAD (about €64 / US$69), once",
                     "PadSpan Pro for life, $99 CAD (about €64 / US$69), once, Boxing Day only. Already have a PadSpan key? "
@@ -750,9 +751,9 @@ _LIFE_BOX = {"en": ("PadSpan Pro for life · Boxing Day only", "$99 CAD (about �
                     "PadSpan Pro auf Lebenszeit, 99 CAD (etwa 64 € / 69 US$), einmalig, nur am 26. Dezember. Du hast schon einen "
                     "PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang.",
                     "PadSpan Pro auf Lebenszeit mit PayPal kaufen")}
-# The two-year box's sentence that isn't true on the day.
-_NO_LIFE = {"en": "The lifetime offer ended December 15.",
-            "de": "Das Lebenszeit-Angebot endete am 15. Dezember."}
+# The two-year box's sentence the switch takes out on the day; true without it on any date.
+_NO_LIFE = {"en": "Lifetime keys are no longer sold, apart from December 26, 2026.",
+            "de": "Lebenszeit-Schlüssel werden nicht mehr verkauft, außer am 26. Dezember 2026."}
 _WEEK = {"en": "Boxing Week: every add-on is half off until January 1.",
          "de": "Zwischen den Jahren: jedes Add-on zum halben Preis bis 1. Januar."}
 _BLACK_FRIDAY = {"en": "Black Friday prices on every add-on until January 1.",
