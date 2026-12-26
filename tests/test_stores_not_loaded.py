@@ -233,13 +233,30 @@ def test_every_store_s_load_is_marked_as_it_ends_and_only_its_own(monkeypatch, k
     monkeypatch.setattr(pkg, _TIERS[key], _Fails)
     for k in others:
         monkeypatch.setattr(pkg, _TIERS[k], _Loads)
+    from custom_components.padspan_ha import traceback_store
+    from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER
+    seen = []
+
+    class _Slower:                                    # a deferred store whose load ends after the others'
+        frames: list = []
+
+        def __init__(self, hass):
+            pass
+
+        async def async_load(self):
+            for _ in range(5):
+                await asyncio.sleep(0)
+            seen.append((store_state(hass, getattr(C, key)), hass.data[DOMAIN].get(STORE_LOADING_OVER)))
+    monkeypatch.setattr(traceback_store, "TracebackStore", _Slower)
     hass = MagicMock()
     hass.data = {DOMAIN: {getattr(C, k): MagicMock() for k in (
         "DATA_SETTINGS", "DATA_MAPS", "DATA_MODEL", "DATA_MOVEMENT", "DATA_LOST_AND_FOUND", "DATA_FORENSICS",
-        "DATA_CAPTURE", "DATA_ADAPTIVE", "DATA_CALIBRATION", "DATA_TRACEBACK", "DATA_TAG_INTEGRATION", "DATA_WLED_LOOKS")}}
+        "DATA_CAPTURE", "DATA_ADAPTIVE", "DATA_CALIBRATION", "DATA_TAG_INTEGRATION", "DATA_WLED_LOOKS")}}
     hass.data[DOMAIN]["vacuum_import"] = MagicMock()
     assert {store_state(hass, getattr(C, k)) for k in _TIERS} == {"loading"}
     asyncio.run(pkg._ensure_deferred_stores(hass))
+    # Read while the start is still loading another store: failed already, by its own mark, not by the start's end.
+    assert seen == [("failed", None)], seen
     assert store_state(hass, getattr(C, key)) == "failed"
     for k in others:
         assert store_state(hass, getattr(C, k)) == "loaded", k
