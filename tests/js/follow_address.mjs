@@ -294,7 +294,7 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
       _scheduleRender() { p.drawn++; }, _errorText: (e) => (e && e.message) || "Something went wrong. Try again.",
       async _callWS() { p.asked++; const a = p.answer(); if (a instanceof Error || a === LOST || typeof a === "number") throw a; return a; } };
     const clock = { now: () => p.clock.now };
-    p._noAnswer = new Function("UI_ERROR", `return function${method("  _noAnswer(e){")}`)(UIE);
+    p._refusedRead = new Function("UI_ERROR", `return function${method("  _refusedRead(e){")}`)(UIE);
     p._loadAlertConfigs = new Function("setTimeout", "clearTimeout", "Date", `return async function${method("  async _loadAlertConfigs(){")}`)(
       (fn, ms) => { const tm = { fn, ms }; p.timers.push(tm); return tm; },
       (tm) => { p.timers = p.timers.filter(x => x !== tm); }, clock);
@@ -346,9 +346,9 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     await p.fire();
     res.stuck.healed = p.state.followAlertConfig === read && p.state.followAlertReadError === null && p.drawn === 2;
   }
-  {  // any other error: failing at once, in the server's words
+  {  // any other error: failing at once, in the server's words (ui_error.js errorText, as the panel's own)
     const p = make();
-    p.answer = () => Object.assign(new Error("Unknown error"), { code: "unknown_error" });
+    p.answer = () => Object.assign(new Error("The alerts file could not be read."), { code: "home_assistant_error" });
     await p._loadAlertConfigs();
     res.other = { error: p.state.followAlertReadError, nextIn: p.timers.map(t => t.ms) };
     p.answer = refused;                                            // Home Assistant back, loading: being read again

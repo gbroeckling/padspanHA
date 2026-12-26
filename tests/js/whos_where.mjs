@@ -313,14 +313,19 @@ check("guess: from the display name too, accents aside", RR.guessArea({ name: "e
 // object_label_list refuses not_ready while they load (ws_common.loaded_or_refuse). Its blank answer had shown every
 // phone the owner named as one nobody tracks, and Track wrote Home Assistant's name over the owner's.
 {
-  const R = (code, since, now) => refusedRead({ code }, since, now);
-  check("refusedRead: not_ready is still reading, read again in 5 s, counted from the first",
-    JSON.stringify(R("not_ready", 0, 1000)) === JSON.stringify({ since: 1000, failing: false, againMs: 5000 })
-    && R("not_ready", 1000, 200000).since === 1000 && !R("not_ready", 1000, 200000).failing);
-  check("refusedRead: not_ready 300 s on, or any other error, is failing, read again every minute",
-    R("not_ready", 1000, 301000).failing && R("not_ready", 1000, 301000).againMs === 60000
-    && JSON.stringify(R("unknown_error", 1000, 2000)) === JSON.stringify({ since: 0, failing: true, againMs: 60000 })
-    && refusedRead(null, 0, 5).failing);
+  // ui_error.js refusedRead, the one rule this read and the alerts' keep: the server names the state, the page keeps
+  // no clock. No answer (a lost connection) or not_ready: not read yet, read again in 5 s, however long it lasts.
+  // not_loaded (the start ended without the store) or any other error: failing, in the server's words, every minute.
+  const LOST = { type: "result", success: false, error: { code: 3, message: "Connection lost" } };
+  const MSG = "PadSpan hasn't finished loading. Try again in a minute.";
+  const R = (e) => JSON.stringify(refusedRead(e));
+  check("refusedRead: no answer, or not_ready, is not read yet, read again in 5 s",
+    [LOST, 3, { code: "not_ready", message: MSG }].every(e => R(e) === JSON.stringify({ failed: null, againMs: 5000 })),
+    [LOST, 3].map(R));
+  check("refusedRead: not_loaded, or any other error, is failing in the server's words, read again every minute",
+    R({ code: "not_loaded", message: MSG }) === JSON.stringify({ failed: { code: "not_loaded", why: errorText({ message: MSG }) }, againMs: 60000 })
+    && refusedRead({ code: "unknown_error" }).failed.code === "unknown_error" && refusedRead({ code: "unknown_error" }).againMs === 60000
+    && refusedRead(null).failed.code === "" && refusedRead({}).againMs === 60000, R({ code: "not_loaded", message: MSG }));
 
   followed.clear();
   followed.add("IRK:EE");                           // as above: a followed phone is never offered
@@ -334,6 +339,8 @@ check("guess: from the display name too, accents aside", RR.guessArea({ name: "e
     if (type === "padspan_ha/object_label_list") {
       if (answer === "refuse") throw { code: "not_ready", message: "PadSpan hasn't finished loading. Try again in a minute." };
       if (answer === "fail") throw { code: "home_assistant_error", message: "The names file could not be read." };
+      if (answer === "not_loaded") throw { code: "not_loaded", message: "PadSpan hasn't finished loading. Try again in a minute." };
+      if (answer === "lost") throw LOST;
       return { labels: { "IRK:BB": "Alex", "IRK:AA": "The owner's name for it" } };
     }
     return {};
@@ -383,6 +390,33 @@ check("guess: from the display name too, accents aside", RR.guessArea({ name: "e
   await tick(); await tick();
   check("names failing: asked again after the minute, and then offered", asked() === n + 1
     && [...cardF.querySelectorAll("button")].some(b => b.textContent === "Track"), cardF.textContent);
+
+  // The server says its start ended without the names (not_loaded): failing at once, in its words, every minute.
+  // No answer at all (the connection lost): not read yet, asked again in 5 s, then failing once the server says so.
+  for (const [first, state, ms] of [["not_loaded", "failed", 60000], ["lost", "reading", 5000]]) {
+    await flush(4);
+    followed.clear();
+    followed.add("IRK:EE");
+    answer = first;
+    const cx = mkCtx("live", snapOf(radios, objects));
+    let mine = 0;                                   // this card's reads of the names only
+    cx.actions.wsCall = (type, data) => { if (type === "padspan_ha/object_label_list") mine++; return cr.actions.wsCall(type, data); };
+    const cardX = WW.whosWhereCard(cx);
+    document.body.appendChild(cardX);
+    await tick(); await tick();
+    const shown = cardX.querySelector("[data-names-reading]");
+    const m = mine;
+    await flush(1, ms - 1000);
+    const early = mine;
+    answer = "not_loaded";
+    await flush(1);
+    await tick(); await tick();
+    check(`names ${first}: ${state}, no Track, asked again after ${ms / 1000} s and not before`,
+      shown && shown.getAttribute("data-names-reading") === state
+      && (state === "failed" ? /could not be read: .*tries again every minute/.test(cardX.textContent) : /Reading your device names/.test(shown.textContent))
+      && ![...cardX.querySelectorAll("button")].some(b => b.textContent === "Track") && early === m && mine === m + 1
+      && (first !== "lost" || !!cardX.querySelector('[data-names-reading="failed"]')), [cardX.textContent, m, early, mine]);
+  }
 }
 
 console.log(JSON.stringify({ cases, failures }));

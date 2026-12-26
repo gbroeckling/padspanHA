@@ -135,7 +135,7 @@ def test_settings_load_before_the_panel_is_registered() -> None:
     body = src[i_setup:]
     assert body.index("critical_only=True") < body.index("await async_setup_panel(hass)"), (
         "the panel is registered before the settings store has loaded")
-    assert "critical.append(_init_settings())" in src
+    assert "critical.append((DATA_SETTINGS, _init_settings))" in src
 
 
 # ═══ 2. The usage events ══════════════════════════════════════════════════════

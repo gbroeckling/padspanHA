@@ -729,27 +729,32 @@ async def _refusals(h):
 
 async def test_c_j_the_server_says_whether_its_alerts_are_still_loading_or_failed_to_load(monkeypatch):
     """C-j: the panel guessed (300 s) how long the server's load may take. The server knows: not_ready while its start
-    is still loading the alerts, not_loaded once it has finished without them (their load failed), each in the
-    server's words, for the read, Save, Delete and Send Test alike (alert_store.loaded_or_refuse); and nothing is sent
-    or deleted."""
-    from custom_components.padspan_ha.alert_store import ALERTS_NOT_LOADED
+    is still loading the alerts, not_loaded once their load ended without them (it raised, or the start's loading is
+    over), each in the server's words, for the read, Save, Delete and Send Test alike (ws_common.loaded_or_refuse, the
+    one rule for every store that loads late); and nothing is sent or deleted."""
     from custom_components.padspan_ha.const import NOT_LOADED_MESSAGE
+    from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER, STORES_NOT_LOADED
     h = house(monkeypatch, {"mobile_app_pixel": PHONE})
     assert DATA_ALERTS not in h.hass.data[DOMAIN]
     assert await _refusals(h) == [("not_ready", NOT_LOADED_MESSAGE)] * 4
-    h.hass.data[DOMAIN][ALERTS_NOT_LOADED] = True
+    h.hass.data[DOMAIN][STORES_NOT_LOADED] = {"some other store"}             # another store's failure is not theirs
+    assert await _refusals(h) == [("not_ready", NOT_LOADED_MESSAGE)] * 4
+    h.hass.data[DOMAIN][STORES_NOT_LOADED] = {DATA_ALERTS}
+    assert await _refusals(h) == [("not_loaded", NOT_LOADED_MESSAGE)] * 4
+    h.hass.data[DOMAIN][STORES_NOT_LOADED] = set()
+    h.hass.data[DOMAIN][STORE_LOADING_OVER] = True
     assert await _refusals(h) == [("not_loaded", NOT_LOADED_MESSAGE)] * 4
     assert h.calls == []
 
 
 @pytest.mark.parametrize("loads", [True, False], ids=["the alerts load", "their load fails"])
 def test_c_j_the_start_marks_alerts_that_did_not_load_and_only_those(monkeypatch, loads):
-    """Once the start's loading is done (__init__._ensure_deferred_stores), alerts that are not in are marked: their
-    load failed. Alerts that loaded are never marked; and nothing is marked while the start is still loading."""
+    """The start marks the alerts' load as it ends (__init__._ensure_stores): alerts that did not load are failed from
+    then on (ws_common.store_state). Alerts that loaded are never marked; and nothing is marked while it is loading."""
     import asyncio
     import custom_components.padspan_ha as pkg
     from custom_components.padspan_ha import const as C
-    from custom_components.padspan_ha.alert_store import ALERTS_NOT_LOADED
+    from custom_components.padspan_ha.ws_common import store_state
     seen = []
 
     class Alerts:
@@ -757,7 +762,7 @@ def test_c_j_the_start_marks_alerts_that_did_not_load_and_only_those(monkeypatch
             self.data = {}
 
         async def async_load(self):
-            seen.append(hass.data[DOMAIN].get(ALERTS_NOT_LOADED))    # while loading: not marked
+            seen.append(store_state(hass, C.DATA_ALERTS))    # while loading
             if not loads:
                 raise OSError("could not read .storage/padspan_ha.alerts")
 
@@ -770,9 +775,9 @@ def test_c_j_the_start_marks_alerts_that_did_not_load_and_only_those(monkeypatch
         C.DATA_LOST_AND_FOUND, C.DATA_FORENSICS, C.DATA_CAPTURE, C.DATA_ADAPTIVE, C.DATA_CALIBRATION, C.DATA_TRACEBACK,
         C.DATA_TAG_INTEGRATION, C.DATA_WLED_LOOKS, "vacuum_import")}}
     asyncio.run(pkg._ensure_deferred_stores(hass))
-    assert seen == [None]
+    assert seen == ["loading"]
     assert (C.DATA_ALERTS in hass.data[DOMAIN]) is loads
-    assert hass.data[DOMAIN].get(ALERTS_NOT_LOADED, False) is (not loads)
+    assert store_state(hass, C.DATA_ALERTS) == ("loaded" if loads else "failed")
 
 
 # ── the second review: B-1 to B-6 ───────────────────────────────────────────
@@ -1217,7 +1222,8 @@ def test_b_new_2_the_panel_tells_a_read_that_keeps_failing_from_one_not_done_yet
     assert stuck["reading"] and stuck["every5"] and stuck["timers"] == 1 and stuck["drawn"] == 0, stuck
     assert stuck["failed"] == {"error": {"code": "not_loaded", "why": NOT_LOADED}, "nextIn": [60000], "drawn": 1}, stuck
     assert stuck["stillFailing"] and stuck["healed"], stuck
-    assert got["other"]["error"] == {"code": "unknown_error", "why": "Unknown error"} and got["other"]["nextIn"] == [60000]
+    assert got["other"]["error"] == {"code": "home_assistant_error", "why": "The alerts file could not be read."} \
+        and got["other"]["nextIn"] == [60000]
     assert got["other"]["empty"] == {"config": None, "failing": True}, "an answer with no configs is no read"
     assert got["other"]["thenLoading"] == {"error": None, "nextIn": [5000], "drawn": 1}, \
         "after another error, not_ready is a new start being read"

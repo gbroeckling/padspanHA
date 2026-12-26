@@ -21,8 +21,10 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import MagicMock
 
+import pytest
+
 from custom_components.padspan_ha import ws_objects
-from custom_components.padspan_ha.const import DATA_DEVICE_REGISTRY, DATA_OBJECTS, DOMAIN, NOT_LOADED_MESSAGE
+from custom_components.padspan_ha.const import DATA_ALERTS, DATA_DEVICE_REGISTRY, DATA_OBJECTS, DOMAIN, NOT_LOADED_MESSAGE
 
 _PKG = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
 
@@ -161,16 +163,85 @@ def test_no_read_answers_a_default_from_a_store_that_loads_late():
 
 
 def test_the_refusal_is_the_one_helper():
-    """loaded_or_refuse is the one place: the code and words follow_alert_get's refusal gave (not_ready,
-    NOT_LOADED_MESSAGE), and the read fixed here goes through it."""
-    from custom_components.padspan_ha.ws_common import loaded_or_refuse
-    conn = MagicMock()
-    assert loaded_or_refuse(_hass(), conn, {"id": 3}, DATA_OBJECTS) is None
-    conn.send_error.assert_called_once_with(3, "not_ready", NOT_LOADED_MESSAGE)
+    """loaded_or_refuse is the one place, by what the server knows of the store (store_state): not_ready while it is
+    loading, not_loaded once its load ended without it, both in the words follow_alert_get's refusal gave
+    (NOT_LOADED_MESSAGE); and every read and change of a store that loads late refuses through it (no second helper,
+    no refusal of its own)."""
+    from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER, STORES_NOT_LOADED, loaded_or_refuse
+    for marks, code in (({}, "not_ready"), ({STORES_NOT_LOADED: {DATA_ALERTS}}, "not_ready"),
+                        ({STORES_NOT_LOADED: {DATA_OBJECTS}}, "not_loaded"), ({STORE_LOADING_OVER: True}, "not_loaded")):
+        conn = MagicMock()
+        assert loaded_or_refuse(_hass(**marks), conn, {"id": 3}, DATA_OBJECTS) is None
+        conn.send_error.assert_called_once_with(3, code, NOT_LOADED_MESSAGE)
     conn = MagicMock()
     store = _Objects({})
-    assert loaded_or_refuse(_hass(**{DATA_OBJECTS: store}), conn, {"id": 3}, DATA_OBJECTS) is store
+    assert loaded_or_refuse(_hass(**{DATA_OBJECTS: store, STORE_LOADING_OVER: True}), conn, {"id": 3}, DATA_OBJECTS) is store
     assert not conn.send_error.called
     src = (_PKG / "ws_objects.py").read_text(encoding="utf-8")
     body = src.split("async def ws_object_label_list", 1)[1].split("\n@", 1)[0]
     assert "loaded_or_refuse(hass, connection, msg, DATA_OBJECTS)" in body
+    # One helper of the name, in ws_common; the alerts' read, Save, Delete and Send Test call it.
+    defs = [p.name for p in _PKG.glob("*.py") if re.search(r"^def loaded_or_refuse\(", p.read_text(encoding="utf-8"), re.M)]
+    assert defs == ["ws_common.py"], defs
+    follow = (_PKG / "ws_follow.py").read_text(encoding="utf-8")
+    assert follow.count("loaded_or_refuse(hass, connection, msg, DATA_ALERTS)") == 3
+    assert "loaded_or_refuse(hass, connection, msg, DATA_ALERTS)" in (_PKG / "ws_notify.py").read_text(encoding="utf-8")
+
+
+# ── what the start knows of each store's load ───────────────────────────────────────────────────────────────────────
+
+class _Fails:
+    def __init__(self, hass):
+        pass
+
+    async def async_load(self):
+        raise OSError("could not read the file")
+
+
+class _Loads(_Fails):
+    data: dict = {}
+    entries: list = []
+
+    async def async_load(self):
+        return None
+
+    def all(self):
+        return {}
+
+    def device_count(self):
+        return 0
+
+
+# A store the start loads at each of its tiers: the objects (alone, first), the device list (after them), the alerts
+# (with the others). Their classes as __init__ names them.
+_TIERS = {"DATA_OBJECTS": "ObjectStore", "DATA_DEVICE_REGISTRY": "DeviceRegistry", "DATA_ALERTS": "AlertStore"}
+
+
+@pytest.mark.parametrize("key", sorted(_TIERS), ids=sorted(_TIERS))
+def test_every_store_s_load_is_marked_as_it_ends_and_only_its_own(monkeypatch, key):
+    """A store whose load raised is failed from that moment (a read of it says not_loaded), not once the slower stores
+    are in; a store that loaded is loaded; one not got to yet is loading; and once the start's loading is over a store
+    still missing is failed, however that came about (__init__._ensure_stores, _ensure_deferred_stores)."""
+    import asyncio
+    import custom_components.padspan_ha as pkg
+    from custom_components.padspan_ha import const as C
+    from custom_components.padspan_ha.ws_common import store_state
+    others = [k for k in _TIERS if k != key]
+    monkeypatch.setattr(pkg, _TIERS[key], _Fails)
+    for k in others:
+        monkeypatch.setattr(pkg, _TIERS[k], _Loads)
+    hass = MagicMock()
+    hass.data = {DOMAIN: {getattr(C, k): MagicMock() for k in (
+        "DATA_SETTINGS", "DATA_MAPS", "DATA_MODEL", "DATA_MOVEMENT", "DATA_LOST_AND_FOUND", "DATA_FORENSICS",
+        "DATA_CAPTURE", "DATA_ADAPTIVE", "DATA_CALIBRATION", "DATA_TRACEBACK", "DATA_TAG_INTEGRATION", "DATA_WLED_LOOKS")}}
+    hass.data[DOMAIN]["vacuum_import"] = MagicMock()
+    assert {store_state(hass, getattr(C, k)) for k in _TIERS} == {"loading"}
+    asyncio.run(pkg._ensure_deferred_stores(hass))
+    assert store_state(hass, getattr(C, key)) == "failed"
+    for k in others:
+        assert store_state(hass, getattr(C, k)) == "loaded", k
+    assert store_state(hass, C.DATA_SETTINGS) == "loaded"
+    # Before the start's loading is over, a store not got to is still loading; after, missing is failed.
+    fresh = MagicMock()
+    fresh.data = {DOMAIN: {}}
+    assert store_state(fresh, C.DATA_TRACEBACK) == "loading"

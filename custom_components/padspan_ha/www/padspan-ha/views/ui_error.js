@@ -211,20 +211,18 @@ export function errorText(e) {
   }
 }
 
-/** A read refused because PadSpan has not loaded the store it answers from (not_ready, ws_common.loaded_or_refuse),
- *  as a view shows it and reads again; the rule panel.js _loadAlertConfigs gave the alerts in 0.38.378. not_ready is
- *  "still reading" for 300 s from the first of an unbroken run of them, read again every 5 s (300 s: what Home
- *  Assistant gives one integration's setup, SLOW_SETUP_MAX_WAIT; still not_ready after it is a load that failed).
- *  Any other error, or not_ready past that, is failing: the view shows the server's words, read again every minute.
- *  since: when the run began (0 for none). Returns {since, failing, againMs}. The view draws no form and offers no
- *  save from a refused read. */
-export function refusedRead(err, since, now) {
-  if (err && err.code === "not_ready") {
-    const first = since || now;
-    const failing = now - first >= 300000;
-    return { since: first, failing, againMs: failing ? 60000 : 5000 };
-  }
-  return { since: 0, failing: true, againMs: 60000 };
+/** A read that failed, as a view holds it until it is answered: the one rule for every read of a store PadSpan loads
+ *  late (the alerts, panel.js _loadAlertConfigs; the device names, whos_where.js). The server says which state its
+ *  store is in (ws_common.loaded_or_refuse); the page keeps no clock of its own.
+ *    not read yet  no answer reached the page (noAnswer: a restart of Home Assistant, a dropped socket), or not_ready
+ *                  (the server is still loading the store): {failed: null}, read again in 5 s.
+ *    failing       the server answered and refused or failed: not_loaded (its start ended without the store: the log
+ *                  says why), or any other error: {failed: {code, why}}, why in the server's words (errorText),
+ *                  read again every minute (and at every refresh, as the view reads).
+ *  Returns {failed, againMs}. The view draws no form and offers no save from a failed read. Never throws. */
+export function refusedRead(err) {
+  if (noAnswer(err) || (err && typeof err === "object" && err.code === "not_ready")) return { failed: null, againMs: 5000 };
+  return { failed: { code: String((err && err.code) || ""), why: errorText(err || {}) }, againMs: 60000 };
 }
 
 // Shared by every copy of this module on the page. panel.js and

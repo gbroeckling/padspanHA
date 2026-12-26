@@ -26,8 +26,8 @@ const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 // A receiver's room, picked where this card says it has none.
 const RR = await import(`./receiver_room.js${new URL(import.meta.url).search}`).catch(() => null);
-// A read refused while PadSpan loads its names: still reading, or failing, and when to read again.
-const { errorText, refusedRead } = await import(`./ui_error.js${new URL(import.meta.url).search}`);
+// A failed read of PadSpan's names: not read yet, or failing, and when to read again.
+const { refusedRead } = await import(`./ui_error.js${new URL(import.meta.url).search}`);
 const okRoom = (r) => typeof r === "string" && r !== "" && r !== "unknown" && r !== "not_home";
 const up = (a) => String(a || "").toUpperCase();
 
@@ -291,30 +291,33 @@ export function whosWhereCard(ctx){
   // Private BLE Device phones and PadSpan's labels: once, then on each redraw
   // after a Track (the snapshot alone has only the phones in range). The names
   // are kept only as object_label_list answered them (labels: null until then);
-  // a refusal (PadSpan still loading them) is read again by itself, one timer at
-  // a time, and keeps an answer it had.
+  // a failed read is not read yet or failing, and read again by itself, as
+  // ui_error.js refusedRead says (the rule the alerts' read keeps): one timer at
+  // a time, always of the delay of the state it reads again in, and an answer
+  // it had is kept.
   const readPhones = () => {
     const was = ctx.state._whosWherePhones || {};
     ctx.state._whosWherePhones = { devices: was.devices || [], labels: was.labels || null, failed: was.failed || null,
-      since: was.since || 0, reading: true };
+      reading: true };
     Promise.all([
       ctx.actions.wsCall("padspan_ha/private_ble_status", {}).catch(() => ({})),
       ctx.actions.wsCall("padspan_ha/object_label_list", {}).then(r => ({ r }), e => ({ e: e || {} })),
     ]).then(([st, lb]) => {
       const now = ctx.state._whosWherePhones || {};
-      const next = { devices: st?.devices || now.devices || [], labels: now.labels, failed: null, since: 0 };
+      const next = { devices: st?.devices || now.devices || [], labels: now.labels, failed: null };
       if (lb.r && lb.r.labels && typeof lb.r.labels === "object") next.labels = lb.r.labels;
       else if (!now.labels) {
-        const r = refusedRead(lb.e || {}, now.since, Date.now());
-        next.since = r.since;
-        next.failed = r.failing ? { code: String(lb.e?.code || ""), why: errorText(lb.e || {}) } : null;
+        const { failed, againMs } = refusedRead(lb.e || {});
+        next.failed = failed;
+        const pending = ctx.state._whosWhereAgain;
+        if (pending && pending.ms !== againMs) { clearTimeout(pending.id); ctx.state._whosWhereAgain = null; }
         if (!ctx.state._whosWhereAgain) {
-          ctx.state._whosWhereAgain = setTimeout(() => {
+          ctx.state._whosWhereAgain = { ms: againMs, id: setTimeout(() => {
             ctx.state._whosWhereAgain = null;
             if (ctx.state._whosWherePhones?.labels) return;
             ctx.state._whosWherePhones = { ...(ctx.state._whosWherePhones || {}), again: true };
             if (card.isConnected !== false) { readPhones(); draw(); }
-          }, r.againMs);
+          }, againMs) };
         }
       }
       ctx.state._whosWherePhones = next;

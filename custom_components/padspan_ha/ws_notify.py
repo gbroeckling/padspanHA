@@ -180,11 +180,12 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
             connection.send_error(msg["id"], "not_readable", "These alert settings could not be read.")
             return
         from .alert_recipients import _due, alert_places, left_as_stored, recipients  # noqa: PLC0415
-        from .alert_store import loaded_or_refuse  # noqa: PLC0415
+        from .const import DATA_ALERTS  # noqa: PLC0415
+        from .ws_common import loaded_or_refuse  # noqa: PLC0415
         store, addr = None, str(msg.get("addr") or "").strip()
         if addr:
             # Not loaded: what the alert was saved with can't be read, and is not taken to be nothing.
-            store = loaded_or_refuse(hass, connection, msg["id"])
+            store = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)
             if store is None:
                 return
         stored = store.get_config(addr) if store is not None else None

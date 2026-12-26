@@ -344,16 +344,36 @@ ENHANCED_SECURITY_CODE = "admin_only"
 ENHANCED_SECURITY_MESSAGE = "Only an admin can change this while Enhanced security is on"
 
 
+# What the start knows of each store's load, in hass.data[DOMAIN] (store_state reads it; __init__._ensure_stores and
+# _ensure_deferred_stores write it, nothing else): the stores whose load at this start ended without them (it
+# raised), and whether the start's loading is over (whatever is missing then did not load, however that came about).
+STORES_NOT_LOADED = "stores_not_loaded"
+STORE_LOADING_OVER = "store_loading_over"
+
+
+def store_state(hass: HomeAssistant, key: str) -> str:
+    """"loaded" (the store is in hass.data), "failed" (its load at this start ended without it: this start will not
+    have it, and the log says why) or "loading" (PadSpan has not got to it yet: the first seconds of a start). The one
+    rule, for any store the start loads (__init__._ensure_stores)."""
+    dom = hass.data.get(DOMAIN, {})
+    if dom.get(key) is not None:
+        return "loaded"
+    if key in dom.get(STORES_NOT_LOADED, ()) or dom.get(STORE_LOADING_OVER):
+        return "failed"
+    return "loading"
+
+
 def loaded_or_refuse(hass: HomeAssistant, connection, msg, key: str) -> Any:
-    """The store a read answers from, or None once the read is refused not_ready (NOT_LOADED_MESSAGE) because the store
-    is not in hass.data: PadSpan is still loading it (the first seconds of a start, __init__._ensure_stores' deferred
-    stores) or it failed to load. An empty answer then would be drawn as nothing stored, and a form drawn from it
-    would save over what is (2026-12-26; follow_alert_get found it first). The one rule for every such read; a view
-    shows that it is still reading and reads again (tests/test_stores_not_loaded.py holds that each read of a store
-    that loads late uses it, or is one that only shows)."""
+    """The store a read or a change answers from, or None once it is refused in the server's own words
+    (NOT_LOADED_MESSAGE) by what the server knows of the store (store_state): not_ready while PadSpan is still loading
+    it (the view reads again soon), not_loaded once its load ended without it (the view says it is failing). An empty
+    answer then would be drawn as nothing stored, and a form drawn from it would save over what is (2026-12-26;
+    follow_alert_get found it first). The one rule for every such read and change; tests/test_stores_not_loaded.py
+    holds that each read of a store that loads late uses it, or is one that only shows."""
     store = hass.data.get(DOMAIN, {}).get(key)
     if store is None:
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        state = store_state(hass, key)
+        connection.send_error(msg["id"], "not_loaded" if state == "failed" else "not_ready", NOT_LOADED_MESSAGE)
     return store
 
 

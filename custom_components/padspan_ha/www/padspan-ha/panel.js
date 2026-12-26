@@ -3285,17 +3285,17 @@ class PadSpanHaApp extends HTMLElement {
   // (views/alert_recipients.js alertsRead, readingAlerts; Follow and Manage):
   //   READ          state.followAlertConfig is follow_alert_get's answer for the house on screen: forms.
   //   NOT READ YET  nothing is known about the alerts: the server said not_ready (it is still loading them at a start),
-  //                 or no answer reached the page (the connection lost: a restart of Home Assistant, a dropped socket;
-  //                 ui_error.js noAnswer, the rule the panel's error words use too). "Reading your alerts", read again
-  //                 every 5 s, so within 5 s of the connection coming back.
+  //                 or no answer reached the page (the connection lost: a restart of Home Assistant, a dropped socket).
+  //                 "Reading your alerts", read again every 5 s, so within 5 s of the connection coming back.
   //   FAILING       the server answered and refused or failed: not_loaded (its start finished without the alerts:
-  //                 their load failed, alert_store.loaded_or_refuse), any other error, or an answer with no configs in
+  //                 their load failed, ws_common.loaded_or_refuse), any other error, or an answer with no configs in
   //                 it. state.followAlertReadError holds the server's own words ({code, why}), which the card shows with
   //                 what to do; read again every minute and at every refresh (reconnect, wake, the sidebar, Refresh:
   //                 the restart of Home Assistant those words name brings one).
-  // The server says which: the panel keeps no clock of its own on not_ready (the server's start either is still loading
-  // the alerts or has said it failed). The one timer always has the delay of the state it reads again in: a pending one
-  // of the other state's is set anew. Only an answer is kept, and only one asked of the house still on screen
+  // Which of the two, and when to read again, is views/ui_error.js refusedRead, the rule Who's where's names read
+  // keeps too. The server says which: the panel keeps no clock of its own on not_ready (the server's start either is
+  // still loading the alerts or has said it failed). The one timer always has the delay of the state it reads again
+  // in: a pending one of the other state's is set anew. Only an answer is kept, and only one asked of the house still on screen
   // (_houseGen: Sample mode or another house answered for another one, _dropHouseCaches). A refusal after an answer
   // keeps the answer. One timer at a time, and it does nothing once an answer has come meanwhile (a refresh), so it can
   // never draw the configs again under an owner who is editing them.
@@ -3315,9 +3315,8 @@ class PadSpanHaApp extends HTMLElement {
       err = e || {};
     }
     if(st.followAlertConfig) return false;
-    st.followAlertReadError = this._noAnswer(err) || err.code === "not_ready" ? null
-      : { code: String(err.code || ""), why: this._errorText(err) };
-    const wait = st.followAlertReadError ? 60000 : 5000;
+    const { failed, againMs: wait } = this._refusedRead(err);
+    st.followAlertReadError = failed;
     if(this._alertConfigsAgain && this._alertConfigsAgainMs !== wait){ clearTimeout(this._alertConfigsAgain); this._alertConfigsAgain = null; }
     if(!this._alertConfigsAgain){
       this._alertConfigsAgainMs = wait;
@@ -6861,10 +6860,11 @@ class PadSpanHaApp extends HTMLElement {
     return (e && typeof e.message === "string" && e.message) || (typeof e === "string" && e) || t("Something went wrong. Try again.");
   }
 
-  /** views/ui_error.js noAnswer: no answer reached this page (a lost connection). Until that module has loaded, not
-   *  known, so taken as no answer: the alerts' read then tries again soon and never calls a guess a refusal. */
-  _noAnswer(e){
-    return UI_ERROR && UI_ERROR.noAnswer ? UI_ERROR.noAnswer(e) : true;
+  /** views/ui_error.js refusedRead: a failed read of a store PadSpan loads late, as not read yet or failing (in the
+   *  server's words), and when to read it again. Until that module has loaded, not known, so taken as not read yet:
+   *  the alerts' read then tries again soon and never calls a guess a refusal. */
+  _refusedRead(e){
+    return UI_ERROR && UI_ERROR.refusedRead ? UI_ERROR.refusedRead(e) : { failed: null, againMs: 5000 };
   }
 
   /** Enhanced security on and a viewer who is not an administrator: the backend sends them no signal

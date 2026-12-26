@@ -21,10 +21,11 @@ from .const import (
     DOMAIN,
     DATA_SETTINGS,
     DATA_MODEL,
+    DATA_ALERTS,
     DATA_DEVICE_REGISTRY,
 )
 from .snapshot_builder import _live_snapshot
-from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, _get_settings, _invalidate_snapshot_cache, id_text, shallow
+from .ws_common import admin_if_enhanced_security, loaded_or_refuse, trim_if_enhanced_security, _get_settings, _invalidate_snapshot_cache, id_text, shallow
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -77,11 +78,10 @@ async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
     house not saved yet, or an alert from before the update restored since), with _places_now, whom that rule tells
     now and the save will keep (alert_recipients.places_now); "nobody", changed back to Auto-detect after it was saved:
     it goes to nobody until its places are picked. Never stored. While the alerts are not loaded it refuses, as the
-    save, Delete and the Test do (alert_store.loaded_or_refuse: not_ready while loading, not_loaded once the load
+    save, Delete and the Test do (ws_common.loaded_or_refuse: not_ready while loading, not_loaded once the load
     failed): an empty answer then would be drawn as no alert at all, and a Save from that form would write a blank
     alert over the stored one."""
-    from .alert_store import loaded_or_refuse  # noqa: PLC0415
-    alert_store = loaded_or_refuse(hass, connection, msg["id"])
+    alert_store = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)
     if alert_store is None:
         return
     configs = alert_store.all()
@@ -146,8 +146,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     from .alert_recipients import (  # noqa: PLC0415
         OLD_PAGE, clean, left_as_stored, problem, recipients, send_problem, stored_tells, with_recipients)
     ticked = any(config.get(k) for k in ("on_room_change", "on_arrive", "on_depart"))
-    from .alert_store import loaded_or_refuse  # noqa: PLC0415
-    alert_store = loaded_or_refuse(hass, connection, msg["id"])
+    alert_store = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)
     if alert_store is None:
         # Not loaded: the places it was saved with can't be read, and nothing must be judged as if it had none.
         return
@@ -202,13 +201,12 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
 @admin_if_enhanced_security
 async def ws_follow_alert_delete(hass: HomeAssistant, connection, msg) -> None:
     """Delete a follow-alert configuration for a tracked object. Refused while the alerts are not loaded, as the read is
-    (alert_store.loaded_or_refuse): "nothing deleted" would not be true of the alert stored."""
+    (ws_common.loaded_or_refuse): "nothing deleted" would not be true of the alert stored."""
     addr = str(msg.get("addr") or "").strip()
     if not addr:
         connection.send_error(msg["id"], "missing_addr", "Pick a device first.")
         return
-    from .alert_store import loaded_or_refuse  # noqa: PLC0415
-    alert_store = loaded_or_refuse(hass, connection, msg["id"])
+    alert_store = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)
     if alert_store is None:
         return
     deleted = await alert_store.async_delete_config(addr)
