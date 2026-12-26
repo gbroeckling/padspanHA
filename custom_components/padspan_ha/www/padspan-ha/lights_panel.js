@@ -1535,7 +1535,7 @@ class PadSpanLightsApp extends HTMLElement {
     // The room sheet stays live: _buildUI hands it each newer api and lights.
     api.openRoom=(room, onlyEids)=>{ this._ctl("card:room"); this._roomSheet=openRoomSheet(api, lights, room, onlyEids); };
     api.openFloor=(z)=>{ this._ctl("card:floor"); return openFloorSheet(api, lights, this.state.model, z); };
-    api.openLights=(eids)=>{ this._ctl("card:light"); return openLightsSheet(api, lights, eids); };
+    api.openLights=(eids)=>openLightsSheet(api, lights, eids);
     // Place a room's devices in one tap (the room sheet's button): only while placement has moved
     // down the ladder, where this user may place devices, and never on a wall.
     if(this._mayPlaceRoom()){
