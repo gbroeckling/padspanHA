@@ -2488,8 +2488,8 @@ async def async_get_store(hass: HomeAssistant) -> CalibrationStore:
     """The house's calibration, loaded once by whoever asks first (safe_store.async_load_once): the start's deferred
     load (__init__._ensure_stores) or a Calibration call in its first seconds (ws_calibration._get_cal_store). Every
     other asker waits for that load and gets the same instance, so a point saved into it is in what every later save
-    writes. The load reads the points and trains nothing (async_setup_fast: the start trains in the background once
-    its stores are in), then asks for "Walk a room" on by default, once, and for the house's automatic points, now
+    writes. The load reads the points without training (async_setup_fast: the start trains in the background once
+    its stores are in; a load after the start's loading is over is trained here), then asks for "Walk a room" on by default, once, and for the house's automatic points, now
     that the saved points can be seen. No point is changed here."""
     async def make() -> CalibrationStore:
         cal_store = CalibrationStore(hass)
@@ -2513,5 +2513,13 @@ async def async_get_store(hass: HomeAssistant) -> CalibrationStore:
                 await _st.async_auto_points_once(cal_store.data.get("points", []))
             except Exception:  # noqa: BLE001
                 _quiet_error("setup:auto_points")
+        # Trained once after this load, whoever asked for it: a load that ends while the start is still loading is
+        # trained by the start once its stores are in (__init__._ensure_stores, which finds it in hass.data then); one
+        # that ends after the start's loading is over (its own load of calibration failed) is trained here, as nobody
+        # else will. Nothing is awaited from here until it is in hass.data (safe_store.async_load_once), nor between
+        # the start's training and its loading being over, so exactly one of the two sees it.
+        from .ws_common import STORE_LOADING_OVER  # noqa: PLC0415
+        if hass.data.get(DOMAIN, {}).get(STORE_LOADING_OVER):
+            cal_store.rf_train_if_used()
         return cal_store
     return await async_load_once(hass, DATA_CALIBRATION, make)

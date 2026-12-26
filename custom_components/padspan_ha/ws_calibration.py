@@ -14,7 +14,7 @@ import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
-from .ws_common import STORE_LOADING_OVER, admin_if_enhanced_security, trim_if_enhanced_security
+from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security
 from .telemetry import bump as _bump
 from .const import (
     DOMAIN,
@@ -191,16 +191,10 @@ async def ws_calibration_health_check(hass: HomeAssistant, connection, msg) -> N
 
 async def _get_cal_store(hass: HomeAssistant) -> CalibrationStore:
     """The CalibrationStore: the one in hass.data, or loaded by the one loader (calibration_store.async_get_store),
-    which a start's load under way shares: a call in its first seconds waits for it and gets the same instance. Loaded
-    here once the start's loading is over (its load of calibration failed), it is trained here as the start would
-    have (rf_train_if_used, only if the setting uses the forest); during a start, the start trains it."""
+    which a start's load under way shares: a call in its first seconds waits for it and gets the same instance. The
+    loader also decides who trains it after its load (once, whoever asked)."""
     cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
-    if cal is None:
-        over = hass.data.get(DOMAIN, {}).get(STORE_LOADING_OVER)
-        cal = await async_get_calibration(hass)
-        if over:
-            cal.rf_train_if_used()
-    return cal
+    return cal if cal is not None else await async_get_calibration(hass)
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/calibration_get"})

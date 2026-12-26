@@ -32,6 +32,8 @@ class _Disk:
         self.doc = {"points": copy.deepcopy(points), "model": {}}
         self.loads = 0
         self.hold: asyncio.Event | None = None
+        self.fail: set[int] = set()                     # the loads (1, 2, ...) that raise: a file that cannot be read
+        self.gates: dict[int, asyncio.Event] = {}       # the loads held until their event is set
 
     def store(self):
         disk = self
@@ -42,9 +44,13 @@ class _Disk:
 
             async def async_load(self):
                 disk.loads += 1
-                read = copy.deepcopy(disk.doc)
-                if disk.hold is not None and disk.loads == 1:
+                n, read = disk.loads, copy.deepcopy(disk.doc)
+                if disk.hold is not None and n == 1:
                     await disk.hold.wait()
+                if n in disk.gates:
+                    await disk.gates[n].wait()
+                if n in disk.fail:
+                    raise OSError("could not read .storage/padspan_ha.calibration")
                 return read
 
             async def async_save(self, data):
@@ -147,6 +153,86 @@ def test_the_start_still_loads_fast_and_walk_a_room_is_set_once_with_the_points_
     # A later start of the same run (a reload) finds it loaded: nothing loaded, asked or trained again by the load.
     asyncio.run(pkg._ensure_stores(hass, critical_only=False))
     assert disk.loads == 1 and settings.async_room_walk_default_once.await_count == 1
+
+
+# Every order the start's load and a Calibration call can come in: the start's load first (a call meanwhile), a call
+# first, the start's load failing and a call after the start; and, after it failed, a call that straddles the start's
+# end (another store still loading as it starts; its own load ends after the start) or that ends before it.
+_ORDERS = ["start-loads-a-call-meanwhile", "a-call-first", "start-fails-then-a-call", "start-fails-a-call-ends-after-it",
+           "start-fails-a-call-ends-before-it"]
+
+
+@pytest.mark.parametrize("order", _ORDERS, ids=_ORDERS)
+def test_calibration_is_trained_exactly_once_after_its_one_load_in_every_order(disk, monkeypatch, order):
+    """Whoever ends up loading it, the forest is asked to train once after that load (rf_train_if_used, which trains
+    only if the setting uses it): by the start, once its stores are in, for a load that ended while it was loading; by
+    the loader itself for one that ended after. A call that straddled the end of a start whose own load failed trained
+    nothing: positioning kept k-NN all run."""
+    from custom_components.padspan_ha import traceback_store
+    from custom_components.padspan_ha.ws_calibration import _get_cal_store
+    trained = []
+    monkeypatch.setattr(CS.CalibrationStore, "rf_train_if_used", lambda self: trained.append(self))
+    slow = asyncio.Event()
+
+    class _SlowTraceback:                                 # another deferred store, still loading as the call comes
+        frames: list = []
+
+        def __init__(self, hass):
+            pass
+
+        async def async_load(self):
+            await slow.wait()
+    monkeypatch.setattr(traceback_store, "TracebackStore", _SlowTraceback)
+
+    async def ticks(n=8):
+        for _ in range(n):
+            await asyncio.sleep(0)
+
+    async def go():
+        hass, _settings = _hass()
+        del hass.data[DOMAIN][C.DATA_TRACEBACK]
+        if order == "start-loads-a-call-meanwhile":
+            disk.gates[1] = asyncio.Event()
+            start = asyncio.ensure_future(pkg._ensure_deferred_stores(hass))
+            await ticks()
+            ask = asyncio.ensure_future(_get_cal_store(hass))
+            await ticks()
+            disk.gates[1].set(); slow.set()
+            await start; await ask
+        elif order == "a-call-first":
+            disk.gates[1] = asyncio.Event()
+            ask = asyncio.ensure_future(_get_cal_store(hass))
+            await ticks()
+            start = asyncio.ensure_future(pkg._ensure_deferred_stores(hass))
+            await ticks()
+            disk.gates[1].set()
+            await ticks()
+            slow.set()
+            await start; await ask
+        elif order == "start-fails-then-a-call":
+            disk.fail.add(1)
+            slow.set()
+            await pkg._ensure_deferred_stores(hass)
+            await _get_cal_store(hass)
+        else:
+            disk.fail.add(1)
+            disk.gates[2] = asyncio.Event()
+            start = asyncio.ensure_future(pkg._ensure_deferred_stores(hass))
+            await ticks()
+            ask = asyncio.ensure_future(_get_cal_store(hass))
+            await ticks()
+            if order == "start-fails-a-call-ends-after-it":
+                slow.set(); await start
+                disk.gates[2].set(); await ask
+            else:
+                disk.gates[2].set(); await ask
+                await ticks()
+                slow.set(); await start
+        await _get_cal_store(hass)                        # a later call trains nothing more
+        return hass
+    hass = asyncio.run(go())
+    cal = hass.data[DOMAIN][DATA_CALIBRATION]
+    assert trained == [cal], (order, len(trained))
 
 
 # ── the robovacs: robot 1's store has two askers too (the start's _init_vacuum, robot_fleet.first), and an added
