@@ -5157,6 +5157,8 @@ export function buildLightsMapCard(hostIn){
           // Taps and holds act through the host's own use api (the flat
           // map's), and motion reads quiet after a restart as it does here.
           useApi: typeof h3.useApi === "function" ? h3.useApi : null,
+          // Its menus' presses, counted by what they change (live_aboard.js ctl; the Atlas page's house3d.ctl).
+          ctl: typeof h3.ctl === "function" ? h3.ctl : null,
           haStartedMs: Date.parse(host.model && host.model.ha_started_at) || 0,
           // The 3D file (house3d_get), read through the host; edit (its
           // Save, house3d_edit) only where the host lets lights be placed.
@@ -5350,7 +5352,8 @@ export function buildLightsMapCard(hostIn){
   // double-tap on a room's empty floor zooms to that room. Not while Live
   // Aboard shows (it has its own).
   const scr = SCREEN && host.screen && host.screen.slot
-    ? SCREEN.flatScreen({ slot: host.screen.slot, card: mapCard, stage: isoDiv, zoom: view.zoom, shown: () => !h3 || !la3dOn() }) : null;
+    ? SCREEN.flatScreen({ slot: host.screen.slot, card: mapCard, stage: isoDiv, zoom: view.zoom, shown: () => !h3 || !la3dOn(),
+        count: () => _ctl(host, "screen:full") }) : null;
   if (scr) {
     if (h3) la3dPaints.push(() => scr.paint());
     // The point under a finger, in the drawing's own units.
@@ -6977,10 +6980,9 @@ export function buildLightsMapCard(hostIn){
       // Greyed when 3D cannot show: a tap opens the view drawer, where the
       // switch says why in the page; tapped again, it tries once more.
       const b3 = railBtn("🏠", t("Live Aboard"), "", () => {
-        _ctl(host, la3dOn() ? "flat" : "3d");
-        if (!la3dWhyNot()) pick3d(!la3dOn());
+        if (!la3dWhyNot()) { _ctl(host, la3dOn() ? "flat" : "3d"); pick3d(!la3dOn()); }
         else if (drawers.view && view.drawer !== "view") setDrawer("view", true);
-        else la3dRetry();
+        else { _ctl(host, "3d"); la3dRetry(); }
       });
       b3.setAttribute("data-la3d-switch", "");
       rail.appendChild(b3);

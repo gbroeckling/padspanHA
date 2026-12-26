@@ -214,10 +214,11 @@ const _CTL = new Set(ATLAS_CONTROLS);
 const CTL_FLUSH_MS = 60000;
 // The words this page already sends for a press (Live Aboard's bar and ⋯ list, the rail's drawers, the regrouped homes,
 // the scene row), each with the word for what it changes; null: not a press on a control, or one counted elsewhere (the
-// floor's name opens its card: card:floor; the regrouped How it works and Announce: their own).
+// floor's name opens its card: card:floor; the regrouped How it works and Announce, and the bar's Views ▾, Walls ▾ and
+// View ▾, which count only the press that opens them: their own).
 const _CTL_BAR = { cut: "walls:cut", up: "walls:up", down: "walls:down", glass: "walls:glass", roof: "walls:roof", floor_up: "floor",
   floor_down: "floor", all: "floor_all", explode: "line:explode", iso: "camera:tilted", top: "camera:top", turn: "turn", fit: "zoom_fit",
-  views: "menu:views", walls_menu: "menu:walls", view_menu: "menu:view_3d", full: "screen:full", walk: "walk" };
+  full: "screen:full", walk: "walk" };
 export function ctlOf(name){
   const [fam, a, b] = String(name).split(":");
   if (fam === "house3d_bar") return _CTL_BAR[a] || null;
@@ -1182,7 +1183,10 @@ class PadSpanLightsApp extends HTMLElement {
   // the report is off, and nothing here changes what the control does.
   _ctl(word){
     if(!this.state._telemetryOn || !this._hass || !_CTL.has(word)) return;
-    const k = `atlas_ctl:${this._layoutInUse()}:${word}`, q = this._ctlQ || (this._ctlQ = {});
+    let lay = this._layoutInUse();
+    // Asked for the regrouped layout while its file has not arrived: the rail's controls are drawn (lights_map.js homesModule).
+    if(lay === "homes" && this.shadowRoot && !this.shadowRoot.querySelector(".lv-homes")) lay = "rail";
+    const k = `atlas_ctl:${lay}:${word}`, q = this._ctlQ || (this._ctlQ = {});
     q[k] = (q[k] || 0) + 1;
     if(!this._ctlTimer) this._ctlTimer = setTimeout(()=>this._ctlFlush(), CTL_FLUSH_MS);
   }

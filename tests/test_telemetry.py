@@ -2386,12 +2386,15 @@ def test_a_screens_gathered_presses_count_only_names_on_the_list_and_only_with_t
 def test_the_reader_sets_the_three_layouts_side_by_side_and_says_what_nobody_pressed():
     S = _summary()
     reports = [
-        {"install_id": "a", "usage": {"atlas_layout:homes": 4, "atlas_ctl:homes:zoom_in": 6, "atlas_ctl:homes:set:comfort": 2,
+        {"install_id": "a", "version": "0.38.376", "usage": {"atlas_layout:homes": 4, "atlas_ctl:homes:zoom_in": 6, "atlas_ctl:homes:set:comfort": 2,
                                       "atlas_ctl:homes:card:light": 3}},
-        {"install_id": "b", "usage": {"atlas_layout:rail": 9, "atlas_layout:classic": 1, "atlas_ctl:rail:zoom_in": 2,
+        {"install_id": "b", "version": "0.38.380", "usage": {"atlas_layout:rail": 9, "atlas_layout:classic": 1, "atlas_ctl:rail:zoom_in": 2,
                                       "atlas_ctl:rail:menu:filter": 5, "atlas_ctl:classic:zoom_in": 1,
                                       "atlas_ctl:rail:not_a_control": 7, "atlas_ctl:wall:zoom_in": 7}},
-        {"install_id": "c", "usage": {"atlas_ctl:homes:zoom_in": 1}},
+        {"install_id": "c", "version": "0.39.0", "usage": {"atlas_ctl:homes:zoom_in": 1}},
+        # A version that cannot carry the presses: its page loads would make the regrouped column's rate read low.
+        {"install_id": "d", "version": "0.38.375", "usage": {"atlas_layout:homes": 50}},
+        {"install_id": "e", "usage": {"atlas_layout:homes": 50, "atlas_ctl:homes:zoom_in": 50}},
     ]
     out = S.atlas_controls_section(reports)
     assert out[0] == "Atlas controls, by what they change (presses; installs), per layout"
@@ -2402,8 +2405,14 @@ def test_the_reader_sets_the_three_layouts_side_by_side_and_says_what_nobody_pre
     assert cells["zoom_in"] == ["1; 1", "2; 1", "7; 2"]
     assert cells["menu:filter"] == ["-", "5; 1", "-"] and cells["set:comfort"] == ["-", "-", "2; 1"]
     assert "not_a_control" not in "\n".join(out)
-    i = out.index(f"Atlas controls never pressed in any install ({len(T.ATLAS_CONTROLS) - 4} of {len(T.ATLAS_CONTROLS)})")
+    i = out.index(f"Atlas controls never pressed in any install ({len(T.ATLAS_CONTROLS) - 4} of {len(T.ATLAS_CONTROLS)}; "
+                  "3 install(s) reported any)")
     never = " ".join(out[i + 1:]).split()
     assert "zoom_out" in never and "line:people" in never and "zoom_in" not in never and "card:light" not in never
     assert len(never) == len(T.ATLAS_CONTROLS) - 4
     assert S.atlas_controls_section([])[-1].strip() == "none reported"
+    # The owner's own house left out (--exclude-install-id).
+    ex = S.atlas_controls_section(reports, {"a", "c"})
+    zoom = next(ln for ln in ex if ln.startswith("  zoom_in "))
+    assert [c.strip() for c in zoom[26:].split("  ") if c.strip()] == ["1; 1", "2; 1", "-"], zoom
+    assert next(ln for ln in ex if ln.startswith("  (page loads)")).split()[-1] == "-"

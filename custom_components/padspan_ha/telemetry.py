@@ -265,6 +265,13 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         the Flat map zoomed by wheel, pinch, keys or a button, a Flat-map
         device placed by its real position or by its room
         (OVERVIEW_UI_EVENTS); counts only, never a device, a room or a place
+    the Atlas's own controls (2026-12-25): each press by what it changes
+        (a floor, Flat or 3D, zoom, a Layers set, one kind, a line, a
+        scene, Announce, Go to, Walls, the camera, a card by its kind, a
+        drawer or menu, Back to house defaults), the same word in every
+        layout, with the layout the page drew (ATLAS_CTL_EVENTS); words
+        from fixed lists only, never a room, a device, a person, a scene's
+        or a preset's name
     leak alarms (issue #112): a moisture sensor going on that was not taken
         for a leak, by why (rain sensor, rain by its integration),
         "Not a leak sensor" and "Count it as a leak sensor" chosen and

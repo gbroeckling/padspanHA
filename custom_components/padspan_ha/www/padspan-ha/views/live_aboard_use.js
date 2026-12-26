@@ -441,6 +441,7 @@ export function createUseSurface(o){
     if ((tgt.kind === "tag" || tgt.kind === "scanner" || tgt.kind === "person") && typeof api.ctl === "function") api.ctl(tgt.kind === "person" ? "card:person" : "card:tag");
     if (tgt.kind === "tag" || tgt.kind === "scanner" || tgt.kind === "person") { showCard(tgt); return; }
     // A button standing for several lights: each with its switch, on the Atlas's own sheet.
+    if (tgt.kind === "lights" && typeof api.ctl === "function") api.ctl("card:light");   // the Atlas page's count, as above
     if (tgt.kind === "lights") { if (typeof api.openLights === "function") api.openLights(tgt.eids); return; }
     if (tgt.kind === "room" && tgt.sw && r === "tap") roomSwitch(api, tgt);
     else if (tgt.kind === "room") openRoom(api, tgt.room);

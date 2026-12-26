@@ -289,7 +289,7 @@ def test_live_aboard_hands_every_bar_and_views_control_to_the_edge():
                  'head: t("Saved views")', "goView(v)", "saveView()", "chipGroups()", "goRoom(c.fid, c.top, c.name)"):
         assert part in go, part
     # The narrow bar's Walls ▾ and the edge's are one list.
-    assert "() => openMenu(wbtn, wallItemsOf())" in la
+    assert "openMenu(wbtn, wallItemsOf()); }" in la
 
 
 # Where each of Live Aboard's own controls went in the regrouped arrangement (homes-mapping.md L23-L61): the bar's
