@@ -1260,7 +1260,9 @@ def test_c_k_a_form_belongs_to_the_house_it_was_drawn_for(run):
     Delete or Save answered after the change was made on the server: no error, and nothing of it goes into the new
     house's read."""
     got = run["panelRead"]["house"]
-    assert got["noRefresh"] == {"atChange": {"asked": 0, "config": None}, "drawnWith": [None], "asked": 1, "config": True}, got
+    # C-7: drawn at once with nothing read (the Reading card), and again when the answer comes: the last draw has it.
+    assert got["noRefresh"] == {"atChange": {"asked": 0, "config": None}, "drawnWith": [None, {"x": {"on_arrive": True}}],
+                                "asked": 1, "config": True, "lastDrawn": True}, got
     assert got["cutOff"] == {"asked": 2, "config": True, "timers": 0}, got
     assert got["change"] == {"threw": None, "kept": ["x", "y"], "saveAnswer": None, "savedAs": False}, got
     assert got["sameHouse"] == [], "in the same house, Delete takes the alert off the read as before"

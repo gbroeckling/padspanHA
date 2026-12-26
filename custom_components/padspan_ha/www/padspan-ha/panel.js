@@ -3085,9 +3085,17 @@ class PadSpanHaApp extends HTMLElement {
   _newHouse(){
     this._houseGen = (this._houseGen || 0) + 1;
     Promise.resolve().then(() => {
-      this._loadAlertConfigs().catch(() => {});
+      this._readAlertsAndDraw().catch(() => {});
       if(this.$content) this._scheduleRender();
     });
+  }
+
+  /** The alerts read again, and the views drawn again when that changed what is known of them (an answer came, or the
+   *  read's state changed): the one rule for a read no refresh draws after (the read's own timer, a change of house,
+   *  _newHouse, which no refresh may follow). */
+  async _readAlertsAndDraw(){
+    const was = JSON.stringify(this.state.followAlertReadError || null);
+    if(await this._loadAlertConfigs() || JSON.stringify(this.state.followAlertReadError || null) !== was) this._scheduleRender(true);
   }
 
   /** A change a Follow alert form sends (Save, Delete): made, and its answer given back only while the house the form
@@ -3323,8 +3331,7 @@ class PadSpanHaApp extends HTMLElement {
       this._alertConfigsAgain = setTimeout(async ()=>{
         this._alertConfigsAgain = null;
         if(this.state.followAlertConfig) return;
-        const was = JSON.stringify(this.state.followAlertReadError || null);
-        if(await this._loadAlertConfigs() || JSON.stringify(this.state.followAlertReadError || null) !== was) this._scheduleRender(true);
+        await this._readAlertsAndDraw();
       }, wait);
     }
     return false;

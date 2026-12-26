@@ -300,6 +300,7 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
       (fn, ms) => { const tm = { fn, ms }; p.timers.push(tm); return tm; },
       (tm) => { p.timers = p.timers.filter(x => x !== tm); }, clock);
     p._dropHouseCaches = new Function(`return function${method("  _dropHouseCaches(){")}`)();
+    p._readAlertsAndDraw = new Function(`return async function${method("  async _readAlertsAndDraw(){")}`)();
     p.fire = async () => { const tm = p.timers.shift(); await tm.fn(); return tm.ms; };
     return p;
   };
@@ -424,8 +425,9 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
       p.answer = () => ({ configs: read });
       p._newHouse(); p._dropHouseCaches();
       const at = { asked: p.asked, config: p.state.followAlertConfig ?? null };
-      await tick();
-      house.noRefresh = { atChange: at, drawnWith: p.drawnWith, asked: p.asked, config: p.state.followAlertConfig === read };
+      await tick(); await tick();
+      house.noRefresh = { atChange: at, drawnWith: p.drawnWith, asked: p.asked, config: p.state.followAlertConfig === read,
+                          lastDrawn: p.drawnWith[p.drawnWith.length - 1] === read };
     }
     {  // a read out when the house changes: its answer is not taken, and the new house is asked
       const p = withHouse(make());
