@@ -25,9 +25,11 @@ import os
 
 import pytest
 from homeassistant.components import websocket_api
+from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 
 from . import commands as CMD
-from .conftest import ANSWER_WITHIN_S, DOMAIN
+from .conftest import ANSWER_WITHIN_S, DOMAIN, member_client
 
 KEYS = [os.urandom(16) for _ in range(3)]
 K = [k.hex() for k in KEYS]
@@ -148,3 +150,72 @@ async def test_a_members_later_push_and_refusal_arrive_through_the_real_connecti
     text = json.dumps(push)
     assert not leaks(text), f"the push carried a key: {leaks(text)}"
     assert "hidden-" in text.lower(), "the key's stand-in should stand where the key was"
+
+
+@pytest.fixture
+async def own_commands(hass, padspan) -> list:
+    """Two commands of the test's own, registered as PadSpan registers its commands and then put behind the guard by
+    guard_every_command, as every padspan_ha/* command is. No PadSpan command pushes with connection.send_event (its
+    subscriptions push with send_message), and none raises in its handler (tests_ha/test_commands.py holds that), so
+    these stand in for one that will: test_push_later pushes later with connection.send_event, test_raises raises
+    Home Assistant's own error naming phones by their keys. Returns the pushes waiting to be sent."""
+    from custom_components.padspan_ha.ws_common import guard_every_command  # noqa: PLC0415
+    pushes: list = []
+
+    @websocket_api.websocket_command({"type": f"{DOMAIN}/test_push_later"})
+    @callback
+    def push_later(hass, connection, msg) -> None:
+        connection.subscriptions[msg["id"]] = lambda: None
+        pushes.append(lambda: connection.send_event(msg["id"], {"phone": f"irk:{K[0]}", "says": f"Alex's phone {K[1]}"}))
+        connection.send_result(msg["id"])
+
+    @websocket_api.websocket_command({"type": f"{DOMAIN}/test_raises"})
+    @websocket_api.async_response
+    async def raises(hass, connection, msg) -> None:
+        raise HomeAssistantError(f"No phone irk:{K[0]} here; Alex's phone is {K[1].upper()}")
+
+    websocket_api.async_register_command(hass, push_later)
+    websocket_api.async_register_command(hass, raises)
+    guard_every_command(hass)
+    assert all(getattr(_registered(hass)[c][0], "keys_guarded", False) for c in ("test_push_later", "test_raises"))
+    return pushes
+
+
+@pytest.fixture
+async def own_member(hass, own_commands, hass_ws_client):
+    """A household member who connects once the test's own commands are there (and every component with them)."""
+    return await member_client(hass, hass_ws_client)
+
+
+async def test_a_members_push_by_send_event_arrives_through_the_real_connection_without_keys(
+        hass, own_commands, own_member):
+    """The guard's send_event runs Home Assistant's own on the real ActiveConnection (its narrow stand-in as self):
+    the later push reaches the member, with each key's stand-in where the key was."""
+    await _house_with_keys(hass, False)
+    reply, _updates = await _ask(own_member, {"type": f"{DOMAIN}/test_push_later"})
+    assert reply is not None and reply["success"], reply
+    assert len(own_commands) == 1
+    own_commands[0]()
+    async with asyncio.timeout(ANSWER_WITHIN_S):
+        push = await own_member.receive_json()
+    assert push.get("id") == reply["id"] and push.get("type") == "event", push
+    text = json.dumps(push)
+    assert not leaks(text), f"the push carried a key: {leaks(text)}"
+    assert text.lower().count("hidden-") == 2, "each key's stand-in should stand where the key was"
+
+
+async def test_a_members_command_whose_handler_raises_is_answered_through_the_real_connection_without_keys(
+        hass, own_commands, own_member, caplog):
+    """The guard's async_handle_exception runs Home Assistant's own (its codes, its words, its log line through the
+    connection's logger and get_description) on the real ActiveConnection: the error reaches the member as Home
+    Assistant's home_assistant_error, its words with each key's stand-in."""
+    await _house_with_keys(hass, False)
+    with caplog.at_level(logging.ERROR):
+        reply, _updates = await _ask(own_member, {"type": f"{DOMAIN}/test_raises"})
+    assert reply is not None, "the member's answer never came"
+    assert reply["success"] is False and reply["error"]["code"] == "home_assistant_error", reply
+    text = json.dumps(reply)
+    assert not leaks(text), f"the answer carried a key: {leaks(text)}"
+    assert text.lower().count("hidden-") == 2, "each key's stand-in should stand where the key was"
+    assert any("Error handling message" in r.getMessage() and "Household member" in r.getMessage()
+               for r in caplog.records), "Home Assistant's own log line (logger, get_description) was not written"
