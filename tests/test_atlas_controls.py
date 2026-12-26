@@ -48,7 +48,7 @@ def test_both_hosts_keep_an_open_room_sheet_live() -> None:
     every render: the sidebar Atlas (and Live Aboard through it) and the
     Mapping tab's preview each keep the handle openRoomSheet returns."""
     panel = (_WWW / "lights_panel.js").read_text(encoding="utf-8")
-    assert "api.openRoom=(room, onlyEids)=>{ this._roomSheet=openRoomSheet(api, lights, room, onlyEids); };" in panel
+    assert "api.openRoom=(room, onlyEids)=>{ this._ctl(\"card:room\"); this._roomSheet=openRoomSheet(api, lights, room, onlyEids); };" in panel
     assert "if(this._roomSheet && !this._roomSheet.update(this._useApi(lightsByEid, lights), lights)) this._roomSheet=null;" in panel
     maps = (_WWW / "views" / "maps.js").read_text(encoding="utf-8")
     assert "previewApi.openRoom = (room, onlyEids) => { mapState._roomSheet = openRoomSheet(previewApi, lights, room, onlyEids); };" in maps

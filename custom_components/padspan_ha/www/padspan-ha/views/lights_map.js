@@ -721,6 +721,9 @@ const LIGHT_CLASS_WORDS = { all: () => t("All"), light: () => t("Lights"), strip
 const LIGHT_CLASS_LOWER = { all: () => t("all"), light: () => t("lights"), strip: () => t("strips"), fan: () => t("fans"), motion: () => t("motion"), temp: () => t("temps"),
   humidity: () => t("humidity"), air: () => t("air"), lock: () => t("locks"), door: () => t("doors/windows"), flood: () => t("emergency"), wifi: () => t("wi-fi") };
 const lightClasses = () => LIGHT_CLASSES.map(([cls]) => [cls, LIGHT_CLASS_WORDS[cls]()]);
+// A press on one of the Atlas page's controls, by what it changes (lights_panel.js ATLAS_CONTROLS): counted where the
+// host keeps that count (the Atlas page's host.count; Mapping's has none). Never changes what the press does.
+const _ctl = (host, w) => { try { if (host && typeof host.count === "function") host.count(`ctl:${w}`); } catch (_) { /* never the error */ } };
 
 // Automorph's style dropdown vocabulary — derived from AUTOMORPH_STYLE_LABELS
 // itself (iso_lights.js) rather than a hand-copied list. A style added there
@@ -6258,9 +6261,10 @@ export function buildLightsMapCard(hostIn){
   const saveBtn = el("button", { class: "lv-act", style: "margin-left:4px",
     onclick: async () => {
       // Live Aboard showing: its camera, kept in its Views.
-      if (la3dDo(s => s.saveView())) return;
+      if (la3dDo(s => s.saveView())) { _ctl(host, "goto:save_view"); return; }
       // It saves the view every screen opens with: in the regrouped Atlas's This screen it says so and asks first (C-5).
       if (HOMES && !saveAsk.ask("save", t("Yes, save it for every screen"))) return;
+      _ctl(host, "screen:save_view");
       saveBtn.disabled = true;
       try {
         await host.saveView();
@@ -6273,9 +6277,10 @@ export function buildLightsMapCard(hostIn){
   const resetBtn = el("button", { class: "lv-act",
     onclick: async () => {
       // Live Aboard showing: the whole house.
-      if (la3dDo(s => s.wholeHouse())) return;
+      if (la3dDo(s => s.wholeHouse())) { _ctl(host, "goto:whole_house"); return; }
       // It saves the defaults as every screen's view (the Overview's and Mapping's too): two taps, as the preset bars.
       if (!resetAsk.ask("reset", t("Yes, reset it for every screen"))) return;
+      _ctl(host, "screen:reset_view");
       view.floorGap = 150; view.horizGap = 0; view.focusIdx = 0; view.zoom = 1.0;
       view.fitByHand = false;
       gapSlider.value = "150"; gapLbl.textContent = "150";
@@ -6327,10 +6332,11 @@ export function buildLightsMapCard(hostIn){
     view.zoom = 1.0; applyZoom(true);
   } }, zoomPct());
   zoomLbl = zoomMid;
+  zoomMid.addEventListener("click", () => _ctl(host, "zoom_fit"));
   ctrlRow.appendChild(el("span", { class: "lv-zoomseg" }, [
-    el("button", { title: t("Zoom out"), onclick: () => zoomOut() }, "−"),
+    el("button", { title: t("Zoom out"), onclick: () => { _ctl(host, "zoom_out"); zoomOut(); } }, "−"),
     zoomMid,
-    el("button", { title: t("Zoom in"), onclick: () => zoomIn() }, "+"),
+    el("button", { title: t("Zoom in"), onclick: () => { _ctl(host, "zoom_in"); zoomIn(); } }, "+"),
   ]));
   if (h3) {
     la3dZoomLbl = zoomMid;
@@ -6351,8 +6357,8 @@ export function buildLightsMapCard(hostIn){
     const whyId = `la3d-why-${h3.slot}`;
     const whyEl = el("span", { id: whyId, "data-la3d-why": "", role: "note", onclick: () => la3dRetry(),
       style: "display:none;align-self:center;padding:0 8px;font-size:11px;line-height:1.25;opacity:.85;max-width:240px;white-space:normal;cursor:pointer" });
-    const mapB = el("button", { onclick: () => pick3d(false) }, t("Map"));
-    const d3B = el("button", { onclick: () => { if (!la3dWhyNot()) pick3d(true); else la3dRetry(); } }, t("Live Aboard"));
+    const mapB = el("button", { onclick: () => { _ctl(host, "flat"); pick3d(false); } }, t("Map"));
+    const d3B = el("button", { onclick: () => { _ctl(host, "3d"); if (!la3dWhyNot()) pick3d(true); else la3dRetry(); } }, t("Live Aboard"));
     ctrlRow.appendChild(el("span", { class: "lv-zoomseg", "data-la3d-switch": "" }, [mapB, d3B, whyEl]));
     // Its own help (Mapping only: the sidebar never sets host.helpBtn).
     if (host.helpBtn) ctrlRow.appendChild(host.helpBtn("aboard_3d", t("Help: Live Aboard")));
@@ -6464,6 +6470,7 @@ export function buildLightsMapCard(hostIn){
       const p = presets.find((x) => x.name === presetSel.value);
       if (!p) { flashPreset(t("Pick a preset first")); return; }
       if (HOMES && !lookAsk.ask(p.name, t("Yes, change the house's look"))) return;
+      _ctl(host, "screen:look");
       const r = await presetStatus.run(() => presetStore(flashPreset, host.onApplyPreset, p.values, () => true));
       if (r.stored) flashPreset(t("Applied ✓"));
       else barRefused(flashPreset, "look_apply", t("Not applied: {why}", { why: r.why }));
@@ -6566,6 +6573,7 @@ export function buildLightsMapCard(hostIn){
     // bar's "Switching…" while it waits, and what the server answered, in the bar's own line.
     const vacationOn = async (ask) => {
       if (!ask.ask(VACATION_VALUE, t("Yes, turn on Vacation Mode"))) return;
+      _ctl(host, "vacation");
       let ok = false, why = null;
       try { ok = await barWait(whFlash, () => host.onVacationModeEnable()); } catch (e) { why = errorText(e); }
       if (ok) whFlash(t("Vacation Mode on ✓"), 4000);
@@ -6576,6 +6584,7 @@ export function buildLightsMapCard(hostIn){
       const p = whp.find((x) => x.name === whSel.value);
       if (!p) { whFlash(t("Pick a preset first")); return; }
       if (!whApplyAsk.ask(p.name, t("Yes, change the whole house"))) return;
+      _ctl(host, "scene_apply");
       let r = null, why = null;
       try { r = await barWait(whFlash, () => host.onWholeHouseApply(p)); } catch (e) { why = errorText(e); }
       if (r) whFlash(wholeHouseText(r), (r.problems || []).length ? 8000 : 4000);
@@ -6626,6 +6635,7 @@ export function buildLightsMapCard(hostIn){
           if (!whSetAsk.ask(name, ask)) return;
           replace = true;
         }
+        _ctl(host, "scene_save");
         // The card the save draws next types no name in again (the scene row's ✎ left it on the view).
         view.whPick = null;
         const r = await presetVia(whStatus,
@@ -6651,6 +6661,7 @@ export function buildLightsMapCard(hostIn){
         const name = whSel.value;
         if (!name || name === VACATION_VALUE || whStatus.busy()) return;
         if (!whDelAsk.ask(name, t("Yes, delete it"))) return;
+        _ctl(host, "scene_delete");
         const r = await presetVia(whStatus,
           { type: "padspan_ha/preset_delete", kind: "whole_house", name },
           (st) => Array.isArray(st.whole_house_presets) && !st.whole_house_presets.some((x) => x && x.name === name));
@@ -6757,7 +6768,7 @@ export function buildLightsMapCard(hostIn){
       cls, label, on: cur === cls,
       n: cls === "all" ? allLights.length : allLights.filter(l => lightClassOf(l) === cls).length,
       title: cls === "all" ? t("Every device class") : t("Show {what} — the rest dim and stop taking taps", { what: LIGHT_CLASS_LOWER[cls]() }),
-      pick: () => host.onClassFilter(cls === cur && cls !== "all" ? "all" : cls),
+      pick: () => { const to = cls === cur && cls !== "all" ? "all" : cls; _ctl(host, `kind:${to}`); host.onClassFilter(to); },
     }));
   };
   // Each floor, bottom first (the floor chips', the regrouped arrangement's floor picker): its place among the focus
@@ -6783,7 +6794,7 @@ export function buildLightsMapCard(hostIn){
       bar.appendChild(el("button", {
         class: "lv-chipbtn" + (cur ? " on" : ""),
         title: t("Heatmap — temperature, humidity or CO₂ across each room, between the placed sensors (a room's own sensors at its centre where none is placed). Tap to cycle."),
-        onclick: () => host.onHeatmap(heatKinds[heatKinds.indexOf(cur) + 1] || null),
+        onclick: () => { _ctl(host, "heatmap"); host.onHeatmap(heatKinds[heatKinds.indexOf(cur) + 1] || null); },
       }, [cur ? "♨ " + LBL[cur] : t("♨ Heatmap")]));
       if (host.onClassFilter || sortedLevels.length > 1) bar.appendChild(SEP());
     }
@@ -6794,6 +6805,7 @@ export function buildLightsMapCard(hostIn){
     if (sortedLevels.length > 1) {
       if (host.onClassFilter) bar.appendChild(SEP());
       const switchTo = (idx) => {
+        _ctl(host, idx ? "floor" : "floor_all");
         floorPick(idx, bar);
       };
       const mk = (label, idx, act) => {
@@ -6811,7 +6823,7 @@ export function buildLightsMapCard(hostIn){
       // Find active — scroll the drawing to the first device that is doing
       // something (a tripped sensor first, then a lit light).
       bar.appendChild(el("button", { class: "lv-act", title: t("Scroll to the first tripped sensor or lit light"),
-        onclick: () => findActive() }, t("◎ Find active")));
+        onclick: () => { _ctl(host, "goto:find_active"); findActive(); } }, t("◎ Find active")));
     }
     return { node: bar, key: JSON.stringify(notes) };
   };
@@ -6953,6 +6965,7 @@ export function buildLightsMapCard(hostIn){
       // Greyed when 3D cannot show: a tap opens the view drawer, where the
       // switch says why in the page; tapped again, it tries once more.
       const b3 = railBtn("🏠", t("Live Aboard"), "", () => {
+        _ctl(host, la3dOn() ? "flat" : "3d");
         if (!la3dWhyNot()) pick3d(!la3dOn());
         else if (drawers.view && view.drawer !== "view") setDrawer("view", true);
         else la3dRetry();
@@ -7001,6 +7014,7 @@ export function buildLightsMapCard(hostIn){
     // ‹ hides the rail ("Hide"); › alone brings it back ("Controls", as the map-alone view's own button says).
     const railToggle = railBtn(view.railHidden ? "›" : "‹", view.railHidden ? t("Controls") : t("Hide"),
       view.railHidden ? t("Show the controls") : t("Hide the controls"), () => {
+      if (!view.railHidden) _ctl(host, "screen:hide");
       view.railHidden = !view.railHidden;
       if (view.railHidden && view.drawer) setDrawer(view.drawer);
       rail.classList.toggle("hidden", !!view.railHidden);
@@ -7201,7 +7215,7 @@ export function buildLightsMapCard(hostIn){
         return;
       }
       if (r.from === "visitors") { saveOver(M.withTick(showOver(), "visitors", !r.on, true)); tell(`house3d_show:${r.on ? "hide" : "show"}:visitors`); afterLine("visitors"); return; }
-      if (r.from === "explode") { const h = H3(); if (h && h.explode) h.explode.toggle(); else _laPrefs.set("explode", explodeHere() ? "0" : "1"); return; }
+      if (r.from === "explode") { count("ctl:line:explode"); const h = H3(); if (h && h.explode) h.explode.toggle(); else _laPrefs.set("explode", explodeHere() ? "0" : "1"); return; }
       if (r.from === "3d") { H3().toggle(r.key); afterLine(M.FLAT_KEYS.includes(r.key) ? r.key : null); return; }
       if (r.from === "flat") { flatList(M).toggle(r.key); return; }
       // A line only the 3D view draws, set from the flat map: this screen's list, as the 3D view reads it next.
@@ -7303,7 +7317,7 @@ export function buildLightsMapCard(hostIn){
             const row = el("div", { class: "lv-homes-chips", "data-homes-heat": "" });
             for (const k of [null, ...heatKinds]) {
               row.appendChild(el("button", { class: "lv-homes-chip", type: "button", "aria-pressed": String(heat === k), "data-heat": k || "off",
-                onclick: stopClick(() => host.onHeatmap(k)) }, k ? LBL[k] : t("Off")));
+                onclick: stopClick(() => { count("ctl:heatmap"); host.onHeatmap(k); }) }, k ? LBL[k] : t("Off")));
             }
             sec.appendChild(row);
           } : null,
@@ -7394,9 +7408,9 @@ export function buildLightsMapCard(hostIn){
           },
         },
         actions: [
-          { id: "full", words: fullOn ? t("Leave full screen") : t("Full screen"), act: () => { if (h) h.full(); else flatFull(); } },
-          { id: "hide", words: t("Hide the controls"), act: () => { if (homes) homes.hide(true); } },
-          { id: "howto", words: t("How it works"), act: () => { if (h) h.howto(); else _flatHowto(mapCard); } },
+          { id: "full", words: fullOn ? t("Leave full screen") : t("Full screen"), act: () => { count("ctl:screen:full"); if (h) h.full(); else flatFull(); } },
+          { id: "hide", words: t("Hide the controls"), act: () => { count("ctl:screen:hide"); if (homes) homes.hide(true); } },
+          { id: "howto", words: t("How it works"), act: () => { count("ctl:screen:howto"); if (h) h.howto(); else _flatHowto(mapCard); } },
           ...(h && h.where ? [{ id: "where", words: t("Where your house is"), act: () => h.where() }] : []),
         ],
         doors: [doors.settings && { id: "settings", words: t("Whole-house settings ›"), act: doors.settings },
@@ -7420,16 +7434,21 @@ export function buildLightsMapCard(hostIn){
         // The floor chips' list (floorList), top first, each with its numbered badge in its plate's colour.
         items: floorList().map((F, i) => ({ idx: F.idx, n: i + 1, color: LAYER_PAL[i % LAYER_PAL.length], name: F.name, dot: { on: F.on, motion: F.motion },
           title: `${F.name} · ${t("{n} on", { n: F.on })}${F.motion ? " · " + t("{n} motion", { n: F.motion }) : ""}` })).reverse() } : null),
-      pickFloor: (idx) => { if (la3dOn()) la3dFocus(idx); else floorPick(idx); },
-      la3d: h3 ? { on: () => la3dOn(), why: () => la3dWhyNot(), pick: (on) => pick3d(on), retry: () => la3dRetry() } : null,
-      zoom: { out: zoomOut, fit: zoomFit, in: zoomIn, pct: () => { const sl = la3dOn() ? la3dSlot() : null; return sl ? `${sl.zoomPct()}%` : zoomPct(); } },
+      // Each press below counted by what it changes (count("ctl:…"): lights_panel.js ATLAS_CONTROLS).
+      pickFloor: (idx) => { count(idx ? "ctl:floor" : "ctl:floor_all"); if (la3dOn()) la3dFocus(idx); else floorPick(idx); },
+      la3d: h3 ? { on: () => la3dOn(), why: () => la3dWhyNot(), pick: (on) => { count(on ? "ctl:3d" : "ctl:flat"); pick3d(on); },
+                   retry: () => { count("ctl:3d"); la3dRetry(); } } : null,
+      zoom: { out: () => { count("ctl:zoom_out"); zoomOut(); }, fit: () => { count("ctl:zoom_fit"); zoomFit(); }, in: () => { count("ctl:zoom_in"); zoomIn(); },
+              pct: () => { const sl = la3dOn() ? la3dSlot() : null; return sl ? `${sl.zoomPct()}%` : zoomPct(); } },
       go: () => {
         const h = H3();
         if (h) return h.goItems(() => findActive());
-        return [{ text: t("Whole house"), act: () => { if (view.focusIdx) floorPick(0); zoomFit(); } }, { text: t("◎ Find active"), act: () => findActive() }];
+        return [{ text: t("Whole house"), act: () => { count("ctl:goto:whole_house"); if (view.focusIdx) floorPick(0); zoomFit(); } },
+                { text: t("◎ Find active"), act: () => { count("ctl:goto:find_active"); findActive(); } }];
       },
       walls: () => { const h = H3(); return h ? h.walls() : null; },
-      camera: () => { const h = H3(); return h ? { tilted: () => h.angle("iso"), top: () => h.angle("top"), turn: () => h.angle("turn") } : null; },
+      camera: () => { const h = H3(); return h ? { tilted: () => { count("ctl:camera:tilted"); h.angle("iso"); }, top: () => { count("ctl:camera:top"); h.angle("top"); },
+                                                  turn: () => { count("ctl:turn"); h.angle("turn"); } } : null; },
       layers, scenes, screen, menuRows,
       // The rows laid over the map's foot (a phone in full screen), px: the robovac's and the visitors' cards above them.
       rows: (b) => { const px = Math.max(0, Math.round(Number(b) || 0)); if ((view.homesRows || 0) === px) return; view.homesRows = px; cornersMount(); },

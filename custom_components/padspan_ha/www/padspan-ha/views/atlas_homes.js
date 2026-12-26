@@ -715,7 +715,7 @@ export function mountHomes(card, h0){
     zbox.appendChild(z);
     parts.push(zbox);
     const gbox = d("div", "lv-homes-box");
-    const g = btn("lv-homes-btn", t("Go to ▾"), () => openMenu(g, h.go(), "left"), t("Go to a room, a saved view or the whole house"));
+    const g = btn("lv-homes-btn", t("Go to ▾"), () => { if (menuFrom !== g) h.count("ctl:menu:goto"); openMenu(g, h.go(), "left"); }, t("Go to a room, a saved view or the whole house"));
     g.removeAttribute("aria-label");
     g.setAttribute("data-homes-goto", "");
     g.setAttribute("aria-haspopup", "menu");
@@ -727,7 +727,7 @@ export function mountHomes(card, h0){
     const fparts = [];
     if (W) {
       const wb = d("div", "lv-homes-box");
-      const w = btn("lv-homes-btn", t("Walls: {mode} ▾", { mode: W.label }), () => openMenu(w, W.items(), h.phone() ? "left" : "up"), t("Cut, Up, Down or Glass, and the roof"));
+      const w = btn("lv-homes-btn", t("Walls: {mode} ▾", { mode: W.label }), () => { if (menuFrom !== w) h.count("ctl:menu:walls"); openMenu(w, W.items(), h.phone() ? "left" : "up"); }, t("Cut, Up, Down or Glass, and the roof"));
       w.removeAttribute("aria-label");
       w.setAttribute("data-homes-walls", "");
       w.setAttribute("aria-haspopup", "menu");

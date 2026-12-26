@@ -716,7 +716,7 @@ if (Cls) {
         : { available: false };
       if (m.type === "padspan_ha/emergency_test") { tests.push(m); return { ok: true, results: [], test: { active: !!m.on } }; }
       if (m.type === "padspan_ha/emergency_force_off") { tests.push(m); return { ok: true, results: [], available: true, members: [], test: { active: false } }; }
-      if (m.type === "padspan_ha/telemetry_event") sent.push(m.event);
+      if (m.type === "padspan_ha/telemetry_event" && m.event) sent.push(m.event);   // counts (_ctlFlush): not a word
       return real(m);
     };
     hass.callService = async (domain, service, data) => { svc.push({ domain, service, ...data }); };
@@ -874,7 +874,7 @@ if (Cls) {
     hass.entities = Object.fromEntries([...ENTITY_REG.map(e => [e.entity_id, e]), ["media_player.c4_kitchen", { entity_id: "media_player.c4_kitchen", platform: "control4", area_id: "kitchen" }]]);
     hass.areas = Object.fromEntries(AREAS.map(a => [a.area_id, a]));
     const real = hass.callWS, sent = [], svc = [];
-    hass.callWS = async (m) => { if (m.type === "padspan_ha/telemetry_event") sent.push(m.event); return real(m); };
+    hass.callWS = async (m) => { if (m.type === "padspan_ha/telemetry_event" && m.event) sent.push(m.event); return real(m); };
     hass.callService = async (domain, service, data) => { svc.push(`${domain}.${service}:${data && data.entity_id}`); };
     // A wall (?kiosk=1): below Pro, a wall from the free basics on (editions.js wallTier).
     if (wall) globalThis.location = { search: "?kiosk=1" };
@@ -1039,7 +1039,7 @@ if (Cls) {
     hass.areas = Object.fromEntries(AREAS.map(a => [a.area_id, a]));
     const real = hass.callWS, sent = [], asked = [];
     hass.callWS = async (m) => {
-      if (m.type === "padspan_ha/telemetry_event") sent.push(m.event);
+      if (m.type === "padspan_ha/telemetry_event" && m.event) sent.push(m.event);   // counts (_ctlFlush): not a word
       if (m.type === "padspan_ha/energy_get") { asked.push(m.type); return ANSWER; }
       return real(m);
     };
@@ -1380,7 +1380,7 @@ if (Cls) {
         return { settings: stored };
       };
       hass.callWS = async (msg) => {
-        if (msg.type === "padspan_ha/telemetry_event") { events.push(msg.event); return {}; }
+        if (msg.type === "padspan_ha/telemetry_event") { if (msg.event) events.push(msg.event); return {}; }
         if (/^padspan_ha\/(settings_set|preset_save|preset_delete)$/.test(msg.type)) {
           sent.push(JSON.parse(JSON.stringify(msg)));
           if (answer === "refuse") throw { code: "home_assistant_error", message: "Not allowed" };

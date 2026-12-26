@@ -281,7 +281,11 @@ def test_the_hosts_hand_over_the_switch_only_from_settings() -> None:
     block = lp[lp.index("house3d: this.state._house3d ?"):]
     block = block[:block.index("} : null,")]
     assert 'slot: "atlas"' in block and "states: this._hass?.states" in block and "config: this._hass?.config" in block
-    assert "if(!this.state._telemetryOn || !this._hass) return;" in block, "the report only while it is on"
+    # The report only while it is on: its words go through _atlasSend (with the Atlas's control counts, _ctl), which
+    # sends nothing while it is off.
+    assert "this._atlasSend(name);" in block, "the report's words through the one sender"
+    send = lp[lp.index("  _atlasSend(name){"):]
+    assert "if(!this.state._telemetryOn || !this._hass) return;" in send[:send.index("\n  }\n")], "the report only while it is on"
     maps = _js(_VIEWS / "maps.js")
     mblock = maps[maps.index("house3d: ctx.state.settings && ctx.state.settings.atlas_3d_enabled !== undefined ?"):]
     mblock = mblock[:mblock.index("} : null,")]
@@ -303,7 +307,9 @@ def test_the_compass_save_writes_the_bearing_alone() -> None:
     # (And the wall panel's: Show people / Show tags & scanners from inside the
     # view, the one key it is handed and nothing else.)
     # (Trails: Traceback's own history, read by the view only while a screen has them on.)
-    assert block.count("callWS(") + block.count("_ws(") == 6, "the report's, the Save's, the 3D file's read, Show people's, the switches' and Trails', nothing else"
+    # (The report's words through _atlasSend: its own _ws, outside this block.)
+    assert block.count("callWS(") + block.count("_ws(") == 5, "the Save's, the 3D file's read, Show people's, the switches' and Trails', nothing else"
+    assert block.count("this._atlasSend(") == 1
     assert "trails: { read: (msg)=>this._hass.callWS(msg) }" in block
     assert 'await this._ws({ type:"padspan_ha/settings_set", [key]: v });' in block
     # (0.38.178: with Optimize for scale on, the slim copy, and the last one again while hidden.)

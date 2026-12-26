@@ -875,6 +875,9 @@ function createSlot(slotKey){
   let lostEarly = false, lighter = false;  // a loss in the first LOST_EARLY_MS; the host's "start lighter" (p.lighter)
   let stage = null;                        // the flat stage hidden while this shows
   let send = null;                         // the host's report sender (closed words only)
+  let ctlSend = null;                      // the Atlas page's count of its controls by what a press changes (p.ctl)
+  // A press in a menu counted by what it changes (lights_panel.js ATLAS_CONTROLS), where the host counts them.
+  const ctl = (w) => { try { if (typeof ctlSend === "function") ctlSend(w); } catch (_) { /* the report is never the error */ } };
   let touchCb = null;                      // the card's "the map was touched" (closes an open drawer)
   let observers = [];
   let frames = 0, pending = false, dirty = true, visible = true, drawnW = 0, drawnH = 0;
@@ -1164,7 +1167,7 @@ function createSlot(slotKey){
     openings = []; sensorsUi = []; tints = []; readouts = []; chips = []; heats = []; liveMs = 0;
     wetEl = null; wetRows = []; wetKey = "";
     // Nothing of the host's is kept: its card, its data, its callbacks.
-    lastP = null; apiOf = null; apiNow = null; lbe = {}; stage = null; send = null; touchCb = null; saveNorthCb = null;
+    lastP = null; apiOf = null; apiNow = null; lbe = {}; stage = null; send = null; ctlSend = null; touchCb = null; saveNorthCb = null;
   }
   // The first error caught in the view ({from: "guard" | "attach", error}), kept beside .failed where the host reads
   // why 3D stopped, and said once in the console: before, a throw turned 3D off and left no trace of where.
@@ -1239,6 +1242,7 @@ function createSlot(slotKey){
                    [t("Glass"), t("See-through glass walls between you and the rooms"), "glass"]];
     const ANGLES = [[t("Iso"), t("The Atlas's angle"), "iso"], [t("Top"), t("Straight down"), "top"], ["⟳ 90°", t("Turn the house a quarter"), "turn"],
                     [t("Fit"), t("Fit the floors that are showing"), "fit"]];
+    const ANGLE_CTL = { iso: "camera:tilted", top: "camera:top", turn: "turn", fit: "zoom_fit" };
     const walls = seg(t("Walls"), WALLS.map(([t, title, m]) => [t, title, () => setWalls(m, true), m]));
     walls.setAttribute("data-la3d-walls", "");
     walls.classList.add("la3d-w");
@@ -1277,16 +1281,16 @@ function createSlot(slotKey){
     // A narrow screen: one row — Walls ▾, View ▾, the floor stepper, full screen.
     // Walls ▾'s lines: the narrow bar's menu and the regrouped Atlas's Walls ▾ (seg: the roof as one row of two).
     wallItemsOf = (oneRoof = false) => [
-      ...WALLS.map(([t, , m]) => ({ text: t, on: wallMode === m, act: () => setWalls(m, true) })),
-      ...(STOREY ? [null, ...(oneRoof ? [{ seg: ROOF.map(([t, , v]) => ({ text: t, on: roofPick() === v, act: () => setRoof(v) })) }]
-        : ROOF.map(([t, title, v]) => ({ text: t, title, on: roofPick() === v, act: () => setRoof(v) })))] : [])];
+      ...WALLS.map(([t, , m]) => ({ text: t, on: wallMode === m, act: () => { ctl(`walls:${m}`); setWalls(m, true); } })),
+      ...(STOREY ? [null, ...(oneRoof ? [{ seg: ROOF.map(([t, , v]) => ({ text: t, on: roofPick() === v, act: () => { ctl("walls:roof"); setRoof(v); } })) }]
+        : ROOF.map(([t, title, v]) => ({ text: t, title, on: roofPick() === v, act: () => { ctl("walls:roof"); setRoof(v); } })))] : [])];
     wallWordOf = (m) => { const w = WALLS.find(x => x[2] === m); return w ? w[0] : ""; };
     const wbtn = seg(null, [[t("Walls ▾"), t("Cut, Up, Down or Glass, and the roof"), () => openMenu(wbtn, wallItemsOf()), "walls_menu"]]);
     wbtn.classList.add("la3d-n");
     const abtn = seg(null, [[t("View ▾"), t("Angles, the floors, the whole house and your views"), () => openMenu(abtn, [
-      ...ANGLES.map(([t, , n]) => ({ text: t, act: () => angle(n) })),
+      ...ANGLES.map(([t, , n]) => ({ text: t, act: () => { ctl(ANGLE_CTL[n]); angle(n); } })),
       ...(floorSteps ? [null, ...floorItems()] : []), null, ...viewItems(),
-      ...(WALK ? [null, { text: t("Walk"), title: t("Walk through the house at eye height"), data: "la3d-walk", act: () => startWalk() }] : [])]), "view_menu"]]);
+      ...(WALK ? [null, { text: t("Walk"), title: t("Walk through the house at eye height"), data: "la3d-walk", act: () => { ctl("walk"); startWalk(); } }] : [])]), "view_menu"]]);
     abtn.classList.add("la3d-n");
     abtn.setAttribute("data-la3d-view", "");
     // Walk through the house at eye height (live_aboard_walk.js); on a narrow screen, in View ▾.
@@ -1658,12 +1662,12 @@ function createSlot(slotKey){
   function floorItems(){
     const s = floorSteps;
     if (!s) return [];
-    return [{ text: t("All floors"), on: s.all, act: () => stepFloor(0) },
+    return [{ text: t("All floors"), on: s.all, act: () => { ctl("floor_all"); stepFloor(0); } },
             ...s.names.map((name, i) => ({ text: name, on: !s.all && s.at === i, dot: s.counts ? s.counts[i] : null, badge: i,
                                            title: s.counts ? `${name}: ${activityText(s.counts[i])}` : name,
-                                           act: () => { const q = floorSteps; if (q && i < q.names.length && (q.all || i !== q.at)) q.go(i); } })),
+                                           act: () => { ctl("floor"); const q = floorSteps; if (q && i < q.names.length && (q.all || i !== q.at)) q.go(i); } })),
             // ⇕ is hidden on a narrow screen: Explode is here too.
-            ...(s.all && s.names.length > 1 ? [{ text: t("⇕ Explode"), on: !!explodeGap(), act: () => toggleExplode() }] : [])];
+            ...(s.all && s.names.length > 1 ? [{ text: t("⇕ Explode"), on: !!explodeGap(), act: () => { ctl("line:explode"); toggleExplode(); } }] : [])];
   }
   /** The floors listed over `anchor`; with the map alone too (the corner's). */
   function openFloorList(anchor){
@@ -1807,9 +1811,9 @@ function createSlot(slotKey){
   function writeViews(v){ prefSet(PREF_VIEWS + slotKey, JSON.stringify(v.slice(-VIEWS_MAX))); }
   function viewItems(){
     const saved = readViews();
-    return [{ text: t("Whole house"), act: () => { edgeLeave(); wholeHouse(); } }, ...edgeItems(), { text: t("How it works"), data: "la3d-howto", act: () => showHint(true, "views") },
-            ...saved.map((v, i) => ({ text: v.name, act: () => { edgeLeave(); goView(v); }, del: () => { saved.splice(i, 1); writeViews(saved); } })),
-            { text: t("Save this view"), act: () => saveView() },
+    return [{ text: t("Whole house"), act: () => { ctl("goto:whole_house"); edgeLeave(); wholeHouse(); } }, ...edgeItems(), { text: t("How it works"), data: "la3d-howto", act: () => showHint(true, "views") },
+            ...saved.map((v, i) => ({ text: v.name, act: () => { ctl("goto:saved_view"); edgeLeave(); goView(v); }, del: () => { saved.splice(i, 1); writeViews(saved); } })),
+            { text: t("Save this view"), act: () => { ctl("goto:save_view"); saveView(); } },
             ...(trailsOffered() ? [{ text: prefGet(PREF_TRAILS) === "1" ? t("Trails, last 30 min: On") : t("Trails, last 30 min: Off"), on: prefGet(PREF_TRAILS) === "1",
                                      title: t("Where each person and tag went in the last half hour (this screen only)"), act: () => toggleTrails() }] : []),
             ...(LOOKPICK && !furnishOn ? [{ text: t("Look: {look} ›", { look: lookWords() }), data: "la3d-look",
@@ -1817,20 +1821,25 @@ function createSlot(slotKey){
                                             act: () => openLookMenu() }] : []),
             ...(showMenu ? [{ text: t("Show on this screen ⋯"), title: t("Pick what this screen shows: lights, sensors, people, rain… (the ⋯ beside the compass)"),
                               act: () => showMenu.open() }] : []),
-            ...(panel ? panel.menuItems() : [])];
+            ...(panel ? panel.menuItems().map(homeViewCounted) : [])];
+  }
+  /** Home view and Set as home (live_aboard_panel.js menuItems) counted as the places they go (goto:home_view, set_home). */
+  function homeViewCounted(it){
+    const w = it && it.act ? (it.text === t("Home view") ? "goto:home_view" : it.text === t("Set as home") ? "goto:set_home" : null) : null;
+    return w ? { ...it, act: () => { ctl(w); it.act(); } } : it;
   }
   /** Go to ▾ in the regrouped Atlas (views/atlas_homes.js): every place to go, grouped. The whole house, home, Find
    *  active (the host's own press: find), Walk; the saved views and Save this view; each room under its floor's name
    *  (Rooms ▾'s list). Show people and tags are not here: they are Settings → Atlas's, never one tap from a screen. */
   function homesGoItems(find){
-    const saved = readViews(), out = [{ text: t("Whole house"), act: () => { edgeLeave(); wholeHouse(); } }];
-    if (panel) for (const it of panel.menuItems()) if (it && !/^atlas_3d_/.test(String(it.key || "")) && (it.text === t("Home view") || it.text === t("Set as home"))) out.push(it);
-    if (typeof find === "function") out.push({ text: t("◎ Find active"), act: () => find() });
-    if (WALK) out.push({ text: t("Walk"), title: t("Walk through the house at eye height"), data: "la3d-walk", act: () => startWalk() });
+    const saved = readViews(), out = [{ text: t("Whole house"), act: () => { ctl("goto:whole_house"); edgeLeave(); wholeHouse(); } }];
+    if (panel) for (const it of panel.menuItems()) if (it && !/^atlas_3d_/.test(String(it.key || "")) && (it.text === t("Home view") || it.text === t("Set as home"))) out.push(homeViewCounted(it));
+    if (typeof find === "function") out.push({ text: t("◎ Find active"), act: () => { ctl("goto:find_active"); find(); } });
+    if (WALK) out.push({ text: t("Walk"), title: t("Walk through the house at eye height"), data: "la3d-walk", act: () => { ctl("walk"); startWalk(); } });
     out.push(null);
     if (saved.length) out.push({ head: t("Saved views") });
-    saved.forEach((v, i) => out.push({ text: v.name, act: () => { edgeLeave(); goView(v); }, del: () => { saved.splice(i, 1); writeViews(saved); } }));
-    out.push({ text: t("Save this view"), act: () => saveView() });
+    saved.forEach((v, i) => out.push({ text: v.name, act: () => { ctl("goto:saved_view"); edgeLeave(); goView(v); }, del: () => { saved.splice(i, 1); writeViews(saved); } }));
+    out.push({ text: t("Save this view"), act: () => { ctl("goto:save_view"); saveView(); } });
     const groups = ROOMS ? chipGroups() : [];
     for (const g of groups) {
       out.push({ head: groups.length > 1 && g.words ? g.words : t("Rooms") });
@@ -7975,6 +7984,7 @@ function createSlot(slotKey){
      *  time in this browser session, so Auto starts on Low; see RESTORE_MS)}. */
     attach(s, p){
       send = p && p.telemetry;
+      ctlSend = p && typeof p.ctl === "function" ? p.ctl : null;
       touchCb = p && p.onTouch;
       saveNorthCb = p && typeof p.saveNorth === "function" ? p.saveNorth : null;
       lighter = !!(p && p.lighter === true);

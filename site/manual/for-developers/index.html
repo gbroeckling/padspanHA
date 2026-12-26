@@ -597,7 +597,7 @@ between versions. For automations, use the entities, services and events in
   <tr><td><code>padspan_ha/suspend_databases</code></td><td><code>minutes</code> (optional)</td><td>with Enhanced security</td><td><code>websocket.py</code></td><td>Suspend all learned databases — raw radio + spatial centroid only.</td></tr>
   <tr><td><code>padspan_ha/system_critics</code></td><td>–</td><td>–</td><td><code>ws_diagnostics.py</code></td><td>Health's list of problems, most serious first, with how often rooms are mistaken for each other.</td></tr>
   <tr><td><code>padspan_ha/tags_status</code></td><td>–</td><td>–</td><td><code>websocket.py</code></td><td>Return HA Tags integration status and followed object tag mappings.</td></tr>
-  <tr><td><code>padspan_ha/telemetry_event</code></td><td><code>event</code>, <code>screen</code> (optional)</td><td>–</td><td><code>ws_telemetry.py</code></td><td></td></tr>
+  <tr><td><code>padspan_ha/telemetry_event</code></td><td><code>event</code> (optional), <code>screen</code> (optional), <code>counts</code> (optional)</td><td>–</td><td><code>ws_telemetry.py</code></td><td></td></tr>
   <tr><td><code>padspan_ha/telemetry_preview</code></td><td>–</td><td>–</td><td><code>ws_telemetry.py</code></td><td>The report as it stands right now — same fields, same values as a send made this second would carry — shown before anyone opts in.</td></tr>
   <tr><td><code>padspan_ha/telemetry_reset_id</code></td><td>–</td><td>always</td><td><code>ws_telemetry.py</code></td><td>Gives the usage report a new install id.</td></tr>
   <tr><td><code>padspan_ha/telemetry_send_now</code></td><td>–</td><td>always</td><td><code>ws_telemetry.py</code></td><td>Sends the usage report now.</td></tr>

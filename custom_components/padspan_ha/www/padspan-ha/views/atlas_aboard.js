@@ -354,7 +354,12 @@ function createLiveLayer(slot){
       e.stopPropagation();
       if (e.type !== "click") return;
       const I = items.get(w.key);
-      if (I && I.card && d && typeof d.home === "function") showCard(I.card, n.getBoundingClientRect(), d.home(), w.key);
+      if (I && I.card && d && typeof d.home === "function") {
+        // The Atlas page's count of its controls (lights_panel.js _ctl, through its use api): a card opened by its kind.
+        const api = typeof d.useApi === "function" ? d.useApi() : null;
+        if (api && typeof api.ctl === "function") api.ctl(w.kind === "person" ? "card:person" : "card:tag");
+        showCard(I.card, n.getBoundingClientRect(), d.home(), w.key);
+      }
     };
     n.addEventListener("pointerdown", (e) => e.stopPropagation());
     // The robot vacuum (2026-11-24, the owner: "press and hold on a map to surface [it]"): a hold opens its robovac
@@ -372,6 +377,7 @@ function createLiveLayer(slot){
         if (t0 === null || stamp(e) - t0 < HOLD_MS) { t0 = null; return; }
         t0 = null; held = true;
         const api = d && typeof d.useApi === "function" ? d.useApi() : null, I = items.get(w.key);
+        if (api && typeof api.ctl === "function") api.ctl("card:robovac");
         if (api) import(`./robovac_card.js${new URL(import.meta.url).search}`)
           .then(m => m.openRobovacCard(api, { lines: (I && I.card && I.card.lines) || [], ...(w.robot ? { robot: w.robot } : {}) }))
           .catch(err => console.warn("PadSpan: robovac_card failed to load", err));

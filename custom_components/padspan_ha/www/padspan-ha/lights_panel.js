@@ -188,6 +188,55 @@ const LS_HEAT = "padspan_ha_lights_heatmap";
 // is often a wall screen, and an offer nobody there can act on stays hidden.
 const LS_TRIAL_HIDDEN = "padspan_ha_lights_trial_hidden";
 
+// ── The Atlas's controls, by what a press changes ────────────────────────────
+// One word per thing a press changes, the same in every layout (telemetry.py ATLAS_CONTROLS, the same words in the same
+// order, held equal by tests/test_telemetry.py), counted for the opt-in report as atlas_ctl:<the layout this page
+// draws>:<word> (_ctl). Fixed lists only: never a room, a device, a person, a scene's or a preset's name.
+const _ctlWords = (pre, words) => words.map(w => `${pre}:${w}`);
+export const ATLAS_CONTROLS = [
+  "floor", "floor_all", "flat", "3d", "zoom_in", "zoom_out", "zoom_fit",
+  ..._ctlWords("walls", ["cut", "up", "down", "glass", "roof"]), ..._ctlWords("camera", ["tilted", "top"]), "turn",
+  ..._ctlWords("goto", ["whole_house", "find_active", "room", "saved_view", "save_view", "home_view", "set_home"]), "walk",
+  ..._ctlWords("set", ["everyday", "lights", "comfort", "security", "cleaning", "everything", "own"]),
+  ..._ctlWords("kind", ["all", "light", "strip", "fan", "motion", "temp", "humidity", "air", "lock", "door", "flood", "wifi"]),
+  ..._ctlWords("line", ["lights", "glow", "strips", "fans", "scenes", "light_taps", "light_buttons", "emergency_button", "room_switch",
+    "motion_sensors", "motion_rooms", "motion_reach", "ripple_links", "readouts", "room_climate", "doors", "windows", "covers", "locks",
+    "room_shades", "railings", "radios", "tags", "people", "trails", "codes", "furniture", "devices", "scan_furniture", "stairs",
+    "room_names", "room_outlines", "room_row", "floor_outlines", "other_floors", "edgecut", "puzzle", "energy", "room_controls",
+    "robot_vacuum", "robot_button", "glass_walls", "roof", "rain", "theme", "forest", "visitors", "explode"]), "heatmap",
+  "scene_apply", "scene_off", "scene_save", "scene_delete", "vacation", "announce_open", "announce_send",
+  ..._ctlWords("screen", ["full", "hide", "howto", "where", "look", "save_view", "reset_view"]),
+  ..._ctlWords("card", ["light", "lock", "sensor", "room", "floor", "person", "tag", "robovac"]),
+  ..._ctlWords("menu", ["filter", "presets", "view", "show", "layers", "scenes", "screen", "views", "walls", "view_3d", "goto"]), "defaults",
+];
+const _CTL = new Set(ATLAS_CONTROLS);
+// Gathered on this screen and sent as one message at most this often (and when the page is hidden or closed).
+const CTL_FLUSH_MS = 60000;
+// The words this page already sends for a press (Live Aboard's bar and ⋯ list, the rail's drawers, the regrouped homes,
+// the scene row), each with the word for what it changes; null: not a press on a control, or one counted elsewhere (the
+// floor's name opens its card: card:floor; the regrouped How it works and Announce: their own).
+const _CTL_BAR = { cut: "walls:cut", up: "walls:up", down: "walls:down", glass: "walls:glass", roof: "walls:roof", floor_up: "floor",
+  floor_down: "floor", all: "floor_all", explode: "line:explode", iso: "camera:tilted", top: "camera:top", turn: "turn", fit: "zoom_fit",
+  views: "menu:views", walls_menu: "menu:walls", view_menu: "menu:view_3d", full: "screen:full", walk: "walk" };
+export function ctlOf(name){
+  const [fam, a, b] = String(name).split(":");
+  if (fam === "house3d_bar") return _CTL_BAR[a] || null;
+  if (fam === "house3d_help") return a === "homes" ? null : "screen:howto";
+  if (fam === "house3d_show") {
+    if (a === "hide" || a === "show") return `line:${b}`;
+    return { opened: "menu:show", reset: "defaults", scene_run: "scene_apply", scene_off: "scene_off" }[a]
+      || (a === "figure_card" && b === "open" ? "card:person" : null);
+  }
+  if (fam === "house3d_look") return "screen:look";
+  if (fam === "house3d_rooms") return "goto:room";
+  if (fam === "house3d_compass") return a === "opened" ? "screen:where" : null;
+  if (fam === "atlas_rail") return { layers: "menu:filter", presets: "menu:presets", view: "menu:view" }[a] || null;
+  if (fam === "atlas_home") return a === "announce" ? null : `menu:${a}`;
+  if (fam === "atlas_set") return `set:${a}`;
+  if (fam === "atlas_filter") return a === "clear" ? "kind:all" : null;
+  return null;
+}
+
 // ── Custom element ────────────────────────────────────────────────────────────
 class PadSpanLightsApp extends HTMLElement {
   constructor(){
@@ -1122,6 +1171,36 @@ class PadSpanLightsApp extends HTMLElement {
     this._layoutSaid = true;
     Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:`atlas_layout:${layout}` })).catch(()=>{});
   }
+  // A press on one of the Atlas's controls, by what it changes (ATLAS_CONTROLS), for the opt-in report: added up here
+  // under the layout this page draws and sent at most once a minute as one message (_ctlFlush). Nothing is kept while
+  // the report is off, and nothing here changes what the control does.
+  _ctl(word){
+    if(!this.state._telemetryOn || !this._hass || !_CTL.has(word)) return;
+    const k = `atlas_ctl:${this._layoutInUse()}:${word}`, q = this._ctlQ || (this._ctlQ = {});
+    q[k] = (q[k] || 0) + 1;
+    if(!this._ctlTimer) this._ctlTimer = setTimeout(()=>this._ctlFlush(), CTL_FLUSH_MS);
+  }
+  _ctlFlush(){
+    clearTimeout(this._ctlTimer); this._ctlTimer = null;
+    const q = this._ctlQ;
+    this._ctlQ = null;
+    if(!q || !this._hass || !this.state._telemetryOn) return;
+    const keys = Object.keys(q);
+    for(let i = 0; i < keys.length; i += 64){
+      const counts = Object.fromEntries(keys.slice(i, i + 64).map(k=>[k, q[k]]));
+      Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", counts })).catch(()=>{});
+    }
+  }
+  // Every word the Atlas's own controls, Live Aboard and the scene row send for the report: sent as it always was, and
+  // the press it stands for counted by what it changes (ctlOf). "ctl:<word>": a press only that count knows of.
+  _atlasSend(name){
+    const s = String(name);
+    if(s.startsWith("ctl:")){ this._ctl(s.slice(4)); return; }
+    const w = ctlOf(s);
+    if(w) this._ctl(w);
+    if(!this.state._telemetryOn || !this._hass) return;
+    Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:s })).catch(()=>{});
+  }
   // This screen's doors out in the regrouped arrangement (views/atlas_homes.js, This screen's foot): the header's own
   // buttons and the ⋯ list's Settings → Atlas ›, each with the gate it has there. A wall leaves the page by none
   // (kiosk): only Refresh, which leaves nothing.
@@ -1243,7 +1322,7 @@ class PadSpanLightsApp extends HTMLElement {
       admin: ()=>!!(this._hass && this._hass.user && this._hass.user.is_admin),
       // With two robots or more, the robot the card chose (the one cleaning, else the last used); none known: the
       // full card picks (robovac_card.js pick).
-      openCard: (robot)=>this._openRobovac(robot),
+      openCard: (robot)=>{ this._ctl("card:robovac"); return this._openRobovac(robot); },
     });
     return this._rcard;
   }
@@ -1261,14 +1340,16 @@ class PadSpanLightsApp extends HTMLElement {
     if(this.state._tellOn !== true) return null;
     if(!this._tellHost){
       // hass: Announce's 🎤 streams the mic to Home Assistant's own speech-to-text on its connection (tell.js hear).
-      const api = { ws:(m)=>this._ws(m), toast:(m, bad)=>this._toast(m, bad), errorText:(e)=>this._errorText(e), hass:()=>this._hass };
+      // ctl: Announce's Send pressed, for the report's count of the Atlas's controls (_ctl).
+      const api = { ws:(m)=>this._ws(m), toast:(m, bad)=>this._toast(m, bad), errorText:(e)=>this._errorText(e), hass:()=>this._hass,
+        ctl:(w)=>this._ctl(w) };
       const load = ()=>import(`./views/tell.js${STAMP}`);
       this._tellHost = {
         open:(eid)=>load().then(m=>m.openTell(api, eid)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
         card:(eid, el)=>load().then(m=>m.cardWaiting(api, eid, el)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
         // Announce in a room (the room sheet's "Announce…", the owner 2026-12-06): said there, whoever is in it. No
         // name (the rail's 📢): the rooms that can speak, to pick from.
-        room:(name)=>load().then(m=>m.openAnnounce(api, name)).catch(err=>console.warn("PadSpan: tell failed to load", err)),
+        room:(name)=>{ this._ctl("announce_open"); return load().then(m=>m.openAnnounce(api, name)).catch(err=>console.warn("PadSpan: tell failed to load", err)); },
       };
     }
     return this._tellHost;
@@ -1430,8 +1511,10 @@ class PadSpanLightsApp extends HTMLElement {
       // Energy in the room sheet, only while it is on for this screen (_energyOn).
       energy: this._energyOn() ? this._energy() : null,
       toggle:(eid)=>this._toggle(eid),
-      openControls:(eid)=>this._openWledDetail(eid),
-      openActivity:(eid)=>openActivityCalendar(this._hass, eid),
+      // Each card opened from the map is a press on it, counted by its kind for the report (_ctl).
+      openControls:(eid)=>{ this._ctl(lightsByEid[eid] && lightsByEid[eid].isLock ? "card:lock" : "card:light"); this._openWledDetail(eid); },
+      openActivity:(eid)=>{ this._ctl("card:sensor"); openActivityCalendar(this._hass, eid); },
+      ctl:(w)=>this._ctl(w),
       setMany:(eids,on)=>this._setMany(eids,on),
       toast:(m,e)=>this._toast(m,e),
       rerender:()=>this._render(),
@@ -1450,8 +1533,8 @@ class PadSpanLightsApp extends HTMLElement {
       tell: this._tell(),
     };
     // The room sheet stays live: _buildUI hands it each newer api and lights.
-    api.openRoom=(room, onlyEids)=>{ this._roomSheet=openRoomSheet(api, lights, room, onlyEids); };
-    api.openFloor=(z)=>openFloorSheet(api, lights, this.state.model, z);
+    api.openRoom=(room, onlyEids)=>{ this._ctl("card:room"); this._roomSheet=openRoomSheet(api, lights, room, onlyEids); };
+    api.openFloor=(z)=>{ this._ctl("card:floor"); return openFloorSheet(api, lights, this.state.model, z); };
     api.openLights=(eids)=>openLightsSheet(api, lights, eids);
     // Place a room's devices in one tap (the room sheet's button): only while placement has moved
     // down the ladder, where this user may place devices, and never on a wall.
@@ -1792,10 +1875,8 @@ class PadSpanLightsApp extends HTMLElement {
         },
         toast: (m, e)=>this._toast(m, e),
         rerender: ()=>this._render(),
-        telemetry: (name)=>{
-          if(!this.state._telemetryOn || !this._hass) return;
-          Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:String(name) })).catch(()=>{});
-        },
+        // As it always was, and a press counted by what it changes (_atlasSend).
+        telemetry: (name)=>this._atlasSend(name),
       },
       vacationModeEnabled: !!this.state._vacationModeEnabled,
       vacationModeResumed: !!this.state._vacationModeResumed,
@@ -1951,9 +2032,10 @@ class PadSpanLightsApp extends HTMLElement {
         tip: kiosk ? null : (keys)=>{ const th = this._tipHost(kiosk); return th ? TIPS.menuTip(th, keys) : null; },
         telemetry: (name)=>{
           this._tipNote(name);
-          if(!this.state._telemetryOn || !this._hass) return;
-          Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:String(name) })).catch(()=>{});
+          this._atlasSend(name);
         },
+        // A press only the report's count of the Atlas's controls knows of (live_aboard.js ctl): its word (_ctl).
+        ctl: (w)=>this._ctl(w),
       } : null,
       // Same filter as the builder, from the same rule, over the same
       // placements — the map hides them, the index table below still lists
@@ -1987,11 +2069,9 @@ class PadSpanLightsApp extends HTMLElement {
       saveView: ()=>this._saveSettings(),
       callWS: (msg)=>this._ws(msg),
       toast: (m,isErr)=>this._toast(m,isErr),
-      // The opt-in report's counts for this page's own controls (telemetry.py ATLAS_RAIL_EVENTS): only while it is on.
-      count: (name)=>{
-        if(!this.state._telemetryOn || !this._hass) return;
-        Promise.resolve(this._ws({ type:"padspan_ha/telemetry_event", event:String(name) })).catch(()=>{});
-      },
+      // The opt-in report's counts for this page's own controls (telemetry.py ATLAS_RAIL_EVENTS, and "ctl:<word>": a press
+      // by what it changes, ATLAS_CONTROLS): only while it is on (_atlasSend).
+      count: (name)=>this._atlasSend(name),
       // The use surface — wireUseSurface (shared). The renderer is asked for the
       // use-mode ergonomics: the code as its own tap target (codeChip), a
       // ≥44 px halo under every marker (hitHalo), the piles of unplaced
@@ -2206,6 +2286,11 @@ class PadSpanLightsApp extends HTMLElement {
   connectedCallback(){
     if(!this.shadowRoot) this.attachShadow({mode:"open"});
     this._shownAt = Date.now();
+    // The gathered presses (_ctl) go when the page is put away, as a closed page may never reach its minute.
+    if(!this._ctlHide){
+      this._ctlHide = ()=>{ if(document.visibilityState === "hidden") this._ctlFlush(); };
+      document.addEventListener("visibilitychange", this._ctlHide);
+    }
     // Track a held pointer so the 5s poll can't re-render mid-interaction
     // (dragging a slider is the case that actually bites).
     if(!this._pointerWired){
@@ -2406,6 +2491,9 @@ class PadSpanLightsApp extends HTMLElement {
     if(this._pollTimer){ clearInterval(this._pollTimer); this._pollTimer=null; }
     this._wallMode.disconnect();
     if(this._clientPerf){ this._clientPerf.stop(); this._clientPerf = null; }
+    // The panel's Overview moves it between redraws: there the minute's timer still sends them.
+    if(!this._embedded) this._ctlFlush();
+    if(this._ctlHide){ document.removeEventListener("visibilitychange", this._ctlHide); this._ctlHide = null; }
     if(this._uiErrorHandler){
       window.removeEventListener("error", this._uiErrorHandler);
       window.removeEventListener("unhandledrejection", this._uiErrorHandler);

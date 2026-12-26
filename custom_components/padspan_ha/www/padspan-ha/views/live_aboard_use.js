@@ -425,6 +425,7 @@ export function createUseSurface(o){
     // card (robovac_card.js, loaded then), a tap its small card as ever.
     // Each robot its own (2026-12-01, robot_fleet.py): "vacuum" is robot 1, "vacuum:<id>" another, whose card opens.
     if (isVacuum(tgt.key) && r === "open") {
+      if (typeof api.ctl === "function") api.ctl("card:robovac");        // the Atlas page's count of its controls
       const robot = String(tgt.key).startsWith("vacuum:") ? String(tgt.key).slice("vacuum:".length) : null;
       import(`./robovac_card.js${_shared}`)
         .then(m => m.openRobovacCard(api, { lines: (tgt.card && tgt.card.lines) || [], ...(robot ? { robot } : {}) }))
@@ -436,6 +437,8 @@ export function createUseSurface(o){
     if (tgt.kind === "person" && r === "open" && typeof o.person === "function" && o.person(tgt)) return;
     // A group's chip (dots on each other, live_aboard_raised.js layoutNames): a tap or a hold opens it round itself, or closes it.
     if (tgt.kind === "group") { if (typeof tgt.toggle === "function") tgt.toggle(); return; }
+    // Its card opened, counted by its kind on the Atlas page (api.ctl: lights_panel.js _ctl).
+    if ((tgt.kind === "tag" || tgt.kind === "scanner" || tgt.kind === "person") && typeof api.ctl === "function") api.ctl(tgt.kind === "person" ? "card:person" : "card:tag");
     if (tgt.kind === "tag" || tgt.kind === "scanner" || tgt.kind === "person") { showCard(tgt); return; }
     // A button standing for several lights: each with its switch, on the Atlas's own sheet.
     if (tgt.kind === "lights") { if (typeof api.openLights === "function") api.openLights(tgt.eids); return; }
