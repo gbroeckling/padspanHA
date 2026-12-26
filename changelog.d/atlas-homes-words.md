@@ -1,4 +1,0 @@
-# The regrouped Atlas in Dutch and French
-
-### Fixed
-- **Most of the regrouped Atlas now reads in Dutch and French.** With the regrouped layout picked (still off unless you choose it), most of it showed in English in Dutch and French. Now the rail, the map's edge, Go to ▾, the panels' headings and buttons, every line in Layers and This screen with its note, the "show one kind" chips, the look list and the scene tiles are translated. They are the layout's own words, so the Classic and Icon rail layouts keep exactly the words they had, in every language. Still English there for now: the whole-house presets bar, Floor / Spacing / L-R, Save view and Reset view, the 3D walls' modes (Cut, Up, Down, Glass) and Vacation Mode's question. Those are the older Atlas's own controls, and they get their Dutch and French with the rest of the older Atlas.

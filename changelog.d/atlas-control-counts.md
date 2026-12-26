@@ -1,4 +1,0 @@
-# The Atlas's controls counted by what they change
-
-### New
-- **The opt-in usage report counts the Atlas's own controls.** Only where the report is switched on: each press on the Atlas (a floor picked, Flat or 3D, zoom, a set of layers, one kind shown, a line ticked, a scene applied, Announce, Go to, Walls, the camera, a card opened, a drawer or menu opened, Back to house defaults) is counted by what it changes, under the same word in the classic layout, the icon rail and the regrouped layout, with the layout beside it, so the three can be compared by real use. The words come from a fixed list: never a room, device, person, scene or preset name. Presses are added up on the screen and go to Home Assistant about once a minute (and when the screen is put away); with the report off nothing is kept or sent, and no control works any differently.
