@@ -640,6 +640,7 @@ const W_FEATURE = {
   "auto_points:was_default": "Takes points from pinned beacons (an older version, on by default)",
   "auto_points:on": "Takes points from pinned beacons (somebody switched it on)",
   "auto_points:off": "Points from pinned beacons switched off",
+  "auto_points:waiting": "Points from pinned beacons waiting for a choice, none taken",
   ha_entity_scanner_distance_enabled: "Home Assistant: distance to each receiver",
   lights_panel_enabled: "Atlas in the Home Assistant sidebar",
   panels_admin_only: "Only administrators see PadSpan",

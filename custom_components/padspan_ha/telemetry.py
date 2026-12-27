@@ -3027,12 +3027,17 @@ QUIET_HIDDEN_BUCKETS: tuple[str, ...] = ("lt25", "25_50", "50_75", "gt75")
 # Points PadSpan takes by itself from pinned beacons (beacon_auto_calibrate): its ON/OFF alone said nothing, as it was
 # on for every house until December 2026 whether anybody had looked or not (on in 76 of 84 reports). So the word is who
 # said so (settings_store.auto_points_stamp): "kept" = on because it always was, nobody's choice; "on" / "off" =
-# somebody pressed it. A house that never had such points and never pressed it sends nothing.
-AUTO_POINTS_WORDS: tuple[str, ...] = ("kept", "on", "off")
+# somebody pressed it; "waiting" = the switch on but the house's choice not made, so PadSpan takes none until somebody
+# chooses (settings_store.auto_points_state: a calibration file set aside before the choice could be made). A house
+# that never had such points and never pressed it sends nothing.
+AUTO_POINTS_WORDS: tuple[str, ...] = ("kept", "on", "off", "waiting")
 
 
 def auto_points_word(settings: dict[str, Any]) -> str | None:
+    from .settings_store import auto_points_state  # noqa: PLC0415
     by, on = settings.get("beacon_auto_by"), settings.get("beacon_auto_calibrate") is True
+    if auto_points_state(settings) == "waiting":
+        return "waiting"
     return ("on" if on else "off") if by == "chosen" else "kept" if by == "kept" and on else None
 
 

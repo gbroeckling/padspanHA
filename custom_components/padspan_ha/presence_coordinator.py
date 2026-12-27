@@ -6674,10 +6674,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         And none while the house's choice is not made yet (beacon_auto_by "": settings from before 0.38.353 whose
         points have not been looked at, settings_store.auto_points_stamp): the switch then still stands as the old
         version had it, and one point taken meanwhile would make the house's choice "kept" for good. Whatever order a
-        start's loads come in, or if calibration could not be read, no point is taken that the house had not chosen."""
+        start's loads come in, or if calibration could not be read, no point is taken that the house had not chosen.
+        The rule is settings_store.auto_points_state, which Beacon Tune's switch shows, so it never reads ON while
+        nothing is taken."""
+        from .settings_store import auto_points_state  # noqa: PLC0415
         st = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-        data = getattr(st, "data", None) or {}
-        return data.get("beacon_auto_calibrate") is True and bool(data.get("beacon_auto_by"))
+        return auto_points_state(getattr(st, "data", None)) == "on"
 
     def _autocal_room(self, pin: dict, live_obj: dict | None) -> str:
         """A pin's room for an auto point: kept only when the live pass applied it.

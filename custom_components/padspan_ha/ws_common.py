@@ -231,6 +231,10 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     # A free licence holding the usage report on: its end, never the key's hash.
     from .settings_store import report_locked_until as _rlu, trial_had as _trial_had  # noqa: PLC0415
     out["report_locked"] = _rlu(st.data if st else {})
+    # Whether PadSpan takes points by itself from pinned beacons, as the poll decides it (on / off / waiting for the
+    # house's choice): Beacon Tune's switch shows this, never the bare switch (settings_store.auto_points_state).
+    from .settings_store import auto_points_state as _auto_points_state  # noqa: PLC0415
+    out["_auto_points"] = _auto_points_state(st.data)
     out.pop("report_locked_key", None)
     out.pop("license_refused_keys", None)       # hashes of keys: backend-only (ws_backup)
     # Whether a trial ran here: the trial is one per home, so the panel offers none again (views/trial_offer.js).
