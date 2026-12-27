@@ -750,12 +750,16 @@ async def test_c_j_the_server_says_whether_its_alerts_are_still_loading_or_faile
 @pytest.mark.parametrize("loads", [True, False], ids=["the alerts load", "their load fails"])
 def test_c_j_the_start_marks_alerts_that_did_not_load_and_only_those(monkeypatch, loads):
     """The start marks the alerts' load as it ends (__init__._ensure_stores): alerts that did not load are failed from
-    then on (ws_common.store_state). Alerts that loaded are never marked; and nothing is marked while it is loading."""
+    then on (ws_common.store_state), seen from inside a slower store's load, before the start's loading is over (the
+    end state alone held nothing: every store missing then reads failed anyway). Alerts that loaded are never marked;
+    and nothing is marked while it is loading."""
     import asyncio
     import custom_components.padspan_ha as pkg
     from custom_components.padspan_ha import const as C
-    from custom_components.padspan_ha.ws_common import store_state
-    seen = []
+    from custom_components.padspan_ha import traceback_store
+    from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER, store_state
+    seen, later = [], []
+    ended: list = []
 
     class Alerts:
         def __init__(self, hass):
@@ -763,19 +767,39 @@ def test_c_j_the_start_marks_alerts_that_did_not_load_and_only_those(monkeypatch
 
         async def async_load(self):
             seen.append(store_state(hass, C.DATA_ALERTS))    # while loading
-            if not loads:
-                raise OSError("could not read .storage/padspan_ha.alerts")
+            try:
+                if not loads:
+                    raise OSError("could not read .storage/padspan_ha.alerts")
+            finally:
+                ended[0].set()
 
         def all(self):
             return {}
+
+    class SlowTraceback:                                   # another deferred store, still loading after the alerts
+        frames: list = []
+
+        def __init__(self, hass):
+            pass
+
+        async def async_load(self):
+            await ended[0].wait()
+            await asyncio.sleep(0)
+            later.append((store_state(hass, C.DATA_ALERTS), hass.data[DOMAIN].get(STORE_LOADING_OVER)))
     monkeypatch.setattr(pkg, "AlertStore", Alerts)
+    monkeypatch.setattr(traceback_store, "TracebackStore", SlowTraceback)
     hass = MagicMock()
     hass.data = {DOMAIN: {k: MagicMock() for k in (
         C.DATA_SETTINGS, C.DATA_MAPS, C.DATA_MODEL, C.DATA_OBJECTS, C.DATA_DEVICE_REGISTRY, C.DATA_MOVEMENT,
-        C.DATA_LOST_AND_FOUND, C.DATA_FORENSICS, C.DATA_CAPTURE, C.DATA_ADAPTIVE, C.DATA_CALIBRATION, C.DATA_TRACEBACK,
+        C.DATA_LOST_AND_FOUND, C.DATA_FORENSICS, C.DATA_CAPTURE, C.DATA_ADAPTIVE, C.DATA_CALIBRATION,
         C.DATA_TAG_INTEGRATION, C.DATA_WLED_LOOKS, "vacuum_import")}}
-    asyncio.run(pkg._ensure_deferred_stores(hass))
+
+    async def go():
+        ended.append(asyncio.Event())
+        await pkg._ensure_deferred_stores(hass)
+    asyncio.run(go())
     assert seen == ["loading"]
+    assert later == [("loaded" if loads else "failed", None)], later
     assert (C.DATA_ALERTS in hass.data[DOMAIN]) is loads
     assert store_state(hass, C.DATA_ALERTS) == ("loaded" if loads else "failed")
 
@@ -2164,11 +2188,12 @@ def test_c_e_text_that_is_not_one_address_is_said_so_and_never_under_its_own_row
     assert f"Goes to: {ME.upper()} by mail." in named and not any("typed here before" in l for l in named), named
 
 
-@pytest.mark.parametrize("typed,row", [(f"{ME}, {ALEX}", ME), (f"{ME} {ALEX}", ALEX), (ME, f" {ME.upper()} "), (TYPO, ME),
-                                       ("not an address", ME)],
+# has_box: whether the text holds a mailbox a row could tell, written out per case (not taken from the parsing tested).
+@pytest.mark.parametrize("typed,row,has_box", [(f"{ME}, {ALEX}", ME, True), (f"{ME} {ALEX}", ALEX, True),
+                                               (ME, f" {ME.upper()} ", True), (TYPO, ME, True), ("not an address", ME, False)],
                          ids=["one of two with a comma", "one of two with a space", "the one, in capitals",
                               "another address", "a word"])
-async def test_c_o_a_row_tells_the_address_by_one_rule_the_form_reads_from_the_server(monkeypatch, run, typed, row):
+async def test_c_o_a_row_tells_the_address_by_one_rule_the_form_reads_from_the_server(monkeypatch, run, typed, row, has_box):
     """Whether a row tells an address nothing could mail (address_not_used) is decided once (alert_recipients.told_as):
     a Save with that row drops the mark exactly when the form, given follow_alert_get's _unused_one_address, hides its
     line. The form split the text on commas and spaces and the server did not, so a row with one of two addresses typed
@@ -2186,8 +2211,7 @@ async def test_c_o_a_row_tells_the_address_by_one_rule_the_form_reads_from_the_s
     assert err is None
     kept = "address_not_used" in store.data[TAG]
     # A word has no mailbox a row could tell: its line stays until this Save of rows, which drops it (C-10).
-    from custom_components.padspan_ha.alert_recipients import unused_mailboxes
-    assert any("typed here before" in l for l in shown) is (kept or not unused_mailboxes(typed)), (typed, row, shown, store.data[TAG])
+    assert any("typed here before" in l for l in shown) is (kept or not has_box), (typed, row, shown, store.data[TAG])
 
 
 # Every kind of alert an address nothing could mail can be on: decided at the update (its rows the update's pick),
@@ -2198,22 +2222,27 @@ _SET_BACK = {"on_arrive": True, "email": ME, "notify_service": "", "recipients":
              "recipients_of": ["notify.mobile_app_pixel", ""]}
 
 
-@pytest.mark.parametrize("kind,typed,rows", [
-    ("nobody", ME, []), ("nobody", ME, [ME]), ("nobody", f"{ME}, {ALEX}", [ALEX]),
-    ("decided", f"{ME}, {ALEX}", [ME]), ("decided", f"{ME}, {ALEX}", [ALEX, ME.upper()]), ("decided", f"{ME}; {ALEX}", [ME, ALEX]),
-    ("decided", "not an address", []), ("decided", "not an address", [ME]), ("decided", TYPO, [ME])],
+# want: (the one address the text is, or ""; the mailboxes found in it; whether a Save of these rows keeps the mark),
+# written out per case, so a mailbox the server's parsing missed fails here instead of being missed by both sides.
+@pytest.mark.parametrize("kind,typed,rows,want", [
+    ("nobody", ME, [], (ME, [ME], None)), ("nobody", ME, [ME], (ME, [ME], False)),
+    ("nobody", f"{ME}, {ALEX}", [ALEX], ("", [ME, ALEX], True)),
+    ("decided", f"{ME}, {ALEX}", [ME], ("", [ME, ALEX], True)),
+    ("decided", f"{ME}, {ALEX}", [ALEX, ME.upper()], ("", [ME, ALEX], False)),
+    ("decided", f"{ME}; {ALEX}", [ME, ALEX], ("", [ME, ALEX], False)),
+    ("decided", "not an address", [], ("", [], None)), ("decided", "not an address", [ME], ("", [], False)),
+    ("decided", TYPO, [ME], (TYPO, [TYPO], True))],
     ids=["nobody-one-no-row", "nobody-one-on-a-row", "nobody-two-one-on-a-row", "decided-two-one-on-a-row",
          "decided-two-both-on-rows", "decided-two-semicolon-both", "decided-word-no-row", "decided-word-a-row",
          "decided-another-address"])
-async def test_c_9_c_10_the_typed_before_line_is_true_for_every_kind_of_alert(monkeypatch, run, kind, typed, rows):
+async def test_c_9_c_10_the_typed_before_line_is_true_for_every_kind_of_alert(monkeypatch, run, kind, typed, rows, want):
     """The line "<text> was typed here before ... never got these" is worked out from one answer of the server's
     (follow_alert_get's _unused_one_address and _unused_mailboxes), right for every kind of alert: its reason is the
     true one (one address nothing here could mail, or text that is not one email address), also for an alert set back
     to "nobody" (C-9: it said "not one email address" of one address); and it goes exactly when a Save drops the mark:
     once the owner has rows and every mailbox found in the text is told by one (C-10: two addresses typed together
     kept it for good, both on rows or not)."""
-    from custom_components.padspan_ha import alert_recipients as AR
-    one = AR.told_as(typed)
+    one, boxes, kept_want = want
     h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}},
                                   {TAG: {**(_SET_BACK if kind == "nobody" else _DECIDED), "address_not_used": typed}},
                                   {"notice_fallback": []} if kind == "nobody" else None)
@@ -2221,7 +2250,7 @@ async def test_c_9_c_10_the_typed_before_line_is_true_for_every_kind_of_alert(mo
         await _settle(monkeypatch, h)
     page = await _page(h, TAG)
     assert page.get("_places_state") == ("nobody" if kind == "nobody" else None), page
-    assert page["_unused_one_address"] == one and page["_unused_mailboxes"] == AR.unused_mailboxes(typed), page
+    assert page["_unused_one_address"] == one and sorted(page["_unused_mailboxes"]) == sorted(boxes), page
     pairs = [["", a] for a in rows]
     if not rows:
         lines = _form_lines(run, page)
@@ -2234,8 +2263,7 @@ async def test_c_9_c_10_the_typed_before_line_is_true_for_every_kind_of_alert(mo
     _a, err = await _try_save(h, store, TAG, {**page, "recipients": pairs})
     assert err is None, err
     kept = "address_not_used" in store.data[TAG]
-    boxes = AR.unused_mailboxes(typed)
-    assert kept is not all(any(a.strip().lower() == box for a in rows) for box in boxes), store.data[TAG]
+    assert kept is kept_want, store.data[TAG]
     said = [l for l in shown if "typed here before" in l]
     # The line goes with the mark; text with no mailbox in it (a word), which no row can tell, keeps its line until
     # the Save of the owner's rows, which drops it.
