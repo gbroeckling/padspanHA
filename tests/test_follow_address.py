@@ -2289,3 +2289,25 @@ def test_b4_a_house_that_waits_is_said_without_names_to_anyone_but_an_administra
     member, admin = run["waitWords"]["member"], run["waitWords"]["admin"]
     assert member.startswith("It waits for something in Home Assistant an administrator can fix; Settings names it for them.")
     assert "{names}" not in member and "for  " not in member and "Google Mail" in admin and "administrator" not in admin
+
+
+@pytest.mark.parametrize("stored,told", [("Hall", []), (3, []), ({"Hall": 1}, []), (None, []), ([], []),
+                                         (["Hall"], ["Hall"]), (["Hall", "Kitchen"], ["Hall", "Kitchen"])],
+                         ids=["a-string", "a-number", "a-dict", "none", "empty", "one-room", "two-rooms"])
+def test_watch_rooms_is_read_through_its_type_as_the_forms_show_it(stored, told):
+    """An alert's rooms (watch_rooms) mean on the server what Follow and Manage show for them: a list filters, anything
+    else (a hand-edited file) is every room, as the forms draw it (no room ticked; alertOf leaves the odd field out)
+    and their Save writes. The coordinator read a string letter by letter ("Hall" told a move into "Hal") and raised on
+    a number, skipping that alert's room changes; the rename of a room read them the same way."""
+    from custom_components.padspan_ha import alert_recipients as AR
+    from custom_components.padspan_ha import area_rename
+    cfg = {"email": "a@example.com", "on_room_change": True, "watch_rooms": stored}
+    assert AR.watch_rooms(cfg) == told
+    data = {"k": dict(cfg)}
+    area_rename.rename_in_alerts(data, "Hall", "Great room")
+    assert data["k"]["watch_rooms"] == ([("Great room" if r == "Hall" else r) for r in told] if told else stored)
+    # Every reader goes through it: the room-change filter and the rename's "is this room used".
+    pkg = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
+    for name in ("presence_coordinator.py", "area_rename.py"):
+        assert 'get("watch_rooms")' not in (pkg / name).read_text(encoding="utf-8"), name
+    assert "watch = _watch_rooms(cfg)" in (pkg / "presence_coordinator.py").read_text(encoding="utf-8")

@@ -146,6 +146,15 @@ def recipients(cfg: Any) -> list[tuple[str, str]]:
     return [old] if old[0] else []
 
 
+def watch_rooms(cfg: Any) -> list[Any]:
+    """The rooms a Follow alert's room changes are told for; [] for every room. Read through its type, as every stored
+    field here: a value that is not a list (a hand-edited file) is every room, which is what the forms show for it
+    (views/alert_recipients.js alertOf) and what their Save writes. As a string it was read letter by letter ("Hall"
+    told a move into "Hal" too), and as a number it raised, and that alert's room changes were skipped."""
+    rooms = cfg.get("watch_rooms") if isinstance(cfg, dict) else None
+    return rooms if isinstance(rooms, list) else []
+
+
 def waiting(cfg: Any) -> bool:
     """On Auto-detect and not saved with its places yet: it goes by v0.38.374's rule until it is."""
     return isinstance(cfg, dict) and not decided(cfg) and not _old_fields(cfg)[0]

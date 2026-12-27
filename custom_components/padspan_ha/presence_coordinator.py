@@ -6877,8 +6877,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if not cfg.get("on_room_change"):
                     continue
 
-                # Check watch_rooms filter (empty list = alert on all rooms)
-                watch = cfg.get("watch_rooms") or []
+                # Check watch_rooms filter (empty list = alert on all rooms), read through its type
+                from .alert_recipients import watch_rooms as _watch_rooms  # noqa: PLC0415
+                watch = _watch_rooms(cfg)
                 if watch and new_room not in watch:
                     continue
 
