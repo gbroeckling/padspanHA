@@ -33,10 +33,10 @@ from custom_components.padspan_ha import alert_recipients as AR
 from custom_components.padspan_ha import flood_latch as FL
 from custom_components.padspan_ha.const import DATA_ALERTS, DATA_SETTINGS, DOMAIN
 from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER, STORES_NOT_LOADED
-from custom_components.padspan_ha import ws_follow
+from custom_components.padspan_ha import ws_follow, ws_notify
 from tests.test_follow_address import (  # noqa: F401  (_kitchen, _settled_house: autouse fixtures, active here too)
-    ALEX, ME, NOTICES, OTHER, PHONE, TAG, _entries, _house_of, _kitchen, _made_up, _saved, _saved_house, _sent, _settle,
-    _settled_house, house, mail)
+    ALEX, E_ALEX, ME, NOTICES, OTHER, PHONE, TAG, _entries, _house_of, _kitchen, _made_up, _owner, _saved, _saved_house,
+    _sent, _settle, _settled_house, _try_save, house, mail)
 
 _WWW = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _NODE = shutil.which("node")
@@ -696,23 +696,109 @@ def test_3_the_confirm_names_who_is_newly_told_and_who_is_still_told_and_why(pag
 
 SETTLED_PICK = "PadSpan picked this when it was updated: it is where these went until then. You can change it."
 PRESSED_PICK = "PadSpan saved this when an administrator pressed Save now: what it could pick at that moment."
-SETTLED_UNUSED = ("jordan@example.com was typed here before, but nothing in your Home Assistant could mail it, so it "
-                  "never got these.")
-PRESSED_UNUSED = ("jordan@example.com was typed here, but nothing in your Home Assistant could mail it when Save now was "
-                  "pressed, so it gets none of these. Add it as a place and save to send it these again.")
+LEFT_OUT = ("jordan@example.com was typed here before. It is not among this alert's places. To send these to it, add it on "
+            "a row of its own and save.")
+REFUSED = "Nothing in your Home Assistant can mail it now, so that save is refused until something can."
+NOBODY_LINE = "Nobody gets these alerts until you pick where to send them."
+
+# A house's alerts from before the update: a place picked, no address; no place (only room changes ticked, which were
+# never sent: nobody to tell for them); an address typed, with a place picked, the address left out (nothing could
+# mail it at the save).
+TABLE_ALERTS = {"placed": {"on_arrive": True}, "nobody": {"on_room_change": True}, "typed": {"on_arrive": True, "email": ME}}
+# What the house waited for when it was saved: an integration not loaded, an SMTP entity down, the targets changing
+# between two looks, nothing but the settle's second look.
+WAYS = [f"{way}-{reason}" for way in ("pressed", "settled") for reason in ("integration", "mailbox", "changing", "none")]
+GMAIL = {"jordan_gmail_com": ("google_mail", None)}
 
 
-@pytest.mark.parametrize("form", FORMS)
-@pytest.mark.parametrize("way", ["settled", "pressed"])
-def test_2_after_the_save_the_form_says_what_is_true_of_the_past_for_the_way_it_was_saved(page, form, way):
-    """The recheck's C-2: settled by itself, the places are where the alert went until then and the address never got
-    these; saved on Save now with something not loaded, the places are what PadSpan could reach then, and the address
-    left out says how to get these again. The server's saved_now decides; one source for the words."""
-    lines = page["remove"][form][way]["steps"][0]["recLines"]
-    want, other = ((SETTLED_PICK, SETTLED_UNUSED), (PRESSED_PICK, PRESSED_UNUSED)) if way == "settled" else \
-        ((PRESSED_PICK, PRESSED_UNUSED), (SETTLED_PICK, SETTLED_UNUSED))
-    assert all(w in lines for w in want), lines
-    assert not any(o in lines for o in other), lines
+async def _saved_after_waiting(monkeypatch, way, reason):
+    """TABLE_ALERTS in a house from before the update with Pushover, saved one way: "pressed", Save now while it waits
+    for `reason`; "settled", by itself once that wait ended. Integration: SMTP's entry retrying for the press (the
+    typed address got these before the update, through SMTP), Telegram's for the settle (no mail at all, so it never
+    did). Mailbox: an SMTP entity down that mails someone else (it takes no address: the typed one never got these).
+    Changing: a target there at one look and gone at the next. None: the press between the settle's two looks."""
+    down = reason == "mailbox"
+    h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}, "entities": E_ALEX if down else None,
+                                                "down": ("notify.home_alex",) if down else ()},
+                                  json.loads(json.dumps(TABLE_ALERTS)))
+    clock = [1000.0]
+    monkeypatch.setattr(AR, "_now", lambda: clock[0])
+    if reason == "integration":
+        _entries(h, "smtp" if way == "pressed" else "telegram")
+    if reason == "changing":
+        h.registry["aaa_mail"] = h.registry["pushover"]
+        await AR.async_freeze(h.hass)
+        del h.registry["aaa_mail"]
+        clock[0] += AR.CHECK_EVERY_S
+    await AR.async_freeze(h.hass)
+    assert not AR.house_saved(h.hass)
+    assert {w[0] for w in AR.waiting_for(h.hass)} == (set() if reason == "none" else {reason}), AR.waiting_for(h.hass)
+    if way == "pressed":
+        ans, _e = await _save_now(h)
+        done, err = await _save_now(h, ans["preview"]["seen"])
+        assert err is None and done["saved"] is True
+    else:
+        _entries(h)
+        if down:
+            h.hass.states.get("notify.home_alex").state = "unknown"
+        clock[0] += AR.CHECK_EVERY_S
+        await _settle(monkeypatch, h, clock)
+    assert AR.house_saved(h.hass) and store.data["typed"]["address_not_used"] == ME, store.data
+    return h, store
+
+
+def _table_want(way, reason, now, kind):
+    """The lines an alert's places show after the save, written out: where it goes and the line for the way it was
+    saved (no place: none, and nobody gets them); the address left out: that it was typed here, not among its places,
+    how to add it, and, only while nothing can mail it, that the save is refused."""
+    if kind == "nobody":
+        offered = "notify.jordan_gmail_com" if now == "something mails it" else \
+            "notify.home_alex" if reason == "mailbox" else "notify.pushover"
+        return [NOBODY_LINE, f"Auto-detect would pick {offered} now.Use {offered}"]
+    goes = "Goes to: jordan@example.com Alex (notify.home_alex)." if reason == "mailbox" else "Goes to: notify.pushover."
+    want = [goes, PRESSED_PICK if way == "pressed" else SETTLED_PICK]
+    if kind == "typed":
+        want.append(LEFT_OUT if now == "something mails it" else f"{LEFT_OUT} {REFUSED}")
+    return want
+
+
+@pytest.mark.parametrize("case", WAYS)
+async def test_2_after_the_save_each_line_of_the_form_is_true_for_every_way_and_every_kind_of_alert(monkeypatch, tmp_path,
+                                                                                                    case):
+    """The recheck of a25dca0e2, C-1 and C-2: the forms drawn from the server's real answers after the update's save,
+    both ways, whatever the house waited for, for each kind of alert, with nothing able to mail the typed address now
+    and with something able to (Google Mail set up since). The Save-now line names no reason; the left-out line
+    claims nothing about the past and says the save is refused only while it is (the server's _unused_can_mail)."""
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    way, reason = case.split("-")
+    h, _store = await _saved_after_waiting(monkeypatch, way, reason)
+    cases = {}
+    for now in ("nothing mails it", "something mails it"):
+        if now == "something mails it":
+            h.registry["jordan_gmail_com"] = NS(job=NS(target=_owner(h, "google_mail", GMAIL)))
+        assert AR.can_mail(h.hass, ME) is (now == "something mails it")
+        conn = MagicMock()
+        await ws_follow.ws_follow_alert_get(h.hass, conn, {"id": 1})
+        configs = conn.send_result.call_args.args[1]["configs"]
+        conn = MagicMock()
+        await ws_notify.ws_notify_services_list(h.hass, conn, {"id": 2})
+        services = conn.send_result.call_args.args[1]
+        if now == "nothing mails it":
+            # The add the line tells of, refused while it says so.
+            _a, err = await _try_save(h, h.hass.data[DOMAIN][DATA_ALERTS], "typed",
+                                      {**configs["typed"], "recipients": [*configs["typed"]["recipients"], ["", ME]]})
+            assert err == "no_mail_service"
+        cases.update({f"{now}/{kind}": {"cfg": configs[kind], "services": services} for kind in TABLE_ALERTS})
+    table = tmp_path / "table.json"
+    table.write_text(json.dumps(cases), encoding="utf-8")
+    r = subprocess.run([_NODE, str(Path(__file__).parent / "js" / "alarm_places.mjs"), str(_WWW), "--table", str(table)],
+                       capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    for name in cases:
+        now, kind = name.split("/")
+        assert {form: got[name][form] for form in FORMS} == {form: _table_want(way, reason, now, kind) for form in FORMS}, name
 
 
 @pytest.mark.parametrize("way", ["settled", "pressed"])

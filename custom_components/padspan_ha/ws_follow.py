@@ -98,15 +98,19 @@ def _as_shown(hass: HomeAssistant, key: str, c: Any) -> Any:
     delete it; a word that cannot be worked out is left unsaid (places_now, alarms_read). An address the update found
     nothing to mail (address_not_used) carries, whatever kind of alert it is (decided, waiting, set back to nobody),
     what its form's line is worked out from: _unused_one_address, the address as one mailbox (alert_recipients.told_as;
-    "" when the text is not one email address: two with a comma, a word), for the true reason; and _unused_mailboxes,
+    "" when the text is not one email address: two with a comma, a word), for the true reason; _unused_mailboxes,
     the mailboxes its rows must tell (alert_recipients.unused_mailboxes), so the form hides the line exactly when a
-    Save drops the mark (alert_recipients.unused_told)."""
+    Save drops the mark (alert_recipients.unused_told); and, for one address, _unused_can_mail: whether something here
+    can mail it now (alert_recipients.can_mail, the rule by which a save refuses it on a row of its own), so the form
+    says that save is refused only while it is."""
     if not isinstance(c, dict):
         return c
     from .alert_recipients import (  # noqa: PLC0415
-        alarms_read, house_saved, places_now, told_as, unseen, unused_mailboxes, waiting)
+        alarms_read, can_mail, house_saved, places_now, told_as, unseen, unused_mailboxes, waiting)
     typed = c.get("address_not_used")
-    unused = ({"_unused_one_address": told_as(typed), "_unused_mailboxes": unused_mailboxes(typed)}
+    one = told_as(typed) if isinstance(typed, str) and typed.strip() else ""
+    unused = ({"_unused_one_address": one, "_unused_mailboxes": unused_mailboxes(typed),
+               **({"_unused_can_mail": can_mail(hass, one)} if one else {})}
               if isinstance(typed, str) and typed.strip() else {})
     read = alarms_read(hass, key)
     if not waiting(c):
@@ -178,6 +182,7 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     config.pop("_alarms_read", None)
     config.pop("_unused_one_address", None)
     config.pop("_unused_mailboxes", None)
+    config.pop("_unused_can_mail", None)
     # Persist to AlertStore (disk-backed) — resolve padspan_id for stable identity
     from .const import DATA_DEVICE_REGISTRY
     _pid = None

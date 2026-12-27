@@ -2137,8 +2137,9 @@ def test_the_form_shows_the_places_by_name_and_says_padspan_picked_them(run, for
     assert got["frozen"]["places"] == "Goes to: jordan@example.com by mail; notify.pushover."
     assert PICKED in got["frozen"]["lines"] and "Auto-detect" not in got["frozen"]["options"]
     assert PICKED not in got["changed"]["lines"], "only while they are what PadSpan picked"
-    assert got["unused"]["lines"][-1] == ("jordan@exmaple.con was typed here before, but nothing in your Home Assistant could mail "
-                                          "it, so it never got these.")
+    assert got["unused"]["lines"][-1] == ("jordan@exmaple.con was typed here before. It is not among this alert's places. To send "
+                                          "these to it, add it on a row of its own and save."), \
+        "an answer that does not say whether something can mail it now: nothing is said of that"
     assert got["waiting"]["lines"] == ["Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it "
                                        "goes where Auto-detect sent it. It waits for Google Mail to load in Home Assistant "
                                        "(Settings → Devices & services): fix it there, or disable it there if you don't use it. "
@@ -2176,9 +2177,9 @@ def test_c5_a_saved_alert_with_no_place_says_the_alarms_it_still_gives(run, form
     lines = run[form]["alarmsOnly"]["lines"]
     assert "Nobody gets these alerts until you pick where to send them." in lines
     assert "Alarms go to notify.smtp_home; jordan@example.com by mail through this alert." in lines, lines
-    assert not any("could mail it" in l for l in lines), "B-1: its address is mailed, never said to be unused"
+    assert not any("typed here before" in l for l in lines), "B-1: its address is mailed, never said to be unused"
     named = run[form]["unusedNamed"]["lines"]
-    assert "Goes to: jordan@example.com by mail." in named and not any("could mail it" in l for l in named), named
+    assert "Goes to: jordan@example.com by mail." in named and not any("typed here before" in l for l in named), named
     assert not any(l.startswith("Alarms go to") for l in run[form]["frozen"]["lines"]), "nothing beyond its own places: not said"
 
 
@@ -2257,7 +2258,7 @@ async def test_c_9_c_10_the_typed_before_line_is_true_for_every_kind_of_alert(mo
     if not rows:
         lines = _form_lines(run, page)
         said = [l for l in lines if "typed here before" in l]
-        reason = "nothing in your Home Assistant could mail it" if one else "it is not one email address"
+        reason = "It is not among this alert's places." if one else "it is not one email address"
         assert len(said) == 1 and reason in said[0], (lines, page)
         return
     shown = _form_lines(run, {**{k: v for k, v in page.items() if not k.startswith("_places")}, "recipients": pairs,
@@ -2271,7 +2272,7 @@ async def test_c_9_c_10_the_typed_before_line_is_true_for_every_kind_of_alert(mo
     # the Save of the owner's rows, which drops it.
     assert bool(said) is (kept or not boxes), (shown, store.data[TAG])
     if said:
-        assert ("could mail it" in said[0]) is bool(one), said
+        assert ("It is not among this alert's places." in said[0]) is bool(one), said
     after = _form_lines(run, await _page(h, TAG))
     assert any("typed here before" in l for l in after) is kept, after
 

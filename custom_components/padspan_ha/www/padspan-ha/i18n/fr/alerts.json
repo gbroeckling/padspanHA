@@ -8,7 +8,7 @@
 "Use {target}": "Utiliser {target}",
 "Goes to: {places}.": "Envoyé à : {places}.",
 "PadSpan picked this when it was updated: it is where these went until then. You can change it.": "PadSpan l’a choisi lors de la mise à jour : c’est là qu’elles partaient jusque-là. Vous pouvez le changer.",
-"{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.": "{address} avait été saisie ici, mais rien dans votre Home Assistant ne pouvait lui écrire, donc elle ne les a jamais reçues.",
+"{address} was typed here before. It is not among this alert's places. To send these to it, add it on a row of its own and save.": "{address} avait été saisie ici. Elle ne fait pas partie des destinations de cette alerte. Pour qu’elle les reçoive, mettez-la sur une ligne à part et enregistrez.",
 "{address} was typed here before, but it is not one email address, so it never got these.": "{address} avait été saisi ici, mais ce n’est pas une seule adresse e-mail, donc rien n’y a jamais été envoyé.",
 "Where alarms go": "Où vont les alarmes",
 "Nobody is chosen, so they show only in Home Assistant's own notifications. Pick where to send them.": "Personne n’est choisi, donc elles n’apparaissent que dans les notifications de Home Assistant. Choisissez où les envoyer.",
@@ -87,5 +87,5 @@
 "{address} was typed for it, but nothing in your Home Assistant can mail it now. Saved now, it would get neither this alert nor the alarms.": "{address} a été saisie pour elle, mais rien dans votre Home Assistant ne peut l’envoyer maintenant. Enregistrée maintenant, elle ne recevrait ni cette alerte ni les alarmes.",
 "PadSpan picked this when it was updated: {places}. Until Home Assistant is restarted, alarms go there too.": "PadSpan l’a choisi lors de la mise à jour : {places}. Jusqu’au redémarrage de Home Assistant, les alarmes y vont aussi.",
 "PadSpan saved this when an administrator pressed Save now: what it could pick at that moment.": "PadSpan l’a enregistré quand un administrateur a pressé Enregistrer maintenant : ce qu’il pouvait choisir à ce moment.",
-"{address} was typed here, but nothing in your Home Assistant could mail it when Save now was pressed, so it gets none of these. Add it as a place and save to send it these again.": "{address} a été saisie ici, mais rien dans votre Home Assistant ne pouvait l’envoyer quand Enregistrer maintenant a été pressé, donc elle n’en reçoit aucune. Ajoutez-la comme destination et enregistrez pour qu’elle les reçoive de nouveau."
+"Nothing in your Home Assistant can mail it now, so that save is refused until something can.": "Rien dans votre Home Assistant ne peut lui écrire pour l’instant, donc cet enregistrement est refusé tant que rien ne le peut."
 }

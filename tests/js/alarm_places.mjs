@@ -8,7 +8,11 @@
 // tests/js/follow_address.mjs draws its forms.
 //
 // usage: alarm_places.mjs <www/padspan-ha dir>; prints one JSON line.
+//        alarm_places.mjs <www/padspan-ha dir> --table <file>: the file is {case: {cfg: an alert as follow_alert_get
+//        answers it, services: notify_services_list's answer}}; prints {case: {form: the lines of its places}}, each
+//        case drawn in Follow (Basic, Advanced) and Manage.
 
+import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { install } from "./dom_shim.mjs";
@@ -106,7 +110,7 @@ const any = () => new Proxy(() => el("span"), { get: (_t, k) => (k === "then" ? 
 const orAny = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : any()) });
 const ALARMS_ONLY = { email: ME, recipients: [], recipients_of: ["", ME], picked_at_update: [],
                       notice_places: [["notify.smtp_home", ""], ["", ME]] };
-async function alertForm(which, cfg, answers, { admin = true, enhanced = false } = {}) {
+async function alertForm(which, cfg, answers, { admin = true, enhanced = false, services = SERVICES } = {}) {
   const asked = [];
   const key = which === "manage" ? "AA:00" : "ble:x";
   const tag = { key: "ble:x", address: "AA:00", user_label: "Keys", room: "Hall", kind: "ble" };
@@ -117,7 +121,7 @@ async function alertForm(which, cfg, answers, { admin = true, enhanced = false }
   let root;
   const draw = () => { root = (which === "manage" ? MANAGE : FOLLOW).render(ctx); };
   const wsCall = async (cmd, d) => {
-    if (cmd === "padspan_ha/notify_services_list") return SERVICES;
+    if (cmd === "padspan_ha/notify_services_list") return services;
     if (cmd !== "padspan_ha/follow_alert_alarms_remove") return {};
     asked.push(d);
     return answers.shift();
@@ -135,13 +139,26 @@ async function alertForm(which, cfg, answers, { admin = true, enhanced = false }
   const removeButton = () => !!share()?._all().some(n => n.localName === "button" && n.textContent === "Remove");
   const rec = () => root._all().find(n => n.getAttribute && n.getAttribute("data-recipients") !== null);
   const steps = [{ remove: !!share(), removeButton: removeButton(), lines: linesOf(share()),
-                   alarmsLine: text().includes("through this alert."), recLines: linesOf(rec()) }];
+                   alarmsLine: text().includes("through this alert."),
+                   // The lines under the places' rows (a row, its select and its Remove, is not a line).
+                   recLines: rec()._all().filter(x => x.localName === "div" && !x._all().some(y => y.localName === "div" || y.localName === "select"))
+                     .map(x => x.textContent) }];
   await press("Remove");
   steps.push({ lines: linesOf(share()) });
   await press("Yes, remove");
   steps.push({ lines: linesOf(share()), remove: !!share(), alarmsLine: text().includes("through this alert."),
                saved: /Saved/.test(text()) });
   return { steps, asked };
+}
+const FORMS = ["follow-basic", "follow-advanced", "manage"];
+if (process.argv[3] === "--table") {
+  const got = {};
+  for (const [name, c] of Object.entries(JSON.parse(readFileSync(process.argv[4], "utf-8")))) {
+    got[name] = {};
+    for (const which of FORMS) got[name][which] = (await alertForm(which, c.cfg, [], { services: c.services })).steps[0].recLines;
+  }
+  await new Promise((r) => process.stdout.write(JSON.stringify(got) + "\n", r));
+  process.exit(0);
 }
 const NONE = { gone: [], still_kept: [], still_other: [], new_kept: [], new_other: [] };
 const SHARE = { ...NONE, stops: [["notify.smtp_home", ""], ["", ME]], after: [["notify.mobile_app_pixel", ""]],
@@ -152,11 +169,8 @@ const NEWLY = { ...NONE, stops: SHARE.stops, after: [["notify.smtp_home", ""], [
 const MEMBER = { stops: SHARE.stops, after: null, gone: null, still_kept: null, still_other: null, new_kept: null, new_other: null,
                  after_someone: true };
 const AFTER = { ...ALARMS_ONLY, notice_places: [] };
-const SAVED_TO = { on_arrive: true, email: ME, recipients: [["notify.pushover", ""]], recipients_of: ["", ME],
-                   picked_at_update: [["notify.pushover", ""]], notice_places: [["notify.pushover", ""]],
-                   address_not_used: ME, _unused_one_address: ME, _unused_mailboxes: [ME] };
 out.remove = {};
-for (const which of ["follow-basic", "follow-advanced", "manage"]) {
+for (const which of FORMS) {
   out.remove[which] = {
     removed: await alertForm(which, ALARMS_ONLY, [{ share: SHARE }, { removed: true, share: null, changed: false, config: AFTER }]),
     nobody: await alertForm(which, ALARMS_ONLY, [{ share: { ...SHARE, after: [] } }, { removed: false, changed: true, share: { ...SHARE, after: [] } }]),
@@ -167,10 +181,6 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     waiting: await alertForm(which, { on_arrive: true, email: ME, _places_state: "waiting",
                                       _places_now: { alert: [["", ME]], alarms: [["", ME], ["notify.smtp_home", ""]] } }, []),
     notRead: await alertForm(which, { ...ALARMS_ONLY, _alarms_read: false }, []),
-    // Saved at the update to pushover with the typed address left out (nothing could mail it then): settled by itself,
-    // and saved on an administrator's Save now (the server's saved_now).
-    settled: await alertForm(which, SAVED_TO, []),
-    pressed: await alertForm(which, { ...SAVED_TO, saved_now: true }, []),
   };
 }
 process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));

@@ -8,7 +8,7 @@
 "Use {target}": "{target} gebruiken",
 "Goes to: {places}.": "Gaat naar: {places}.",
 "PadSpan picked this when it was updated: it is where these went until then. You can change it.": "PadSpan heeft dit bij de update gekozen: hier gingen ze tot dan heen. Je kunt het wijzigen.",
-"{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.": "{address} is hier eerder getypt, maar niets in je Home Assistant kon ernaar mailen, dus het heeft ze nooit gekregen.",
+"{address} was typed here before. It is not among this alert's places. To send these to it, add it on a row of its own and save.": "{address} is hier eerder getypt. Het staat niet bij de bestemmingen van deze melding. Om het deze te sturen, zet het op een eigen regel en sla op.",
 "{address} was typed here before, but it is not one email address, so it never got these.": "{address} is hier eerder getypt, maar is niet één e-mailadres, dus het heeft ze nooit gekregen.",
 "Where alarms go": "Waar alarmen heen gaan",
 "Nobody is chosen, so they show only in Home Assistant's own notifications. Pick where to send them.": "Er is niemand gekozen, dus ze verschijnen alleen in de eigen meldingen van Home Assistant. Kies waar ze heen gaan.",
@@ -87,5 +87,5 @@
 "{address} was typed for it, but nothing in your Home Assistant can mail it now. Saved now, it would get neither this alert nor the alarms.": "{address} is ervoor ingetypt, maar niets in je Home Assistant kan het nu mailen. Nu opgeslagen krijgt het deze melding en de alarmen niet.",
 "PadSpan picked this when it was updated: {places}. Until Home Assistant is restarted, alarms go there too.": "PadSpan heeft dit bij de update gekozen: {places}. Tot Home Assistant opnieuw is gestart, gaan alarmen daar ook heen.",
 "PadSpan saved this when an administrator pressed Save now: what it could pick at that moment.": "PadSpan heeft dit opgeslagen toen een beheerder op Nu opslaan drukte: wat het op dat moment kon kiezen.",
-"{address} was typed here, but nothing in your Home Assistant could mail it when Save now was pressed, so it gets none of these. Add it as a place and save to send it these again.": "{address} is hier ingetypt, maar niets in je Home Assistant kon het mailen toen op Nu opslaan werd gedrukt, dus het krijgt er geen. Voeg het toe als bestemming en sla op om het deze weer te sturen."
+"Nothing in your Home Assistant can mail it now, so that save is refused until something can.": "Niets in je Home Assistant kan er nu naar mailen, dus dat opslaan wordt geweigerd tot iets het kan."
 }

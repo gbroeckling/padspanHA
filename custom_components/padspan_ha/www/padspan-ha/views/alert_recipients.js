@@ -23,7 +23,8 @@
 //                               or none), unused (an address typed before and never told; unusedAs: it as one
 //                               mailbox, "" when it is not one address, for the reason; unusedBoxes: the mailboxes
 //                               the rows must tell for the line to go, as the server reads them: follow_alert_get's
-//                               _unused_one_address and _unused_mailboxes), savedNow (the update's save was an
+//                               _unused_one_address and _unused_mailboxes; unusedCanMail: whether something here can
+//                               mail that one address now, its _unused_can_mail), savedNow (the update's save was an
 //                               administrator's Save now: the server's saved_now), nobody (the words for no
 //                               row; "" for none), waiting, now (a waiting alert's _places_now: what the update's save
 //                               would keep if it ran now), alarms (notice_places: what the house's alarms take from an
@@ -95,10 +96,11 @@ export function isAlert(cfg) {
 // The fields the forms read of an alert, by the type they read each as (a list, a text, the server's _places_now).
 const _list = Array.isArray;
 const _text = (v) => typeof v === "string";
+const _bool = (v) => typeof v === "boolean";
 const _placesNow = (v) => isAlert(v) && (v.alert == null || _list(v.alert)) && (v.alarms == null || _list(v.alarms));
 const _FIELDS = { watch_rooms: _list, recipients: _list, recipients_of: _list, picked_at_update: _list, notice_places: _list,
                   notify_service: _text, email: _text, address_not_used: _text, _unused_one_address: _text, _label: _text,
-                  _unused_mailboxes: (v) => _list(v) && v.every(_text), _places_state: _text, saved_now: (v) => typeof v === "boolean",
+                  _unused_mailboxes: (v) => _list(v) && v.every(_text), _places_state: _text, saved_now: _bool, _unused_can_mail: _bool,
                   _places_now: _placesNow };
 
 /** The alert as the forms read it (Follow's and Manage's, one way): each field they read, of the type they read it as,
@@ -264,16 +266,20 @@ export function recipientRows(el, ctx, opt) {
     // (trimmed, in lower case); one that is not an address can never equal a mailbox. Text with no mailbox in it (a
     // word) no row can tell: its line stays until the owner's Save of rows, which drops the mark. The reason is the
     // server's too (unusedAs): one address nothing here could mail, or text that is not one email address. Without
-    // the server's reading (an older answer) the line is not drawn: nothing true is known to say.
+    // the server's reading (an older answer) the line is not drawn: nothing true is known to say. One address says
+    // only what is true now, whichever way the house was saved and whatever reached it before (the server does not
+    // know that): typed here, not among the places, how to add it; and, while the server said nothing here can mail
+    // it (unusedCanMail, its _unused_can_mail: alert_recipients.can_mail), that this save is refused until something
+    // can. An older answer without it says nothing about it.
     const as = typeof opt.unusedAs === "string" ? opt.unusedAs : null;
     const boxes = Array.isArray(opt.unusedBoxes) ? opt.unusedBoxes : null;
     const told = (box) => now.some((p) => typeof p[1] === "string" && p[1].trim().toLowerCase() === box);
     if (opt.unused && as !== null && boxes && !(boxes.length && boxes.every(told))) {
       note(!as
         ? t("{address} was typed here before, but it is not one email address, so it never got these.", { address: opt.unused })
-        : opt.savedNow
-          ? t("{address} was typed here, but nothing in your Home Assistant could mail it when Save now was pressed, so it gets none of these. Add it as a place and save to send it these again.", { address: opt.unused })
-          : t("{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.", { address: opt.unused }), "#94a3b8");
+        : t("{address} was typed here before. It is not among this alert's places. To send these to it, add it on a row of its own and save.", { address: opt.unused })
+          + (opt.unusedCanMail === false ? " " + t("Nothing in your Home Assistant can mail it now, so that save is refused until something can.") : ""),
+        "#94a3b8");
     }
   }
 

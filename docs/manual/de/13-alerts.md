@@ -131,7 +131,9 @@ Hinweis einmal mit den Zielen, an die er ging:
   bis es geladen ist, kann andere Ziele geben. **Diese Ziele speichern** speichert dann genau das, so wie
   wenn das Haus zur Ruhe kommt. Danach sagt das Formular jedes Hinweises, dass ein Administrator auf
   Jetzt speichern gedrückt hat und seine Ziele das sind, was PadSpan in dem Moment wählen konnte, und eine
-  ausgelassene Adresse sagt, dass du sie als Ziel hinzufügen und speichern kannst, damit sie sie wieder bekommt. Hat sich dazwischen geändert, was es speichern würde, speichert
+  ausgelassene Adresse sagt, dass sie nicht unter den Zielen dieses Hinweises ist und dass du sie in eine eigene
+  Zeile setzen und speichern kannst; solange nichts in Home Assistant dorthin mailen kann, sagt das Formular, dass
+  dieses Speichern abgelehnt wird, bis etwas es kann. Hat sich dazwischen geändert, was es speichern würde, speichert
   es nichts und zeigt die neue Liste. Für einen Hinweis beendet das Wählen seiner Ziele das
   Warten sofort: Die automatische Wahl bekommt ihn nicht mehr. Für Alarme bekommen die unter
   **Wohin Alarme gehen** hinzugefügten Ziele sie zusätzlich zur automatischen Wahl, nicht statt ihr, bis
