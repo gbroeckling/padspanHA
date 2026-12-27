@@ -18,7 +18,9 @@ floor's walls lie best on the lower floor's (a turn and a shift: scan_history.fi
             its other storey's walls, placed through the drawn storey's own placement, are where that floor's walls ARE.
             The strongest evidence: it is a measurement. Only records in force speak (scan_history.in_force: a scan
             whose plan is gone says nothing), each storey on the floor scan_history.storey_floors gives, and every such
-            scan speaks: agreeing, the newest is the source's say; disagreeing, the source can't tell (_scans_say).
+            capture speaks once (its two files, a JSON and a USDZ of one scanning session, one voice: the newest file
+            of it; scan_history.voices_of): agreeing, the newest is the source's say; disagreeing, the source can't
+            tell (_scans_say).
   stairs    a stairwell drawn as a room on both floors (a room named for stairs: the 3D import's own stair words): the
             same hole in both slabs, the line-up Wi-Fi planning tools use (Ekahau, Hamina).
   outline   the floors' outside walls (each room edge with a room on one side and none on the other): an upper floor
@@ -267,9 +269,19 @@ def floors_of(inp: dict[str, Any]) -> list[dict[str, Any]]:
     stack (None: the stack doesn't hold it yet). Only scan records in force speak (scan_history.in_force: a record whose
     plan is gone is no evidence, wherever it stood). A scan's other storey goes on the floor scan_history.storey_floors
     gives (by the heights the scan measured, else its order among the storeys that hold something), and its walls go to
-    every floor of that floor's storey."""
+    every floor of that floor's storey. One vote a capture (2026-12-27): of the files of one scanning session (the
+    places' voices, scan_history.voices_of: a snapshot taken with the drawn rooms shares their models), the newest speaks
+    and the others say nothing, so a capture exported twice never outvotes another."""
     snap = inp["snap"]
     every = [r for r in SH._records_of(snap) if SH.in_force(r, snap["maps"])]  # noqa: SLF001
+    voices = SH.voices_of(SH.places_of(snap)) if isinstance(snap.get("rooms"), dict) else {}
+    newest: dict[str, dict] = {}
+    for r in every:
+        if r.get("other_storeys") and isinstance(r.get("level"), dict):
+            cap = (voices.get(r["id"]) or {}).get("capture") or r["id"]
+            if str(r.get("at") or "") >= str((newest.get(cap) or {}).get("at") or ""):
+                newest[cap] = r
+    every = [r for r in every if not r.get("other_storeys") or newest.get((voices.get(r["id"]) or {}).get("capture") or r["id"]) is r]
     on = {}
     for f in inp["floors"]:
         if f["storey"] is not None:
@@ -387,7 +399,7 @@ async def _input(hass: HomeAssistant) -> dict[str, Any]:
             continue
         rooms.append({"floor_id": fl, "points": [[float(p[0]), float(p[1])] for p in pts], "stairwell": _is_stairwell(name)})
     return {"floors": [{"id": f["id"], "name": f["name"], "base_m": f["base_m"], "storey": stack.get(f["id"])} for f in SH.floor_order(hass)],
-            "rooms": rooms, "snap": SH._snapshot(hass)}  # noqa: SLF001
+            "rooms": rooms, "snap": SH._snapshot(hass, rooms=True)}  # noqa: SLF001 — with the rooms: the places' voices
 
 
 def _moves(mdl: Any, floor_id: str) -> list[dict[str, Any]]:

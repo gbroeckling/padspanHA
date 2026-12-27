@@ -1114,8 +1114,9 @@ def _built_on(snap: dict, rid: str, frame: dict) -> tuple[list[str], dict | None
     details = [x for k in ("walls", "openings", "objects", "floors") for x in model[k]]
     counts = {"seen_by_2": sum(1 for x in details if x.get("captures", 0) >= 2), "unsure": sum(1 for x in details if x.get("unsure"))}
     row = next((x for x in model["scans"] if x["id"] == rec["id"]), {})
-    n = sum(1 for x in model["scans"] if not x["dropped"])
-    words = ["rescan", "place_2" if n == 2 else "place_3_5" if n <= 5 else "place_6up"]
+    # The place's size in captures (2026-12-27: scanning sessions, never files: a capture exported twice is one).
+    n = len(set((model.get("capture") or {}).values()))
+    words = ["rescan", *(["place_2" if n == 2 else "place_3_5" if n <= 5 else "place_6up"] if n >= 2 else [])]
     if row.get("same_capture_as"):
         words.append("same_capture")
     if row.get("left_out"):
@@ -1198,7 +1199,8 @@ def summary(rec: dict, every: list[dict], corrected: list | None, gone: bool, pl
 
 
 async def history(hass: HomeAssistant) -> dict[str, Any]:
-    """Every scan plan's record as its Library row shows it, {map_id: summary}; the corrections read again."""
+    """Every scan plan's record as its Library row shows it, {map_id: summary, with replace {state: replaced | suggest |
+    auto, rooms} where its place was placed over every room it covers, or wants to be}; the corrections read again."""
     ms, mdl, _fab = _stores(hass)
     if ms is None:
         raise Refused("not_loaded", NOT_LOADED_MESSAGE)
@@ -1213,6 +1215,18 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
     if changed:
         await hs.async_save()
     every = await hass.async_add_executor_job(_records_of, _snapshot(hass))
+    # Each scan's place over the rooms it covers (2026-12-27): its row says a re-place done (with Undo on its card) or
+    # suggested, for a place of one scan too, so the card is opened for it (places_now: the models kept while nothing
+    # changes).
+    standing: dict[str, dict] = {}
+    try:
+        for p in await places_now(hass):
+            rp = p.get("replace") or {}
+            if rp.get("state") in ("replaced", "suggest", "auto"):
+                said = {"state": rp["state"], "rooms": (rp.get("ledger") or [{}])[-1].get("rooms_after") if rp["state"] == "replaced" else (rp.get("fit") or {}).get("rooms")}
+                standing.update({m["map_id"]: said for m in p.get("members") or [] if not m.get("dropped")})
+    except Exception:  # noqa: BLE001 — the rows say the rest
+        _quiet_error("scan_history:replace_rows")
     have = {m.get("id") for m in ms.list_maps()}
     places: dict[str, int] = {}
     for r in every:
@@ -1224,8 +1238,9 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
         if not in_force(r, have):
             continue
         old = by_id.get(r.get("rescan_of"))
-        out[r["map_id"]] = summary(r, every, _ledger_rows(mdl, ms, r.get("map_id")) if r.get("backfilled") else None,
-                                   bool(old) and old.get("map_id") not in have, places)
+        out[r["map_id"]] = {**summary(r, every, _ledger_rows(mdl, ms, r.get("map_id")) if r.get("backfilled") else None,
+                                     bool(old) and old.get("map_id") not in have, places),
+                            **({"replace": standing[r["map_id"]]} if r["map_id"] in standing else {})}
     return {"ok": True, "scans": out}
 
 

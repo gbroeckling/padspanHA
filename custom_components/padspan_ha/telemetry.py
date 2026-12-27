@@ -1916,15 +1916,24 @@ YESTERDAY_HOME_EVENTS: frozenset[str] = frozenset(f"yesterday_home:{k}" for k in
 
 # env.plans (2026-11-16): the house's plans by where they came from, and how far the furthest of each kind has got.
 # A plan is a "picture" unless the person said otherwise (maps_store.PLAN_KINDS). Words only, a count as a band.
+# 2026-12-27 (scans of one place fused): the room scans counted apart, each as a band: the scan files (scan_n, a plan
+# each), the scanning sessions they come from (scan_captures_n: two files of one capture are one) and the places they
+# make (scan_places_n: two captures of one room are one place).
 PLAN_SOURCES: tuple[str, ...] = ("picture", "sketch", "blank", "scan")
 PLAN_STAGES: tuple[str, ...] = ("unscaled", "scaled", "receivers", "rooms", "full")       # in order: the furthest wins
 PLAN_COUNT_WORDS: tuple[str, ...] = ("1", "2_3", "4_plus")
+PLAN_SCAN_COUNTS: tuple[str, ...] = ("scan_places_n", "scan_captures_n")
 
 
-def plan_sources(maps: Any, transforms: Any) -> dict[str, str]:
+def _band(n: int) -> str:
+    return "1" if n == 1 else "2_3" if n <= 3 else "4_plus"
+
+
+def plan_sources(maps: Any, transforms: Any, scans: Any = None) -> dict[str, str]:
     """{source: its furthest stage, source_n: how many, as a band} for the plans of the house, Outside's left out.
     unscaled: no scale; scaled: a scale and nothing on it; receivers / rooms: one of them placed or drawn on it; full:
-    both. Empty with no plan."""
+    both. Empty with no plan. `scans`: the room scans counted apart (scan_history.counts_of, the last whole-house
+    places_now's): their places and captures as bands beside scan_n (PLAN_SCAN_COUNTS), where there is a scan."""
     from .presence_rules import is_outdoor_floor  # noqa: PLC0415
     got: dict[str, list[int]] = {}
     for m in maps or []:
@@ -1939,7 +1948,11 @@ def plan_sources(maps: Any, transforms: Any) -> dict[str, str]:
     out: dict[str, str] = {}
     for src, stages in got.items():
         out[src] = PLAN_STAGES[max(stages)]
-        out[src + "_n"] = "1" if len(stages) == 1 else "2_3" if len(stages) <= 3 else "4_plus"
+        out[src + "_n"] = _band(len(stages))
+    if "scan" in out and isinstance(scans, dict):
+        for key, k in zip(PLAN_SCAN_COUNTS, ("places", "captures")):
+            if isinstance(scans.get(k), int) and scans[k] > 0:
+                out[key] = _band(scans[k])
     return out
 
 
@@ -4707,8 +4720,9 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
         pass
     # The plans by where they came from and how far each kind has got (plan_sources), only with a plan.
     try:
+        from .scan_history import PLACES_COUNTS  # noqa: PLC0415
         _ps = plan_sources((getattr(dom.get(DATA_MAPS), "data", None) or {}).get("maps"),
-                           (getattr(dom.get(DATA_MODEL), "data", None) or {}).get("map_transforms"))
+                           (getattr(dom.get(DATA_MODEL), "data", None) or {}).get("map_transforms"), dom.get(PLACES_COUNTS))
         if _ps:
             env["plans"] = _ps
     except Exception:
@@ -5310,7 +5324,8 @@ def _check_load_sections(payload: dict[str, Any]) -> None:
     if isinstance(env, dict) and "plans" in env:
         pl = env["plans"]
         if not isinstance(pl, dict) or not pl or not all(
-                (k in PLAN_SOURCES and v in PLAN_STAGES) or (k.endswith("_n") and k[:-2] in PLAN_SOURCES and v in PLAN_COUNT_WORDS)
+                (k in PLAN_SOURCES and v in PLAN_STAGES) or ((k in PLAN_SCAN_COUNTS or (k.endswith("_n") and k[:-2] in PLAN_SOURCES))
+                                                             and v in PLAN_COUNT_WORDS)
                 for k, v in pl.items()):
             raise ValueError("env.plans not in the vocabulary")
     if isinstance(env, dict) and "presence_cfg" in env:
@@ -5499,6 +5514,20 @@ async def ensure_ripple(hass: HomeAssistant) -> None:
         _LOGGER.debug("Telemetry could not read Ripple's links: %s", err)
 
 
+async def ensure_scan_places(hass: HomeAssistant) -> None:
+    """Work the room scans' places out (scan_history.places_now: off the event loop, each place's model kept while
+    nothing changes) so env.plans counts this house's places and captures as they are now (PLAN_SCAN_COUNTS), also when
+    nothing has read them since the restart. Nothing in a house with no room scan."""
+    try:
+        maps = (getattr(hass.data.get(DOMAIN, {}).get(DATA_MAPS), "data", None) or {}).get("maps") or []
+        if any(isinstance(m, dict) and m.get("kind") == "scan" for m in maps):
+            from .scan_history import places_now  # noqa: PLC0415
+            await places_now(hass)
+    except Exception as err:
+        _quiet_error("telemetry:ensure_scan_places")
+        _LOGGER.debug("Telemetry could not read the room scans' places: %s", err)
+
+
 async def send_now(hass: HomeAssistant, *, force: bool = False) -> dict[str, Any]:
     """Build, check, POST. Returns {"sent": bool, "reason": str, "bytes": n}.
 
@@ -5522,6 +5551,7 @@ async def send_now(hass: HomeAssistant, *, force: bool = False) -> dict[str, Any
     await ensure_hw(hass)
     await ensure_plan_ai(hass)
     await ensure_ripple(hass)
+    await ensure_scan_places(hass)
     payload = build_payload(hass, consume=False)
     try:
         assert_shareable(payload)

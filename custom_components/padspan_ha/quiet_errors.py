@@ -182,6 +182,7 @@ scan_history:place
 scan_history:place_lofts
 scan_history:place_lofts_found
 scan_history:replace_put_back
+scan_history:replace_rows
 scan_history:replace_upload
 scan_history:report
 scan_stairs:allowed
@@ -615,6 +616,7 @@ scan_correct:load_more
 scan_correct:map_ident
 scan_correct:report
 scan_correct:robovac_maps
+scan_correct:voices
 scan_lofts:invalidate
 scan_lofts:report
 sensor:ha_version
@@ -803,6 +805,7 @@ telemetry:enabled
 telemetry:ensure_hw
 telemetry:ensure_plan_ai
 telemetry:ensure_ripple
+telemetry:ensure_scan_places
 telemetry:ensure_snapshot
 telemetry:give_back_log_counts
 telemetry:give_back_perf

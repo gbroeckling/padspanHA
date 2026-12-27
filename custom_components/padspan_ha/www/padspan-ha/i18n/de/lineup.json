@@ -315,10 +315,6 @@
 "one": "1 Wandoberkante ist schräg oder abgestuft.",
 "other": "{n} Wandoberkanten sind schräg oder abgestuft."
 },
-"{n} details seen by two captures or more.": {
-"one": "1 Detail von zwei oder mehr Aufnahmen gesehen.",
-"other": "{n} Details von zwei oder mehr Aufnahmen gesehen."
-},
 "Together the scans show {n} lofts: Review the lofts on the latest scan's row.": {
 "one": "Zusammen zeigen die Scans eine Galerie: „Galerien ansehen“ in der Zeile des neuesten Scans.",
 "other": "Zusammen zeigen die Scans {n} Galerien: „Galerien ansehen“ in der Zeile des neuesten Scans."
@@ -358,5 +354,44 @@
 "Take gives a room the outline of all its scans together, the older ones too: where a room really got smaller, Leave out the older scan first.": "Übernehmen gibt einem Raum den Umriss aller seiner Scans zusammen, auch der älteren: Ist ein Raum wirklich kleiner geworden, lass zuerst den älteren Scan weg (Weglassen).",
 "A wall or a piece of furniture taken away, with nothing new beside it, isn't listed as a change.": "Eine entfernte Wand oder ein entferntes Möbelstück, neben dem nichts Neues steht, wird nicht als Änderung aufgeführt.",
 "What the card showed has changed since. Look at it again, then press again. Nothing was changed.": "Was die Karte gezeigt hat, hat sich seitdem geändert. Sieh sie dir noch einmal an und drücke dann erneut. Es wurde nichts geändert.",
-"Its plan was deleted: listed here as history only. What it saw is no longer part of the place.": "Sein Grundriss wurde gelöscht: Er steht hier nur noch als Verlauf. Was er gesehen hat, gehört nicht mehr zum Ort."
+"Its plan was deleted: listed here as history only. What it saw is no longer part of the place.": "Sein Grundriss wurde gelöscht: Er steht hier nur noch als Verlauf. Was er gesehen hat, gehört nicht mehr zum Ort.",
+"A scan of this place was moved since it was re-placed, so Undo would put it somewhere else. Nothing was changed.": "Ein Scan dieses Ortes wurde seit dem Neu-Platzieren verschoben, „Rückgängig“ würde ihn also woanders hinsetzen. Nichts wurde geändert.",
+"Another scan of this place shows these stairs too: answer them on that scan's card.": "Ein anderer Scan dieses Ortes zeigt diese Treppe auch: beantworte sie auf dessen Karte.",
+"Another scan of this place shows this loft too: answer it on that scan's card.": "Ein anderer Scan dieses Ortes zeigt diese Galerie auch: beantworte sie auf dessen Karte.",
+"Every scan of this place moved together, after a backup. Receivers, calibration points and room outlines stayed where they are.": "Alle Scans dieses Ortes wurden zusammen verschoben, nach einer Sicherung. Empfänger, Kalibrierpunkte und Raumumrisse sind geblieben, wo sie sind.",
+"Every scan of this place moves together. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.": "Alle Scans dieses Ortes werden zusammen verschoben. Zuerst wird eine Sicherung angelegt, und „Rückgängig“ setzt sie zurück. Empfänger, Kalibrierpunkte und Raumumrisse bleiben, wo sie sind.",
+"It covers {rooms}: see the place.": "Er deckt {rooms} ab: sieh dir den Ort an.",
+"Its walls and furniture there are drawn lighter. Draw that room, or check where the scan stands.": "Seine Wände und Möbel dort werden heller gezeichnet. Zeichne diesen Raum ein oder prüfe, wo der Scan steht.",
+"Part of this place is outside the rooms drawn on the plan.": "Ein Teil dieses Ortes liegt außerhalb der auf dem Plan gezeichneten Räume.",
+"Part of this place, where the scan says {labels}, is outside the rooms drawn on the plan.": "Ein Teil dieses Ortes, wo der Scan {labels} sagt, liegt außerhalb der auf dem Plan gezeichneten Räume.",
+"Place it": "Platzieren",
+"Placed over {rooms}.": "Über {rooms} platziert.",
+"Put back where it stood before.": "Dorthin zurückgesetzt, wo er vorher stand.",
+"Re-placed over {rooms}.": "Neu über {rooms} platziert.",
+"The same loft as in {name}: Keep it or set it aside on that scan's row.": "Dieselbe Galerie wie in {name}: behalte sie oder lege sie in der Zeile dieses Scans beiseite.",
+"The same stairs as in {name}: Keep or set them aside on that scan's row.": "Dieselbe Treppe wie in {name}: behalte sie oder lege sie in der Zeile dieses Scans beiseite.",
+"The scan couldn't be re-placed, so what was written was put back.": "Der Scan konnte nicht neu platziert werden, daher wurde Geschriebenes zurückgesetzt.",
+"This page is from before PadSpan was updated. Reload the page, then press again. Nothing was changed.": "Diese Seite stammt von vor dem PadSpan-Update. Lade die Seite neu und drücke dann noch einmal. Nichts wurde geändert.",
+"This scan covers {rooms}. Place it over all {n}?": {
+"one": "Dieser Scan deckt {rooms} ab. Dort platzieren?",
+"other": "Dieser Scan deckt {rooms} ab. Über alle {n} platzieren?"
+},
+"This scan covers {rooms}. Place it over both?": "Dieser Scan deckt {rooms} ab. Über beide platzieren?",
+"This scan's place stands over the rooms it covers: there is nothing to re-place.": "Der Ort dieses Scans liegt schon über den Räumen, die er abdeckt: Es gibt nichts neu zu platzieren.",
+"another scan": "einem anderen Scan",
+"bathroom": "Bad",
+"bedroom": "Schlafzimmer",
+"dining room": "Esszimmer",
+"kitchen": "Küche",
+"living room": "Wohnzimmer",
+"{files} scan files from {captures} captures (scanning sessions): each capture counted once.": "{files} Scan-Dateien aus {captures} Aufnahmen (Scan-Durchgängen): jede Aufnahme einmal gezählt.",
+"{list} and {last}": "{list} und {last}",
+"{n} details seen by one scan only, which was unsure of them: drawn lighter.": {
+"one": "1 Detail nur von einem Scan gesehen, der sich unsicher war: heller gezeichnet.",
+"other": "{n} Details nur von einem Scan gesehen, der sich unsicher war: heller gezeichnet."
+},
+"{n} details seen by two scans or more: placed where they agree.": {
+"one": "1 Detail von zwei oder mehr Scans gesehen: dort platziert, wo sie übereinstimmen.",
+"other": "{n} Details von zwei oder mehr Scans gesehen: dort platziert, wo sie übereinstimmen."
+}
 }

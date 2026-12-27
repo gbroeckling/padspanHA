@@ -16,6 +16,12 @@
 // server refuses ("changed") when it would now take something else; the card then shows the place again. A scan of the
 // place whose plan was deleted is listed as history only: part of nothing (scan_history.in_force). Nothing in the house
 // moves on its own. Nothing for a non-admin, in Sample or on a wall screen. Its words are the "lineup" group's.
+// Since 2026-12-27 the place's scans are one model (scan_history.places_now): the card says how many captures (scanning
+// sessions) its files come from, the details two scans or more saw and those one scan was unsure of (drawn lighter), a
+// part standing outside every drawn room, and the place over the rooms it covers: "Re-placed over …" with Undo (done
+// by itself once after the update, or at an upload), or, for a place with a scan lined up by hand, the suggestion and
+// its press; both send back the token the card was shown (`shown`), as Take does. A scan's row opens the card for that
+// too, a place of one scan included.
 
 const V = new URL(import.meta.url).search;
 const PM = await import(`./plan_measure.js${V}`);
@@ -35,8 +41,18 @@ const WHY = () => ({ backup_failed: t("The safety backup couldn't be made, so no
   not_placed: t("Measure or line up the scan first, so it can be compared with the older one."), no_record: t("That room scan isn't there any more."),
   nothing: t("There is nothing to undo for this room."),
   changed: t("What the card showed has changed since. Look at it again, then press again. Nothing was changed."),
-  not_lined_up: t("This scan couldn't be lined up on the walls already known, so its outline isn't taken.") });
-const refusedText = (r) => (r && WHY()[r.code]) || (r && r.message) || t("Nothing was changed.");
+  not_lined_up: t("This scan couldn't be lined up on the walls already known, so its outline isn't taken."),
+  old_page: t("This page is from before PadSpan was updated. Reload the page, then press again. Nothing was changed.") });
+// The place over the rooms it covers: its own words for a refusal (scan_history.replace_press, replace_undo).
+const REPLACE_WHY = () => ({ nothing: t("This scan's place stands over the rooms it covers: there is nothing to re-place."),
+  moved_since: t("A scan of this place was moved since it was re-placed, so Undo would put it somewhere else. Nothing was changed."),
+  failed: t("The scan couldn't be re-placed, so what was written was put back.") });
+const refusedText = (r, own = {}) => (r && (own[r.code] || WHY()[r.code])) || (r && r.message) || t("Nothing was changed.");
+// RoomPlan's own names for a room's kind (its sections), as the card says where a part outside the drawn rooms is.
+const LABELS = () => ({ livingRoom: t("living room"), bedroom: t("bedroom"), bathroom: t("bathroom"), kitchen: t("kitchen"), diningRoom: t("dining room") });
+const labelWord = (l) => LABELS()[l] || String(l || "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+/** Room names said as a list: "Living Room", "Living Room and Kitchen", "Hall, Living Room and Kitchen". */
+const andList = (names) => (names.length < 2 ? String(names[0] || "") : t("{list} and {last}", { list: names.slice(0, -1).join(", "), last: names[names.length - 1] }));
 
 async function call(ctx, q) {
   try { return await ctx.actions.callWS(q); } catch (e) { return { ok: false, message: (e && e.message) || t("That didn't work. Try again in a moment.") }; }
@@ -65,7 +81,9 @@ async function act(ctx, kind, room, extra = {}) {
   const s = st(ctx);
   if (s.busy) return;
   s.busy = true; s.msg = ""; ctx.actions.renderRooms();
-  const type = kind === "drop" ? "padspan_ha/scan_place_drop" : kind === "change" ? "padspan_ha/scan_place_change" : `padspan_ha/scan_rescan_${kind}`;
+  const type = kind === "drop" ? "padspan_ha/scan_place_drop" : kind === "change" ? "padspan_ha/scan_place_change"
+    : kind === "replace" ? "padspan_ha/scan_place_replace" : kind === "replace_undo" ? "padspan_ha/scan_place_replace_undo" : `padspan_ha/scan_rescan_${kind}`;
+  const own = kind === "replace" || kind === "replace_undo" ? REPLACE_WHY() : {};
   const r = await call(ctx, { type, map_id: s.open, ...(room ? { room } : {}), ...extra });
   s.busy = false;
   s.askTurn = null;
@@ -75,11 +93,13 @@ async function act(ctx, kind, room, extra = {}) {
     ctx.actions.renderRooms(); return;
   }
   if (r && r.ok === false && r.code === "changed") { s.msg = refusedText(r); await load(ctx); return; }   // shown again as it is now
-  if (!r || r.ok === false) { s.msg = refusedText(r); ctx.actions.renderRooms(); return; }
+  if (!r || r.ok === false) { s.msg = refusedText(r, own); ctx.actions.renderRooms(); return; }
   if (kind === "take") s.msg = t("{room} now has the outline its scans show together.", { room }) + " " + t("A backup from just before is in Manage → Data → Backup & Restore.");
+  else if (kind === "replace") s.msg = t("Placed over {rooms}.", { rooms: andList(r.rooms || []) }) + " " + t("A backup from just before is in Manage → Data → Backup & Restore.");
+  else if (kind === "replace_undo") s.msg = t("Put back where it stood before.");
   else if (kind === "undo") s.msg = r.left_as_is ? tn(r.left_as_is, "Put back as it was, but for 1 thing changed since, left as it is.", "Put back as it was, but for {n} things changed since, left as they are.") : t("Put back as it was.");
   else s.msg = "";
-  if (kind === "take" || kind === "undo") {
+  if (kind === "take" || kind === "undo" || kind === "replace" || kind === "replace_undo") {
     if (ctx.actions.modelRefresh) await Promise.resolve(ctx.actions.modelRefresh()).catch(() => {});
     if (ctx.actions.mapsRefresh) await Promise.resolve(ctx.actions.mapsRefresh()).catch(() => {});
   }
@@ -172,6 +192,46 @@ function answeredBlock(ctx, c) {
   return box;
 }
 
+/** The place over the rooms it covers (scan_history.replace_plan): re-placed, with Undo; or suggested, with its press.
+ *  Each press sends back the token the card was shown. */
+function replaceBlock(ctx, pv) {
+  const rp = pv.replace, s = st(ctx);
+  if (!rp || !["replaced", "suggest", "auto"].includes(rp.state)) return null;
+  const box = ctx.helpers.el("div", { "data-place-replace": rp.state, style: "margin:6px 0;padding:6px 8px;border:1px solid #1a4228;border-radius:6px" });
+  if (rp.state === "replaced") {
+    const last = (rp.ledger || [])[(rp.ledger || []).length - 1] || {};
+    box.appendChild(P(ctx, t("Re-placed over {rooms}.", { rooms: andList(last.rooms_after || rp.placed_on || []) }), "color:#52b788"));
+    box.appendChild(MUTED(ctx, t("Every scan of this place moved together, after a backup. Receivers, calibration points and room outlines stayed where they are.")));
+    box.appendChild(row(ctx, [btn(ctx, t("Undo"), () => act(ctx, "replace_undo", null, { shown: (rp.undo && rp.undo.shown) || "" }),
+      { disabled: s.busy, attrs: { "data-place": "replace-undo" } })]));
+    return box;
+  }
+  const rooms = (rp.fit && rp.fit.rooms) || [], n = rooms.length;
+  box.appendChild(P(ctx, n === 2 ? t("This scan covers {rooms}. Place it over both?", { rooms: andList(rooms) })
+    : tn(n, "This scan covers {rooms}. Place it there?", "This scan covers {rooms}. Place it over all {n}?", { rooms: andList(rooms) })));
+  box.appendChild(MUTED(ctx, t("Every scan of this place moves together. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.")));
+  box.appendChild(row(ctx, [btn(ctx, s.busy ? t("Working…") : t("Place it"), () => act(ctx, "replace", null, { shown: rp.shown || "" }),
+    { primary: true, disabled: s.busy, attrs: { "data-place": "replace" } })]));
+  return box;
+}
+
+/** What the place's scans say together: its captures and files, the details two scans or more saw, those one scan was
+ *  unsure of, and a part outside every drawn room. */
+function togetherBlock(ctx, pv) {
+  const c = pv.counts || {}, out = pv.outside || {}, box = ctx.helpers.el("div", { "data-place": "together", style: "margin:4px 0" });
+  if (c.files > c.captures) box.appendChild(MUTED(ctx, t("{files} scan files from {captures} captures (scanning sessions): each capture counted once.", { files: c.files, captures: c.captures })));
+  box.appendChild(MUTED(ctx, c.seen_by_2 ? tn(c.seen_by_2, "1 detail seen by two scans or more: placed where they agree.", "{n} details seen by two scans or more: placed where they agree.")
+    : t("Each detail seen by one capture so far.")));
+  if (c.unsure) box.appendChild(MUTED(ctx, tn(c.unsure, "1 detail seen by one scan only, which was unsure of it: drawn lighter.", "{n} details seen by one scan only, which was unsure of them: drawn lighter.")));
+  const n = (out.walls || 0) + (out.openings || 0) + (out.objects || 0);
+  if (n) {
+    const labels = (out.labels || []).map(labelWord);
+    box.appendChild(P(ctx, (labels.length ? t("Part of this place, where the scan says {labels}, is outside the rooms drawn on the plan.", { labels: andList(labels) })
+      : t("Part of this place is outside the rooms drawn on the plan.")) + " " + t("Its walls and furniture there are drawn lighter. Draw that room, or check where the scan stands."), "color:#fbbf24"));
+  }
+  return box;
+}
+
 /** How this scan lies on what the place knew: moved and turned by how much, and whether Take asks first. */
 function linedUp(ctx, pv) {
   const lu = pv.lined_up || {};
@@ -214,15 +274,21 @@ function card(ctx, map) {
   box.appendChild(el("div", { style: "font-weight:700;font-size:14px;color:#e2e8f0" }, t("This place's scans, built on one another")));
   const close = btn(ctx, t("Close"), () => { Object.assign(s, { open: null, pv: null, msg: "", askTurn: null }); ctx.actions.renderRooms(); }, { attrs: { "data-rescan": "close" } });
   if (!pv) { box.appendChild(MUTED(ctx, t("Comparing the two scans…"))); return box; }
-  if (pv.ok === false || !pv.rescan) { box.appendChild(P(ctx, pv.ok === false ? refusedText(pv) : t("This scan isn't a new scan of a room scanned before."), "color:#f59e0b")); box.appendChild(row(ctx, [close])); return box; }
+  const rb = pv.ok !== false ? replaceBlock(ctx, pv) : null;
+  if (pv.ok === false || !pv.rescan) {                 // a place of one scan: only its place over the rooms it covers
+    if (rb) { box.appendChild(rb); box.appendChild(togetherBlock(ctx, pv)); }
+    else box.appendChild(P(ctx, pv.ok === false ? refusedText(pv) : t("This scan isn't a new scan of a room scanned before."), "color:#f59e0b"));
+    if (s.msg) box.appendChild(P(ctx, s.msg, "color:#fbbf24"));
+    box.appendChild(row(ctx, [close])); return box;
+  }
+  if (rb) box.appendChild(rb);
   box.appendChild(drawing(ctx, map, pv));
   box.appendChild(MUTED(ctx, t("Green: the walls the scans know together. Amber: where a wall or a piece was; red: where a later scan has it.")));
   const k = pv.known || {};
   const known = [["walls", "walls"], ["openings", "openings"], ["objects", "furniture"], ["floors", "floors"], ["sections", "labels"]]
     .filter(([a]) => k[a] && k[a].n).map(([a, b]) => KINDS()[b](k[a].n)).join(", ");
   if (known) box.appendChild(P(ctx, t("Known together: {list}.", { list: known }) + (pv.tops ? " " + tn(pv.tops, "1 wall's top slopes or steps.", "{n} walls' tops slope or step.") : "")));
-  const agreed = Object.values(k).reduce((a, v) => a + ((v && v.agreed) || 0), 0);
-  box.appendChild(MUTED(ctx, agreed ? tn(agreed, "1 detail seen by two captures or more.", "{n} details seen by two captures or more.") : t("Each detail seen by one capture so far.")));
+  box.appendChild(togetherBlock(ctx, pv));
   const lu = linedUp(ctx, pv);
   if (lu) box.appendChild(lu);
   if (pv.lofts && pv.lofts.n) box.appendChild(P(ctx, tn(pv.lofts.n, "Together the scans show a loft: Review the lofts on the latest scan's row.", "Together the scans show {n} lofts: Review the lofts on the latest scan's row."), "color:#52b788"));
@@ -262,10 +328,14 @@ export function line(ctx, map) {
   const made = (h.corrected || []).filter(c => c.state !== "not_last");
   if (made.length) said.push(t("corrected {plans}", { plans: made.map(c => `${c.plan} (${day(c.at)})`).join(", ") }));
   if (said.length) wrap.appendChild(el("div", { "data-rescan": "history", style: "font-size:11px;color:#64748b" }, said.join(" · ")));
-  if (h.rescan_of && (h.place_scans == null || h.place_scans > 1)) {   // its place has another scan on the house (a deleted one's is history)
+  const rp = h.replace && ["replaced", "suggest", "auto"].includes(h.replace.state) ? h.replace : null;
+  if ((h.rescan_of && (h.place_scans == null || h.place_scans > 1)) || rp) {   // its place has another scan on the house, or a re-place to say
     const o = h.rescan_of;
-    wrap.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:#94a3b8" }, [
-      el("span", {}, o.at ? t("A new scan of {name} ({day}).", { name: o.name || "", day: day(o.at) }) : t("A new scan of {name}.", { name: o.name || "" })),
+    const words = h.rescan_of && (h.place_scans == null || h.place_scans > 1)
+      ? (o.at ? t("A new scan of {name} ({day}).", { name: o.name || "", day: day(o.at) }) : t("A new scan of {name}.", { name: o.name || "" })) : "";
+    const said = !rp ? "" : rp.state === "replaced" ? t("Re-placed over {rooms}.", { rooms: andList(rp.rooms || []) }) : t("It covers {rooms}: see the place.", { rooms: andList(rp.rooms || []) });
+    wrap.appendChild(el("div", { "data-rescan-replace": rp ? rp.state : "", style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:#94a3b8" }, [
+      el("span", {}, [words, said].filter(Boolean).join(" ")),
       btn(ctx, here ? t("Close") : t("See the place"), () => {
         if (here) { Object.assign(s, { open: null, pv: null, msg: "", askTurn: null }); ctx.actions.renderRooms(); }
         else { Object.assign(s, { open: map.id, pv: null, msg: "", askTurn: null }); load(ctx); }

@@ -908,7 +908,8 @@ def scan_history_section(reports: list[dict]) -> list[str]:
     out: list[str] = []
     for title, rows in (("A room scan's storeys, curved walls and room labels (events; installs)", _SCAN_STOREY),
                         ("Stairs a room scan shows: found, kept in the 3D house or not (events; installs)", _SCAN_STAIRS),
-                        ("Scan history: records kept, scans of one place built on one another, what later scans added, changes answered (events; installs)", _SCAN_HISTORY),
+                        ("Scan history: records kept, scans of one place fused into one model (details seen by 2+ captures and unsure ones counted), "
+                         "what later scans added, changes answered, places re-placed over the rooms they cover and undone (events; installs)", _SCAN_HISTORY),
                         ("Floor stacking: what the check said (once per page), floors moved and undone (events; installs)", _FLOOR_STACK)):
         out.append(title)
         out += [f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in rows if use[k]] or ["  none reported"]
@@ -1523,6 +1524,13 @@ def plans_section(latest: dict[str, dict]) -> list[str]:
         c = Counter(p[src] for p in told.values() if p.get(src) in _PLAN_STAGES)
         if c:
             out.append(f"    {src:<10}{sum(c.values()):>9}  " + "".join(f"{c[s]:>11}" for s in _PLAN_STAGES))
+    # The room scans counted apart (telemetry.PLAN_SCAN_COUNTS, 2026-12-27): files (scan_n), scanning sessions and places.
+    scans = {k: Counter(p[k] for p in told.values() if p.get(k)) for k in ("scan_n", "scan_captures_n", "scan_places_n")}
+    if any(scans.values()):
+        out.append("  room scans counted apart: installs by how many (files, the captures they come from, the places they make)")
+        out.append(f"    {'':<16}" + "".join(f"{b:>8}" for b in ("1", "2_3", "4_plus")))
+        for k, word in (("scan_n", "files"), ("scan_captures_n", "captures"), ("scan_places_n", "places")):
+            out.append(f"    {word:<16}" + "".join(f"{scans[k][b]:>8}" for b in ("1", "2_3", "4_plus")))
     out.append("  tier by how far the house's furthest plan has got (no plan told: its own row)")
     tiers = sorted({str(r.get("tier") or "?") for r in latest.values()})
     out.append(f"    {'furthest plan':<14}" + "".join(f"{t:>12}" for t in tiers))

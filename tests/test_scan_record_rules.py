@@ -301,6 +301,8 @@ RAW_READERS = {
     ("scan_history.py", "_work"): ("through", ("_find", "_place_scans", "place_model"), "a scan's place and what each "
                                                                                        "room would take"),
     ("scan_history.py", "ws_scan_rescan_preview"): ("through", ("preview",), "preview works through _work"),
+    ("scan_history.py", "ws_scan_history"): ("through", ("history",), "the Library rows, a place's re-place said on them "
+                                                                      "(history asks; places_now's places are in force)"),
     ("scan_history.py", "take"): ("through", ("_find", "_keep_place"), "Take, on the scan _find finds in force"),
     ("scan_history.py", "keep_drawn"): ("through", ("_find", "_keep_place"), "Keep as drawn, the same"),
     ("scan_history.py", "undo"): ("through", ("_find",), "a room's answer put back, on the scan _find finds"),

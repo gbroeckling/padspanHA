@@ -1572,7 +1572,7 @@ function word(kind, k) {
         refused_already: "Keep refused: already in the 3D house", refused_backup_failed: "Keep refused: the safety backup failed",
         refused_failed: "Keep refused: it failed and was put back" }[b] || b}`;
       if (a === "scan_history") return `Scan history: ${{ record: "a scan's record kept", rescan: "a later scan of a place scanned before",
-        place_2: "...the place now 2 scans", place_3_5: "...3 to 5 scans", place_6up: "...6 scans or more", same_capture: "...one capture exported twice (counted once)",
+        place_2: "...the place now 2 captures (scanning sessions)", place_3_5: "...3 to 5 captures", place_6up: "...6 captures or more", same_capture: "...one capture exported twice (counted once)",
         added_walls: "...it added walls", added_tops: "...it added wall tops", added_openings: "...it added doors or windows", added_stairs: "...it added stairs",
         added_furniture: "...it added furniture", added_floors: "...it added floor surfaces", added_lofts: "...lofts found from the scans together",
         compared: "a place's card opened", lined_up: "...the scan lined up on the known walls", not_lined_up: "...not lined up on them",
@@ -1584,11 +1584,11 @@ function word(kind, k) {
         left_out_apart: "a later scan left out: it met no wall known yet", turn_asked: "a take asked first: it turns the plan",
         taken_turned: "...taken turned", refused_not_lined_up: "a take refused: the scan isn't lined up",
         refused_changed: "a take refused: the card changed since", refused_old_page: "a take refused: the page is from before an update",
-        seen_by_2: "details of a place seen by 2 captures or more (count)", unsure: "details of a place seen once, with low confidence (count)",
-        replaced_auto: "a place re-placed over every room it covers, by itself after the update", replaced_upload: "...at an upload that made it cover more rooms",
-        replaced_pressed: "...pressed from its card's suggestion", replace_suggested: "the re-place suggested on a card", replace_undone: "a re-place undone",
-        replace_undo_refused: "a re-place's Undo refused (a scan moved since)", replace_waits: "a re-place waiting: its safety backup failed",
-        refused_nothing: "a re-place refused: nothing to re-place" }[b] || b}`;
+        seen_by_2: "details two scans or more saw, counted at a later scan (count)", unsure: "details one scan saw and was unsure of, counted at a later scan (count)",
+        replaced_auto: "a scan's place moved over every room it covers, by itself once after the update", replaced_upload: "...by itself when a new scan made it cover more rooms",
+        replaced_pressed: "...when its card's suggestion was pressed", replace_suggested: "the card suggested moving a scan over every room it covers",
+        replace_undone: "a scan's place put back where it was (Undo)", replace_undo_refused: "that Undo refused: a scan of the place was moved since",
+        replace_waits: "that move waited: its safety backup couldn't be made", refused_nothing: "a press refused: nothing left to move" }[b] || b}`;
       if (a === "floor_stack") return `Floor stacking: ${{ seen_offset: "a floor said to sit off the one below (page loads)", seen_lined_up: "the floors said to line up (page loads)",
         seen_unsure: "the check unsure (page loads)", seen_none: "nothing to check by (page loads)", moved: "a floor moved", moved_by_scan: "...as a scan of both storeys said",
         moved_by_stairs: "...as the stairwells said", moved_by_outline: "...as the outside walls said", shift_lt20: "...by under 20 cm", shift_20_50: "...by 20 to 50 cm",

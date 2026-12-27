@@ -985,7 +985,7 @@ def _led_rooms(led: Any) -> list[dict[str, Any]]:
 
 
 def _bearing(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm: dict, rooms: list, big: int,
-             room: str, pts: list | None = None, own: tuple | None = None) -> tuple[list[dict], dict[str, int], dict[str, int]]:
+             room: str, pts: list | None = None, own: tuple | None = None, voices: dict | None = None) -> tuple[list[dict], dict[str, int], dict[str, int]]:
     """The rooms that bear on this plan's size, the owner's first: the room of this scan matched to `room`, its other
     rooms (a scan of several: where they fall, layout), and each other room scan of the floor matched to another room
     traced on the plan: by the plan's last correction, else by the room picked for it at its upload, else by where the
@@ -994,7 +994,13 @@ def _bearing(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm:
     it). `own`: several rooms picked for this scan (its room `room` their names joined): (the scan's outline, the
     rooms' names), the rooms all taken, its other rooms laid out by none. ([{room, group (the
     scan's id), scan (its name), j, S, pts}], {group: the way its rooms' layout makes clear}, {group: the way kept with
-    the plan's last correction})."""
+    the plan's last correction}). One voice a capture (2026-12-27, the owner: "a double scan is smart enough to choose
+    the best info from both scans"): `voices` (scan_history.voices_of: the capture each scan is heard as) leaves out this
+    scan's other file (the same rooms said again, never another room bearing on the plan, where its room is taken and it
+    would be matched to a neighbour), and takes one file of each other capture, its newest that matches a room. Another
+    capture is another measurement and speaks (a place is found by where scans stand, and scans not yet placed all stand
+    at one spot, so a place is no proof of the same rooms; a capture, its walls the same to the centimetre, is). None
+    given, each scan alone."""
     st = _stores(hass)
     mdl, ms = st["model"], st["maps"]
     drawn = _traced(m)
@@ -1022,10 +1028,14 @@ def _bearing(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm:
     said: dict[str, int] = {}
     others = sorted((o for o in ms.data.get("maps") or [] if isinstance(o, dict) and o.get("kind") == "scan" and str(o.get("id")) != str(sm["id"])
                      and str(o.get("floor_id") or DEFAULT_FLOOR_ID) == floor), key=lambda o: str(o.get("created") or ""), reverse=True)
+    capture = lambda mid: ((voices or {}).get(str(mid)) or {}).get("capture")  # noqa: E731
+    heard = {capture(sm["id"])} - {None}
     for o in others:
         if len(out) >= ROOMS_MAX:
             break
         oid = str(o["id"])
+        if capture(oid) in heard:
+            continue                                   # its capture speaks already (this scan's own, or its newer file)
         try:
             _, grooms, gbig = _scan_rooms(ms, mdl, oid)
         except Refused:
@@ -1054,6 +1064,7 @@ def _bearing(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm:
                 anchor, aroom = gbig, c["room"]
         if anchor is not None:
             add(o, grooms, anchor, aroom)
+            heard.add(capture(oid))
     return out, ways, said
 
 
@@ -1691,15 +1702,16 @@ def _prepare_hand(hass: HomeAssistant, sm: dict, S: list, floor: str, rooms: lis
 
 
 def _joint(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm: dict, srooms: list, big: int, room: str,
-           turn: bool | None, leave_out: Any, pts: list | None = None, unsure: bool = False, own: tuple | None = None) -> dict[str, Any] | None:
+           turn: bool | None, leave_out: Any, pts: list | None = None, unsure: bool = False, own: tuple | None = None,
+           voices: dict | None = None) -> dict[str, Any] | None:
     """The correction several rooms say together (the section "Several rooms"), the owner's room (`room`, this scan's)
     first; None when no other room bears on the plan, and the one room's own correction stands as it always has.
     `leave_out`: the rooms (traced names) the owner unticked; `pts`: his room as the fit reads it; `unsure`: its way
     round asked whatever the rooms say (_turn_unsure); `own`: several rooms picked for this scan (_bearing's). {fit: the
     owner's room laid on the plan as the rooms correct it, ways / which_way / turn as one room's (the rooms together leaving his room's way open), rooms_used: each
     room as it says, joint: {rooms, agree, worst, disagree}, places: {scan: where it goes}, the scans whose rooms are
-    used}."""
-    found, lay, said = _bearing(hass, map_id, m, t, img, sm, srooms, big, room, pts, own)
+    used}. `voices`: who speaks for each scan (_bearing's)."""
+    found, lay, said = _bearing(hass, map_id, m, t, img, sm, srooms, big, room, pts, own, voices)
     if len(found) < 2:
         return None
     leave = {str(x) for x in (leave_out or ())}
@@ -2061,15 +2073,18 @@ def _floor_said(p: dict) -> dict[str, Any]:
     return {"mode": p["floor"]["mode"], "why": p["floor"]["why"], "plans": out}
 
 
-def _check(mdl: Any, ms: Any, map_id: str, scan_id: str, fit: dict) -> dict[str, Any] | None:
+def _check(mdl: Any, ms: Any, map_id: str, scan_id: str, fit: dict, voices: dict | None = None) -> dict[str, Any] | None:
     """A plan already corrected (its ledger), checked by a scan it was not corrected from: this room's own say against
     the plan as it is now. {agrees: within ROOMS_AGREE both ways, off_pct: the most it is off either way, size: its own
-    size and stretch (size_said), from: the scans the correction was made from, at}."""
+    size and stretch (size_said), from: the scans the correction was made from, at}. A check needs another capture
+    (2026-12-27): a scan of the same capture as one the correction was made from (its other file: `voices`,
+    scan_history.voices_of) says the same again, and is no check of it."""
     _head, led = _led_head(mdl.data.get(LEDGER) or {}, map_id)
     if not isinstance(led, dict) or map_id == scan_id:
         return None
     scans = list(dict.fromkeys([str(led.get("scan_id") or led.get("floor_scan") or "")] + [str(r.get("scan_id") or "") for r in _led_rooms(led) if r.get("used", True)]))
-    if scan_id in scans:
+    capture = lambda mid: ((voices or {}).get(str(mid)) or {}).get("capture")  # noqa: E731
+    if scan_id in scans or (capture(scan_id) is not None and capture(scan_id) in {capture(x) for x in scans}):
         return None
     own = fit["own"]["factor"]
     off = max(abs(math.log(own[0])), abs(math.log(own[1])))
@@ -2165,7 +2180,8 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
     # took the wrong one). Where both are plausible neither is taken for the owner: he says which, unless other
     # scanned rooms of the plan say it (_joint).
     # The upload found the scan's turn in its room unsure (_turn_unsure): both ways shown, whatever the fit thinks.
-    joint = None if size else _joint(hass, map_id, m, t, img, sm, srooms, big, room, turn, leave_out, pts, unsure, (S, names) if names else None)
+    voices = await _voices(hass, floor)
+    joint = None if size else _joint(hass, map_id, m, t, img, sm, srooms, big, room, turn, leave_out, pts, unsure, (S, names) if names else None, voices)
     if joint:
         fit, ways, which, turned = joint["fit"], joint["ways"], joint["which_way"], joint["turn"]
     else:
@@ -2190,8 +2206,20 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
     already = max(abs(fit["factor"][0] - 1), abs(fit["factor"][1] - 1)) < ALREADY and (plan or {}).get("shift_m", 0.0) < 0.01
     return {"rooms": rooms, "maps": maps, "map_id": map_id, "room": room, "floor_id": floor, "map": m, "scan": sm, "t": t, "img": img,
             "fit": fit, "pts": pts, "options": options, "chosen": chosen, "plan": plan, "already": already, "ways": ways,
-            "which_way": which, "turn": turned, "warning": warning, "joint": joint, "check": _check(mdl, ms, map_id, scan_id, fit),
+            "which_way": which, "turn": turned, "warning": warning, "joint": joint, "check": _check(mdl, ms, map_id, scan_id, fit, voices),
             "pick": _pick_said(picked, room, m), "pick_rooms": names if names and not live.get("found") else None}
+
+
+async def _voices(hass: HomeAssistant, floor: str) -> dict[str, dict]:
+    """Who speaks for each scan of the floor (scan_history.voices_of over places_now: its place and its capture), so a
+    correction reads a place's scans together, one voice a place and a capture; {} where they can't be read (each scan
+    then alone, as before places were read)."""
+    try:
+        from . import scan_history as SH  # noqa: PLC0415
+        return SH.voices_of(await SH.places_now(hass, floor))
+    except Exception:  # noqa: BLE001 — each scan alone
+        _quiet_error("scan_correct:voices")
+        return {}
 
 
 def _pick_said(picked: dict | None, room: str | None, m: dict | None) -> dict[str, Any] | None:

@@ -315,10 +315,6 @@
 "one": "1 bovenkant van een muur loopt schuin of verspringt.",
 "other": "{n} bovenkanten van muren lopen schuin of verspringen."
 },
-"{n} details seen by two captures or more.": {
-"one": "1 detail gezien door twee opnames of meer.",
-"other": "{n} details gezien door twee opnames of meer."
-},
 "Together the scans show {n} lofts: Review the lofts on the latest scan's row.": {
 "one": "Samen tonen de scans een tussenverdieping: “Tussenverdiepingen bekijken” op de regel van de nieuwste scan.",
 "other": "Samen tonen de scans {n} tussenverdiepingen: “Tussenverdiepingen bekijken” op de regel van de nieuwste scan."
@@ -358,5 +354,44 @@
 "Take gives a room the outline of all its scans together, the older ones too: where a room really got smaller, Leave out the older scan first.": "Overnemen geeft een kamer de omtrek van al zijn scans samen, ook de oudere: is een kamer echt kleiner geworden, laat dan eerst de oudere scan weg (Weglaten).",
 "A wall or a piece of furniture taken away, with nothing new beside it, isn't listed as a change.": "Een weggehaalde muur of een weggehaald meubel, zonder iets nieuws ernaast, wordt niet als wijziging getoond.",
 "What the card showed has changed since. Look at it again, then press again. Nothing was changed.": "Wat de kaart liet zien, is sindsdien veranderd. Bekijk hem opnieuw en druk dan nog eens. Er is niets gewijzigd.",
-"Its plan was deleted: listed here as history only. What it saw is no longer part of the place.": "Zijn plattegrond is verwijderd: hij staat hier alleen nog als geschiedenis. Wat hij zag, hoort niet meer bij de plek."
+"Its plan was deleted: listed here as history only. What it saw is no longer part of the place.": "Zijn plattegrond is verwijderd: hij staat hier alleen nog als geschiedenis. Wat hij zag, hoort niet meer bij de plek.",
+"A scan of this place was moved since it was re-placed, so Undo would put it somewhere else. Nothing was changed.": "Een scan van deze plek is verschoven sinds hij opnieuw geplaatst werd, dus “Ongedaan maken” zou hem ergens anders zetten. Er is niets veranderd.",
+"Another scan of this place shows these stairs too: answer them on that scan's card.": "Een andere scan van deze plek toont deze trap ook: beantwoord hem op de kaart van die scan.",
+"Another scan of this place shows this loft too: answer it on that scan's card.": "Een andere scan van deze plek toont deze tussenverdieping ook: beantwoord hem op de kaart van die scan.",
+"Every scan of this place moved together, after a backup. Receivers, calibration points and room outlines stayed where they are.": "Alle scans van deze plek zijn samen verschoven, na een back-up. Ontvangers, kalibratiepunten en kameromtrekken zijn gebleven waar ze zijn.",
+"Every scan of this place moves together. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.": "Alle scans van deze plek verschuiven samen. Eerst wordt een back-up gemaakt, en “Ongedaan maken” zet ze terug. Ontvangers, kalibratiepunten en kameromtrekken blijven waar ze zijn.",
+"It covers {rooms}: see the place.": "Hij beslaat {rooms}: bekijk de plek.",
+"Its walls and furniture there are drawn lighter. Draw that room, or check where the scan stands.": "Zijn muren en meubels daar worden lichter getekend. Teken die kamer, of controleer waar de scan staat.",
+"Part of this place is outside the rooms drawn on the plan.": "Een deel van deze plek ligt buiten de kamers die op het plan getekend zijn.",
+"Part of this place, where the scan says {labels}, is outside the rooms drawn on the plan.": "Een deel van deze plek, waar de scan {labels} zegt, ligt buiten de kamers die op het plan getekend zijn.",
+"Place it": "Plaatsen",
+"Placed over {rooms}.": "Over {rooms} geplaatst.",
+"Put back where it stood before.": "Teruggezet waar hij eerst stond.",
+"Re-placed over {rooms}.": "Opnieuw over {rooms} geplaatst.",
+"The same loft as in {name}: Keep it or set it aside on that scan's row.": "Dezelfde tussenverdieping als in {name}: houd hem of zet hem opzij in de rij van die scan.",
+"The same stairs as in {name}: Keep or set them aside on that scan's row.": "Dezelfde trap als in {name}: houd hem of zet hem opzij in de rij van die scan.",
+"The scan couldn't be re-placed, so what was written was put back.": "De scan kon niet opnieuw geplaatst worden, dus wat geschreven was is teruggezet.",
+"This page is from before PadSpan was updated. Reload the page, then press again. Nothing was changed.": "Deze pagina is van vóór de update van PadSpan. Laad de pagina opnieuw en druk dan nog eens. Er is niets veranderd.",
+"This scan covers {rooms}. Place it over all {n}?": {
+"one": "Deze scan beslaat {rooms}. Daar plaatsen?",
+"other": "Deze scan beslaat {rooms}. Over alle {n} plaatsen?"
+},
+"This scan covers {rooms}. Place it over both?": "Deze scan beslaat {rooms}. Over beide plaatsen?",
+"This scan's place stands over the rooms it covers: there is nothing to re-place.": "De plek van deze scan ligt al over de kamers die hij beslaat: er is niets opnieuw te plaatsen.",
+"another scan": "een andere scan",
+"bathroom": "badkamer",
+"bedroom": "slaapkamer",
+"dining room": "eetkamer",
+"kitchen": "keuken",
+"living room": "woonkamer",
+"{files} scan files from {captures} captures (scanning sessions): each capture counted once.": "{files} scanbestanden uit {captures} opnames (scansessies): elke opname één keer geteld.",
+"{list} and {last}": "{list} en {last}",
+"{n} details seen by one scan only, which was unsure of them: drawn lighter.": {
+"one": "1 detail door maar één scan gezien, die er niet zeker van was: lichter getekend.",
+"other": "{n} details door maar één scan gezien, die er niet zeker van was: lichter getekend."
+},
+"{n} details seen by two scans or more: placed where they agree.": {
+"one": "1 detail door twee scans of meer gezien: geplaatst waar ze het eens zijn.",
+"other": "{n} details door twee scans of meer gezien: geplaatst waar ze het eens zijn."
+}
 }
