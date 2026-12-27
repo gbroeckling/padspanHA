@@ -63,7 +63,7 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import storage
-from pytest_homeassistant_custom_component.common import mock_storage
+from pytest_homeassistant.common import mock_storage
 
 from . import commands as C
 from . import hostile_values as H

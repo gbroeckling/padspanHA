@@ -11,7 +11,8 @@
 //   clears    looking down on a ceiling sensor over its room's name, it moves
 //             clear of the name, within its bounds, its ring on its true spot
 //   far       looking down from so far off that leanM is too near to clear
-//             the name, it leans as far as its leanPx, its line back to its spot
+//             the name, it still stands no further than leanM from its spot:
+//             a sensor's marker is never drawn rooms away from its sensor
 //   real      nothing about the sensor changes but where its marker is drawn;
 //             asked for real heights, it stands at its real height
 //   still     while the camera moves nothing is worked out; once it stops, once
@@ -180,7 +181,7 @@ await tryCase("clears: looking down, it moves clear of the room's name, within i
     && near(m.at[0], m.home[0] + it.lift[0], 2e-3) && near(m.at[1], m.home[1] + it.lift[1], 2e-3) && near(m.at[2], m.home[2] + it.lift[2], 2e-3),
     { before, after, it, m, c0 });
 });
-await tryCase("far: looking down from far off, where its leanM is too near to clear, it leans as far as its leanPx", async () => {
+await tryCase("far: looking down from far off, where its leanM is too near to clear, it still stands within leanM of its spot", async () => {
   const c = slot._state().cam;
   slot._raised.disable(true);
   slot._look(c.theta, 0.0015, [3.5, 0, 3.5], 90);
@@ -189,10 +190,12 @@ await tryCase("far: looking down from far off, where its leanM is too near to cl
   slot._raised.disable(false);
   await later(300); await later(300);
   await later(600);
-  const after = slot._raised.overlaps(), it = item(), lean = Math.hypot(it.lift[0], it.lift[2]);
-  check("far: looking down from far off, where its leanM is too near to clear, it leans as far as its leanPx",
-    // nearest first: within leanM nothing cleared, or it would stand there
-    before.count > 0 && after.count === 0 && it.shown && lean > RA.LIFT.leanM + 1e-6 && it.lift[1] === 0, { before, after, it, lean });
+  // From this far the whole leanPx is many metres (the reach 0.38.372 to 0.38.379 gave it, and it took it here).
+  // It still leans (lean > 0) and covers less than before, within the cap: nothing that near clears.
+  const after = slot._raised.overlaps(), it = item(), lean = Math.hypot(it.lift[0], it.lift[2]), m = marker();
+  check("far: looking down from far off, where its leanM is too near to clear, it still stands within leanM of its spot",
+    before.count > 0 && it.shown && lean > 0 && lean <= RA.LIFT.leanM + 1e-6 && it.lift[1] === 0 && after.area < before.area
+    && near(m.at[0], m.home[0] + it.lift[0], 2e-3) && near(m.at[2], m.home[2] + it.lift[2], 2e-3), { before, after, it, lean, m });
   down();
   await later(300); await later(300); await later(600);
 });

@@ -1,3 +1,7 @@
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+# Home Assistant's own test harness (tests_ha/, 2026.11 on) asks for respx's
+# pytest plugin to be off, so Home Assistant puts in its httpx alias before
+# respx is imported. Nothing in tests/ uses respx.
+addopts = "-p no:respx"
