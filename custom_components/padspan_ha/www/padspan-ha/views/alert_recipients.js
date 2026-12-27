@@ -404,7 +404,7 @@ export function noticePlaces(el, ctx, settings, save) {
     const p = preview, names = (list) => list.map(placeName).join("; ");
     if (changed) line(t("What PadSpan would save changed since you looked. This is the new list."), "#fbbf24");
     // The truth of saving now (alert_recipients.py save_now_preview): what it picks at this moment, with what is not
-    // loaded left out, named as the waiting line names it. Waiting may give more; saving now keeps this for good.
+    // loaded left out, named as the waiting line names it. Waiting may give other places; saving now keeps this for good.
     const missing = (word) => (p.waiting || []).filter((w) => w[0] === word && w[1]).map((w) => w[1]).join(", ");
     line(t("If you save now, PadSpan saves these places as it picks them now, and keeps them:"), "#e2e8f0");
     if (missing("integration")) line(t("Not loaded in Home Assistant yet, so any place it gives is left out: {names}. If you wait until it loads, PadSpan may save other places.", { names: missing("integration") }), "#fbbf24");

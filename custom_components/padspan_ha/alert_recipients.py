@@ -227,7 +227,7 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
         if key in was and (same or key not in _UPDATE_MARKS):
             cfg[key] = was[key]
     if unused_told(pairs, cfg.get("address_not_used")):
-        cfg.pop("address_not_used")         # his own rows tell it now: "it never got these" would contradict them
+        cfg.pop("address_not_used")         # his own rows tell it now: "not among this alert's places" would contradict them
     return cfg
 
 
@@ -258,8 +258,9 @@ def unused_mailboxes(address: Any) -> list[str]:
 def unused_told(pairs: list[tuple[str, str]], address: Any) -> bool:
     """Whether the owner's rows have answered the address nothing could mail at the update: he has rows, and every
     mailbox found in it (unused_mailboxes) is told by one of them. Then the mark goes (with_recipients) and the form's
-    line "typed here before ... never got these" with it; until then both stay. The one rule: follow_alert_get gives
-    the form the mailboxes (_unused_mailboxes), which the form checks its rows against the same way."""
+    line "typed here before ... not among this alert's places" with it; until then both stay. The one rule:
+    follow_alert_get gives the form the mailboxes (_unused_mailboxes), which the form checks its rows against the same
+    way."""
     from .presence_coordinator import _typed_address  # noqa: PLC0415
     if not (isinstance(address, str) and address.strip()):
         return False                        # no such address: nothing to answer
