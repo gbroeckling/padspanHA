@@ -780,10 +780,11 @@ def work_out(hass: Any) -> dict[str, Any]:
     return out
 
 
-def _apply_alerts(hass: Any, worked: dict[str, Any]) -> bool:
+def _apply_alerts(hass: Any, worked: dict[str, Any], configs: dict[str, Any] | None = None) -> bool:
     """Write the alerts of what work_out gave, in memory, with no wait: an alert the owner gave places meanwhile is
-    his. Whether any was written. The house is not marked saved here (async_freeze does, once they are stored)."""
-    configs = _configs(hass) or {}
+    his. Whether any was written. The house is not marked saved here (_async_save_house does, once they are stored).
+    `configs`: a copy to write into instead (save_now_preview: what the house's alarms would be after it)."""
+    configs = (_configs(hass) or {}) if configs is None else configs
     wrote = False
     for key, (places, notices, unused) in worked["alerts"].items():
         cfg = configs.get(key)
@@ -814,12 +815,9 @@ def _targets_in(worked: dict[str, Any]) -> set[str]:
 
 async def async_freeze(hass: Any) -> None:
     """Look at the house: settled, and the same answer as at the last look (CHECK_EVERY_S / 2 before at least), then
-    save it: the alerts first; only once they are stored is notice_fallback, the mark that the house is saved, put in
-    the settings and the settings saved, so no settings write can carry the mark over alerts not written (an alerts
-    save that fails leaves the house unsaved, looked at again). Alerts from before the update that arrive after the
-    house is saved (unseen: a restore, an older PadSpan's save) are saved the same way, whenever they come. Then the
-    alarms that only Home Assistant's own notification showed meanwhile are said to their places
-    (flood_latch._say_first_notices). Looked at again until nothing is left to save."""
+    save it (_async_save_house). Alerts from before the update that arrive after the house is saved (unseen: a
+    restore, an older PadSpan's save) are saved the same way, whenever they come. Looked at again until nothing is left
+    to save."""
     dom = hass.data.setdefault(DOMAIN, {})
     if dom.get(_DATA_STOPPED):
         return
@@ -844,10 +842,25 @@ async def async_freeze(hass: Any) -> None:
                 dom[_DATA_SEEN] = (seen, now)
             _keep_checking(hass)
             return
-        wrote = _apply_alerts(hass, worked)
     except Exception:  # noqa: BLE001 — nothing was written: looked at again
         _quiet_error("alert_recipients:freeze")
         return
+    await _async_save_house(hass, worked)
+
+
+async def _async_save_house(hass: Any, worked: dict[str, Any]) -> bool:
+    """The update's save of what work_out gave, the one function both ways to it run: async_freeze once the house has
+    settled, and async_save_now on the owner's press (the owner's choice of 2026-12-27). The alerts first; only once
+    they are stored is notice_fallback, the mark that the house is saved, put in the settings and the settings saved,
+    so no settings write can carry the mark over alerts not written (an alerts save that fails leaves the house
+    unsaved, looked at again). Then the alarms that only Home Assistant's own notification showed meanwhile are said
+    to their places (flood_latch._say_first_notices). Whether it was stored."""
+    dom = hass.data.setdefault(DOMAIN, {})
+    try:
+        wrote = _apply_alerts(hass, worked)
+    except Exception:  # noqa: BLE001 — nothing was written: looked at again
+        _quiet_error("alert_recipients:freeze")
+        return False
     dom.pop(_DATA_SEEN, None)
     dom.pop(_DATA_CHANGING, None)
     try:
@@ -857,7 +870,7 @@ async def async_freeze(hass: Any) -> None:
         _quiet_error("alert_recipients:freeze_save")
         _LOGGER.warning("PadSpan could not save the alerts' places (%s); it tries again", type(err).__name__)
         _keep_checking(hass)
-        return
+        return False
     # Only now that the alerts are stored is the house marked saved: a settings write later in this run can never
     # carry the mark over alerts that were not written.
     if worked["fallback"] is not None:
@@ -874,6 +887,73 @@ async def async_freeze(hass: Any) -> None:
         _say_first_notices(hass, only_shown=True)
     except Exception:  # noqa: BLE001 — said at the next start
         _quiet_error("alert_recipients:say_shown")
+    return True
+
+
+def _fingerprint(worked: dict[str, Any]) -> str:
+    """What a save of `worked` would write, as one short text: the page sends back the one it was shown, and the save
+    runs only while it is still what would be written."""
+    import hashlib  # noqa: PLC0415
+    return hashlib.sha256(json.dumps(worked, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _alert_name(hass: Any, key: str, cfg: Any) -> str:
+    """An alert by the name its device has in PadSpan, or in Home Assistant for an entity; else its key. For an
+    administrator's page only (a key can be a device's address)."""
+    name = None
+    try:
+        from .const import DATA_DEVICE_REGISTRY  # noqa: PLC0415
+        reg = (hass.data.get(DOMAIN) or {}).get(DATA_DEVICE_REGISTRY)
+        name = reg.get_label_by_key(key) if reg is not None else None
+        if not name and "." in key:
+            st = hass.states.get(key)
+            name = (getattr(st, "attributes", None) or {}).get("friendly_name") if st is not None else None
+    except Exception:  # noqa: BLE001 — its key
+        _quiet_error("alert_recipients:alert_name")
+    label = cfg.get("_label") if isinstance(cfg, dict) else None
+    return str(name or (label if isinstance(label, str) and label else "") or key)
+
+
+def save_now_preview(hass: Any, worked: dict[str, Any]) -> dict[str, Any]:
+    """What the update's save of `worked` would write, by name, for Settings' Save now (shown before it is pressed
+    again): "alarms", where the house's alarms would go after it (the one rule, _notice_list, on the alerts as they
+    would be); "fallback", the place kept for alarms while no Follow alert gives one; "alerts", each alert it saves
+    [{"name", "places", "alarms": what the house's alarms would take from it beyond its places}], with no place
+    saying so by none; "waiting", what the house still waits for; "seen", what the press must send back."""
+    configs = _configs(hass) or {}
+    after = {k: (dict(c) if isinstance(c, dict) else c) for k, c in configs.items()}
+    _apply_alerts(hass, worked, after)
+    follow, counted = _follow_read(hass, after)
+    alerts = []
+    for key, (places, notices, _unused) in worked["alerts"].items():
+        read = _from_follow(hass, after[key])[1] in counted
+        alerts.append({"name": _alert_name(hass, key, configs.get(key)), "places": [list(p) for p in places],
+                       "alarms": [list(p) for p in notices if read and list(p) not in [list(q) for q in places]]})
+    return {"alarms": _as_sent(hass, _notice_list(hass, _once(follow), clean(worked["fallback"]) or [], "alarm")),
+            "fallback": worked["fallback"], "alerts": sorted(alerts, key=lambda a: a["name"].lower()),
+            "waiting": [list(w) for w in waiting_for(hass)], "labels": target_labels(hass),
+            "mail_targets": mail_targets(hass), "seen": _fingerprint(worked)}
+
+
+async def async_save_now(hass: Any, seen: Any = None) -> dict[str, Any]:
+    """Settings' Save now while the house waits (the owner's choice of 2026-12-27, "Add the button"): the update's own
+    save (_async_save_house), with his press in place of the settle check. Without `seen`: what it would write now
+    (save_now_preview), nothing written. With the `seen` of what he was shown: saved only if that is still what it
+    would write; else nothing is written and he is shown the new list ("changed"). A house saved meanwhile is left as
+    it is ("already")."""
+    if house_saved(hass):
+        return {"saved": True, "already": True}
+    worked = work_out(hass)
+    preview = save_now_preview(hass, worked)
+    if not seen:
+        return {"saved": False, "preview": preview}
+    if seen != preview["seen"]:
+        return {"saved": False, "changed": True, "preview": preview}
+    if not await _async_save_house(hass, worked):
+        return {"saved": False, "failed": True, "preview": preview}
+    from .telemetry import bump  # noqa: PLC0415
+    bump(hass, "alert_places:saved_now")            # a count, never the places: bump never raises
+    return {"saved": True}
 
 
 async def async_alerts_loaded(hass: Any) -> None:
@@ -1049,7 +1129,8 @@ def notices_view(hass: Any) -> dict[str, Any]:
     not loaded), "fallback": the one saved for a
     house whose Follow alerts give no place (None: the house is not saved yet), "added": an administrator's,
     "waiting": [[WAIT_WORDS word, what]] while it is not saved, "failed": the alerts failed to load at this start,
-    "backup": then, where alarms go until Home Assistant is restarted (backup_places; None: not known either)}."""
+    "backup": then, where alarms go until Home Assistant is restarted (backup_places; None: not known either),
+    "can_save_now": the house waits and its alerts and settings are loaded, so Save now is offered (async_save_now)}."""
     data = _settings(hass)
     fb = data.get("notice_fallback")
     if _configs(hass) is None:
@@ -1060,16 +1141,22 @@ def notices_view(hass: Any) -> dict[str, Any]:
         follow = [list(p) for p in todays_notice_pick(hass, targets) or []] if targets else []
     else:
         follow = [list(p) for p in follow_places(hass)]
-    def used(pairs: Any) -> list[list[str]]:
-        # What is really used: a target that takes no address (a phone) is shown alone, as it is sent.
-        return [[t, a if not (t and a) or can_take_address(hass, t, a) else ""] for t, a in pairs]
     failed = alerts_failed(hass)
     backup = backup_places(hass) if failed else NOT_KNOWN
-    return {"follow": None if follow is None else used(follow),
+    from .ws_common import store_state  # noqa: PLC0415
+    loaded = all(store_state(hass, k) == "loaded" for k in (DATA_ALERTS, DATA_SETTINGS))
+    return {"follow": None if follow is None else _as_sent(hass, follow),
             "fallback": None if fb is None else [list(p) for p in clean(fb) or []], "labels": target_labels(hass),
             "added": [list(p) for p in clean(data.get("notice_targets")) or []],
             "waiting": [list(w) for w in waiting_for(hass)],
-            "failed": failed, "backup": None if backup is NOT_KNOWN else used(backup)}
+            "failed": failed, "backup": None if backup is NOT_KNOWN else _as_sent(hass, backup),
+            "can_save_now": fb is None and loaded and _configs(hass) is not None}
+
+
+def _as_sent(hass: Any, pairs: Any) -> list[list[str]]:
+    """Places as they are really used, for a page: a target that takes no address (a phone) shown alone, as it is
+    sent."""
+    return [[t, a if not (t and a) or can_take_address(hass, t, a) else ""] for t, a in pairs]
 
 
 def target_labels(hass: Any, admin: bool = True) -> dict[str, str]:

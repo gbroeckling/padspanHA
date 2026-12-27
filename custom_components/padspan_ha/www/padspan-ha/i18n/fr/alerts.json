@@ -55,5 +55,16 @@
 "No other place is added.": "Aucune autre destination ajoutée.",
 "Change": "Modifier",
 "PadSpan could not load your alerts. Until Home Assistant is restarted, alarms go to these places: {places}.": "PadSpan n’a pas pu charger vos alertes. Jusqu’au redémarrage de Home Assistant, les alarmes vont vers ces destinations : {places}.",
-"PadSpan could not load your alerts. Until Home Assistant is restarted, alarms show only in Home Assistant's own notifications and on the red banner. Add a place below to send them there.": "PadSpan n’a pas pu charger vos alertes. Jusqu’au redémarrage de Home Assistant, les alarmes n’apparaissent que dans les notifications de Home Assistant et dans la bannière rouge. Ajoutez une destination ci-dessous pour les y envoyer."
+"PadSpan could not load your alerts. Until Home Assistant is restarted, alarms show only in Home Assistant's own notifications and on the red banner. Add a place below to send them there.": "PadSpan n’a pas pu charger vos alertes. Jusqu’au redémarrage de Home Assistant, les alarmes n’apparaissent que dans les notifications de Home Assistant et dans la bannière rouge. Ajoutez une destination ci-dessous pour les y envoyer.",
+"Save now": "Enregistrer maintenant",
+"What PadSpan would save changed since you looked. This is the new list.": "Ce que PadSpan enregistrerait a changé depuis que vous avez regardé. Voici la nouvelle liste.",
+"If you save now, PadSpan saves these places, as it would once Home Assistant has finished setting up:": "Si vous enregistrez maintenant, PadSpan enregistre ces destinations, comme il le ferait une fois Home Assistant configuré :",
+"Alarms: {places}.": "Alarmes : {places}.",
+"Alarms: nobody. They would show only in Home Assistant's own notifications.": "Alarmes : personne. Elles n’apparaîtraient que dans les notifications de Home Assistant.",
+"For alarms while your Follow alerts have no place: {places}.": "Pour les alarmes tant que vos alertes Follow n’ont aucune destination : {places}.",
+"{name}: {places}.": "{name} : {places}.",
+"{name}: no place. It would tell nobody until you pick one.": "{name} : aucune destination. Elle ne préviendrait personne tant que vous n’en choisissez pas une.",
+"Alarms also go to {places} through it.": "Les alarmes vont aussi à {places} par elle.",
+"Save these places": "Enregistrer ces destinations",
+"Cancel": "Annuler"
 }

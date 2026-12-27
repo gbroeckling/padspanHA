@@ -112,7 +112,12 @@ was going to, once:
 - **It always says why it waits.** Settings (**Where alarms go**) and the Follow form name what it waits
   for: an integration, an SMTP entity, or the targets that came and went between two readings. The wait
   ends when that integration is fixed, or disabled if you don't use it. An entry left by an integration
-  that is no longer installed, or one you disabled or ignored, never makes it wait. For an alert, picking
+  that is no longer installed, or one you disabled or ignored, never makes it wait. If something stays
+  broken for good, an administrator can press **Save now** under **Where alarms go**. It first shows, by
+  name, what PadSpan would save at that moment: where alarms would go, the places of each alert still
+  waiting (and which would get no place), and what the house still waits for. **Save these places** then
+  saves exactly that, the same way as when the house settles. If what it would save changed in between,
+  it saves nothing and shows the new list. For an alert, picking
   its places ends the wait for it at once: the automatic pick no longer gets it. For alarms, places you
   add under **Where alarms go** are told as well as the automatic pick, not instead of it, until the
   house is saved; giving your Follow alerts their places changes where alarms go at once. **Send Test**
@@ -171,7 +176,8 @@ saved with a place or with none, how many have places you picked or none, how ma
 many have only a target chosen outside this version's form (before the update, or later in an older
 PadSpan), and how many an older PadSpan set back to
 Auto-detect (these add up to all your alerts); and how many alerts, not counting tests, went by the old
-rule, to their places or to nobody. Never a name, a target or an address. Someone who is not an administrator sees in **Where
+rule, to their places or to nobody; how many alarms went to the places saved in Settings because the
+alerts failed to load; and whether the house was saved with **Save now**. Never a name, a target or an address. Someone who is not an administrator sees in **Where
 alarms go** only that an administrator chooses where alarms go, and what PadSpan waits for without names.
 
 Some rules:

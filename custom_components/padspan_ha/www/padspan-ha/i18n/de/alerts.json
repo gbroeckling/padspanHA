@@ -55,5 +55,16 @@
 "No other place is added.": "Kein weiteres Ziel hinzugefügt.",
 "Change": "Ändern",
 "PadSpan could not load your alerts. Until Home Assistant is restarted, alarms go to these places: {places}.": "PadSpan konnte deine Hinweise nicht laden. Bis Home Assistant neu gestartet ist, gehen Alarme an diese Ziele: {places}.",
-"PadSpan could not load your alerts. Until Home Assistant is restarted, alarms show only in Home Assistant's own notifications and on the red banner. Add a place below to send them there.": "PadSpan konnte deine Hinweise nicht laden. Bis Home Assistant neu gestartet ist, erscheinen Alarme nur in den eigenen Benachrichtigungen von Home Assistant und im roten Banner. Füge unten ein Ziel hinzu, damit sie auch dorthin gehen."
+"PadSpan could not load your alerts. Until Home Assistant is restarted, alarms show only in Home Assistant's own notifications and on the red banner. Add a place below to send them there.": "PadSpan konnte deine Hinweise nicht laden. Bis Home Assistant neu gestartet ist, erscheinen Alarme nur in den eigenen Benachrichtigungen von Home Assistant und im roten Banner. Füge unten ein Ziel hinzu, damit sie auch dorthin gehen.",
+"Save now": "Jetzt speichern",
+"What PadSpan would save changed since you looked. This is the new list.": "Was PadSpan speichern würde, hat sich geändert, seit du nachgesehen hast. Das ist die neue Liste.",
+"If you save now, PadSpan saves these places, as it would once Home Assistant has finished setting up:": "Wenn du jetzt speicherst, speichert PadSpan diese Ziele, so wie es das täte, sobald Home Assistant fertig eingerichtet ist:",
+"Alarms: {places}.": "Alarme: {places}.",
+"Alarms: nobody. They would show only in Home Assistant's own notifications.": "Alarme: niemand. Sie würden nur in den eigenen Benachrichtigungen von Home Assistant erscheinen.",
+"For alarms while your Follow alerts have no place: {places}.": "Für Alarme, solange deine Follow-Hinweise kein Ziel haben: {places}.",
+"{name}: {places}.": "{name}: {places}.",
+"{name}: no place. It would tell nobody until you pick one.": "{name}: kein Ziel. Der Hinweis würde niemandem etwas sagen, bis du eines wählst.",
+"Alarms also go to {places} through it.": "Alarme gehen über ihn auch an {places}.",
+"Save these places": "Diese Ziele speichern",
+"Cancel": "Abbrechen"
 }

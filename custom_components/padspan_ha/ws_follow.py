@@ -221,6 +221,33 @@ async def ws_follow_alert_delete(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        "type": "padspan_ha/alert_places_save_now",
+        vol.Optional("seen"): vol.All(str, vol.Length(max=128)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_alert_places_save_now(hass: HomeAssistant, connection, msg) -> None:
+    """Settings' Save now, while the house waits for the update's save (the owner's choice of 2026-12-27): without
+    `seen`, what that save would write now, by name; with the `seen` of that answer, the save itself, run on his word,
+    only if it is still what he saw, else the new list (alert_recipients.async_save_now). Administrators only, as the
+    other changes in Settings' Where alarms go; refused while the settings or the alerts are not loaded
+    (ws_common.loaded_or_refuse): nothing can be worked out from a non-answer."""
+    if (loaded_or_refuse(hass, connection, msg, DATA_SETTINGS) is None
+            or loaded_or_refuse(hass, connection, msg, DATA_ALERTS) is None):
+        return
+    from .alert_recipients import async_save_now, notices_view  # noqa: PLC0415
+    out = await async_save_now(hass, msg.get("seen"))
+    if out.get("failed"):
+        connection.send_error(msg["id"], "not_saved", "PadSpan could not save the places. Nothing changed. Try again.")
+        return
+    if out["saved"]:
+        out["notices"] = notices_view(hass)
+    connection.send_result(msg["id"], out)
+
+
+@websocket_api.websocket_command(
+    {
         "type": "padspan_ha/area_delete",
         "area_id": str,
     }

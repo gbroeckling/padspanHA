@@ -7,14 +7,20 @@
    house's notices go to the places saved in Settings → Where alarms go (the ones added, and the one PadSpan kept at the
    update; Vacation Mode never to that one), once each, until Home Assistant is restarted. While the alerts are still
    loading nothing changes: held, said once they are in.
+2. "Add the button": while a house waits for the update's save, an administrator can press Save now in Settings. It
+   first shows, by name, what the update's save would write at that moment; a second press runs that save (the same
+   function, his press in place of the settle check) only if what it would write is still what he saw.
 """
 from __future__ import annotations
 
+import ast
 import json
+import random
 import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace as NS
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -22,8 +28,10 @@ from custom_components.padspan_ha import alert_recipients as AR
 from custom_components.padspan_ha import flood_latch as FL
 from custom_components.padspan_ha.const import DATA_ALERTS, DATA_SETTINGS, DOMAIN
 from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER, STORES_NOT_LOADED
+from custom_components.padspan_ha import ws_follow
 from tests.test_follow_address import (  # noqa: F401  (_kitchen, _settled_house: autouse fixtures, active here too)
-    ALEX, ME, NOTICES, OTHER, PHONE, TAG, _entries, _kitchen, _saved, _sent, _settled_house, house, mail)
+    ALEX, ME, NOTICES, OTHER, PHONE, TAG, _entries, _house_of, _kitchen, _made_up, _saved, _saved_house, _sent, _settle,
+    _settled_house, house, mail)
 
 _WWW = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 _NODE = shutil.which("node")
@@ -158,9 +166,170 @@ def test_1_settings_tells_an_administrator_in_true_words_where_alarms_go_until_a
     assert got["member"]["lines"] == ["Where alarms go", "An administrator chooses where alarms go."]
 
 
+
+# ── 2. "Save now" while a house waits ───────────────────────────────────────
+
+async def _save_now(h, seen=None, admin=True):
+    """Settings' Save now through the real command: (its answer, None) or (None, the refusal's code)."""
+    conn = MagicMock()
+    conn.user = NS(is_admin=admin)
+    await ws_follow.ws_alert_places_save_now(h.hass, conn, {"id": 1, "type": "padspan_ha/alert_places_save_now",
+                                                            **({"seen": seen} if seen is not None else {})})
+    if conn.send_error.called:
+        return None, conn.send_error.call_args.args[1]
+    return conn.send_result.call_args.args[1], None
+
+
+def _snapshot(h, store):
+    return json.loads(json.dumps({"alerts": store.data, "fallback": h.settings.get("notice_fallback")}))
+
+
+async def _house_that_waits(monkeypatch, configs=None, services=None):
+    h, store = await _saved_house(monkeypatch, {"services": services or {"smtp_home": mail(ALEX), "pushover": OTHER}},
+                                  configs if configs is not None else
+                                  {TAG: {"on_arrive": True, "email": ME}, "BB:00": {"on_room_change": True},
+                                   "CC:00": {"email": ALEX}})
+    _entries(h, "google_mail")                                          # a mail integration that never loads
+    return h, store
+
+
+async def test_2_save_now_first_shows_by_name_what_it_would_save_and_writes_nothing(monkeypatch):
+    h, store = await _house_that_waits(monkeypatch)
+    before = _snapshot(h, store)
+    ans, err = await _save_now(h)
+    assert err is None and ans["saved"] is False and "changed" not in ans
+    p = ans["preview"]
+    worked = AR.work_out(h.hass)
+    assert {a["name"]: a["places"] for a in p["alerts"]} == {k: v[0] for k, v in worked["alerts"].items()}, "each alert by name"
+    assert {a["name"] for a in p["alerts"] if not a["places"]} == {"BB:00", "CC:00"}, "and which get no place"
+    assert p["fallback"] == worked["fallback"] and p["alarms"], "where the house's alarms would go"
+    assert ["integration", "google_mail"] in p["waiting"], "with what the house still waits for"
+    assert p["seen"] and _snapshot(h, store) == before and not AR.house_saved(h.hass), "nothing written"
+    store.store.async_save.assert_not_called()
+
+
+async def test_2_the_second_press_saves_exactly_what_the_update_would_have_saved(monkeypatch):
+    """Over made-up houses: the press writes what the update's own save writes once the house settles (the same
+    marks: picked_at_update, notice_places, address_not_used; the house's mark), and nothing else."""
+    rng, compared = random.Random(20261227), 0
+    for _n in range(150):
+        made = _made_up(rng)
+        settled_h, settled = _house_of(monkeypatch, made, json.loads(json.dumps(made["configs"])))
+        await _settle(monkeypatch, settled_h)
+        if AR.pending(settled_h.hass):
+            continue                                        # a mailbox down for good: the update never saves it
+        h, store = _house_of(monkeypatch, made, json.loads(json.dumps(made["configs"])))
+        _entries(h, "late")
+        ans, _e = await _save_now(h)
+        done, err = await _save_now(h, ans["preview"]["seen"])
+        assert err is None and done["saved"] is True, made
+        assert _snapshot(h, store) == _snapshot(settled_h, settled), made
+        assert AR.report_counts(h.hass) == AR.report_counts(settled_h.hass), "the report's counts show it the same"
+        assert h.counted.count("alert_places:saved_now") == 1
+        compared += 1
+    assert compared >= 100, compared
+
+
+async def test_2_if_what_it_would_save_changed_it_saves_nothing_and_shows_the_new_list(monkeypatch):
+    h, store = await _house_that_waits(monkeypatch)
+    ans, _e = await _save_now(h)
+    store.data["DD:00"] = {"on_arrive": True}                           # an alert from before the update, restored
+    before = _snapshot(h, store)
+    again, err = await _save_now(h, ans["preview"]["seen"])
+    assert err is None and again["saved"] is False and again["changed"] is True
+    assert "DD:00" in {a["name"] for a in again["preview"]["alerts"]}, "the new list, to look at again"
+    assert _snapshot(h, store) == before and not AR.house_saved(h.hass)
+    done, _e = await _save_now(h, again["preview"]["seen"])
+    assert done["saved"] is True and AR.house_saved(h.hass) and done["notices"]["fallback"] is not None
+
+
+async def test_2_a_made_up_seen_saves_nothing(monkeypatch):
+    h, store = await _house_that_waits(monkeypatch)
+    before = _snapshot(h, store)
+    for seen in ("", "0" * 64, "x"):
+        ans, err = await _save_now(h, seen)
+        assert err is None and ans["saved"] is False, seen
+    assert _snapshot(h, store) == before
+
+
+async def test_2_a_house_saved_meanwhile_is_left_as_it_is(monkeypatch):
+    h, store = await _house_that_waits(monkeypatch)
+    ans, _e = await _save_now(h)
+    _entries(h)
+    await _settle(monkeypatch, h)
+    saved = _snapshot(h, store)
+    done, err = await _save_now(h, ans["preview"]["seen"])
+    assert err is None and done["saved"] is True and done.get("already") is True
+    assert _snapshot(h, store) == saved and "alert_places:saved_now" not in h.counted
+
+
+@pytest.mark.parametrize("missing", ["alerts loading", "alerts failed", "settings failed"])
+async def test_2_never_while_the_alerts_or_the_settings_are_not_loaded(monkeypatch, missing):
+    from custom_components.padspan_ha.ws_common import STORES_NOT_LOADED
+    h, _store = await _house_that_waits(monkeypatch)
+    dom = h.hass.data[DOMAIN]
+    dom.pop(DATA_SETTINGS if missing == "settings failed" else DATA_ALERTS)
+    if missing != "alerts loading":
+        dom[STORES_NOT_LOADED] = {DATA_SETTINGS if missing == "settings failed" else DATA_ALERTS}
+    ans, err = await _save_now(h)
+    assert ans is None and err == ("not_ready" if missing == "alerts loading" else "not_loaded")
+    if missing != "settings failed":
+        assert AR.notices_view(h.hass)["can_save_now"] is False, "and Settings does not offer it"
+
+
+async def test_2_offered_only_while_the_house_waits_and_to_an_administrator(monkeypatch):
+    h, _store = await _house_that_waits(monkeypatch)
+    assert AR.notices_view(h.hass)["can_save_now"] is True
+    _entries(h)
+    await _settle(monkeypatch, h)
+    assert AR.notices_view(h.hass)["can_save_now"] is False, "saved: nothing to save now"
+    fn = next(n for n in ast.walk(ast.parse((Path(ws_follow.__file__)).read_text(encoding="utf-8")))
+              if isinstance(n, ast.AsyncFunctionDef) and n.name == "ws_alert_places_save_now")
+    decs = {getattr(d, "attr", getattr(d, "id", "")) for d in fn.decorator_list}
+    assert "require_admin" in decs, "Home Assistant refuses anyone but an administrator"
+
+
+
+def test_2_save_now_shows_the_list_by_name_and_saves_only_what_was_shown(page):
+    got = page["saveNow"]["saved"]
+    first, shown, done = got["steps"]
+    assert "Save now" in first["buttons"], "offered while the house waits"
+    for want in ("If you save now, PadSpan saves these places, as it would once Home Assistant has finished setting up:",
+                 "Alarms: notify.smtp_home; jordan@example.com by mail.",
+                 "For alarms while your Follow alerts have no place: notify.smtp_home.",
+                 "Keys: jordan@example.com by mail.", "Alarms also go to notify.smtp_home through it.",
+                 "Wallet: no place. It would tell nobody until you pick one.",
+                 "It waits for Google Mail to load in Home Assistant (Settings → Devices & services): fix it there, or "
+                 "disable it there if you don't use it."):
+        assert want in shown["lines"], (want, shown["lines"])
+    assert {"Save these places", "Cancel"} <= set(shown["buttons"]) and "Save now" not in shown["buttons"]
+    assert got["asked"] == [{"type": "padspan_ha/alert_places_save_now"},
+                            {"type": "padspan_ha/alert_places_save_now", "seen": "abc"}], "the second press sends what was shown"
+    assert "Save now" not in done["buttons"] and "Saved" in done["status"]
+    assert any(l.startswith("PadSpan picked this when it was updated") for l in done["lines"]), "drawn from the answer"
+
+
+def test_2_a_changed_list_is_shown_again_and_saved_only_on_another_press(page):
+    got = page["saveNow"]["changed"]
+    _first, _shown, again, done = got["steps"]
+    assert "What PadSpan would save changed since you looked. This is the new list." in again["lines"]
+    assert "Alarms: nobody. They would show only in Home Assistant's own notifications." in again["lines"]
+    assert "Keys: no place. It would tell nobody until you pick one." in again["lines"]
+    assert [m.get("seen") for m in got["asked"]] == [None, "abc", "def"], "each press sends the list it was shown"
+    assert "Saved" in done["status"]
+
+
+def test_2_save_now_is_not_offered_where_it_may_not_be_used(page):
+    got = page["saveNow"]
+    refused = got["refused"]["steps"][-1]
+    assert "PadSpan hasn't finished loading." in refused["status"] and "Save these places" not in refused["buttons"]
+    for case in ("notOffered", "saved_house", "member"):
+        assert all("Save now" not in s["buttons"] for s in got[case]["steps"]), case
+        assert not got[case]["asked"], case
+
 # ── the opt-in report ───────────────────────────────────────────────────────
 
-ALERT_PLACES = {"alert_places:backup_sent"}
+ALERT_PLACES = {"alert_places:backup_sent", "alert_places:saved_now"}
 
 
 def test_the_report_counts_each_choice_as_a_closed_list_of_numbers():

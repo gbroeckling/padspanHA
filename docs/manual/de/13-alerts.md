@@ -121,7 +121,12 @@ Hinweis einmal mit den Zielen, an die er ging:
   Folgen nennen es: eine Integration, eine SMTP-Entität oder die Ziele, die zwischen zwei Messungen kamen
   und gingen. Das Warten endet, wenn diese Integration behoben ist, oder deaktiviert, wenn du sie nicht
   nutzt. Ein Eintrag einer Integration, die nicht mehr installiert ist, oder einer, den du deaktiviert
-  oder ignoriert hast, lässt es nie warten. Für einen Hinweis beendet das Wählen seiner Ziele das
+  oder ignoriert hast, lässt es nie warten. Bleibt etwas für immer kaputt, kann ein Administrator unter
+  **Wohin Alarme gehen** auf **Jetzt speichern** drücken. Das zeigt zuerst mit Namen, was PadSpan in
+  diesem Moment speichern würde: wohin Alarme gehen würden, die Ziele jedes noch wartenden Hinweises (und
+  welche kein Ziel bekämen) und worauf das Haus noch wartet. **Diese Ziele speichern** speichert dann genau
+  das, so wie wenn das Haus zur Ruhe kommt. Hat sich dazwischen geändert, was es speichern würde, speichert
+  es nichts und zeigt die neue Liste. Für einen Hinweis beendet das Wählen seiner Ziele das
   Warten sofort: Die automatische Wahl bekommt ihn nicht mehr. Für Alarme bekommen die unter
   **Wohin Alarme gehen** hinzugefügten Ziele sie zusätzlich zur automatischen Wahl, nicht statt ihr, bis
   das Haus gespeichert ist; gibst du deinen Follow-Hinweisen ihre Ziele, ändert das sofort, wohin Alarme
@@ -185,8 +190,9 @@ Ziel oder ohne gespeichert hat, wie viele Ziele haben, die du gewählt hast, ode
 warten, wie viele nur ein Ziel haben, das außerhalb des Formulars dieser Version gewählt wurde (vor dem
 Update oder später in einem älteren PadSpan), und wie viele ein älteres PadSpan wieder auf
 Automatisch gestellt hat (zusammen alle deine Hinweise); und wie viele Hinweise, ohne Tests, nach der alten
-Regel, an ihre Ziele oder an niemanden gingen. Nie einen Namen, ein Ziel
-oder eine Adresse. Wer kein Administrator ist, sieht unter **Wohin Alarme gehen**
+Regel, an ihre Ziele oder an niemanden gingen; wie viele Alarme an die Ziele in den Einstellungen gingen,
+weil die Hinweise nicht geladen werden konnten; und ob das Haus mit **Jetzt speichern** gespeichert wurde.
+Nie einen Namen, ein Ziel oder eine Adresse. Wer kein Administrator ist, sieht unter **Wohin Alarme gehen**
 nur, dass ein Administrator wählt, wohin Alarme gehen, und worauf PadSpan wartet, ohne Namen.
 
 Ein paar Regeln:

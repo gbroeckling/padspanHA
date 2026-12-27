@@ -233,7 +233,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-378 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+379 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -245,6 +245,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/ai_wizard_check_claude` | – | always | `ai_wizard.py` | Checks that PadSpan's AI Task can answer (an account with credit) before an AI map-building run starts. |
 | `padspan_ha/ai_wizard_info` | `surface` (optional), `kiosk` (optional), `live` (optional) | always | `ai_wizard.py` | {reason, offer, wizard, tier, trial_offerable}: the rule's answer for this screen, and where this house is with the helper (settings.ai_map… |
 | `padspan_ha/ai_wizard_mark` | `what`, `surface` (optional), `step` (optional), `setup_step` (optional), `page` (optional), `map_id` (optional), `floor_id` (optional), `scale_session` (optional), `rooms_session` (optional) | always | `ai_wizard.py` | One thing the person did with the helper: shown and opened (by where), a step reached (where it reopens), Not now, Don't ask again, came ba… |
+| `padspan_ha/alert_places_save_now` | `seen` (optional) | always | `ws_follow.py` | Settings' Save now, while the house waits for the update's save (the owner's choice of 2026-12-27): without `seen`, what that save would wr… |
 | `padspan_ha/area_add` | `name`, `floor_id` (optional) | always | `ai_wizard.py` | Creates a Home Assistant area of this name, on this floor, for a room drawn in Mapping → Edit. |
 | `padspan_ha/area_delete` | `area_id` | always | `ws_follow.py` | Delete an HA area and clean up PadSpan room_meta. |
 | `padspan_ha/atlas_carries_add` | `person`, `key` | always | `ws_settings.py` | Adds one key to what a person carries (Live Aboard's People & devices), the rest of the list kept as the server has it: how the panel's key saves give a key to its person. Answers {carried, atlas_3d_carries}. |

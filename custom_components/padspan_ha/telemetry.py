@@ -180,7 +180,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         (env.alert_counts); which way each alert was sent: by the old rule,
         to its places, or to nobody (ALERT_SENT_EVENTS); how many of the
         house's notices went to the places saved in Settings because the
-        alerts failed to load (ALERT_PLACES_EVENTS); never an alert, a
+        alerts failed to load, and whether the update's save of the alerts
+        was run by an administrator's Save now (ALERT_PLACES_EVENTS); never an alert, a
         target or an address
     old phone tags: how many PadSpan's update took out of Home Assistant's
         tag list, at the start that did it (PHONE_TAGS_EVENTS), and, only
@@ -2259,8 +2260,9 @@ ALERT_SENT_WORDS: tuple[str, ...] = ("old_rule", "places", "nobody")
 ALERT_SENT_EVENTS: frozenset[str] = frozenset(f"alert_sent:{w}" for w in ALERT_SENT_WORDS)
 # The owner's choices about where alarms go (alert_recipients, 2026-12-27), each counted where it happens: a notice of
 # the house sent to the Settings places because PadSpan's alerts failed to load at this start (backup_sent, one per
-# notice a place took). Counts only, never a notice, a target or an address.
-ALERT_PLACES_WORDS: tuple[str, ...] = ("backup_sent",)
+# notice a place took); the update's save of where alerts go run by an administrator's Save now while the house waited
+# (saved_now). Counts only, never a notice, a target or an address.
+ALERT_PLACES_WORDS: tuple[str, ...] = ("backup_sent", "saved_now")
 ALERT_PLACES_EVENTS: frozenset[str] = frozenset(f"alert_places:{w}" for w in ALERT_PLACES_WORDS)
 # Held readings count in all of positioning (presence_coordinator._held_after, positioning_held_readings, 2026-12-25),
 # only while it is on, of the house's own devices, a poll each: a held reading decided the floor (floor) or, on the same

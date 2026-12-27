@@ -948,7 +948,8 @@ _ALERT_COUNTS = (("total", "Follow alerts"), ("update_placed", "saved by the upd
 _ALERT_SENT = (("alert_sent:old_rule", "by the old rule"), ("alert_sent:places", "to their saved places"),
                ("alert_sent:nobody", "to nobody (no place)"))
 # The owner's choices about where alarms go (telemetry.ALERT_PLACES_EVENTS, 2026-12-27), over the window.
-_ALERT_PLACES = (("alert_places:backup_sent", "notices sent to the Settings places (the alerts failed to load)"),)
+_ALERT_PLACES = (("alert_places:backup_sent", "notices sent to the Settings places (the alerts failed to load)"),
+                 ("alert_places:saved_now", "houses saved by Save now (not by settling)"))
 
 
 def alert_counts_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:

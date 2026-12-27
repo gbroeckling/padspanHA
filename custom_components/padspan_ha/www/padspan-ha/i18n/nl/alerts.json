@@ -55,5 +55,16 @@
 "No other place is added.": "Geen andere bestemming toegevoegd.",
 "Change": "Wijzigen",
 "PadSpan could not load your alerts. Until Home Assistant is restarted, alarms go to these places: {places}.": "PadSpan kon je meldingen niet laden. Tot Home Assistant opnieuw is gestart, gaan alarmen naar deze bestemmingen: {places}.",
-"PadSpan could not load your alerts. Until Home Assistant is restarted, alarms show only in Home Assistant's own notifications and on the red banner. Add a place below to send them there.": "PadSpan kon je meldingen niet laden. Tot Home Assistant opnieuw is gestart, verschijnen alarmen alleen in de eigen meldingen van Home Assistant en in de rode balk. Voeg hieronder een bestemming toe om ze daarheen te sturen."
+"PadSpan could not load your alerts. Until Home Assistant is restarted, alarms show only in Home Assistant's own notifications and on the red banner. Add a place below to send them there.": "PadSpan kon je meldingen niet laden. Tot Home Assistant opnieuw is gestart, verschijnen alarmen alleen in de eigen meldingen van Home Assistant en in de rode balk. Voeg hieronder een bestemming toe om ze daarheen te sturen.",
+"Save now": "Nu opslaan",
+"What PadSpan would save changed since you looked. This is the new list.": "Wat PadSpan zou opslaan is veranderd sinds je keek. Dit is de nieuwe lijst.",
+"If you save now, PadSpan saves these places, as it would once Home Assistant has finished setting up:": "Als je nu opslaat, slaat PadSpan deze bestemmingen op, zoals het zou doen zodra Home Assistant klaar is met instellen:",
+"Alarms: {places}.": "Alarmen: {places}.",
+"Alarms: nobody. They would show only in Home Assistant's own notifications.": "Alarmen: niemand. Ze zouden alleen in de eigen meldingen van Home Assistant verschijnen.",
+"For alarms while your Follow alerts have no place: {places}.": "Voor alarmen zolang je Follow-meldingen geen bestemming hebben: {places}.",
+"{name}: {places}.": "{name}: {places}.",
+"{name}: no place. It would tell nobody until you pick one.": "{name}: geen bestemming. De melding zou niemand iets laten weten tot je er een kiest.",
+"Alarms also go to {places} through it.": "Alarmen gaan via deze melding ook naar {places}.",
+"Save these places": "Deze bestemmingen opslaan",
+"Cancel": "Annuleren"
 }

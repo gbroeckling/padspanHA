@@ -28,7 +28,8 @@
 //                               would keep if it ran now), alarms (notice_places: what the house's alarms take from an
 //                               alert while its rows are the ones PadSpan picked), roomNever, onChange(rows)}. ctx: {state, ws} (state caches
 //                               the notify targets). A row is a target, or an address alone (mailed by a mail service)
-//   noticePlaces(el, ctx, settings, save)   Settings' "Where alarms go": the house's notices' places, with Save
+//   noticePlaces(el, ctx, settings, save)   Settings' "Where alarms go": the house's notices' places, with Save; while
+//                               the house waits, Save now (shown by name first)
 //   testedWords(r)              the Test's answer (padspan_ha/notify_test with recipients) in words
 //
 // Imports nothing but its words.
@@ -58,7 +59,8 @@ export function waiting(cfg) {
 }
 
 /** What a house not saved yet waits for, [[word, what]] (alert_recipients.py waiting_for), in words, and what ends it.
- *  where: "alert" (an alert's form) or "alarms" (Settings' Where alarms go). */
+ *  where: "alert" (an alert's form), "alarms" (Settings' Where alarms go) or "save" (Save now's list: what it waits
+ *  for alone). */
 export function waitWords(list, where) {
   const out = [];
   const names = (word) => (list || []).filter((w) => w[0] === word && w[1]).map((w) => w[1]).join(", ");
@@ -69,7 +71,7 @@ export function waitWords(list, where) {
   // A member is told the reason without names (an entity's id can hold an address): an administrator sees them.
   const nameless = (list || []).some((w) => ["integration", "mailbox", "changing"].includes(w[0]) && !w[1]);
   if (nameless) out.push(t("It waits for something in Home Assistant an administrator can fix; Settings names it for them."));
-  out.push(where === "alarms"
+  if (where !== "save") out.push(where === "alarms"
     ? t("Until then the places you add below are told as well as the automatic pick, not instead of it. Giving your Follow alerts their places changes where alarms go at once.")
     : t("Or pick this alert's places: they are used at once, and the automatic pick no longer gets it."));
   return out.join(" ");
@@ -288,7 +290,9 @@ export function noticePlaces(el, ctx, settings, save) {
     return box;
   }
   if (settings && settings._notices) state._noticeView = settings._notices;
-  let view = state._noticeView || null, editing = false;
+  // preview: Save now's list, as the server gave it (alert_recipients.py save_now_preview); changed: it is a new list
+  // because what would be saved changed since the last one was shown.
+  let view = state._noticeView || null, editing = false, preview = null, changed = false;
   if (view) _learn(view);
   const status = el("span", { style: "font-size:11px" });
   const say = (ok, text) => { status.textContent = text; status.style.color = ok ? "#52b788" : "#f87171"; };
@@ -305,6 +309,42 @@ export function noticePlaces(el, ctx, settings, save) {
     if (r && r.notices) { view = state._noticeView = r.notices; _learn(view); }
     draw();
   }, () => { say(false, t("Where they go could not be read. Try again.")); });
+  // Save now (the owner's choice of 2026-12-27): the first press asks what the update's save would write now and shows
+  // it by name; "Save these places" sends back what was shown (seen), and the server saves only that. Its answer is
+  // drawn: saved (the places as now saved), or a new list when what would be saved changed meanwhile.
+  const took = (r) => {
+    if (r && r.saved) {
+      preview = null; changed = false;
+      if (r.notices) { view = state._noticeView = r.notices; _learn(view); }
+      draw(); say(true, t("Saved"));
+      return;
+    }
+    preview = (r && r.preview) || null; changed = !!(r && r.changed);
+    if (preview) _learn(preview);
+    draw();
+  };
+  const ask = (extra) => Promise.resolve().then(() => ctx.ws({ type: "padspan_ha/alert_places_save_now", ...extra })).then(took,
+    (e) => { draw(); say(false, ctx.errorText ? ctx.errorText(e) : String((e && e.message) || e)); });
+  function saveNow() {
+    if (!preview) { box.appendChild(button(t("Save now"), () => ask({}))); return; }
+    const p = preview, names = (list) => list.map(placeName).join("; ");
+    if (changed) line(t("What PadSpan would save changed since you looked. This is the new list."), "#fbbf24");
+    line(t("If you save now, PadSpan saves these places, as it would once Home Assistant has finished setting up:"), "#e2e8f0");
+    const alarms = p.alarms || [];
+    line(alarms.length ? t("Alarms: {places}.", { places: names(alarms) })
+      : t("Alarms: nobody. They would show only in Home Assistant's own notifications."), alarms.length ? "#e2e8f0" : "#f87171");
+    if ((p.fallback || []).length) line(t("For alarms while your Follow alerts have no place: {places}.", { places: names(p.fallback) }));
+    for (const a of p.alerts || []) {
+      line(a.places.length ? t("{name}: {places}.", { name: a.name, places: names(a.places) })
+        : t("{name}: no place. It would tell nobody until you pick one.", { name: a.name }), a.places.length ? "#e2e8f0" : "#fbbf24");
+      if ((a.alarms || []).length) line(t("Alarms also go to {places} through it.", { places: names(a.alarms) }));
+    }
+    const still = waitWords(p.waiting, "save");
+    if (still) line(still, "#fbbf24");
+    box.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center" }, [
+      button(t("Save these places"), () => ask({ seen: p.seen })),
+      button(t("Cancel"), () => { preview = null; changed = false; draw(); })]));
+  }
   function draw() {
     box.replaceChildren();
     head();
@@ -332,6 +372,7 @@ export function noticePlaces(el, ctx, settings, save) {
       if (!failed) {
         line(t("PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below."), "#fbbf24");
         line(waitWords(view.waiting, "alarms"), "#fbbf24");
+        if (view.can_save_now === true) saveNow();
       }
     } else if (fallback.length) {
       // While the alerts failed to load, where alarms go is these places, worked out by the server: read again.
