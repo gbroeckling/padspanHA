@@ -70,7 +70,10 @@ PadSpan's positioning did, as counts (held readings, Floor unsure, moves held ba
 connections, closed doors or the stairs, parked things moved, a radar placing someone); a few
 measurements of your plans and walls as bands, never a size or a place (how far off a plan was, how
 well a room scan matched, a wall kind's or a floor's loss in dB, rooms right before and after the
-house's own test); how the Enhanced security question was answered; and, for the newer features,
+house's own test; how many room scans, the scanning sessions they come from and the places they make,
+as bands); for room scans of one place, how many details two scans saw and how many one scan was unsure
+of, and a place placed again over the rooms it covers (by itself after an update, at an upload or
+pressed), its suggestion shown and its Undo, as counts; how the Enhanced security question was answered; and, for the newer features,
 which of their buttons were used and how each ended (worked, refused or fell back): the Atlas's own
 controls by layout, the key reader, the iPhone app's walks, the alerts (how many the house has and
 how they are addressed, and how many were sent, as numbers, never who or where; and whether a notice
