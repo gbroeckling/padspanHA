@@ -1042,18 +1042,19 @@ async def async_after_upload(hass: HomeAssistant, info: dict[str, Any], frame: d
 
 
 async def _replace_at_upload(hass: HomeAssistant, map_id: str) -> None:
-    """A later scan joined its place and the place now covers a drawn room it wasn't placed on: re-placed over every room
-    it covers by itself (the section's words, "At upload"), after a backup, with Undo, where every lined-up scan of it was
-    placed by its upload (replace_plan's "auto": never one lined up by hand, whose card suggests it instead), and never
-    where an earlier re-place of it was undone (the owner said no to it once). Any other upload stands as placed."""
+    """A later scan joined its place, and the place now wants its re-place (replace_plan: it covers a drawn room it isn't
+    placed on, or pokes out of those it is, and a fit over the rooms it covers is clearly better): re-placed by itself
+    (the section's words, "At upload"), after a backup, with Undo, where every lined-up scan of it was placed by its
+    upload (replace_plan's "auto": never one lined up by hand, whose card suggests it instead), and never where an
+    earlier re-place of it was undone (the owner said no to it once). A first scan, and any other upload, stands as its
+    upload placed it."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     async with _lock(hass):
         snap, every = await _every(hass, rooms=True)
         _rec, model = await hass.async_add_executor_job(_place_of, snap, every, map_id)
         plan = model.get("replace") or {}
         dec = snap["places"].get(model["id"]) or {}
-        if plan.get("state") != "auto" or not set(plan.get("rooms") or []) - set(plan.get("placed_on") or []) \
-                or any(isinstance(e, dict) and e.get("undone") for e in dec.get("replaced") or []):
+        if plan.get("state") != "auto" or any(isinstance(e, dict) and e.get("undone") for e in dec.get("replaced") or []):
             return
         backup_id = await _auto_backup(hass, "Before placing a room scan's place over every room it covers", REPLACE_BACKUP_KEYS, mark_absent=True)
         if not backup_id:
