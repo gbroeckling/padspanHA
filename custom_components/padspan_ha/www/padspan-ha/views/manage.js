@@ -2186,6 +2186,9 @@ function _buildNotifications(ctx, el){
     const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
       rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, unused: cfg.address_not_used, unusedAs: cfg._unused_one_address, unusedBoxes: cfg._unused_mailboxes, waiting: REC.waiting(cfg), now: cfg._places_now,
       alarms: cfg._alarms_read === false ? [] : cfg.notice_places,   // only what the alarms read (alarms_read)
+      // Remove beside that line: the server's answer is the alert as stored, and the form is drawn again from it.
+      removeAlarms: REC.mayChange(ctx) ? (stops) => ctx.actions.wsCall("padspan_ha/follow_alert_alarms_remove", { addr, ...(stops ? { stops } : {}) }) : null,
+      removed: (r) => { if (REC.savedAs(ctx.state, addr, r)) ctx.actions.renderRooms(); },
     roomNever: !!cfg.on_room_change && !String(cfg.notify_service || "").trim() && !String(cfg.email || "").trim(),
       onChange: (rows) => { REC.keepRows(cfg, rows); ctx.state.followAlertConfig[addr] = cfg; },
     });

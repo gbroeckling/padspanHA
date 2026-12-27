@@ -26,8 +26,10 @@
 //                               _unused_one_address and _unused_mailboxes), nobody (the words for no
 //                               row; "" for none), waiting, now (a waiting alert's _places_now: what the update's save
 //                               would keep if it ran now), alarms (notice_places: what the house's alarms take from an
-//                               alert while its rows are the ones PadSpan picked), roomNever, onChange(rows)}. ctx: {state, ws} (state caches
+//                               alert while its rows are the ones PadSpan picked), removeAlarms(stops?) and removed(r)
+//                               (a Remove beside that line: alarmRemove), roomNever, onChange(rows)}. ctx: {state, ws} (state caches
 //                               the notify targets). A row is a target, or an address alone (mailed by a mail service)
+//   mayChange(ctx)              this person may change the alerts (not a member while Enhanced security is on)
 //   noticePlaces(el, ctx, settings, save)   Settings' "Where alarms go": the house's notices' places, with Save; while
 //                               the house waits, Save now (shown by name first)
 //   testedWords(r)              the Test's answer (padspan_ha/notify_test with recipients) in words
@@ -210,10 +212,14 @@ export function recipientRows(el, ctx, opt) {
     node.appendChild(more);
     const now = filled();
     const note = (text, colour) => node.appendChild(el("div", { style: `font-size:11px;line-height:1.4;color:${colour}` }, text));
-    // What the house's alarms take from this alert beyond its own places, said in the words both forms use.
-    const alarmsToo = (alert, alarms) => {
+    // What the house's alarms take from this alert beyond its own places, said in the words both forms use; with
+    // `remove`, a Remove beside it (alarmRemove).
+    const alarmsToo = (alert, alarms, remove) => {
       const more = (alarms || []).filter((p) => !alert.some((a) => _same(a, p)));
-      if (more.length) note(t("Alarms go to {places} through this alert.", { places: more.map(placeName).join("; ") }), "#e2e8f0");
+      if (!more.length) return;
+      const words = t("Alarms go to {places} through this alert.", { places: more.map(placeName).join("; ") });
+      if (!remove) { note(words, "#e2e8f0"); return; }
+      node.appendChild(alarmRemove(el, words, opt.removeAlarms, opt.removed));
     };
     if (opt.waiting && !now.length) {
       // What the update's save would keep: shown, not rows, so a Save with no rows changes nothing about its places
@@ -241,7 +247,10 @@ export function recipientRows(el, ctx, opt) {
     }
     // Saved at the update and not changed since: the alarms still take what they took from it then (notice_places),
     // also when it has no place of its own (alert_recipients._from_follow).
-    if (!(opt.waiting && !now.length) && Array.isArray(opt.picked) && _same(now, opt.picked)) alarmsToo(now, opt.alarms);
+    // Remove only here: while an alert waits its line describes the automatic pick, which picking its places ends.
+    if (!(opt.waiting && !now.length) && Array.isArray(opt.picked) && _same(now, opt.picked)) {
+      alarmsToo(now, opt.alarms, typeof opt.removeAlarms === "function");
+    }
     // An address nothing here could mail at the update (alert_recipients.work_out), until the owner's rows answer
     // it: a Save with rows drops the mark once every mailbox found in the text is told by one of them
     // (with_recipients, by alert_recipients.unused_told), and the form hides the line as the rows tell them, by the
@@ -271,6 +280,46 @@ export function recipientRows(el, ctx, opt) {
     }, () => {});          // not cached as "no targets": a failed read is tried again at the next drawing
   }
   return { node, rows: filled };
+}
+
+/** Whether this person may change the house's alerts: anyone, unless Enhanced security is on and they are not an
+ *  administrator (ws_common.admin_if_enhanced_security, as saving an alert). A control they may not use is not drawn. */
+export function mayChange(ctx) {
+  const st = ctx && ctx.state && ctx.state.settings;
+  return !(st && st.enhanced_security === true && !(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin));
+}
+
+/** "Alarms go to ... through this alert" with its Remove (the owner's choice of 2026-12-27): Remove asks the server who
+ *  would stop being told and where the house's alarms would go afterwards (ask(), padspan_ha/follow_alert_alarms_remove)
+ *  and shows that; "Yes, remove" sends back the places it named (ask(stops)), and the server removes only those. Its
+ *  answer goes to done(r) (the form is drawn again from the alert as stored); a changed share is shown again. */
+function alarmRemove(el, words, ask, done) {
+  const box = el("div", { "data-alarm-share": "", style: "display:flex;flex-direction:column;gap:4px;font-size:11px;line-height:1.4" });
+  const say = (text, colour) => box.appendChild(el("div", { style: `color:${colour || "#e2e8f0"}` }, text));
+  const btn = (word, onClick) => { const b = el("button", { class: "btn tiny", style: "font-size:11px;padding:1px 8px" }, word); b.addEventListener("click", onClick); return b; };
+  const fail = (e) => say(String((e && e.message) || e), "#f87171");
+  const plain = () => {
+    box.replaceChildren(el("div", { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:#e2e8f0" }, [
+      el("span", {}, words), btn(t("Remove"), () => Promise.resolve().then(() => ask()).then((r) => confirm(r && r.share, false), fail))]));
+  };
+  const confirm = (share, changed) => {
+    plain();
+    if (!share) { say(t("This alert gives the alarms nothing more to remove."), "#94a3b8"); return; }
+    if (changed) say(t("What this alert gives the alarms changed. Look again."), "#fbbf24");
+    say(t("Alarms will no longer go to {places} through this alert.", { places: share.stops.map(placeName).join("; ") }));
+    const after = Array.isArray(share.after) ? share.after : null;
+    if (after && after.length) say(t("After this, alarms go to {places}.", { places: after.map(placeName).join("; ") }));
+    else if (!after && share.after_someone) say(t("After this, alarms still go to other places chosen in PadSpan."));
+    else say(t("After this, nobody is told of alarms: they will show only in Home Assistant's own notifications. Pick where to send them in Settings."), "#f87171");
+    box.appendChild(el("div", { style: "display:flex;gap:8px" }, [
+      btn(t("Yes, remove"), () => Promise.resolve().then(() => ask(share.stops)).then((r) => {
+        if (r && r.removed) { if (done) done(r); return; }
+        confirm(r && r.share, !!(r && r.changed));
+      }, fail)),
+      btn(t("No"), plain)]));
+  };
+  plain();
+  return box;
 }
 
 /** Settings' "Where alarms go", under the alarm notification's switch: the places the Follow alerts give the house's

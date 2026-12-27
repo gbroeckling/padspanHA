@@ -233,7 +233,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-379 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+380 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -342,6 +342,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/floor_stack_undo` | `floor_id`, `shown` (optional) | always | `floor_stack.py` | Undo a floor's newest move: each record put back while still as the move left it. |
 | `padspan_ha/floorplan_import_roomplan` | `roomplan_base64` | always | `ws_floorplan_import.py` | Parse an Apple RoomPlan JSON export into levels + room polygons. |
 | `padspan_ha/floorplan_import_sh3d` | `sh3d_base64` | always | `ws_floorplan_import.py` | Parse a Sweet Home 3D (.sh3d) file into levels + room polygons. |
+| `padspan_ha/follow_alert_alarms_remove` | `addr`, `stops` (optional) | with Enhanced security | `ws_follow.py` | Remove beside an alert's "Alarms go to ... |
 | `padspan_ha/follow_alert_delete` | `addr` | with Enhanced security | `ws_follow.py` | Delete a follow-alert configuration for a tracked object. |
 | `padspan_ha/follow_alert_get` | – | – | `ws_follow.py` | Return all saved follow-alert configurations (persisted in AlertStore). |
 | `padspan_ha/follow_alert_save` | `addr` (optional), `config` (optional) | with Enhanced security | `ws_follow.py` | Save follow/alert configuration for a tracked object. |

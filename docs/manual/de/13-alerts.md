@@ -151,7 +151,12 @@ Hinweis einmal mit den Zielen, an die er ging:
   ein neuer Hinweis braucht immer ein Ziel. Das Formular zeigt die Ziele mit **PadSpan hat das beim Update gewählt: Dorthin
   gingen sie bis dahin. Du kannst es ändern.** Niemand Neues bekommt ihn, und niemand verliert ihn.
   Ein Hinweis, der ohne eigenes Ziel gespeichert ist und dessen Adresse noch die Alarme bekommt,
-  sagt das: **Alarme gehen über diesen Hinweis an ….**
+  sagt das: **Alarme gehen über diesen Hinweis an ….** **Entfernen** daneben nimmt diese Ziele aus den
+  Alarmen des Hauses. Es sagt zuerst, wer über diesen Hinweis nichts mehr erfährt und wohin Alarme danach
+  gehen (an die Ziele deiner anderen Follow-Hinweise, an die Ziele in den Einstellungen, oder in Rot: an
+  niemanden, dann erscheinen sie nur in den eigenen Benachrichtigungen von Home Assistant), und fragt noch
+  einmal. Sonst ändert sich nichts am Hinweis. Solange ein Hinweis noch wartet, beschreibt seine Zeile die
+  automatische Wahl und hat kein Entfernen: Das Wählen seiner Ziele beendet das.
   Eine dazu eingetippte Adresse, an die beim Update nichts im Haus mailen konnte, bekam nie etwas, und das
   Formular sagt das, bis du sie in eine Zeile setzt. Ein Haus ganz
   ohne notify-Ziel wird auf niemanden gespeichert: Seine Hinweise senden wie zuvor nichts, und ein
@@ -191,7 +196,7 @@ warten, wie viele nur ein Ziel haben, das außerhalb des Formulars dieser Versio
 Update oder später in einem älteren PadSpan), und wie viele ein älteres PadSpan wieder auf
 Automatisch gestellt hat (zusammen alle deine Hinweise); und wie viele Hinweise, ohne Tests, nach der alten
 Regel, an ihre Ziele oder an niemanden gingen; wie viele Alarme an die Ziele in den Einstellungen gingen,
-weil die Hinweise nicht geladen werden konnten; und ob das Haus mit **Jetzt speichern** gespeichert wurde.
+weil die Hinweise nicht geladen werden konnten; ob das Haus mit **Jetzt speichern** gespeichert wurde; und wie oft der Anteil eines Hinweises an den Alarmen entfernt wurde.
 Nie einen Namen, ein Ziel oder eine Adresse. Wer kein Administrator ist, sieht unter **Wohin Alarme gehen**
 nur, dass ein Administrator wählt, wohin Alarme gehen, und worauf PadSpan wartet, ohne Namen.
 

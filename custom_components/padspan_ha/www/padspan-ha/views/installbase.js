@@ -876,6 +876,7 @@ const W_EVENT = {
   "alert_sent:nobody": "Follow alerts sent to nobody: no place chosen",
   "alert_places:backup_sent": "Alarms sent to the places in Settings: the alerts failed to load",
   "alert_places:saved_now": "Where alerts go saved by an administrator's Save now, not by settling",
+  "alert_places:share_removed": "An alert's share of the alarms removed (its Remove)",
   "held_readings:floor": "Held readings: a held reading decided a device's floor",
   "held_readings:room": "Held readings: a held reading decided a device's room",
   "held_readings:back": "Held readings: a hold ended with the receiver hearing the device again",

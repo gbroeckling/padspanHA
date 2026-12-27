@@ -3,7 +3,8 @@
 // Licensed under the GNU General Public License v3.0
 //
 // The owner's three choices about where alarms go (2026-12-27), as the pages show them (views/alert_recipients.js):
-// Settings' "Where alarms go" while PadSpan's alerts failed to load, and its Save now while the house waits. RUN: drawn with a fake Home Assistant, as
+// Settings' "Where alarms go" while PadSpan's alerts failed to load, its Save now while the house waits, and the
+// alert forms' Remove beside "Alarms go to ... through this alert" (Follow, Basic and Advanced, and Manage). RUN: drawn with a fake Home Assistant, as
 // tests/js/follow_address.mjs draws its forms.
 //
 // usage: alarm_places.mjs <www/padspan-ha dir>; prints one JSON line.
@@ -14,7 +15,7 @@ import { install } from "./dom_shim.mjs";
 
 install(globalThis);
 const view = (name) => import(pathToFileURL(join(process.argv[2], "views", name)).href);
-const REC = await view("alert_recipients.js");
+const REC = await view("alert_recipients.js"), FOLLOW = await view("follow.js"), MANAGE = await view("manage.js");
 const wait = () => new Promise(r => globalThis._realSetTimeout(r, 10));
 const el = (tag, attrs = {}, kids = []) => {
   const n = document.createElement(tag);
@@ -99,4 +100,58 @@ out.saveNow = {
   saved_house: await saveNow({ ...SAVED }, []),
   member: await saveNow(WAITING, [], { admin: false }),
 };
+// An alert form (Follow or Manage) with Remove beside its alarms line: pressed, then "Yes, remove". answers: what the
+// server gives each ask of padspan_ha/follow_alert_alarms_remove, in turn.
+const any = () => new Proxy(() => el("span"), { get: (_t, k) => (k === "then" ? undefined : any()) });
+const orAny = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : any()) });
+const ALARMS_ONLY = { email: ME, recipients: [], recipients_of: ["", ME], picked_at_update: [],
+                      notice_places: [["notify.smtp_home", ""], ["", ME]] };
+async function alertForm(which, cfg, answers, { admin = true, enhanced = false } = {}) {
+  const asked = [];
+  const key = which === "manage" ? "AA:00" : "ble:x";
+  const tag = { key: "ble:x", address: "AA:00", user_label: "Keys", room: "Hall", kind: "ble" };
+  const state = { dataMode: "live", complexity: which === "follow-basic" ? "basic" : "advanced", followedAddrs: new Set(),
+    settings: { enhanced_security: enhanced }, model: { areas: [], floors: [] },
+    live: { snapshot: { objects: { list: [tag] }, ble: { radios: [], advertisements: [] } } },
+    followAddr: "ble:x", manageTab: "events", _objectLabelsLoaded: true, followAlertConfig: { [key]: { ...cfg } } };
+  let root;
+  const draw = () => { root = (which === "manage" ? MANAGE : FOLLOW).render(ctx); };
+  const wsCall = async (cmd, d) => {
+    if (cmd === "padspan_ha/notify_services_list") return SERVICES;
+    if (cmd !== "padspan_ha/follow_alert_alarms_remove") return {};
+    asked.push(d);
+    return answers.shift();
+  };
+  const ctx = orAny({ state, toast() {}, hass: { states: {}, user: { is_admin: admin } },
+    helpers: orAny({ el, esc: String, radioShortId: () => "", helpBtn: () => el("button"), errorText: (e) => e.message }),
+    actions: orAny({ wsCall, followAlertSave: async () => ({ ok: true }), renderRooms: draw, objectLabelList: async () => ({}),
+                     followAlertGet: async () => ({}) }) });
+  draw();
+  await wait();
+  const share = () => root._all().find(n => n.getAttribute && n.getAttribute("data-alarm-share") !== null);
+  const linesOf = (n) => (n ? n._all().filter(x => x.localName === "div" && !x._all().some(y => y.localName === "div")).map(x => x.textContent) : []);
+  const press = async (word) => { share()?._all().find(n => n.localName === "button" && n.textContent === word)?.click(); await wait(); };
+  const text = () => root.textContent;
+  const steps = [{ remove: !!share(), alarmsLine: text().includes("through this alert.") }];
+  await press("Remove");
+  steps.push({ lines: linesOf(share()) });
+  await press("Yes, remove");
+  steps.push({ lines: linesOf(share()), remove: !!share(), alarmsLine: text().includes("through this alert."),
+               saved: /Saved/.test(text()) });
+  return { steps, asked };
+}
+const SHARE = { stops: [["notify.smtp_home", ""], ["", ME]], after: [["notify.mobile_app_pixel", ""]] };
+const AFTER = { ...ALARMS_ONLY, notice_places: [] };
+out.remove = {};
+for (const which of ["follow-basic", "follow-advanced", "manage"]) {
+  out.remove[which] = {
+    removed: await alertForm(which, ALARMS_ONLY, [{ share: SHARE }, { removed: true, share: null, changed: false, config: AFTER }]),
+    nobody: await alertForm(which, ALARMS_ONLY, [{ share: { ...SHARE, after: [] } }, { removed: false, changed: true, share: { ...SHARE, after: [] } }]),
+    member: await alertForm(which, ALARMS_ONLY, [{ share: { stops: SHARE.stops, after: null, after_someone: true } }], { admin: false }),
+    enhancedMember: await alertForm(which, ALARMS_ONLY, [], { admin: false, enhanced: true }),
+    waiting: await alertForm(which, { on_arrive: true, email: ME, _places_state: "waiting",
+                                      _places_now: { alert: [["", ME]], alarms: [["", ME], ["notify.smtp_home", ""]] } }, []),
+    notRead: await alertForm(which, { ...ALARMS_ONLY, _alarms_read: false }, []),
+  };
+}
 process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));

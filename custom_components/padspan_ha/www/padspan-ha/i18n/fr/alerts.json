@@ -66,5 +66,13 @@
 "{name}: no place. It would tell nobody until you pick one.": "{name} : aucune destination. Elle ne préviendrait personne tant que vous n’en choisissez pas une.",
 "Alarms also go to {places} through it.": "Les alarmes vont aussi à {places} par elle.",
 "Save these places": "Enregistrer ces destinations",
-"Cancel": "Annuler"
+"Cancel": "Annuler",
+"This alert gives the alarms nothing more to remove.": "Cette alerte ne donne plus rien aux alarmes à retirer.",
+"What this alert gives the alarms changed. Look again.": "Ce que cette alerte donne aux alarmes a changé. Regardez à nouveau.",
+"Alarms will no longer go to {places} through this alert.": "Les alarmes n’iront plus à {places} par cette alerte.",
+"After this, alarms go to {places}.": "Ensuite, les alarmes vont à {places}.",
+"After this, alarms still go to other places chosen in PadSpan.": "Ensuite, les alarmes vont toujours vers d’autres destinations choisies dans PadSpan.",
+"After this, nobody is told of alarms: they will show only in Home Assistant's own notifications. Pick where to send them in Settings.": "Ensuite, personne n’est prévenu des alarmes : elles n’apparaîtront que dans les notifications de Home Assistant. Choisissez où les envoyer dans les Paramètres.",
+"Yes, remove": "Oui, retirer",
+"No": "Non"
 }

@@ -221,6 +221,47 @@ async def ws_follow_alert_delete(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        "type": "padspan_ha/follow_alert_alarms_remove",
+        vol.Required("addr"): id_text,
+        vol.Optional("stops"): vol.All(list, vol.Length(max=40)),
+    }
+)
+@websocket_api.async_response
+@admin_if_enhanced_security
+async def ws_follow_alert_alarms_remove(hass: HomeAssistant, connection, msg) -> None:
+    """Remove beside an alert's "Alarms go to ... through this alert" (the owner's choice of 2026-12-27): without
+    `stops`, who would stop being told the house's alarms through this alert and where they would go afterwards, for
+    its confirm (alert_recipients.alarm_share); with the `stops` the confirm named, their removal, and nothing else
+    about the alert (alert_recipients.async_remove_alarm_share), answered with the alert as its form is drawn. The same
+    permission as saving the alert; refused while the alerts are not loaded. Anyone but an administrator is not told
+    the other places by name (another alert's address, a phone's name): only whether anyone is still told."""
+    alert_store = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)
+    if alert_store is None:
+        return
+    from .alert_recipients import alarm_share, async_remove_alarm_share  # noqa: PLC0415
+    addr = str(msg.get("addr") or "").strip()
+    admin = getattr(getattr(connection, "user", None), "is_admin", False) is True
+
+    def shown(share: Any) -> Any:
+        if share is None:
+            return None
+        out = {"stops": share["stops"], "after": share["after"]}
+        return out if admin else {**out, "after": None, "after_someone": bool(share["after"])}
+    if "stops" not in msg:
+        connection.send_result(msg["id"], {"share": shown(alarm_share(hass, addr))})
+        return
+    out = await async_remove_alarm_share(hass, addr, msg.get("stops"))
+    if out.get("failed"):
+        connection.send_error(msg["id"], "not_saved", "PadSpan could not save the alert. Nothing changed. Try again.")
+        return
+    reply: dict[str, Any] = {"removed": out["removed"], "share": shown(out.get("share")), "changed": bool(out.get("changed"))}
+    if out["removed"]:
+        reply["config"] = _as_shown(hass, addr, alert_store.get_config(addr))
+    connection.send_result(msg["id"], reply)
+
+
+@websocket_api.websocket_command(
+    {
         "type": "padspan_ha/alert_places_save_now",
         vol.Optional("seen"): vol.All(str, vol.Length(max=128)),
     }

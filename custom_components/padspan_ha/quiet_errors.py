@@ -196,6 +196,7 @@ alert_link:carry
 alert_link:follow_page
 alert_link:is_up
 alert_link:shut_out
+alert_recipients:alarm_share
 alert_recipients:alarms_read
 alert_recipients:alert_name
 alert_recipients:backup_places

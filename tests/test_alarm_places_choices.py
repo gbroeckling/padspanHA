@@ -10,6 +10,9 @@
 2. "Add the button": while a house waits for the update's save, an administrator can press Save now in Settings. It
    first shows, by name, what the update's save would write at that moment; a second press runs that save (the same
    function, his press in place of the settle check) only if what it would write is still what he saw.
+3. "Add Remove": beside an alert's "Alarms go to ... through this alert", one press (after a confirm that names who
+   stops being told and where alarms go afterwards) takes those places off the house's alarms, and nothing else about
+   the alert. It never adds anyone.
 """
 from __future__ import annotations
 
@@ -327,9 +330,185 @@ def test_2_save_now_is_not_offered_where_it_may_not_be_used(page):
         assert all("Save now" not in s["buttons"] for s in got[case]["steps"]), case
         assert not got[case]["asked"], case
 
+
+# ── 3. Remove an alert's share of the alarms ────────────────────────────────
+
+async def _share(h, addr=TAG, stops=None, admin=True):
+    """The alert form's Remove through the real command: (its answer, None) or (None, the refusal's code)."""
+    conn = MagicMock()
+    conn.user = NS(is_admin=admin)
+    await ws_follow.ws_follow_alert_alarms_remove(h.hass, conn, {"id": 1, "type": "padspan_ha/follow_alert_alarms_remove",
+                                                                 "addr": addr, **({"stops": stops} if stops is not None else {})})
+    if conn.send_error.called:
+        return None, conn.send_error.call_args.args[1]
+    return conn.send_result.call_args.args[1], None
+
+
+async def _saved_with_a_share(monkeypatch, others=None, settings=None):
+    """Saved at the update: an alert with an address typed and nothing ticked, in a house whose mail service mails
+    someone else, so the house's alarms take the service and the address through it (notice_places), and it has no
+    place of its own."""
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}},
+                                  {TAG: {"email": ME}, **(others or {})}, settings)
+    await _settle(monkeypatch, h)
+    assert AR.house_saved(h.hass) and store.data[TAG]["notice_places"] == [["notify.smtp_home", ""], ["", ME]]
+    return h, store
+
+
+PHONE_ALERT = {"on_arrive": True, "notify_service": "notify.mobile_app_pixel"}
+# the house -> where alarms go after the Remove: with no Follow place left, the one kept at the update (the old pick,
+# smtp_home) stands in, as in any house; the places added in Settings as well.
+SHARES = {
+    "the only alert": ({}, {}, [["notify.smtp_home", ""]]),
+    "another alert to a phone": ({"BB:00": PHONE_ALERT}, {}, [["notify.mobile_app_pixel", ""]]),
+    "a place added in Settings": ({}, {"notice_targets": [["notify.pushover", ""]]}, [["notify.smtp_home", ""], ["notify.pushover", ""]]),
+    "nobody kept, nothing added": ({}, {"_drop_fallback": True}, []),
+}
+
+
+@pytest.mark.parametrize("which", sorted(SHARES))
+async def test_3_remove_names_who_stops_and_where_alarms_go_then_takes_only_that(monkeypatch, which):
+    others, settings, want = SHARES[which]
+    settings = dict(settings)
+    drop = settings.pop("_drop_fallback", False)
+    h, store = await _saved_with_a_share(monkeypatch, others, settings)
+    if drop:
+        h.settings["notice_fallback"] = []                             # removed in Settings
+    before = json.loads(json.dumps(store.data[TAG]))
+    ans, err = await _share(h)
+    assert err is None and ans["share"]["stops"] == [["notify.smtp_home", ""], ["", ME]], "who stops being told"
+    assert ans["share"]["after"] == want, "where the house's alarms go afterwards ([]: nobody)"
+    done, err = await _share(h, stops=ans["share"]["stops"])
+    assert err is None and done["removed"] is True
+    assert done["config"].get("notice_places") == [] and "_places_state" not in done["config"], "the form drawn from it"
+    assert {k: v for k, v in store.data[TAG].items() if k != "notice_places"} == {
+        k: v for k, v in before.items() if k != "notice_places"}, "nothing else about the alert changes"
+    assert [list(p) for p in AR.notice_places(h.hass)] == want, "the alarms go where the confirm said"
+    assert h.counted.count("alert_places:share_removed") == 1
+    store.store.async_save.assert_called()
+    again, _e = await _share(h)
+    assert again["share"] is None, "nothing left to remove: no Remove"
+
+
+async def test_3_over_made_up_houses_remove_never_adds_anyone_and_says_where_alarms_go(monkeypatch):
+    rng, removed = random.Random(1227), 0
+    for _n in range(300):
+        made = _made_up(rng)
+        h, store = _house_of(monkeypatch, made, json.loads(json.dumps(made["configs"])))
+        await _settle(monkeypatch, h)
+        for key in list(store.data):
+            share = AR.alarm_share(h.hass, key)
+            if share is None:
+                continue
+            held = AR.clean(store.data[key].get("notice_places")) or []
+            rest = {k: v for k, v in json.loads(json.dumps(store.data[key])).items() if k != "notice_places"}
+            assert (await AR.async_remove_alarm_share(h.hass, key, share["stops"]))["removed"] is True, made
+            now = AR.clean(store.data[key].get("notice_places")) or []
+            assert set(now) <= set(held) and not set(now) & {tuple(p) for p in share["stops"]}, made
+            assert {k: v for k, v in store.data[key].items() if k != "notice_places"} == rest, made
+            assert AR._as_sent(h.hass, AR.notice_places(h.hass)) == share["after"], made  # noqa: SLF001
+            removed += 1
+    assert removed >= 20, removed
+
+
+async def test_3_if_what_it_would_remove_changed_nothing_is_removed(monkeypatch):
+    h, store = await _saved_with_a_share(monkeypatch)
+    for stops in ([["notify.smtp_home", ""]], [], [["notify.pushover", ""], ["", ME]], "x"):
+        ans, err = await _share(h, stops=stops)
+        assert err is None and ans["removed"] is False, stops
+    assert store.data[TAG]["notice_places"] == [["notify.smtp_home", ""], ["", ME]]
+    ans, _e = await _share(h, stops=[["", ME]])
+    assert ans["changed"] is True and ans["share"]["stops"] == [["notify.smtp_home", ""], ["", ME]], "the share now"
+
+
+@pytest.mark.parametrize("case", ["waiting", "owner's places", "nothing beyond its places", "past the fifth alert",
+                                  "alerts not loaded"])
+async def test_3_not_offered_where_it_means_nothing(monkeypatch, case):
+    if case == "waiting":
+        h, store = await _house_that_waits(monkeypatch, {TAG: {"email": ME}}, {"smtp_home": mail(ALEX)})
+        assert (await _page_of(h))["_places_state"] == "waiting"
+    elif case == "past the fifth alert":
+        phones = {f"P{i}": {"on_arrive": True, "notify_service": f"notify.p{i}"} for i in range(5)}
+        h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), **{f"p{i}": OTHER for i in range(5)}}},
+                                      {**phones, TAG: {"email": ME}})
+        await _settle(monkeypatch, h)
+        assert store.data[TAG]["notice_places"] and not AR.alarms_read(h.hass, TAG)
+    else:
+        h, store = await _saved_with_a_share(monkeypatch)
+        if case == "owner's places":
+            store.data[TAG] = AR.with_recipients(dict(store.data[TAG]), [("notify.mobile_app_pixel", "")], before=store.data[TAG])
+        elif case == "nothing beyond its places":
+            store.data[TAG]["notice_places"] = []
+        elif case == "alerts not loaded":
+            h.hass.data[DOMAIN].pop(DATA_ALERTS)
+            ans, err = await _share(h)
+            assert ans is None and err == "not_ready"
+            return
+    before = json.loads(json.dumps(store.data))
+    ans, err = await _share(h)
+    assert err is None and ans["share"] is None
+    done, _e = await _share(h, stops=[["notify.smtp_home", ""], ["", ME]])
+    assert done["removed"] is False and json.loads(json.dumps(store.data)) == before
+
+
+async def _page_of(h, addr=TAG):
+    conn = MagicMock()
+    await ws_follow.ws_follow_alert_get(h.hass, conn, {"id": 1})
+    return conn.send_result.call_args.args[1]["configs"].get(addr, {})
+
+
+async def test_3_a_member_is_not_told_other_places_by_name_and_saving_rules_apply(monkeypatch):
+    h, _store = await _saved_with_a_share(monkeypatch, {"BB:00": PHONE_ALERT})
+    ans, err = await _share(h, admin=False)
+    assert err is None and ans["share"]["after"] is None and ans["share"]["after_someone"] is True
+    assert ans["share"]["stops"] == [["notify.smtp_home", ""], ["", ME]], "this alert's own share, which its form shows"
+    assert getattr(ws_follow.ws_follow_alert_alarms_remove, "enhanced_security_gated", False), "as saving the alert"
+    assert getattr(ws_follow.ws_follow_alert_save, "enhanced_security_gated", False)
+
+
+
+FORMS = ["follow-basic", "follow-advanced", "manage"]
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_3_the_forms_remove_names_who_stops_and_where_alarms_go_and_is_drawn_from_the_answer(page, form):
+    got = page["remove"][form]["removed"]
+    first, confirm, after = got["steps"]
+    assert first["remove"] and first["alarmsLine"]
+    lines = confirm["lines"]
+    assert lines[:2] == ["Alarms go to notify.smtp_home; jordan@example.com by mail through this alert.Remove",
+                         "Alarms will no longer go to notify.smtp_home; jordan@example.com by mail through this alert."], lines
+    # The place by the name the page knows for it (an earlier drawing on this page learnt "Pixel 7").
+    assert lines[2].startswith("After this, alarms go to ") and lines[2].endswith("notify.mobile_app_pixel)."), lines
+    assert lines[3] == "Yes, removeNo"
+    key = "AA:00" if form == "manage" else "ble:x"
+    assert got["asked"] == [{"addr": key}, {"addr": key, "stops": [["notify.smtp_home", ""], ["", "jordan@example.com"]]}]
+    assert not after["remove"] and not after["alarmsLine"], "drawn again from the server's answer"
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_3_nobody_afterwards_is_said_in_red_words_and_a_changed_share_is_shown_again(page, form):
+    got = page["remove"][form]["nobody"]
+    _first, confirm, again = got["steps"]
+    nobody = ("After this, nobody is told of alarms: they will show only in Home Assistant's own notifications. Pick where "
+              "to send them in Settings.")
+    assert nobody in confirm["lines"]
+    assert "What this alert gives the alarms changed. Look again." in again["lines"] and again["remove"]
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_3_remove_is_offered_only_where_it_means_something_and_may_be_used(page, form):
+    got = page["remove"][form]
+    member = got["member"]["steps"][1]["lines"]
+    assert "After this, alarms still go to other places chosen in PadSpan." in member, "no other place named to a member"
+    assert not got["enhancedMember"]["steps"][0]["remove"] and got["enhancedMember"]["steps"][0]["alarmsLine"]
+    assert not got["waiting"]["steps"][0]["remove"] and got["waiting"]["steps"][0]["alarmsLine"], "the automatic pick: no Remove"
+    assert not got["notRead"]["steps"][0]["remove"] and not got["notRead"]["steps"][0]["alarmsLine"]
+    assert not got["enhancedMember"]["asked"] and not got["waiting"]["asked"] and not got["notRead"]["asked"]
+
 # ── the opt-in report ───────────────────────────────────────────────────────
 
-ALERT_PLACES = {"alert_places:backup_sent", "alert_places:saved_now"}
+ALERT_PLACES = {"alert_places:backup_sent", "alert_places:saved_now", "alert_places:share_removed"}
 
 
 def test_the_report_counts_each_choice_as_a_closed_list_of_numbers():

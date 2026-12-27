@@ -524,6 +524,64 @@ def alarms_read(hass: Any, key: str) -> bool:
         return False
 
 
+def alarm_share(hass: Any, key: str) -> dict[str, Any] | None:
+    """What the house's alarms take through this alert beyond its own places, which its form says ("Alarms go to ...
+    through this alert") and its Remove takes away (the owner's choice of 2026-12-27, "Add Remove"): {"stops": those
+    places, "keep": what its notice_places keeps (its own places among them), "after": where the house's alarms would
+    go once they are removed (_notice_list, on the alerts as they would be)}. None when there is nothing to remove:
+    the house not saved yet (v0.38.374's loop reads the alert's old fields then, and picking its places ends that);
+    an alert still waiting, or not saved at the update, or changed since (its alarms are its own places then); one
+    whose places the house's alarms do not read (alarms_read); or one whose notice_places holds nothing beyond them.
+    The places are read only from notice_places, which _from_follow reads for such an alert, so removing them never
+    adds anyone: what stays is what it held."""
+    try:
+        configs = _configs(hass)
+        cfg = configs.get(key) if configs is not None else None
+        if (not isinstance(cfg, dict) or not house_saved(hass) or waiting(cfg) or not decided(cfg)
+                or not isinstance(cfg.get("picked_at_update"), list)):
+            return None
+        rows = clean(cfg.get("recipients")) or []
+        if rows != (clean(cfg["picked_at_update"]) or []) or not alarms_read(hass, key):
+            return None
+        held = clean(cfg.get("notice_places")) or []
+        stops = [p for p in held if p not in rows]
+        if not stops:
+            return None
+        keep = [p for p in held if p in rows]
+        follow = _follow_read(hass, {**configs, key: {**cfg, "notice_places": [list(p) for p in keep]}})[0]
+        after = _notice_list(hass, _once(follow), clean(_settings(hass).get("notice_fallback")) or [], "alarm")
+        return {"stops": [list(p) for p in stops], "keep": [list(p) for p in keep], "after": _as_sent(hass, after)}
+    except Exception:  # noqa: BLE001 — nothing offered to remove
+        _quiet_error("alert_recipients:alarm_share")
+        return None
+
+
+async def async_remove_alarm_share(hass: Any, key: str, stops: Any) -> dict[str, Any]:
+    """Remove this alert's share of the house's alarms (alarm_share), the places its confirm named (`stops`), and only
+    if they are still what it would remove: its notice_places keeps what it held among its own places, and nothing else
+    about the alert changes (its places, ticks and rooms stay). {"removed": True}; {"removed": False, "share": the share
+    now, "changed": True} when the confirm named other places; {"removed": False, "share": None} when there is nothing
+    to remove now; "failed" when the alerts could not be stored (nothing changed)."""
+    share = alarm_share(hass, key)
+    if share is None:
+        return {"removed": False, "share": None}
+    if clean(stops) != [tuple(p) for p in share["stops"]]:
+        return {"removed": False, "changed": True, "share": share}
+    dom = hass.data[DOMAIN]
+    cfg = dom[DATA_ALERTS].data[key]
+    was = cfg.get("notice_places")
+    cfg["notice_places"] = share["keep"]
+    try:
+        await dom[DATA_ALERTS].store.async_save(dom[DATA_ALERTS].data)
+    except Exception as err:  # noqa: BLE001 — as it was: the page says nothing changed
+        cfg["notice_places"] = was
+        _LOGGER.warning("PadSpan could not save the alerts (%s)", type(err).__name__)
+        return {"removed": False, "failed": True, "share": share}
+    from .telemetry import bump  # noqa: PLC0415
+    bump(hass, "alert_places:share_removed")        # a count, never the places: bump never raises
+    return {"removed": True}
+
+
 def notice_places(hass: Any, kind: str = "alarm") -> Any:
     """Where a notice of the saved house goes now (see the module's words), each person once (distinct); NOT_KNOWN
     while the alerts are not loaded (the stand-in is for a house whose Follow alerts give no place, which is not known

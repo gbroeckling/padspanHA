@@ -66,5 +66,13 @@
 "{name}: no place. It would tell nobody until you pick one.": "{name}: geen bestemming. De melding zou niemand iets laten weten tot je er een kiest.",
 "Alarms also go to {places} through it.": "Alarmen gaan via deze melding ook naar {places}.",
 "Save these places": "Deze bestemmingen opslaan",
-"Cancel": "Annuleren"
+"Cancel": "Annuleren",
+"This alert gives the alarms nothing more to remove.": "Via deze melding gaan geen alarmen meer die je kunt verwijderen.",
+"What this alert gives the alarms changed. Look again.": "Wat via deze melding aan alarmen gaat, is veranderd. Kijk nog eens.",
+"Alarms will no longer go to {places} through this alert.": "Alarmen gaan dan niet meer via deze melding naar {places}.",
+"After this, alarms go to {places}.": "Daarna gaan alarmen naar {places}.",
+"After this, alarms still go to other places chosen in PadSpan.": "Daarna gaan alarmen nog steeds naar andere bestemmingen die in PadSpan zijn gekozen.",
+"After this, nobody is told of alarms: they will show only in Home Assistant's own notifications. Pick where to send them in Settings.": "Daarna hoort niemand van alarmen: ze verschijnen alleen in de eigen meldingen van Home Assistant. Kies in Instellingen waar ze heen gaan.",
+"Yes, remove": "Ja, verwijderen",
+"No": "Nee"
 }

@@ -141,7 +141,11 @@ was going to, once:
   needs a place. The form shows the places with **PadSpan picked this when it was updated: it is
   where these went until then. You can change it.** Nobody new is told and nobody stops being told. An
   alert saved with no place of its own whose address still gets your alarms says so: **Alarms go to …
-  through this alert.** An address typed with it that nothing in the house could mail at the update was never told, and the form says
+  through this alert.** **Remove** beside that line takes those places off the house's alarms. It first
+  says who stops being told through this alert and where alarms go afterwards (your other Follow alerts'
+  places, the places in Settings, or in red: nobody, so they show only in Home Assistant's own
+  notifications), and asks once more. Nothing else about the alert changes. While an alert still waits,
+  its line describes the automatic pick and has no Remove: picking its places ends that. An address typed with it that nothing in the house could mail at the update was never told, and the form says
   so until you put it on a row. A house with no notify target
   at all is saved to nobody: alerts send nothing, as before, and a target added later is never picked
   for them. You pick.
@@ -177,7 +181,7 @@ many have only a target chosen outside this version's form (before the update, o
 PadSpan), and how many an older PadSpan set back to
 Auto-detect (these add up to all your alerts); and how many alerts, not counting tests, went by the old
 rule, to their places or to nobody; how many alarms went to the places saved in Settings because the
-alerts failed to load; and whether the house was saved with **Save now**. Never a name, a target or an address. Someone who is not an administrator sees in **Where
+alerts failed to load; whether the house was saved with **Save now**; and how many alerts' shares of the alarms were removed. Never a name, a target or an address. Someone who is not an administrator sees in **Where
 alarms go** only that an administrator chooses where alarms go, and what PadSpan waits for without names.
 
 Some rules:
