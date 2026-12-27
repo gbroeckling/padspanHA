@@ -96,6 +96,19 @@ def _enum_name(value: Any) -> str | None:
     return None
 
 
+# RoomPlan's own word for how sure it is of each wall, door, window, opening, object and floor (CapturedRoom.Confidence:
+# high, medium, low; encoded as {"high": {}}). Kept with each detail (2026-12-27, the owner: "a double scan is smart
+# enough to choose the best info from both scans"): scan_history weighs what two scans say of one detail by it. Any
+# other value, or none (a USDZ, whose layers don't carry it; a DXF), is no confidence said.
+CONFIDENCES = ("high", "medium", "low")
+
+
+def confidence(surface: Any) -> str | None:
+    """A surface's or object's confidence (CONFIDENCES), or None where the file says none."""
+    v = _enum_name(surface.get("confidence")) if isinstance(surface, dict) else None
+    return v if v in CONFIDENCES else None
+
+
 def _vec3(value: Any) -> tuple[float, float, float] | None:
     if not isinstance(value, list) or len(value) < 3:
         return None
@@ -404,7 +417,8 @@ def _extras(captures: list[dict]) -> dict[str, list]:
                                  "is_open": is_open if isinstance(is_open, bool) else None,
                                  "width_m": round(_vec3(s.get("dimensions"))[0], 3),     # _segment checked it
                                  "sill_m": round(max(0.0, ft[0] - floor), 3) + 0.0 if high else None,
-                                 "head_m": round(max(0.0, ft[1] - floor), 3) + 0.0 if high else None})
+                                 "head_m": round(max(0.0, ft[1] - floor), 3) + 0.0 if high else None,
+                                 **({"confidence": confidence(s)} if confidence(s) else {})})
         for o in _list(cap, "objects"):
             m = _matrix(o.get("transform"))
             dims = _vec3(o.get("dimensions"))
@@ -733,30 +747,34 @@ def _curve_said(arc: list | None, cv: tuple[float, float, float]) -> dict[str, A
 def _scan3d(doc: dict) -> dict[str, Any]:
     """The scan's heights beside its plan (see above): {walls [{a_m, b_m, foot_m, top_m, profile?, curve?}], doors [{a_m, b_m,
     foot_m, top_m}], floors [{points_m, height_m}], objects [{category, points_m, base_m, height_m}], sections [{label,
-    center_m}], floor_y (the main floor, world Y)}."""
+    center_m}], floor_y (the main floor, world Y)}; each wall, door, floor and object with its confidence where the file
+    says one (CONFIDENCES)."""
     from .loft_finder import main_floor_y  # noqa: PLC0415  (pure, and imports nothing of PadSpan's)
     E = _elements(doc)
     arcs = _curve_arcs(E["walls"])
-    walls = [{**s, **({"curve": arcs[id(w)]} if id(w) in arcs else {})} for w in E["walls"] for s in [_surface3(w)] if s]
-    doors = [s for s in (_surface3(d) for d in E["doors"]) if s]
-    floors = [f for f in (_floor3(f) for f in E["floors"]) if f]
-    base = main_floor_y([(w["foot"], w["top"], math.dist(w["a_m"], w["b_m"])) for w in walls], [y for _p, y in floors])
+    said = lambda e: {"confidence": confidence(e)} if confidence(e) else {}  # noqa: E731 — RoomPlan's own (CONFIDENCES)
+    walls = [{**s, **({"curve": arcs[id(w)]} if id(w) in arcs else {}), **said(w)} for w in E["walls"] for s in [_surface3(w)] if s]
+    doors = [{**s, **said(d)} for d in E["doors"] for s in [_surface3(d)] if s]
+    floors = [(*f, said(e)) for e in E["floors"] for f in [_floor3(e)] if f]
+    base = main_floor_y([(w["foot"], w["top"], math.dist(w["a_m"], w["b_m"])) for w in walls], [y for _p, y, _q in floors])
     base = 0.0 if base is None else base
     r = lambda y: round(y - base, 3) + 0.0  # noqa: E731
     out: dict[str, Any] = {"floor_y": round(base, 3), "walls": [], "doors": [], "floors": [], "objects": [], "sections": []}
     for w in walls:
         out["walls"].append({"a_m": w["a_m"], "b_m": w["b_m"], "foot_m": r(w["foot"]), "top_m": r(w["top"]),
                              **({"profile": [[round(t, 3), r(y)] for t, y in w["profile"]]} if w.get("profile") else {}),
-                             **({"curve": _curve_said(*w["curve"])} if w.get("curve") else {})})
-    out["doors"] = [{"a_m": d["a_m"], "b_m": d["b_m"], "foot_m": r(d["foot"]), "top_m": r(d["top"])} for d in doors]
-    out["floors"] = [{"points_m": P, "height_m": r(y)} for P, y in floors]
+                             **({"curve": _curve_said(*w["curve"])} if w.get("curve") else {}),
+                             **({"confidence": w["confidence"]} if w.get("confidence") else {})})
+    out["doors"] = [{"a_m": d["a_m"], "b_m": d["b_m"], "foot_m": r(d["foot"]), "top_m": r(d["top"]),
+                     **({"confidence": d["confidence"]} if d.get("confidence") else {})} for d in doors]
+    out["floors"] = [{"points_m": P, "height_m": r(y), **q} for P, y, q in floors]
     for o in E["objects"]:
         m, dims = _matrix(o.get("transform")), _vec3(o.get("dimensions"))
         if m is None or not dims:
             continue
         fp = [_apply(m, (sx * dims[0] / 2, 0.0, sz * dims[2] / 2)) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
         out["objects"].append({"category": _enum_name(o.get("category")) or "unknown", "points_m": fp,
-                               "base_m": r(m[13] - dims[1] / 2), "height_m": round(dims[1], 3)})
+                               "base_m": r(m[13] - dims[1] / 2), "height_m": round(dims[1], 3), **said(o)})
     for s in E["sections"]:
         label, c = _enum_name(s.get("label")), _vec3(s.get("center"))
         if label and label != "unidentified" and c:
@@ -1685,6 +1703,27 @@ def _fill(polys: list) -> set[tuple[int, int]]:
                         for a, b in zip(P[-1:] + P[:-1], P) if (a[1] > yc) != (b[1] > yc))
             for x0, x1 in zip(xs[::2], xs[1::2]):
                 out.update((i, j) for i in range(int(math.ceil(x0 / PLACE_CELL_M)), int(math.floor(x1 / PLACE_CELL_M)) + 1))
+    return out
+
+
+# The drawn rooms a placed scan covers (2026-12-27: a scan of a place stands as one over every room it covers): a room
+# is covered when this share of it lies inside the scan's rooms where they stand now. THE one rule, asked by a whole
+# floor's correction (scan_correct._rooms_under) and by the place's model (scan_history: the rooms it covers, worked out
+# from where it stands, never frozen at its upload). More than half (a scan that reaches half way into a neighbour
+# doesn't cover it), with room for a room traced to its walls' middles while the scan's outline runs along their faces.
+ROOM_COVERED = 0.6
+
+
+def rooms_covered(laid: list, drawn: dict[str, list]) -> list[str]:
+    """Pure (every room of `drawn` drawn on a 10 cm grid: run it off the event loop). The rooms of `drawn` ({name:
+    outline in house metres}) at least ROOM_COVERED inside the scan's outlines `laid` (each apart: what they cover
+    together is their cells together, no outline drawn round them), in `drawn`'s order."""
+    cells = _fill([P for P in laid if len(P) >= 3])
+    out = []
+    for n, pts in drawn.items():
+        mine = _fill([pts]) if len(pts) >= 3 else set()
+        if mine and len(mine & cells) >= ROOM_COVERED * len(mine):
+            out.append(n)
     return out
 
 

@@ -1775,7 +1775,7 @@ def _joint(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm: d
 #             either way round, both ways are shown and the owner says which, as for one room.
 # A plan the owner unticks (leave_plans) is left as it is: in "each" its rooms say nothing; in "together" they still
 # count as part of the scanned floor. Only a drawn plan with its picture is resized, as ever.
-FLOOR_INSIDE = 0.6         # a room this much inside the placed scan is under it (rooms found with nothing picked)...
+FLOOR_INSIDE = RP.ROOM_COVERED   # a room this much inside the placed scan is under it (rooms found with nothing picked)...
 FLOOR_BIGGER = 1.5         # ...when those rooms add up to this much more than the largest of them (a scan of more than one room)
 FLOOR_OWN = 0.8            # a scanned room is one plan's where this share of what it covers of the rooms is that plan's
 FLOOR_CLOSE = (0.35, 0.6, 1.0)   # the gaps closed to make the rooms of several plans one outline
@@ -1804,13 +1804,9 @@ def _scan_in_house(mdl: Any, sm: dict, srooms: list) -> list | None:
 def _rooms_under(laid: list, drawn: dict[str, list]) -> list[str] | None:
     """Pure, and run in the executor (review 2026-12-21 C5: every room of the floor drawn on a 10 cm grid): the rooms of
     `drawn` ({name: outline in house metres}) a placed scan's rooms (`laid`) lie over (FLOOR_INSIDE, FLOOR_BIGGER), or
-    None unless two or more."""
-    cells = RP._fill(laid)  # noqa: SLF001
-    under = []
-    for n, pts in drawn.items():
-        mine = RP._fill([pts])  # noqa: SLF001
-        if mine and len(mine & cells) >= FLOOR_INSIDE * len(mine):
-            under.append((n, RP._poly_area(pts)))  # noqa: SLF001
+    None unless two or more. Which rooms a scan covers is the one rule a place's model asks too (roomplan_import.
+    rooms_covered)."""
+    under = [(n, RP._poly_area(drawn[n])) for n in RP.rooms_covered(laid, drawn)]  # noqa: SLF001
     if len(under) < 2 or sum(a for _, a in under) < FLOOR_BIGGER * max(a for _, a in under):
         return None
     return [n for n, _ in under]

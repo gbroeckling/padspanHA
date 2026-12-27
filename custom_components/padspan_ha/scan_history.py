@@ -444,11 +444,15 @@ def details_of(parsed: dict[str, Any], frame: dict[str, Any]) -> dict[str, list]
     """Pure. Every detail of a scan in its picture's fractions, as the place's model reads them: from the scan's heights
     (roomplan_import's scan3d) where it keeps them, else from its plan (a DXF: walls, doors and windows, no heights).
     {walls [{w, foot, top, profile?}], doors [{w, foot, top}], openings [{w, kind, sill, head}], floors [{p, h}],
-    objects [{c, p, b, h}], sections [{l, at}]}, each kind capped (the module's words: a record's size is bounded)."""
+    objects [{c, p, b, h}], sections [{l, at}]}, each kind capped (the module's words: a record's size is bounded). Each
+    wall, door, opening, floor and object carries `q`, RoomPlan's own confidence in it (roomplan_import.CONFIDENCES),
+    where the file says one (2026-12-27: what a place's scans say of one detail is weighed by it, Q_WEIGHT); a record
+    made before has none, and reads as no confidence said."""
     s3 = parsed.get("scan3d") if isinstance(parsed.get("scan3d"), dict) else None
     out: dict[str, list] = {"walls": [], "doors": [], "openings": [], "floors": [], "objects": [], "sections": []}
     line = lambda a, b: _fp(frame, a) + _fp(frame, b)  # noqa: E731
     pts = lambda P: [_fp(frame, q) for q in _thin(list(P), POINTS_MAX)]  # noqa: E731
+    q = lambda e: {"q": e["confidence"]} if e.get("confidence") in RP.CONFIDENCES else {}  # noqa: E731
     if s3:
         walls = _longest([dict(w) for w in s3.get("walls") or [] if w.get("a_m") and w.get("b_m")], WALLS_MAX,
                          lambda w: math.dist(w["a_m"][:2], w["b_m"][:2]))
@@ -456,10 +460,11 @@ def details_of(parsed: dict[str, Any], frame: dict[str, Any]) -> dict[str, list]
         for w in walls:
             out["walls"].append({"w": line(w["a_m"], w["b_m"]), "foot": _num(w.get("foot_m")), "top": _num(w.get("top_m")),
                                  **({"profile": [[round(float(t), 3), round(float(y), 3)] for t, y in _thin(list(w["profile"]), TOP_POINTS_MAX)]}
-                                    if id(w) in tops else {})})
-        out["doors"] = [{"w": line(d["a_m"], d["b_m"]), "foot": _num(d.get("foot_m")), "top": _num(d.get("top_m"))} for d in s3.get("doors") or []][:DOORS_MAX]
-        out["floors"] = [{"p": pts(f["points_m"]), "h": _num(f.get("height_m"))} for f in s3.get("floors") or []][:FLOORS_MAX]
-        out["objects"] = [{"c": o.get("category"), "p": pts(o["points_m"]), "b": _num(o.get("base_m")), "h": _num(o.get("height_m"))}
+                                    if id(w) in tops else {}), **q(w)})
+        out["doors"] = [{"w": line(d["a_m"], d["b_m"]), "foot": _num(d.get("foot_m")), "top": _num(d.get("top_m")), **q(d)}
+                        for d in s3.get("doors") or []][:DOORS_MAX]
+        out["floors"] = [{"p": pts(f["points_m"]), "h": _num(f.get("height_m")), **q(f)} for f in s3.get("floors") or []][:FLOORS_MAX]
+        out["objects"] = [{"c": o.get("category"), "p": pts(o["points_m"]), "b": _num(o.get("base_m")), "h": _num(o.get("height_m")), **q(o)}
                           for o in s3.get("objects") or []][:OBJECTS_MAX]
         out["sections"] = [{"l": x.get("label"), "at": _fp(frame, x["center_m"])} for x in s3.get("sections") or []][:SECTIONS_MAX]
     else:
@@ -469,7 +474,7 @@ def details_of(parsed: dict[str, Any], frame: dict[str, Any]) -> dict[str, list]
                         "kind": o.get("kind")} for o in frame.get("openings") or []][:DOORS_MAX]
     for o, src in zip(out["openings"], [x for x in parsed.get("openings") or []]):
         if o["kind"] == src.get("kind"):                    # plan_frame keeps them in the file's order
-            o.update(sill=_num(src.get("sill_m")), head=_num(src.get("head_m")))
+            o.update(sill=_num(src.get("sill_m")), head=_num(src.get("head_m")), **q(src))
     return out
 
 
