@@ -313,5 +313,7 @@
 "Nothing in your Home Assistant can mail {address}. Set up a mail service such as SMTP first, or pick where to send.": "Rien dans votre Home Assistant ne peut écrire à {address}. Configurez d’abord un service de messagerie comme SMTP, ou choisissez où envoyer.",
 "{target} can't mail an address. Put {address} on a row of its own: your mail service sends it.": "{target} ne peut pas écrire à une adresse. Mettez {address} sur une ligne à part : votre service de messagerie l’envoie.",
 "The place PadSpan saved at the update can only be removed.": "La destination enregistrée par PadSpan lors de la mise à jour peut seulement être retirée.",
-"Pick where to send this alert. Nobody gets it until you do. Auto-detect would pick {target} now.": "Choisissez où envoyer cette alerte. Personne ne la reçoit tant que ce n’est pas fait. La détection auto choisirait maintenant {target}."
+"Pick where to send this alert. Nobody gets it until you do. Auto-detect would pick {target} now.": "Choisissez où envoyer cette alerte. Personne ne la reçoit tant que ce n’est pas fait. La détection auto choisirait maintenant {target}.",
+"PadSpan could not save the alert. Nothing changed. Try again.": "PadSpan n’a pas pu enregistrer l’alerte. Rien n’a changé. Réessayez.",
+"PadSpan could not save the places. Nothing changed. Try again.": "PadSpan n’a pas pu enregistrer les destinations. Rien n’a changé. Réessayez."
 }
