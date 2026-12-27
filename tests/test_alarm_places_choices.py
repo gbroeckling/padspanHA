@@ -23,7 +23,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace as NS
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -331,6 +331,31 @@ async def test_2_a_made_up_seen_saves_nothing(monkeypatch):
         ans, err = await _save_now(h, seen)
         assert err is None and ans["saved"] is False, seen
     assert _snapshot(h, store) == before
+
+
+@pytest.mark.parametrize("configs,other", [({}, "press"), ({}, "settle"), ({"BB:00": {"on_arrive": True}}, "press")],
+                         ids=["no-alert-two-presses", "no-alert-press-and-settle", "one-alert-two-presses"])
+async def test_2_two_saves_at_once_save_the_house_once(monkeypatch, configs, other):
+    """The review's C-5: one save of the house at a time; the second finds it saved and writes nothing, and the press
+    is counted once."""
+    import asyncio
+    h, store = await _house_that_waits(monkeypatch, configs, {"pushover": OTHER})
+    _entries(h)
+    async def disk(*_a):                                            # a store save lets the loop run, as on disk
+        await asyncio.sleep(0)
+    slow = AsyncMock(side_effect=disk)
+    store.store.async_save = slow
+    h.hass.data[DOMAIN][DATA_SETTINGS].store.async_save = AsyncMock(side_effect=disk)
+    ans, _e = await _save_now(h)
+    seen = ans["preview"]["seen"]
+    second = _save_now(h, seen) if other == "press" else _settle(monkeypatch, h)
+    got = await asyncio.gather(_save_now(h, seen), second)
+    assert AR.house_saved(h.hass)
+    assert h.hass.data[DOMAIN][DATA_SETTINGS].store.async_save.await_count == 1, "the settings saved once"
+    assert slow.await_count == 1, "the alerts saved once"
+    assert h.counted.count("alert_places:saved_now") == 1
+    if other == "press":                    # the other press: found saved, or shown the list that changed meanwhile
+        assert sorted(bool(a[0].get("already") or a[0].get("changed")) for a in got) == [False, True], got
 
 
 async def test_2_a_house_saved_meanwhile_is_left_as_it_is(monkeypatch):

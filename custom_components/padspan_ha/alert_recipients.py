@@ -925,13 +925,28 @@ async def async_freeze(hass: Any) -> None:
     await _async_save_house(hass, worked)
 
 
-async def _async_save_house(hass: Any, worked: dict[str, Any]) -> bool:
+async def _async_save_house(hass: Any, worked: dict[str, Any]) -> bool | str:
     """The update's save of what work_out gave, the one function both ways to it run: async_freeze once the house has
     settled, and async_save_now on the owner's press (the owner's choice of 2026-12-27). The alerts first; only once
     they are stored is notice_fallback, the mark that the house is saved, put in the settings and the settings saved,
     so no settings write can carry the mark over alerts not written (an alerts save that fails leaves the house
     unsaved, looked at again). Then the alarms that only Home Assistant's own notification showed meanwhile are said
-    to their places (flood_latch._say_first_notices). Whether it was stored."""
+    to their places (flood_latch._say_first_notices). Whether it was stored; "already" when the house was saved
+    meanwhile (two presses at once, or a press beside the settle: one save at a time, the second finds it done and
+    writes nothing)."""
+    import asyncio  # noqa: PLC0415
+    dom = hass.data.setdefault(DOMAIN, {})
+    async with dom.setdefault(_DATA_SAVE_LOCK, asyncio.Lock()):
+        if worked["fallback"] is not None and house_saved(hass):
+            return "already"
+        return await _async_save_house_now(hass, worked)
+
+
+_DATA_SAVE_LOCK = "_alert_recipients_save_lock"
+
+
+async def _async_save_house_now(hass: Any, worked: dict[str, Any]) -> bool:
+    """_async_save_house's work, under its lock."""
     dom = hass.data.setdefault(DOMAIN, {})
     try:
         wrote = _apply_alerts(hass, worked)
@@ -1042,7 +1057,10 @@ async def async_save_now(hass: Any, seen: Any = None) -> dict[str, Any]:
         return {"saved": False, "preview": preview}
     if seen != preview["seen"]:
         return {"saved": False, "changed": True, "preview": preview}
-    if not await _async_save_house(hass, worked):
+    got = await _async_save_house(hass, worked)
+    if got == "already":
+        return {"saved": True, "already": True}
+    if not got:
         return {"saved": False, "failed": True, "preview": preview}
     from .telemetry import bump  # noqa: PLC0415
     bump(hass, "alert_places:saved_now")            # a count, never the places: bump never raises
