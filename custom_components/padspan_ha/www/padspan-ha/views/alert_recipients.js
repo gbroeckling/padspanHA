@@ -298,9 +298,10 @@ function alarmRemove(el, words, ask, done) {
   const say = (text, colour) => box.appendChild(el("div", { style: `color:${colour || "#e2e8f0"}` }, text));
   const btn = (word, onClick) => { const b = el("button", { class: "btn tiny", style: "font-size:11px;padding:1px 8px" }, word); b.addEventListener("click", onClick); return b; };
   const fail = (e) => say(String((e && e.message) || e), "#f87171");
+  // The line is a line of its own, as the form's other lines; Remove sits beside it, not in its words.
   const plain = () => {
     box.replaceChildren(el("div", { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:#e2e8f0" }, [
-      el("span", {}, words), btn(t("Remove"), () => Promise.resolve().then(() => ask()).then((r) => confirm(r && r.share, false), fail))]));
+      el("div", {}, words), btn(t("Remove"), () => Promise.resolve().then(() => ask()).then((r) => confirm(r && r.share, false), fail))]));
   };
   const confirm = (share, changed) => {
     plain();

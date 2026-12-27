@@ -132,7 +132,9 @@ async function alertForm(which, cfg, answers, { admin = true, enhanced = false }
   const linesOf = (n) => (n ? n._all().filter(x => x.localName === "div" && !x._all().some(y => y.localName === "div")).map(x => x.textContent) : []);
   const press = async (word) => { share()?._all().find(n => n.localName === "button" && n.textContent === word)?.click(); await wait(); };
   const text = () => root.textContent;
-  const steps = [{ remove: !!share(), alarmsLine: text().includes("through this alert.") }];
+  const removeButton = () => !!share()?._all().some(n => n.localName === "button" && n.textContent === "Remove");
+  const steps = [{ remove: !!share(), removeButton: removeButton(), lines: linesOf(share()),
+                   alarmsLine: text().includes("through this alert.") }];
   await press("Remove");
   steps.push({ lines: linesOf(share()) });
   await press("Yes, remove");

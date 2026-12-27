@@ -506,10 +506,10 @@ FORMS = ["follow-basic", "follow-advanced", "manage"]
 def test_3_the_forms_remove_names_who_stops_and_where_alarms_go_and_is_drawn_from_the_answer(page, form):
     got = page["remove"][form]["removed"]
     first, confirm, after = got["steps"]
-    assert first["remove"] and first["alarmsLine"]
+    line = "Alarms go to notify.smtp_home; jordan@example.com by mail through this alert."
+    assert first["remove"] and first["alarmsLine"] and first["removeButton"] and first["lines"] == [line], first
     lines = confirm["lines"]
-    assert lines[:2] == ["Alarms go to notify.smtp_home; jordan@example.com by mail through this alert.Remove",
-                         "Alarms will no longer go to notify.smtp_home; jordan@example.com by mail through this alert."], lines
+    assert lines[:2] == [line, "Alarms will no longer go to notify.smtp_home; jordan@example.com by mail through this alert."], lines
     # The place by the name the page knows for it (an earlier drawing on this page learnt "Pixel 7").
     assert lines[2].startswith("After this, alarms go to ") and lines[2].endswith("notify.mobile_app_pixel)."), lines
     assert lines[3] == "Yes, removeNo"
