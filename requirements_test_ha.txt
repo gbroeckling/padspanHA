@@ -7,10 +7,11 @@
 # file into its own environment (Linux or WSL: Home Assistant does not import
 # on Windows) and run `python -m pytest tests_ha` there.
 #
-# The harness pins the Home Assistant it was built against (0.13.375 pins
-# Home Assistant 2026.10.4, which needs Python 3.14.2 or newer) and brings
-# pytest, pytest-asyncio and pytest-xdist with it.
-pytest-homeassistant-custom-component==0.13.375
+# The harness is Home Assistant's own from 2026.11 on (pytest-homeassistant,
+# imported as pytest_homeassistant). Each release pins the Home Assistant of
+# the same number (2026.12.3 here, which needs Python 3.14.2 or newer) and
+# brings pytest, pytest-asyncio and pytest-xdist with it.
+pytest-homeassistant==2026.12.3
 # habluetooth 10.0 (released after 2026-12-18) drops habluetooth.util.recover_adapter, which this harness's
 # Bluetooth fixtures patch, so every test errored at setup. Held to the 9.x it was built with.
 habluetooth<10

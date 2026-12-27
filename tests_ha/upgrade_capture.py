@@ -36,7 +36,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from .conftest import DOMAIN, call
 from .upgrade_house import BEACON, ENTRY_ID, PHONE, STATES, TAG, WALLET, build_ha_house, poll, stand_in_bluetooth

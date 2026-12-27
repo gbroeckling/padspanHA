@@ -32,7 +32,7 @@ from homeassistant import loader
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntryDisabler, ConfigEntryState
 from homeassistant.core import ServiceCall
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry, mock_storage
+from pytest_homeassistant.common import MockConfigEntry, mock_storage
 
 from .conftest import DOMAIN
 
