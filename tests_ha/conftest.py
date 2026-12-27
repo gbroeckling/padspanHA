@@ -5,7 +5,7 @@
 
 The main suite (tests/) replaces the `homeassistant` package with stubs, so
 nothing there loads the integration the way Home Assistant does. These tests
-do: a real Home Assistant core from pytest-homeassistant-custom-component,
+do: a real Home Assistant core from pytest-homeassistant,
 the integration set up from a config entry, and every websocket command
 called over a real websocket connection.
 
@@ -33,7 +33,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HassJob
 from homeassistant.setup import async_setup_component
 from homeassistant.util.async_ import get_scheduled_timer_handles
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 from yarl import URL
 
 ROOT = Path(__file__).resolve().parents[1]
