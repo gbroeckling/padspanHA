@@ -171,11 +171,13 @@ def unseen(cfg: Any) -> bool:
     return waiting(cfg) and "recipients_of" not in cfg
 
 
-_UPDATE_MARKS = ("picked_at_update", "notice_places")   # what the update's save wrote: true while the rows are its rows
-# What the update's save wrote that stays true of the alert whatever its rows: the address nothing could mail then, and
-# that the save was an administrator's Save now (its places are what PadSpan could reach at that moment, not always
-# where the alert went before), which the form's words for the two go by. The server's, never the page's.
-_SAVE_MARKS = ("address_not_used", "saved_now")
+# What the update's save wrote, the server's, never the page's; the update's save writes all of them each time it saves
+# an alert (_apply_alerts), so none is left from an earlier save. True while the rows are its rows: the places it
+# picked, the alarms' share, and that an administrator's Save now wrote those places (saved_now, which the form's
+# words for the pick go by).
+_UPDATE_MARKS = ("picked_at_update", "notice_places", "saved_now")
+# True of the alert whatever its rows: the address nothing could mail then (until a row of the owner's tells it).
+_SAVE_MARKS = ("address_not_used",)
 
 
 def _without_pick(hass: Any, pairs: list[tuple[str, str]]) -> tuple[str, str] | None:
@@ -202,9 +204,9 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
         written in them would join the alarms there, the second review's B-3);
       - other places: the first an older PadSpan sends to with nothing picked (_without_pick);
         none such: as they were, so it sends where it sent before this save; no place at all (nothing ticked): none.
-    What the update's save wrote (picked_at_update, notice_places, address_not_used) is the server's, never the page's:
-    kept from the stored alert while the places are its places, and picked_at_update and notice_places dropped once the
-    owner changes them (they are his then, and the house's alarms take his rows); address_not_used stays true of the
+    What the update's save wrote (_UPDATE_MARKS, _SAVE_MARKS) is the server's, never the page's: kept from the stored
+    alert while the places are its places, and picked_at_update, notice_places and saved_now dropped once the owner
+    changes them (they are his then, and the house's alarms take his rows); address_not_used stays true of the
     address until one of his rows is told it, and goes then. Changes and returns `cfg`."""
     if left_as_stored(hass, before, pairs, cfg.get("_places_state")):
         # The owner said nothing about its places: as the server has them now, whatever the page sent for them.
@@ -872,6 +874,8 @@ def _apply_alerts(hass: Any, worked: dict[str, Any], configs: dict[str, Any] | N
         cfg = configs.get(key)
         if not _due(hass, cfg):
             continue
+        for mark in (*_UPDATE_MARKS, *_SAVE_MARKS):
+            cfg.pop(mark, None)             # this save's marks only: an alert saved again keeps none from before
         cfg["recipients"] = places
         cfg["recipients_of"] = list(_old_fields(cfg))
         cfg["picked_at_update"] = places

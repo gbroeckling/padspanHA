@@ -801,10 +801,55 @@ async def test_2_after_the_save_each_line_of_the_form_is_true_for_every_way_and_
         assert {form: got[name][form] for form in FORMS} == {form: _table_want(way, reason, now, kind) for form in FORMS}, name
 
 
+# What happens to an alert after Save now saved it, and whether its places are still the ones that press wrote.
+AFTER_PRESS = {"the automatic save": False, "the owner picks other places": False, "the owner saves the same places": True,
+               "a save with no rows from a form drawn waiting": True, "remove its share of the alarms": True}
+
+
+@pytest.mark.parametrize("after", sorted(AFTER_PRESS))
+async def test_2_the_save_now_mark_belongs_to_the_save_that_wrote_the_places(monkeypatch, after):
+    """The recheck of a25dca0e2, C-3: saved_now says the alert's places were written by an administrator's Save now.
+    It goes with those places (as picked_at_update): kept while they are the press's (the owner's save of the same
+    places, a save with no rows that leaves them as stored, Remove, which changes only the alarms' share); dropped when
+    another save writes them (the owner's own places; the automatic save of an alert set back to Auto-detect since,
+    which writes all its marks afresh, the address nothing could mail too)."""
+    h, store = await _house_that_waits(monkeypatch, {TAG: {"email": ME}, "BB:00": {"on_arrive": True}})
+    ans, _e = await _save_now(h)
+    done, err = await _save_now(h, ans["preview"]["seen"])
+    assert err is None and done["saved"] is True and store.data[TAG]["notice_places"] == [["notify.smtp_home", ""], ["", ME]]
+    assert all(c.get("saved_now") is True for c in store.data.values()), store.data
+    _entries(h)                                                     # Google Mail loaded since
+    key = "BB:00"
+    if after == "the automatic save":
+        # Set back to Auto-detect by an older PadSpan, keeping the marks it does not know, with no recipients_of (a
+        # backup from before the update restored): the house's next look saves it again, by itself.
+        key = "CC:00"
+        store.data[key] = {"on_arrive": True, "email": ME, "saved_now": True, "address_not_used": ME}
+        await _settle(monkeypatch, h, [9000.0])
+        assert not AR.waiting(store.data[key]) and store.data[key]["picked_at_update"] == store.data[key]["recipients"]
+        assert "address_not_used" not in store.data[key], "something mails it now: that save's own finding"
+    elif after == "remove its share of the alarms":
+        key = TAG
+        share, _e = await _share(h)
+        gone, err = await _share(h, stops=share["share"]["stops"])
+        assert err is None and gone["removed"] is True and store.data[TAG]["notice_places"] == []
+    else:
+        page = await _page_of(h, key)
+        rows = {"the owner picks other places": [["notify.mobile_app_pixel", ""]],
+                "the owner saves the same places": page["recipients"],
+                "a save with no rows from a form drawn waiting": []}[after]
+        extra = {"_places_state": "waiting"} if not rows else {}
+        _a, err = await _try_save(h, store, key, {**page, **extra, "recipients": rows})
+        assert err is None, err
+    cfg = store.data[key]
+    assert (cfg.get("saved_now") is True) is AFTER_PRESS[after], cfg
+    assert "picked_at_update" in cfg or "saved_now" not in cfg, "never without the places it is about"
+
+
 @pytest.mark.parametrize("way", ["settled", "pressed"])
 async def test_2_the_save_marks_which_way_the_house_was_saved_and_the_page_cannot(monkeypatch, way):
-    """saved_now is written on each alert Save now saves, never by the settle; an owner's save keeps it whatever rows
-    he sends (it stays true of the address), and no page can set or drop it."""
+    """saved_now is written on each alert Save now saves, never by the settle; an owner's save of other places drops it
+    (C-3), and no page can set or drop it."""
     h, store = await _house_that_waits(monkeypatch, {TAG: {"on_arrive": True, "email": ME}, "BB:00": {"on_arrive": True}},
                                        {"pushover": OTHER})
     if way == "pressed":
@@ -819,7 +864,7 @@ async def test_2_the_save_marks_which_way_the_house_was_saved_and_the_page_canno
     for page_says in (None, True, False):
         cfg = {**store.data[TAG], **({} if page_says is None else {"saved_now": page_says})}
         kept = AR.with_recipients(dict(cfg), [("notify.mobile_app_pixel", "")], before=store.data[TAG], hass=h.hass)
-        assert kept.get("saved_now") == store.data[TAG].get("saved_now"), (page_says, kept.get("saved_now"))
+        assert kept.get("saved_now") is None, (page_says, kept.get("saved_now"))
 
 
 @pytest.mark.parametrize("form", FORMS)
