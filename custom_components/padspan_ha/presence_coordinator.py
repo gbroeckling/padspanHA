@@ -6666,9 +6666,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _auto_points_on(self) -> bool:
         """Whether PadSpan takes calibration points by itself from pinned beacons here: Beacon Tune's Auto-Cal and
         nothing else, for both paths below. Off is off: Adaptive Learning, on, used to take them all the same. A
-        setting that can't be read takes none. The points already there are never this switch's to touch."""
+        setting that can't be read takes none. The points already there are never this switch's to touch.
+        And none while the house's choice is not made yet (beacon_auto_by "": settings from before 0.38.353 whose
+        points have not been looked at, settings_store.auto_points_stamp): the switch then still stands as the old
+        version had it, and one point taken meanwhile would make the house's choice "kept" for good. Whatever order a
+        start's loads come in, or if calibration could not be read, no point is taken that the house had not chosen."""
         st = self.hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-        return (getattr(st, "data", None) or {}).get("beacon_auto_calibrate") is True
+        data = getattr(st, "data", None) or {}
+        return data.get("beacon_auto_calibrate") is True and bool(data.get("beacon_auto_by"))
 
     def _autocal_room(self, pin: dict, live_obj: dict | None) -> str:
         """A pin's room for an auto point: kept only when the live pass applied it.

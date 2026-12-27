@@ -119,15 +119,15 @@ async def test_calibration_that_could_not_be_read_decides_nothing(tmp_path):
     await store.async_auto_points_once([])
     assert store.data == {"beacon_auto_calibrate": False, "beacon_auto_by": "start"}
     init = (_CC / "__init__.py").read_text(encoding="utf-8")
-    # The start's load goes through calibration's one loader (calibration_store.async_get_store) as the start's own
-    # (at_start), which asks it with the points as read: the start's own step, as in 0.38.378, never a later call's load.
+    # The start's load goes through calibration's one loader (calibration_store.async_get_store); whichever load makes
+    # the store asks it with the points as read, before the store is in hass.data (its own mark makes it once).
     at = init.index("async def _init_calibration")
-    assert "await _cal_store(hass, at_start=True)" in init[at:init.index("return (DATA_CALIBRATION", at)]
+    assert "await _cal_store(hass)" in init[at:init.index("return (DATA_CALIBRATION", at)]
     cal_src = (_CC / "calibration_store.py").read_text(encoding="utf-8")
-    steps = cal_src[cal_src.index("async def _async_start_once_steps"):cal_src.index("async def async_get_store")]
+    steps = cal_src[cal_src.index("async def _async_once_steps"):cal_src.index("async def async_get_store")]
     assert "async_auto_points_once(cal_store.data" in steps
     getter = cal_src[cal_src.index("async def async_get_store"):]
-    assert "if at_start:\n            await _async_start_once_steps(hass, cal_store)" in getter
+    assert "await cal_store.async_setup_fast()\n        await _async_once_steps(hass, cal_store)" in getter
 
 
 # ── a restore, a Bright import ───────────────────────────────────────────────
@@ -205,8 +205,11 @@ BUF = {"s1": [-60.0] * 3, "s2": [-70.0] * 3}
 
 
 @pytest.mark.parametrize("settings, taken", [
-    ({"beacon_auto_calibrate": True}, 1),
-    ({"beacon_auto_calibrate": True, "adaptive_learning_enabled": True}, 1),
+    ({"beacon_auto_calibrate": True, "beacon_auto_by": "kept"}, 1),
+    ({"beacon_auto_calibrate": True, "beacon_auto_by": "chosen", "adaptive_learning_enabled": True}, 1),
+    # The house's choice not made yet (settings from before 0.38.353, points not looked at): none, switch on or not.
+    ({"beacon_auto_calibrate": True, "beacon_auto_by": ""}, 0),
+    ({"beacon_auto_calibrate": True}, 0),
     ({"beacon_auto_calibrate": False}, 0),
     ({"beacon_auto_calibrate": False, "adaptive_learning_enabled": True}, 0),
     ({"adaptive_learning_enabled": True}, 0),

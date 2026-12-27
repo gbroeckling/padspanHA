@@ -159,29 +159,19 @@ def test_the_start_still_loads_fast_and_walk_a_room_is_set_once_with_the_points_
 
 # Every order the start's load and a Calibration call can come in: the start's load first (a call meanwhile), a call
 # first, the start's load failing and a call after the start; and, after it failed, a call that straddles the start's
-# end (another store still loading as it starts; its own load ends after the start) or that ends before it.
+# end (another store still loading as it starts; its own load ends after the start) or that ends before it; the
+# entry unloaded and set up again; and a failed start load with no call until the next start.
 _ORDERS = ["start-loads-a-call-meanwhile", "a-call-first", "start-fails-then-a-call", "start-fails-a-call-ends-after-it",
            "start-fails-a-call-ends-before-it", "set-up-again"]
-# Whether the start's once-steps ("Walk a room" on by default, the automatic points) run this run: only from the start's
-# own load, as in 0.38.378; after the start's load failed they wait for the next start, whoever loads it later.
-_STAMPS = {"start-loads-a-call-meanwhile": 1, "a-call-first": 1, "start-fails-then-a-call": 0,
-           "start-fails-a-call-ends-after-it": 0, "start-fails-a-call-ends-before-it": 0, "set-up-again": 1}
+_ALL_ORDERS = _ORDERS + ["start-fails-no-call"]
 
 
-@pytest.mark.parametrize("order", _ORDERS, ids=_ORDERS)
-def test_calibration_is_trained_exactly_once_after_its_one_load_in_every_order(disk, monkeypatch, order):
-    """Whoever ends up loading it, the forest is asked to train once after that load (rf_train_if_used, which trains
-    only if the setting uses it): by the start, once its loading is over, for a load that ended while it was loading;
-    by the loader itself for one that ended after. A call that straddled the end of a start whose own load failed
-    trained nothing: positioning kept k-NN all run. And the start's once-steps run from the start's load only."""
+def _slow_traceback(monkeypatch):
+    """Another deferred store, still loading as the call comes, until the event is set."""
     from custom_components.padspan_ha import traceback_store
-    from custom_components.padspan_ha.ws_calibration import _get_cal_store
-    trained = []
-    monkeypatch.setattr(CS.CalibrationStore, "rf_train_if_used", lambda self: trained.append(self))
     slow = asyncio.Event()
-    settings_seen = []
 
-    class _SlowTraceback:                                 # another deferred store, still loading as the call comes
+    class _SlowTraceback:
         frames: list = []
 
         def __init__(self, hass):
@@ -190,68 +180,166 @@ def test_calibration_is_trained_exactly_once_after_its_one_load_in_every_order(d
         async def async_load(self):
             await slow.wait()
     monkeypatch.setattr(traceback_store, "TracebackStore", _SlowTraceback)
+    return slow
+
+
+async def _drive(order, hass, disk, slow):
+    """One order of the start's deferred load and Calibration calls, to its end."""
+    from custom_components.padspan_ha.ws_calibration import _get_cal_store
 
     async def ticks(n=8):
         for _ in range(n):
             await asyncio.sleep(0)
+    if order == "set-up-again":
+        # The start, then the entry unloaded and set up again (async_setup_entry loads the critical stores only), and
+        # a call: nothing loads or asks again.
+        slow.set()
+        await pkg._ensure_deferred_stores(hass)
+        await pkg._ensure_stores(hass, critical_only=True)
+        await _get_cal_store(hass)
+    elif order == "start-loads-a-call-meanwhile":
+        disk.gates[1] = asyncio.Event()
+        start = asyncio.ensure_future(pkg._ensure_deferred_stores(hass))
+        await ticks()
+        ask = asyncio.ensure_future(_get_cal_store(hass))
+        await ticks()
+        disk.gates[1].set(); slow.set()
+        await start; await ask
+    elif order == "a-call-first":
+        disk.gates[1] = asyncio.Event()
+        ask = asyncio.ensure_future(_get_cal_store(hass))
+        await ticks()
+        start = asyncio.ensure_future(pkg._ensure_deferred_stores(hass))
+        await ticks()
+        disk.gates[1].set()
+        await ticks()
+        slow.set()
+        await start; await ask
+    elif order in ("start-fails-then-a-call", "start-fails-no-call"):
+        disk.fail.add(1)
+        slow.set()
+        await pkg._ensure_deferred_stores(hass)
+        if order == "start-fails-no-call":
+            return
+        await _get_cal_store(hass)
+    else:
+        disk.fail.add(1)
+        disk.gates[2] = asyncio.Event()
+        start = asyncio.ensure_future(pkg._ensure_deferred_stores(hass))
+        await ticks()
+        ask = asyncio.ensure_future(_get_cal_store(hass))
+        await ticks()
+        if order == "start-fails-a-call-ends-after-it":
+            slow.set(); await start
+            disk.gates[2].set(); await ask
+        else:
+            disk.gates[2].set(); await ask
+            await ticks()
+            slow.set(); await start
+    await _get_cal_store(hass)                            # a later call loads, asks and trains nothing more
+
+
+@pytest.mark.parametrize("order", _ORDERS, ids=_ORDERS)
+def test_calibration_is_trained_exactly_once_after_its_one_load_in_every_order(disk, monkeypatch, order):
+    """Whoever ends up loading it, the forest is asked to train once after that load (rf_train_if_used, which trains
+    only if the setting uses it): by the start, once its loading is over, for a load that ended while it was loading;
+    by the loader itself for one that ended after. A call that straddled the end of a start whose own load failed
+    trained nothing: positioning kept k-NN all run. And the once-steps run in whichever load made the store, once,
+    before it is in hass.data."""
+    trained = []
+    monkeypatch.setattr(CS.CalibrationStore, "rf_train_if_used", lambda self: trained.append(self))
+    slow = _slow_traceback(monkeypatch)
+    seen = []
 
     async def go():
         hass, settings = _hass()
-        settings_seen.append(settings)
         del hass.data[DOMAIN][C.DATA_TRACEBACK]
-        if order == "set-up-again":
-            # The start, then the entry unloaded and set up again (async_setup_entry loads the critical stores only),
-            # and a call: nothing loads or asks again.
-            slow.set()
-            await pkg._ensure_deferred_stores(hass)
-            await pkg._ensure_stores(hass, critical_only=True)
-            await _get_cal_store(hass)
-        elif order == "start-loads-a-call-meanwhile":
-            disk.gates[1] = asyncio.Event()
-            start = asyncio.ensure_future(pkg._ensure_deferred_stores(hass))
-            await ticks()
-            ask = asyncio.ensure_future(_get_cal_store(hass))
-            await ticks()
-            disk.gates[1].set(); slow.set()
-            await start; await ask
-        elif order == "a-call-first":
-            disk.gates[1] = asyncio.Event()
-            ask = asyncio.ensure_future(_get_cal_store(hass))
-            await ticks()
-            start = asyncio.ensure_future(pkg._ensure_deferred_stores(hass))
-            await ticks()
-            disk.gates[1].set()
-            await ticks()
-            slow.set()
-            await start; await ask
-        elif order == "start-fails-then-a-call":
-            disk.fail.add(1)
-            slow.set()
-            await pkg._ensure_deferred_stores(hass)
-            await _get_cal_store(hass)
-        else:
-            disk.fail.add(1)
-            disk.gates[2] = asyncio.Event()
-            start = asyncio.ensure_future(pkg._ensure_deferred_stores(hass))
-            await ticks()
-            ask = asyncio.ensure_future(_get_cal_store(hass))
-            await ticks()
-            if order == "start-fails-a-call-ends-after-it":
-                slow.set(); await start
-                disk.gates[2].set(); await ask
-            else:
-                disk.gates[2].set(); await ask
-                await ticks()
-                slow.set(); await start
-        await _get_cal_store(hass)                        # a later call trains nothing more
+
+        async def step(points):
+            seen.append(DATA_CALIBRATION in hass.data[DOMAIN])
+        settings.async_room_walk_default_once = AsyncMock(side_effect=step)
+        settings.async_auto_points_once = AsyncMock(side_effect=step)
+        await _drive(order, hass, disk, slow)
         return hass
     hass = asyncio.run(go())
     cal = hass.data[DOMAIN][DATA_CALIBRATION]
     assert trained == [cal], (order, len(trained))
     assert disk.loads - len(disk.fail) == 1, "one load that read the file"
-    settings = settings_seen[0]
-    assert settings.async_room_walk_default_once.await_count == _STAMPS[order], order
-    assert settings.async_auto_points_once.await_count == _STAMPS[order], order
+    assert seen == [False, False], (order, seen)          # each once-step once, never with calibration visible
+
+
+class _Watched(dict):
+    """hass.data[DOMAIN], noting the house's automatic-points choice (and whether the presence poll may take one) at
+    the moment calibration is put in it: the first moment anything can use it."""
+
+    def __init__(self, base, at):
+        super().__init__(base)
+        self.at = at
+
+    def __setitem__(self, key, value):
+        if key == DATA_CALIBRATION and DATA_CALIBRATION not in self:
+            self.at(self)
+        super().__setitem__(key, value)
+
+
+# The houses: settings from before 0.38.353 (switch on, nobody's choice yet) with no automatic points, or with some;
+# a house whose owner turned them off; one whose owner turned them on.
+_HOUSES = {"before-353-none": ({"beacon_auto_calibrate": True, "beacon_auto_by": ""}, False, "start"),
+           "before-353-has-some": ({"beacon_auto_calibrate": True, "beacon_auto_by": ""}, True, "kept"),
+           "chose-off": ({"beacon_auto_calibrate": False, "beacon_auto_by": "chosen"}, False, "chosen"),
+           "chose-on": ({"beacon_auto_calibrate": True, "beacon_auto_by": "chosen"}, False, "chosen")}
+
+
+@pytest.mark.parametrize("house", list(_HOUSES), ids=list(_HOUSES))
+@pytest.mark.parametrize("order", _ALL_ORDERS, ids=_ALL_ORDERS)
+def test_no_automatic_point_before_the_house_s_choice_in_any_order(disk, monkeypatch, order, house):
+    """The house's automatic-points choice (settings_store.auto_points_stamp) is made once, by whichever load makes
+    calibration, before calibration is in hass.data; and the one place that decides whether the presence poll may take
+    an automatic point (presence_coordinator._auto_points_on) says no while the choice is not made. So in no order of
+    events (a failed start load with no call until the next start too) can a point be taken that the house had not
+    chosen, and a house that chose none never takes one. The points on disk are never touched."""
+    import copy as _copy
+    import json
+    from types import SimpleNamespace
+    from custom_components.padspan_ha.presence_coordinator import PresenceCoordinator
+    from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS, SettingsStore
+    settings_in, has_auto, by = _HOUSES[house]
+    if has_auto:
+        disk.doc["points"].append({**_point(3), "id": "cp_auto", "label": f"{CS.AUTO_LABEL} B1"})
+    on_disk = json.dumps(disk.doc)
+    monkeypatch.setattr(CS.CalibrationStore, "rf_train_if_used", lambda self: None)
+    slow = _slow_traceback(monkeypatch)
+    st = SettingsStore.__new__(SettingsStore)          # the real once-steps, with their own marks
+    st.data = {**_copy.deepcopy(DEFAULT_SETTINGS), **settings_in}
+    st.store = SimpleNamespace(async_save=AsyncMock())
+    decided = []
+    real_once = st.async_auto_points_once
+
+    async def once(points):
+        if not st.data.get("beacon_auto_by"):
+            decided.append(len(points))
+        await real_once(points)
+    st.async_auto_points_once = once
+    at_visible = []
+
+    async def go():
+        hass, _settings = _hass()
+        del hass.data[DOMAIN][C.DATA_TRACEBACK]
+        hass.data[DOMAIN][C.DATA_SETTINGS] = st
+        may_take = lambda: PresenceCoordinator._auto_points_on(SimpleNamespace(hass=hass))  # noqa: E731
+        hass.data[DOMAIN] = _Watched(hass.data[DOMAIN], lambda dom: at_visible.append((st.data["beacon_auto_by"], may_take())))
+        await _drive(order, hass, disk, slow)
+        return may_take()
+    may_take_after = asyncio.run(go())
+    loaded = order != "start-fails-no-call"
+    assert len(at_visible) == (1 if loaded else 0), at_visible
+    assert decided == ([] if settings_in["beacon_auto_by"] or not loaded else [len(disk.doc["points"])]), decided
+    if loaded:
+        assert at_visible[0][0] == by, at_visible          # made before anything could use calibration
+    # On only where the owner chose it, or where the house has such points (kept as it was); never undecided.
+    want_on = house == "chose-on" or (loaded and by == "kept")
+    assert all(take is want_on for _by, take in at_visible) and may_take_after is want_on, (at_visible, may_take_after)
+    assert json.dumps(disk.doc) == on_disk, "the points on disk untouched"
 
 
 def test_the_start_s_mark_and_its_training_ask_are_one_block_nothing_awaited_between():

@@ -198,11 +198,10 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
 
     async def _init_calibration():
         # The one loader, whoever asks first (calibration_store.async_get_store): a Calibration call in these seconds
-        # waits for this load, or this one for its, and both have the same instance.
-        # The start's own once-steps ("Walk a room" on by default, the automatic points) are asked for here only
-        # (at_start), never by a call's load later in the run: after this load failed, they wait for the next start.
+        # waits for this load, or this one for its, and both have the same instance. Whichever makes it runs the
+        # once-steps ("Walk a room" on by default, the automatic-points choice) before it is in hass.data.
         from .calibration_store import async_get_store as _cal_store
-        cal_store = await _cal_store(hass, at_start=True)
+        cal_store = await _cal_store(hass)
         _pt_count = len(cal_store.data.get("points", []))
         return (DATA_CALIBRATION, cal_store, f"CalibrationStore ready ({_pt_count} points)")
 
