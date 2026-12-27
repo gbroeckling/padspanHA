@@ -147,9 +147,31 @@ def test_room_confidence_has_one_meaning_on_every_path():
         assert 0.0 <= got <= 1.0, (counts, window, shown, got)
         assert got <= round(top / window, 2), (counts, window, shown, got)
         assert got == round((votes.count(shown) if shown else top) / window, 2), (counts, window, shown, got)
-    src = inspect.getsource(PC.PresenceCoordinator._smooth_room)
-    made = re.findall(r"\n\s*confidence = (.+)", src)
-    assert made and all(m == "0.0" or m.startswith("room_confidence(") for m in made), made
+
+
+@pytest.mark.parametrize("name", PC.MOVE_HOLDS)
+def test_every_path_of_the_vote_takes_its_confidence_from_the_one_rule(name, monkeypatch):
+    """Held by what the poll does, not by the text of a line: through each hold's walk, the confidence kept for the
+    device is, on every poll, what presence_rules.room_confidence answered last on that poll (or 0.0 with no votes): no
+    path keeps a number of its own."""
+    c, to = _scenario(name, monkeypatch)
+    _learning(c, monkeypatch)                                # as the hold walk above: every hold reachable
+    answered = []
+    real = PC.room_confidence
+
+    def rule(counts, window, shown=None):
+        answered.append(real(counts, window, shown))
+        return answered[-1]
+    monkeypatch.setattr(PC, "room_confidence", rule)
+    w = V._Walk(c)
+    held = set()
+    for n in range(52):
+        answered.clear()
+        w.poll(V.AT_KITCHEN if n < 40 else WHERE[to])
+        held.add(c._move_held.get("dev"))
+        kept = c._room_confidence["dev"]
+        assert kept == (answered[-1] if answered else 0.0), (n, kept, answered)
+    assert name in held, held
 
 
 def _learning_share_380(counts, window, shown, top, still, door):
@@ -235,10 +257,31 @@ def test_what_is_learned_is_0_38_380_s_while_the_confidence_is_the_room_shown_s(
         finally:
             mp.undo()
     assert all(seen.values()), seen
-    # And the learning gates read that number, not the confidence shown.
-    import re
-    gates = re.findall(r"(\w+) >= 0\.[79]\b", inspect.getsource(PC.PresenceCoordinator._smooth_room))
-    assert len(gates) == 3 and set(gates) == {"_learn_share"}, gates
+
+
+@pytest.mark.parametrize("confidence,share,learns", [(1.0, 0.0, False), (0.0, 1.0, True), (1.0, 1.0, True)],
+                         ids=["confidence-high-share-low", "confidence-low-share-high", "both-high"])
+def test_the_learning_gates_read_the_learning_number_not_the_confidence_shown(confidence, share, learns, monkeypatch):
+    """By behaviour, not by the gates' text: with the two numbers pulled apart, adaptive learning (fingerprints and
+    moves) and the receivers' reliability follow learning_vote_share, never the confidence shown."""
+    c = V._coord(on=False)
+    got = _learning(c, monkeypatch)
+    monkeypatch.setattr(PC, "room_confidence", lambda counts, window, shown=None: confidence)
+    monkeypatch.setattr(PC, "learning_vote_share", lambda counts, window, shown=None, top=None, *, still_on=False: share)
+    w = V._Walk(c)
+    for _ in range(40):
+        c._adaptive_last_obs.clear()
+        w.poll(V.AT_KITCHEN)
+    assert c._room_confidence["dev"] == confidence
+    assert bool([g for g in got if g[0] == "fingerprint"]) is learns, got[-3:]
+    assert bool([g for g in got if g[0] == "move"]) is learns
+    # The receivers' reliability (0.9), in the house that judges them (test_poll_room_and_presence_fixes: two tags
+    # sitting still, each placed in its room): the same number decides.
+    from tests import test_poll_room_and_presence_fixes as R
+    coord = R.make_coord()
+    R._sit(coord, {"01": (1.5, 1.5), "02": (11.5, 2.5)})
+    assert coord._confirmed_room == {"01": "Kitchen", "02": "Office"}
+    assert bool(coord._scanner_agree) is learns, "the receivers' reliability follows the learning number"
 
 
 def test_a_choice_names_the_hold_over_the_vote_s_own_gate():
@@ -969,7 +1012,7 @@ def test_everything_that_learns_from_the_room_shown_asks_the_one_place():
 
 _SHOWN_SET = "        self._confirmed_room[key] = confirmed\n"     # in the vote, after the question, outside it
 _TIE_BREAK = "                if _ad_store and _ad_store.maturity() > 0.20:\n"   # adaptive learning's tie-break
-_LATE_DOOR = "        _door_held = self._move_held.get(key) == \"door\"\n"       # before the poll's last hold
+_LATE_DOOR = "        if self._move_held.get(key) != \"door\" and _said and confirmed"  # the poll's last hold
 _MOVED = "                    if not _vg_block:\n"                            # the vote let the move through
 _RETURN = "        return confirmed\n\n    # \u2500\u2500 Position smoothing"      # the vote's end
 _STORE = "self.hass.data[DOMAIN][DATA_ADAPTIVE]"

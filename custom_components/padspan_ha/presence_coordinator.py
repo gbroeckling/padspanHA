@@ -4913,9 +4913,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # closed_doors_are_walls: a shut door holds a move back for as long as what is heard says the room beyond it,
         # also on the polls the vote does not reach the gate.
-        _door_held = self._move_held.get(key) == "door"
-        if not _door_held and _said and confirmed and _said != confirmed and self._door_holds(confirmed, _said):
-            _door_held = True
+        if self._move_held.get(key) != "door" and _said and confirmed and _said != confirmed \
+                and self._door_holds(confirmed, _said):
             self._hold_move(key, "door")
         # The confidence, one rule for every path (presence_rules.room_confidence): the room shown's share of the
         # window, also while the votes say another room. The learning gates below read their own number, as it was
