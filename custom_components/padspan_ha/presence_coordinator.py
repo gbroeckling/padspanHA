@@ -130,6 +130,7 @@ from .ripple import KEPT_OUT as _RIPPLE_KEPT_OUT, kinds as _ripple_kinds
 from .telemetry import enabled as _telemetry_on, HELD_READINGS_WORDS
 from .presence_rules import (
     indoor_coverage_floor, is_outdoor_floor, modelled_coverage_floor, room_change_delay_s, vote_size, room_confidence,
+    learning_vote_share,
     coverage_evidence, coverage_window_polls, loud_indoors, loudest_two, outdoor_attribution,
     outside_by_coverage, away_timeout_s, is_away, outside_area, room_or_outside, PARKED_ROOM,
 )
@@ -4917,9 +4918,12 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _door_held = True
             self._hold_move(key, "door")
         # The confidence, one rule for every path (presence_rules.room_confidence): the room shown's share of the
-        # window, also while the votes say another room...
+        # window, also while the votes say another room. The learning gates below read their own number, as it was
+        # (presence_rules.learning_vote_share)...
+        _learn_share = 0.0
         if counts:
             confidence = room_confidence(counts, vote_window, confirmed)
+            _learn_share = learning_vote_share(counts, vote_window, confirmed, top_room, still_on=_still is not None)
         # ...and nothing is learned of a room while what is heard says another: whatever held the move (_learns_here).
         if (_still is not None and _said and _said != confirmed) or not self._learns_here(key):
             _adaptive_on = False
@@ -4939,13 +4943,13 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         # ── Phase 3: per-scanner reliability update ──────────────────────────
         # Only learn reliability when we're VERY confident the confirmed room
-        # is correct: high vote confidence AND spatial centroid agrees.
+        # is correct: a decisive vote (learning_vote_share) AND spatial centroid agrees.
         # This prevents the negative feedback loop where a wrong room assignment
         # poisons scanner reliability scores, making it impossible to recover.
         # Skip when suspended — don't pollute reliability with potentially wrong data.
         # Nor while a move is held back: the votes are then for another room than the one shown (_learns_here).
         _spatial_agrees = (_spatial_candidate == confirmed) if _spatial_candidate else False
-        if confirmed and confidence >= 0.9 and _spatial_agrees and ema and not self.suspended and self._learns_here(key):
+        if confirmed and _learn_share >= 0.9 and _spatial_agrees and ema and not self.suspended and self._learns_here(key):
             # Only the scanner that hears the object best is judged: it is the
             # one whose reading says "in my room". Every scanner that heard
             # the object at all used to be marked, and marked wrong unless the
@@ -4983,17 +4987,17 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         # can improve over time.  Only record from identified devices (phones
         # with IRK, labelled objects) — random BLE devices at random positions
         # inflate variance and make the fingerprint useless.
-        # Also require confidence >= 0.7 (stable) and rate-limit to 1 per
+        # Also require the vote's share at 0.7 or more (learning_vote_share) and rate-limit to 1 per
         # device per 5 min to keep data compact.  Beyond that, three quality
         # gates (dwell stability, novelty, ground-truth corroboration) keep
         # self-reinforcing or redundant observations out of the fingerprints
         # — see _adaptive_obs_quality_ok.  And nothing is learned of a room the
         # daily location checks find PadSpan often wrong about (_learned_ok).
         _is_identified_device = self.is_identified_object(key)
-        if _adaptive_on and confirmed and confidence >= 0.7 and _live_ema and _is_identified_device:
+        if _adaptive_on and confirmed and _learn_share >= 0.7 and _live_ema and _is_identified_device:
             self._adaptive_move(key, confirmed, _t_now,
                                 adaptive_flicker_s(vote_window, self.update_interval.total_seconds()))
-        if (_adaptive_on and confirmed and confidence >= 0.7 and _live_ema and _is_identified_device
+        if (_adaptive_on and confirmed and _learn_share >= 0.7 and _live_ema and _is_identified_device
                 and self._learned_ok(confirmed)):
             try:
                 _now_mono = _t_now

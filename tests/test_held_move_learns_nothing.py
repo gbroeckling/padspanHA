@@ -152,6 +152,95 @@ def test_room_confidence_has_one_meaning_on_every_path():
     assert made and all(m == "0.0" or m.startswith("room_confidence(") for m in made), made
 
 
+def _learning_share_380(counts, window, shown, top, still, door):
+    """The number the learning gates read in 0.38.380, written out: the old two-meaning room confidence (the top
+    room's share; the room shown's share where Still things stay was on or a shut door held, and the room shown was
+    not the vote's top room)."""
+    if not counts:
+        return 0.0
+    if (still or door) and shown and top != shown:
+        return round(counts.get(shown, 0) / window, 2)
+    return round(max(counts.values()) / window, 2)
+
+
+def test_the_learning_gates_number_is_0_38_380_s_where_no_door_holds():
+    """presence_rules.learning_vote_share against 0.38.380's rule over every kind of window: the same number wherever
+    no shut door holds a move. Where one holds, nothing learns (the walks below), so its case is not needed."""
+    from custom_components.padspan_ha import presence_rules as pr
+    rnd = random.Random(380)
+    rooms = ["Kitchen", "Pantry", "Hall"]
+    for _ in range(5000):
+        window = rnd.randint(1, 12)
+        votes = [rnd.choice(rooms) for _v in range(rnd.randint(0, window))]
+        counts = {r: votes.count(r) for r in set(votes)}
+        shown, top, still = rnd.choice(rooms + [None]), rnd.choice(rooms), rnd.random() < 0.5
+        assert pr.learning_vote_share(counts, window, shown, top, still_on=still) == \
+            _learning_share_380(counts, window, shown, top, still, False)
+
+
+def test_what_is_learned_is_0_38_380_s_while_the_confidence_is_the_room_shown_s(monkeypatch):
+    """The owner chose one meaning for the confidence (the number shown), not a change to what is learned. Random walks
+    over four rooms and two floors, with Still things stay, shut doors, the room connections, the stairs and a pin
+    switched on and off at random: on every poll the confidence is the room shown's share of the window, and the
+    learning gates' number is 0.38.380's (written out above) or, where it is not, nothing may learn on that poll (a
+    move is held: _learns_here). Both gates (receivers' reliability, adaptive learning) ask _learns_here, so every
+    learning decision is 0.38.380's."""
+    seen = {"same, learning allowed": 0, "differs": 0, "pinned": 0}
+    for seed in range(9):
+        rnd = random.Random(seed)
+        c = D._coord(on=rnd.random() < 0.5, rooms_on=rnd.random() < 0.5, reads=rnd.choice((D.SHUT_LONG, D.OPEN)))
+        if seed == 8:       # the walk of the shut door's hold, where 0.38.380's number was the room shown's share
+            c, rnd = D._coord(reads=D.SHUT_LONG), random.Random(0)
+        c.hass.data[DOMAIN][DATA_SETTINGS].data["positioning_stay_put"] = rnd.random() < 0.5
+        mp = pytest.MonkeyPatch()
+        try:
+            mp.setattr(c, "is_identified_object", lambda key: True)
+            if rnd.random() < 0.5:
+                c._shape = _gated()
+                mp.setattr(sg, "heard", lambda *a, **k: None)
+                mp.setattr(sg, "allows", lambda *a, **k: (rnd.random() < 0.3, "wait"))
+                mp.setattr(sg, "moved", lambda *a, **k: None)
+            mp.setattr(sw, "allows", lambda st, shown, new: rnd.random() < 0.5)
+            asked = []
+            real = PC.learning_vote_share
+
+            def spy(counts, window, shown=None, top=None, *, still_on=False):
+                got = real(counts, window, shown, top, still_on=still_on)
+                door = c._move_held.get("dev") == "door"
+                asked.append((got, _learning_share_380(counts, window, shown, top, still_on, door)))
+                return got
+            mp.setattr(PC, "learning_vote_share", spy)
+            pinned = rnd.random() < 0.5 and seed < 8
+            w = V._Walk(c)
+            room = "Kitchen"
+            for n in range(300):
+                if seed == 8:
+                    room = "Kitchen" if n < 40 else "Pantry"
+                elif rnd.random() < 0.2:
+                    room = rnd.choice(list(WHERE))
+                if pinned:
+                    c._pin_rooms["dev"] = c._confirmed_room["dev"] = "Kitchen"
+                asked.clear()
+                shown = w.poll(WHERE[room])
+                votes = [v for v in c._room_votes["dev"] if v]
+                assert c._room_confidence["dev"] == round(votes.count(shown) / 4 if shown else
+                                                          max(map(votes.count, votes), default=0) / 4, 2)
+                for now, then in asked:
+                    if now != then:
+                        seen["differs"] += 1
+                        assert not c._learns_here("dev"), (now, then, c._move_held)
+                    elif c._learns_here("dev"):
+                        seen["same, learning allowed"] += 1
+                        seen["pinned"] += pinned
+        finally:
+            mp.undo()
+    assert all(seen.values()), seen
+    # And the learning gates read that number, not the confidence shown.
+    import re
+    gates = re.findall(r"(\w+) >= 0\.[79]\b", inspect.getsource(PC.PresenceCoordinator._smooth_room))
+    assert len(gates) == 3 and set(gates) == {"_learn_share"}, gates
+
+
 def test_a_choice_names_the_hold_over_the_vote_s_own_gate():
     c = V._coord(on=False)
     c._hold_move("k", "velocity")

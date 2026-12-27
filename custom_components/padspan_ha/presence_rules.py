@@ -702,11 +702,29 @@ def room_confidence(counts: dict[str, int], window: int, shown: str | None = Non
     window: its size, not how full it is, so a single poll after a reset never reads 1.0). While a move is pending
     or held back, whatever holds it, that is the room shown's share, not the share of the room the votes are for: 6
     of 8 votes for the Pantry with the Kitchen shown reads 0.25. With no room shown yet, the vote's top room's share.
-    It is never above the top room's share. The owner's decision of Dec 27, 2026 ("One meaning"); until then the
-    shown room's share was given only with Still things stay on or a shut door holding, the top room's elsewhere."""
+    It is never above the top room's share. What every display, record, voice answer, tracker attribute and MQTT
+    value reads; the learning gates read learning_vote_share. The owner's decision of Dec 27, 2026 ("One meaning");
+    until then the shown room's share was given only with Still things stay on or a shut door holding, the top
+    room's elsewhere."""
     if not counts:
         return 0.0
     return round((counts.get(shown, 0) if shown else max(counts.values())) / window, 2)
+
+
+def learning_vote_share(counts: dict[str, int], window: int, shown: str | None = None, top: str | None = None, *,
+                        still_on: bool = False) -> float:
+    """The number the learning gates read (presence_coordinator._smooth_room: the receivers' reliability at 0.9,
+    adaptive learning at 0.7), kept exactly as 0.38.380 had it; nothing shown reads it (that is room_confidence).
+    The vote's top room's share of the window; the room shown's share instead where Still things stay is on for the
+    device (still_on) and the room shown is not the vote's top room (top: the room the vote is for this poll). A shut
+    door that holds a move needs no case of its own: it is a held move, and nothing learns then (_learns_here).
+    Giving this one meaning too (the top room's share always) is the owner's decision, not made here: it would start
+    learning pinned beacons as their pinned room in houses with Still things stay on, while their votes say another."""
+    if not counts:
+        return 0.0
+    if still_on and shown and top != shown:
+        return round(counts.get(shown, 0) / window, 2)
+    return round(max(counts.values()) / window, 2)
 
 
 FLOOR_LONE_DB = 3.0         # a floor only one receiver speaks for
