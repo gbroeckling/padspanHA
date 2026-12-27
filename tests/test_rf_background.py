@@ -359,6 +359,28 @@ async def test_accuracy_is_the_active_algorithms_and_never_an_old_forests() -> N
     assert store.compute_model()["loo_accuracy"]["algorithm"] == "knn"
 
 
+@pytest.mark.parametrize("training", ["none-asked-yet", "under-way", "up-to-date"],
+                         ids=["none-asked-yet", "under-way", "up-to-date"])
+async def test_compute_reports_the_forest_s_accuracy_whoever_asked_for_its_training(training) -> None:
+    """A press of Compute model with the "rf" setting answers with the forest's accuracy on the latest points, however
+    the forest stands: not yet asked to train (a calibration loaded in the start's first seconds: the start asks only
+    once its loading is over), training, or up to date. And it trains once at most: no second training for a press
+    while one is under way or the forest is fresh. 0.38.378's press trained first; it must never answer without."""
+    house = _House("rf")
+    store = _store(house, 8)
+    if training != "none-asked-yet":
+        store.rf_train_if_used()
+        if training == "up-to-date":
+            await house.settle()
+    conn = MagicMock()
+    with patch.object(WC, "_get_cal_store", AsyncMock(return_value=store)):
+        await asyncio.wait_for(WC.ws_calibration_compute_model(house, conn, {"id": 1}), 5.0)
+    model = conn.send_result.call_args.args[1]["model"]
+    assert model["loo_accuracy"] and model["loo_accuracy"]["algorithm"] == "rf", training
+    await house.settle()
+    assert len(house.trainings) == 1, (training, len(house.trainings))
+
+
 # ── What the panel is told ───────────────────────────────────────────────────
 
 async def _fabric_rf_check(house: _House) -> dict:

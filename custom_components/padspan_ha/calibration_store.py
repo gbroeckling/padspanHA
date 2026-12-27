@@ -2489,8 +2489,9 @@ async def async_get_store(hass: HomeAssistant) -> CalibrationStore:
     load (__init__._ensure_stores) or a Calibration call in its first seconds (ws_calibration._get_cal_store). Every
     other asker waits for that load and gets the same instance, so a point saved into it is in what every later save
     writes. The load reads the points without training (async_setup_fast: the start trains in the background once
-    its stores are in; a load after the start's loading is over is trained here), then asks for "Walk a room" on by default, once, and for the house's automatic points, now
-    that the saved points can be seen. No point is changed here."""
+    its stores are in; a load after the start's loading is over is trained here). No point is changed here, and
+    nothing else is done: the start's once-steps ("Walk a room" on by default, the automatic points) are the start's
+    own (__init__._init_calibration)."""
     async def make() -> CalibrationStore:
         cal_store = CalibrationStore(hass)
         # Phase 3: wire ModelStore for metre conversions
@@ -2499,25 +2500,11 @@ async def async_get_store(hass: HomeAssistant) -> CalibrationStore:
             cal_store.set_model_store(_mdl)
         # Load data but defer RF training to background
         await cal_store.async_setup_fast()
-        # Walk a room on by default, once, now that the saved walks can be
-        # seen (settings_store.room_walk_default_stamp).
-        _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-        if _st is not None:
-            try:   # a failed settings save must not keep calibration from loading; it runs again next start
-                await _st.async_room_walk_default_once(cal_store.data.get("points", []))
-            except Exception:  # noqa: BLE001
-                _quiet_error("setup:room_walk_default")
-            # And whether this house has points from pinned beacons (settings_store.auto_points_stamp): one that never
-            # did never starts taking them, one that does goes on as it was.
-            try:
-                await _st.async_auto_points_once(cal_store.data.get("points", []))
-            except Exception:  # noqa: BLE001
-                _quiet_error("setup:auto_points")
         # Trained once after this load, whoever asked for it: a load that ends while the start is still loading is
-        # trained by the start once its stores are in (__init__._ensure_stores, which finds it in hass.data then); one
-        # that ends after the start's loading is over (its own load of calibration failed) is trained here, as nobody
-        # else will. Nothing is awaited from here until it is in hass.data (safe_store.async_load_once), nor between
-        # the start's training and its loading being over, so exactly one of the two sees it.
+        # trained by the start once its loading is over (__init__._start_loading_over, which finds it in hass.data
+        # then); one that ends after (the start's own load of calibration failed) is trained here, as nobody else
+        # will. The last step: nothing is awaited from here until it is in hass.data (safe_store.async_load_once),
+        # and the start's mark and its ask are one plain function, so exactly one of the two sees it.
         from .ws_common import STORE_LOADING_OVER  # noqa: PLC0415
         if hass.data.get(DOMAIN, {}).get(STORE_LOADING_OVER):
             cal_store.rf_train_if_used()

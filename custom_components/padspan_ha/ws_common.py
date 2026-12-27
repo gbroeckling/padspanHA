@@ -349,7 +349,7 @@ ENHANCED_SECURITY_MESSAGE = "Only an admin can change this while Enhanced securi
 
 
 # What the start knows of each store's load, in hass.data[DOMAIN] (store_state reads it; __init__._ensure_stores and
-# _ensure_deferred_stores write it, nothing else): the stores whose load at this start ended without them (it
+# _start_loading_over write it, nothing else): the stores whose load at this start ended without them (it
 # raised), and whether the start's loading is over (whatever is missing then did not load, however that came about).
 STORES_NOT_LOADED = "stores_not_loaded"
 STORE_LOADING_OVER = "store_loading_over"

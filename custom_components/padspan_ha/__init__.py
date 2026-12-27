@@ -201,6 +201,21 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
         # waits for this load, or this one for its, and both have the same instance.
         from .calibration_store import async_get_store as _cal_store
         cal_store = await _cal_store(hass)
+        # The start's own once-steps, as in 0.38.378: only here, never from a call's load later in the run (after this
+        # load failed, they wait for the next start), with the points as read.
+        # Walk a room on by default, once, now that the saved walks can be seen (settings_store.room_walk_default_stamp).
+        _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+        if _st is not None:
+            try:   # a failed settings save must not keep calibration from loading; it runs again next start
+                await _st.async_room_walk_default_once(cal_store.data.get("points", []))
+            except Exception:  # noqa: BLE001
+                _quiet_error("setup:room_walk_default")
+            # And whether this house has points from pinned beacons (settings_store.auto_points_stamp): one that never
+            # did never starts taking them, one that does goes on as it was.
+            try:
+                await _st.async_auto_points_once(cal_store.data.get("points", []))
+            except Exception:  # noqa: BLE001
+                _quiet_error("setup:auto_points")
         _pt_count = len(cal_store.data.get("points", []))
         return (DATA_CALIBRATION, cal_store, f"CalibrationStore ready ({_pt_count} points)")
 
@@ -325,9 +340,20 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
     if deferred:
         await _load_all(deferred)
 
-    # Kick off deferred RF training in background (non-blocking), only when
-    # the positioning setting uses the forest (calibration_store.rf_state)
-    cal = hass.data[DOMAIN].get(DATA_CALIBRATION)
+
+def _start_loading_over(hass: HomeAssistant) -> None:
+    """The start's loading is over: a store still missing now did not load, however that came about (ws_common
+    .store_state); its reads and changes say not_loaded from now on, no longer not_ready, so a view says so instead of
+    waiting to read it. And the calibration loaded by then is asked to train, in the background, only when the
+    positioning setting uses the forest (calibration_store.rf_train_if_used).
+
+    One plain function on purpose: nothing can be awaited between the mark and the ask. The calibration loader asks
+    for its own training when it finds the mark set (calibration_store.async_get_store), so a load that ends before
+    this is trained here and one that ends after is trained by the loader: exactly one of the two, never none."""
+    from .ws_common import STORE_LOADING_OVER  # noqa: PLC0415
+    dom = hass.data.setdefault(DOMAIN, {})
+    dom[STORE_LOADING_OVER] = True
+    cal = dom.get(DATA_CALIBRATION)
     if cal:
         cal.rf_train_if_used()
 
@@ -340,12 +366,8 @@ async def _ensure_deferred_stores(hass: HomeAssistant) -> None:
         _LOGGER.warning("Deferred store init error: %s", err)
     # The label entities wait for PadSpan's device list, however late (entity_identity.registry_ready). It did not
     # load: they are made without it this start, rather than not at all.
-    dom = hass.data.setdefault(DOMAIN, {})
-    # The start's loading is over: a store still missing now did not load, however that came about (ws_common
-    # .store_state). Its reads and changes say not_loaded from now on, no longer not_ready, so a view says so instead
-    # of waiting to read it.
-    from .ws_common import STORE_LOADING_OVER  # noqa: PLC0415
-    dom[STORE_LOADING_OVER] = True
+    _start_loading_over(hass)
+    dom = hass.data[DOMAIN]
     if DATA_DEVICE_REGISTRY not in dom:
         _LOGGER.warning("PadSpan's device list could not be loaded. Its entities are made without it until the next "
                         "start: a device already named after its PadSpan ID gets a second set of entities, which "

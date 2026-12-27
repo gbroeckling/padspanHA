@@ -138,8 +138,8 @@ def test_many_askers_at_once_get_one_load_and_one_instance(disk):
 
 def test_the_start_still_loads_fast_and_walk_a_room_is_set_once_with_the_points_read(disk, monkeypatch):
     """The start's load reads the points without training (async_setup_fast), then asks for "Walk a room" by default
-    once and for the house's automatic points, with the points as read; the training is the start's own, after its
-    stores are in (calibration_store.rf_train_if_used, from __init__._ensure_stores)."""
+    once and for the house's automatic points, with the points as read; the training is the start's own, once its
+    loading is over (calibration_store.rf_train_if_used, from __init__._start_loading_over)."""
     trained = []
     monkeypatch.setattr(CS.CalibrationStore, "rf_train_if_used", lambda self: trained.append(len(self.data["points"])))
     hass, settings = _hass()
@@ -149,30 +149,37 @@ def test_the_start_still_loads_fast_and_walk_a_room_is_set_once_with_the_points_
     assert settings.async_room_walk_default_once.await_count == 1
     assert settings.async_auto_points_once.await_count == 1
     assert [p["id"] for p in settings.async_room_walk_default_once.await_args.args[0]] == ["cp_kept"]
-    assert trained == [1], "trained once, by the start, after the load"
+    assert trained == [], "not while the start is still loading"
+    pkg._start_loading_over(hass)
+    assert trained == [1], "trained once, by the start, once its loading is over"
     # A later start of the same run (a reload) finds it loaded: nothing loaded, asked or trained again by the load.
     asyncio.run(pkg._ensure_stores(hass, critical_only=False))
-    assert disk.loads == 1 and settings.async_room_walk_default_once.await_count == 1
+    assert disk.loads == 1 and settings.async_room_walk_default_once.await_count == 1 and trained == [1]
 
 
 # Every order the start's load and a Calibration call can come in: the start's load first (a call meanwhile), a call
 # first, the start's load failing and a call after the start; and, after it failed, a call that straddles the start's
 # end (another store still loading as it starts; its own load ends after the start) or that ends before it.
 _ORDERS = ["start-loads-a-call-meanwhile", "a-call-first", "start-fails-then-a-call", "start-fails-a-call-ends-after-it",
-           "start-fails-a-call-ends-before-it"]
+           "start-fails-a-call-ends-before-it", "set-up-again"]
+# Whether the start's once-steps ("Walk a room" on by default, the automatic points) run this run: only from the start's
+# own load, as in 0.38.378; after the start's load failed they wait for the next start, whoever loads it later.
+_STAMPS = {"start-loads-a-call-meanwhile": 1, "a-call-first": 1, "start-fails-then-a-call": 0,
+           "start-fails-a-call-ends-after-it": 0, "start-fails-a-call-ends-before-it": 0, "set-up-again": 1}
 
 
 @pytest.mark.parametrize("order", _ORDERS, ids=_ORDERS)
 def test_calibration_is_trained_exactly_once_after_its_one_load_in_every_order(disk, monkeypatch, order):
     """Whoever ends up loading it, the forest is asked to train once after that load (rf_train_if_used, which trains
-    only if the setting uses it): by the start, once its stores are in, for a load that ended while it was loading; by
-    the loader itself for one that ended after. A call that straddled the end of a start whose own load failed trained
-    nothing: positioning kept k-NN all run."""
+    only if the setting uses it): by the start, once its loading is over, for a load that ended while it was loading;
+    by the loader itself for one that ended after. A call that straddled the end of a start whose own load failed
+    trained nothing: positioning kept k-NN all run. And the start's once-steps run from the start's load only."""
     from custom_components.padspan_ha import traceback_store
     from custom_components.padspan_ha.ws_calibration import _get_cal_store
     trained = []
     monkeypatch.setattr(CS.CalibrationStore, "rf_train_if_used", lambda self: trained.append(self))
     slow = asyncio.Event()
+    settings_seen = []
 
     class _SlowTraceback:                                 # another deferred store, still loading as the call comes
         frames: list = []
@@ -189,9 +196,17 @@ def test_calibration_is_trained_exactly_once_after_its_one_load_in_every_order(d
             await asyncio.sleep(0)
 
     async def go():
-        hass, _settings = _hass()
+        hass, settings = _hass()
+        settings_seen.append(settings)
         del hass.data[DOMAIN][C.DATA_TRACEBACK]
-        if order == "start-loads-a-call-meanwhile":
+        if order == "set-up-again":
+            # The start, then the entry unloaded and set up again (async_setup_entry loads the critical stores only),
+            # and a call: nothing loads or asks again.
+            slow.set()
+            await pkg._ensure_deferred_stores(hass)
+            await pkg._ensure_stores(hass, critical_only=True)
+            await _get_cal_store(hass)
+        elif order == "start-loads-a-call-meanwhile":
             disk.gates[1] = asyncio.Event()
             start = asyncio.ensure_future(pkg._ensure_deferred_stores(hass))
             await ticks()
@@ -233,6 +248,53 @@ def test_calibration_is_trained_exactly_once_after_its_one_load_in_every_order(d
     hass = asyncio.run(go())
     cal = hass.data[DOMAIN][DATA_CALIBRATION]
     assert trained == [cal], (order, len(trained))
+    assert disk.loads - len(disk.fail) == 1, "one load that read the file"
+    settings = settings_seen[0]
+    assert settings.async_room_walk_default_once.await_count == _STAMPS[order], order
+    assert settings.async_auto_points_once.await_count == _STAMPS[order], order
+
+
+def test_the_start_s_mark_and_its_training_ask_are_one_block_nothing_awaited_between():
+    """Exactly one of the start and the loader asks for the training (above) only while nothing can be awaited between
+    the start's "loading is over" mark and its ask, nor between the loader reading that mark and its store being in
+    hass.data. Held by the code's shape, so an await put there later is red here: the mark is written in one place, a
+    plain function (an await cannot be written in it) that asks right after; and in the loader, the check is the last
+    thing before its store is returned to async_load_once, which puts it in hass.data with no await between."""
+    import ast
+    import inspect
+    from pathlib import Path
+    from custom_components.padspan_ha import safe_store
+
+    pkg_dir = Path(pkg.__file__).parent
+    writers = []
+    for path in sorted(pkg_dir.glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for fn in ast.walk(tree):
+            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Assign) and any(
+                        isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Name) and t.slice.id == "STORE_LOADING_OVER"
+                        for t in node.targets):
+                    writers.append((path.name, fn.name, type(fn).__name__))
+    assert writers == [("__init__.py", "_start_loading_over", "FunctionDef")], writers
+    assert not inspect.iscoroutinefunction(pkg._start_loading_over)
+    body = inspect.getsource(pkg._start_loading_over)
+    assert body.index("STORE_LOADING_OVER] = True") < body.index("rf_train_if_used()")
+
+    # The loader: after its check of the mark, nothing awaited before make() returns.
+    make = next(n for n in ast.walk(ast.parse(inspect.getsource(CS.async_get_store).lstrip()))
+                if isinstance(n, ast.AsyncFunctionDef) and n.name == "make")
+    at = next(i for i, s in enumerate(make.body) if isinstance(s, ast.If) and "STORE_LOADING_OVER" in ast.dump(s.test))
+    assert not any(isinstance(n, ast.Await) for s in make.body[at:] for n in ast.walk(s)), "an await after the check"
+    # And async_load_once puts what make returned in hass.data at once.
+    once = inspect.getsource(safe_store.async_load_once)
+    assert "store = await make()\n            held()[key] = store" in once
+
+    # The start uses that one block (and no other ask of its own).
+    deferred = inspect.getsource(pkg._ensure_deferred_stores)
+    assert "_start_loading_over(hass)" in deferred
+    assert "rf_train_if_used" not in inspect.getsource(pkg._ensure_stores)
 
 
 # ── the robovacs: robot 1's store has two askers too (the start's _init_vacuum, robot_fleet.first), and an added
