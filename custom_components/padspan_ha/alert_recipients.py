@@ -172,6 +172,10 @@ def unseen(cfg: Any) -> bool:
 
 
 _UPDATE_MARKS = ("picked_at_update", "notice_places")   # what the update's save wrote: true while the rows are its rows
+# What the update's save wrote that stays true of the alert whatever its rows: the address nothing could mail then, and
+# that the save was an administrator's Save now (its places are what PadSpan could reach at that moment, not always
+# where the alert went before), which the form's words for the two go by. The server's, never the page's.
+_SAVE_MARKS = ("address_not_used", "saved_now")
 
 
 def _without_pick(hass: Any, pairs: list[tuple[str, str]]) -> tuple[str, str] | None:
@@ -204,7 +208,7 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
     address until one of his rows is told it, and goes then. Changes and returns `cfg`."""
     if left_as_stored(hass, before, pairs, cfg.get("_places_state")):
         # The owner said nothing about its places: as the server has them now, whatever the page sent for them.
-        for key in ("recipients", "recipients_of", *_UPDATE_MARKS, "address_not_used"):
+        for key in ("recipients", "recipients_of", *_UPDATE_MARKS, *_SAVE_MARKS):
             cfg.pop(key, None)
             if key in before:
                 cfg[key] = before[key]
@@ -216,7 +220,7 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
     first = None if same or not pairs else _without_pick(hass, list(pairs))
     cfg["notify_service"], cfg["email"] = first or (_old_fields(was) if pairs or same else ("", ""))
     cfg["recipients_of"] = list(_old_fields(cfg))
-    for key in (*_UPDATE_MARKS, "address_not_used"):
+    for key in (*_UPDATE_MARKS, *_SAVE_MARKS):
         cfg.pop(key, None)
         if key in was and (same or key not in _UPDATE_MARKS):
             cfg[key] = was[key]
@@ -857,10 +861,11 @@ def work_out(hass: Any) -> dict[str, Any]:
     return out
 
 
-def _apply_alerts(hass: Any, worked: dict[str, Any], configs: dict[str, Any] | None = None) -> bool:
+def _apply_alerts(hass: Any, worked: dict[str, Any], configs: dict[str, Any] | None = None, by_press: bool = False) -> bool:
     """Write the alerts of what work_out gave, in memory, with no wait: an alert the owner gave places meanwhile is
     his. Whether any was written. The house is not marked saved here (_async_save_house does, once they are stored).
-    `configs`: a copy to write into instead (save_now_preview: what the house's alarms would be after it)."""
+    `configs`: a copy to write into instead (save_now_preview: what the house's alarms would be after it). `by_press`:
+    the save is an administrator's Save now, marked on each alert it writes (saved_now)."""
     configs = (_configs(hass) or {}) if configs is None else configs
     wrote = False
     for key, (places, notices, unused) in worked["alerts"].items():
@@ -873,6 +878,8 @@ def _apply_alerts(hass: Any, worked: dict[str, Any], configs: dict[str, Any] | N
         cfg["notice_places"] = notices
         if unused:
             cfg["address_not_used"] = unused
+        if by_press:
+            cfg["saved_now"] = True
         wrote = True
     return wrote
 
@@ -925,7 +932,7 @@ async def async_freeze(hass: Any) -> None:
     await _async_save_house(hass, worked)
 
 
-async def _async_save_house(hass: Any, worked: dict[str, Any]) -> bool | str:
+async def _async_save_house(hass: Any, worked: dict[str, Any], by_press: bool = False) -> bool | str:
     """The update's save of what work_out gave, the one function both ways to it run: async_freeze once the house has
     settled, and async_save_now on the owner's press (the owner's choice of 2026-12-27). The alerts first; only once
     they are stored is notice_fallback, the mark that the house is saved, put in the settings and the settings saved,
@@ -939,17 +946,17 @@ async def _async_save_house(hass: Any, worked: dict[str, Any]) -> bool | str:
     async with dom.setdefault(_DATA_SAVE_LOCK, asyncio.Lock()):
         if worked["fallback"] is not None and house_saved(hass):
             return "already"
-        return await _async_save_house_now(hass, worked)
+        return await _async_save_house_now(hass, worked, by_press)
 
 
 _DATA_SAVE_LOCK = "_alert_recipients_save_lock"
 
 
-async def _async_save_house_now(hass: Any, worked: dict[str, Any]) -> bool:
+async def _async_save_house_now(hass: Any, worked: dict[str, Any], by_press: bool) -> bool:
     """_async_save_house's work, under its lock."""
     dom = hass.data.setdefault(DOMAIN, {})
     try:
-        wrote = _apply_alerts(hass, worked)
+        wrote = _apply_alerts(hass, worked, by_press=by_press)
     except Exception:  # noqa: BLE001 — nothing was written: looked at again
         _quiet_error("alert_recipients:freeze_apply")
         return False
@@ -1057,7 +1064,7 @@ async def async_save_now(hass: Any, seen: Any = None) -> dict[str, Any]:
         return {"saved": False, "preview": preview}
     if seen != preview["seen"]:
         return {"saved": False, "changed": True, "preview": preview}
-    got = await _async_save_house(hass, worked)
+    got = await _async_save_house(hass, worked, by_press=True)
     if got == "already":
         return {"saved": True, "already": True}
     if not got:

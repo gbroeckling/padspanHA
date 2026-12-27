@@ -23,7 +23,8 @@
 //                               or none), unused (an address typed before and never told; unusedAs: it as one
 //                               mailbox, "" when it is not one address, for the reason; unusedBoxes: the mailboxes
 //                               the rows must tell for the line to go, as the server reads them: follow_alert_get's
-//                               _unused_one_address and _unused_mailboxes), nobody (the words for no
+//                               _unused_one_address and _unused_mailboxes), savedNow (the update's save was an
+//                               administrator's Save now: the server's saved_now), nobody (the words for no
 //                               row; "" for none), waiting, now (a waiting alert's _places_now: what the update's save
 //                               would keep if it ran now), alarms (notice_places: what the house's alarms take from an
 //                               alert while its rows are the ones PadSpan picked), removeAlarms(stops?) and removed(r)
@@ -97,7 +98,7 @@ const _text = (v) => typeof v === "string";
 const _placesNow = (v) => isAlert(v) && (v.alert == null || _list(v.alert)) && (v.alarms == null || _list(v.alarms));
 const _FIELDS = { watch_rooms: _list, recipients: _list, recipients_of: _list, picked_at_update: _list, notice_places: _list,
                   notify_service: _text, email: _text, address_not_used: _text, _unused_one_address: _text, _label: _text,
-                  _unused_mailboxes: (v) => _list(v) && v.every(_text), _places_state: _text,
+                  _unused_mailboxes: (v) => _list(v) && v.every(_text), _places_state: _text, saved_now: (v) => typeof v === "boolean",
                   _places_now: _placesNow };
 
 /** The alert as the forms read it (Follow's and Manage's, one way): each field they read, of the type they read it as,
@@ -241,8 +242,13 @@ export function recipientRows(el, ctx, opt) {
       note(t("Goes to: {places}.", { places: now.map(placeName).join("; ") }), "#94a3b8");
       if (opt.roomNever) note(t("Its room changes were never sent: nobody to tell for them. Save to send them to these places too."), "#fbbf24");
     }
+    // Which way the house was saved decides what is true of the past (the server's saved_now): settled by itself, the
+    // places are where these went until then; saved on an administrator's Save now, they are what PadSpan could reach
+    // at that moment, with something in Home Assistant not loaded.
     if (opt.picked && opt.picked.length && _same(now, opt.picked)) {
-      note(t("PadSpan picked this when it was updated: it is where these went until then. You can change it."), "#94a3b8");
+      note(opt.savedNow
+        ? t("PadSpan saved this when Save now was pressed, while something in Home Assistant had not loaded. It is what PadSpan could reach then, not always where these went before. You can change it.")
+        : t("PadSpan picked this when it was updated: it is where these went until then. You can change it."), "#94a3b8");
     }
     // Saved at the update and not changed since: the alarms still take what they took from it then (notice_places),
     // also when it has no place of its own (alert_recipients._from_follow).
@@ -264,7 +270,9 @@ export function recipientRows(el, ctx, opt) {
     if (opt.unused && as !== null && boxes && !(boxes.length && boxes.every(told))) {
       note(!as
         ? t("{address} was typed here before, but it is not one email address, so it never got these.", { address: opt.unused })
-        : t("{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.", { address: opt.unused }), "#94a3b8");
+        : opt.savedNow
+          ? t("{address} was typed here, but nothing in your Home Assistant could mail it when Save now was pressed, so it gets none of these. Add it as a place and save to send it these again.", { address: opt.unused })
+          : t("{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.", { address: opt.unused }), "#94a3b8");
     }
   }
 
@@ -392,7 +400,7 @@ export function noticePlaces(el, ctx, settings, save) {
     // loaded left out, named as the waiting line names it. Waiting may give more; saving now keeps this for good.
     const missing = (word) => (p.waiting || []).filter((w) => w[0] === word && w[1]).map((w) => w[1]).join(", ");
     line(t("If you save now, PadSpan saves these places as it picks them now, and keeps them:"), "#e2e8f0");
-    if (missing("integration")) line(t("Not loaded in Home Assistant yet, so any place it gives is left out: {names}. If you wait until it loads, PadSpan may save more places.", { names: missing("integration") }), "#fbbf24");
+    if (missing("integration")) line(t("Not loaded in Home Assistant yet, so any place it gives is left out: {names}. If you wait until it loads, PadSpan may save other places.", { names: missing("integration") }), "#fbbf24");
     if (missing("mailbox")) line(t("Unavailable now, so an address it would mail is left out: {names}.", { names: missing("mailbox") }), "#fbbf24");
     if (missing("changing")) line(t("Who PadSpan would pick keeps changing between two readings: {names}. Saving now keeps the pick of this moment.", { names: missing("changing") }), "#fbbf24");
     const alarms = p.alarms || [];

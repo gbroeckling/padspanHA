@@ -133,8 +133,9 @@ async function alertForm(which, cfg, answers, { admin = true, enhanced = false }
   const press = async (word) => { share()?._all().find(n => n.localName === "button" && n.textContent === word)?.click(); await wait(); };
   const text = () => root.textContent;
   const removeButton = () => !!share()?._all().some(n => n.localName === "button" && n.textContent === "Remove");
+  const rec = () => root._all().find(n => n.getAttribute && n.getAttribute("data-recipients") !== null);
   const steps = [{ remove: !!share(), removeButton: removeButton(), lines: linesOf(share()),
-                   alarmsLine: text().includes("through this alert.") }];
+                   alarmsLine: text().includes("through this alert."), recLines: linesOf(rec()) }];
   await press("Remove");
   steps.push({ lines: linesOf(share()) });
   await press("Yes, remove");
@@ -151,6 +152,9 @@ const NEWLY = { ...NONE, stops: SHARE.stops, after: [["notify.smtp_home", ""], [
 const MEMBER = { stops: SHARE.stops, after: null, gone: null, still_kept: null, still_other: null, new_kept: null, new_other: null,
                  after_someone: true };
 const AFTER = { ...ALARMS_ONLY, notice_places: [] };
+const SAVED_TO = { on_arrive: true, email: ME, recipients: [["notify.pushover", ""]], recipients_of: ["", ME],
+                   picked_at_update: [["notify.pushover", ""]], notice_places: [["notify.pushover", ""]],
+                   address_not_used: ME, _unused_one_address: ME, _unused_mailboxes: [ME] };
 out.remove = {};
 for (const which of ["follow-basic", "follow-advanced", "manage"]) {
   out.remove[which] = {
@@ -163,6 +167,10 @@ for (const which of ["follow-basic", "follow-advanced", "manage"]) {
     waiting: await alertForm(which, { on_arrive: true, email: ME, _places_state: "waiting",
                                       _places_now: { alert: [["", ME]], alarms: [["", ME], ["notify.smtp_home", ""]] } }, []),
     notRead: await alertForm(which, { ...ALARMS_ONLY, _alarms_read: false }, []),
+    // Saved at the update to pushover with the typed address left out (nothing could mail it then): settled by itself,
+    // and saved on an administrator's Save now (the server's saved_now).
+    settled: await alertForm(which, SAVED_TO, []),
+    pressed: await alertForm(which, { ...SAVED_TO, saved_now: true }, []),
   };
 }
 process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));

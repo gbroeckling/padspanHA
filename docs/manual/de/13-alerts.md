@@ -128,8 +128,10 @@ Hinweis einmal mit den Zielen, an die er ging:
   jedes noch wartenden Hinweises (und welche kein Ziel bekämen), jede zu einem Hinweis eingetippte
   Adresse, die gerade nichts mailen kann (jetzt gespeichert, bekommt sie weder den Hinweis noch die
   Alarme), und was nicht geladen ist und deshalb fehlt, so benannt, wie Home Assistant es nennt. Warten,
-  bis es geladen ist, kann mehr Ziele geben. **Diese Ziele speichern** speichert dann genau das, so wie
-  wenn das Haus zur Ruhe kommt. Hat sich dazwischen geändert, was es speichern würde, speichert
+  bis es geladen ist, kann andere Ziele geben. **Diese Ziele speichern** speichert dann genau das, so wie
+  wenn das Haus zur Ruhe kommt. Danach sagt das Formular jedes Hinweises, dass seine Ziele das sind, was
+  PadSpan beim Druck auf Jetzt speichern erreichen konnte (nicht immer, wohin er vorher ging), und eine
+  ausgelassene Adresse sagt, dass du sie als Ziel hinzufügen und speichern kannst, damit sie sie wieder bekommt. Hat sich dazwischen geändert, was es speichern würde, speichert
   es nichts und zeigt die neue Liste. Für einen Hinweis beendet das Wählen seiner Ziele das
   Warten sofort: Die automatische Wahl bekommt ihn nicht mehr. Für Alarme bekommen die unter
   **Wohin Alarme gehen** hinzugefügten Ziele sie zusätzlich zur automatischen Wahl, nicht statt ihr, bis

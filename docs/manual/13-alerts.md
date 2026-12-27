@@ -118,9 +118,11 @@ was going to, once:
   loading. It first shows, by name, what PadSpan would save at that moment and keep: where alarms would
   go, the places of each alert still waiting (and which would get no place), each address typed with an
   alert that nothing can mail now (saved now, it gets neither that alert nor the alarms), and what is not
-  loaded and so left out, named as Home Assistant names it. Waiting until that loads may give more
+  loaded and so left out, named as Home Assistant names it. Waiting until that loads may give other
   places. **Save these places** then saves exactly that, the same way as when the house settles. If what
-  it would save changed in between, it saves nothing and shows the new list. For an alert, picking
+  it would save changed in between, it saves nothing and shows the new list. Afterwards each alert's form
+  says its places are what PadSpan could reach when Save now was pressed (not always where it went before),
+  and an address left out says to add it as a place and save to get these again. For an alert, picking
   its places ends the wait for it at once: the automatic pick no longer gets it. For alarms, places you
   add under **Where alarms go** are told as well as the automatic pick, not instead of it, until the
   house is saved; giving your Follow alerts their places changes where alarms go at once. **Send Test**

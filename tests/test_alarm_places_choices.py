@@ -324,7 +324,12 @@ async def test_2_the_second_press_saves_exactly_what_the_update_would_have_saved
         ans, _e = await _save_now(h)
         done, err = await _save_now(h, ans["preview"]["seen"])
         assert err is None and done["saved"] is True, made
-        assert _snapshot(h, store) == _snapshot(settled_h, settled), made
+        # The same marks, and one more: each alert the press saved says so (saved_now), for the form's words.
+        pressed = _snapshot(h, store)
+        wrote = {k for k, c in pressed["alerts"].items() if isinstance(c, dict) and c.pop("saved_now", None) is True}
+        assert pressed == _snapshot(settled_h, settled), made
+        assert wrote == {k for k, c in settled.data.items() if isinstance(c, dict) and "picked_at_update" in c
+                         and "picked_at_update" not in (made["configs"].get(k) or {})}, made
         assert AR.report_counts(h.hass) == AR.report_counts(settled_h.hass), "the report's counts show it the same"
         assert h.counted.count("alert_places:saved_now") == 1
         compared += 1
@@ -424,7 +429,7 @@ def test_2_save_now_shows_the_list_by_name_and_saves_only_what_was_shown(page):
     # the list, and an address the press marks as nothing could mail it is named under its alert.
     for want in ("If you save now, PadSpan saves these places as it picks them now, and keeps them:",
                  "Not loaded in Home Assistant yet, so any place it gives is left out: Google Mail. If you wait until it "
-                 "loads, PadSpan may save more places.",
+                 "loads, PadSpan may save other places.",
                  "Alarms: notify.smtp_home; jordan@example.com by mail.",
                  "For alarms while your Follow alerts have no place: notify.smtp_home.",
                  "Keys: jordan@example.com by mail.", "Alarms also go to notify.smtp_home through it.",
@@ -687,6 +692,49 @@ def test_3_the_confirm_names_who_is_newly_told_and_who_is_still_told_and_why(pag
     assert not any("notify." in l for l in member[2:]), "no other place by name to a member"
     plain = page["remove"][form]["member"]["steps"][1]["lines"]
     assert not any("did not go to before" in l for l in plain)
+
+
+SETTLED_PICK = "PadSpan picked this when it was updated: it is where these went until then. You can change it."
+PRESSED_PICK = ("PadSpan saved this when Save now was pressed, while something in Home Assistant had not loaded. It is "
+                "what PadSpan could reach then, not always where these went before. You can change it.")
+SETTLED_UNUSED = ("jordan@example.com was typed here before, but nothing in your Home Assistant could mail it, so it "
+                  "never got these.")
+PRESSED_UNUSED = ("jordan@example.com was typed here, but nothing in your Home Assistant could mail it when Save now was "
+                  "pressed, so it gets none of these. Add it as a place and save to send it these again.")
+
+
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize("way", ["settled", "pressed"])
+def test_2_after_the_save_the_form_says_what_is_true_of_the_past_for_the_way_it_was_saved(page, form, way):
+    """The recheck's C-2: settled by itself, the places are where the alert went until then and the address never got
+    these; saved on Save now with something not loaded, the places are what PadSpan could reach then, and the address
+    left out says how to get these again. The server's saved_now decides; one source for the words."""
+    lines = page["remove"][form][way]["steps"][0]["recLines"]
+    want, other = ((SETTLED_PICK, SETTLED_UNUSED), (PRESSED_PICK, PRESSED_UNUSED)) if way == "settled" else \
+        ((PRESSED_PICK, PRESSED_UNUSED), (SETTLED_PICK, SETTLED_UNUSED))
+    assert all(w in lines for w in want), lines
+    assert not any(o in lines for o in other), lines
+
+
+@pytest.mark.parametrize("way", ["settled", "pressed"])
+async def test_2_the_save_marks_which_way_the_house_was_saved_and_the_page_cannot(monkeypatch, way):
+    """saved_now is written on each alert Save now saves, never by the settle; an owner's save keeps it whatever rows
+    he sends (it stays true of the address), and no page can set or drop it."""
+    h, store = await _house_that_waits(monkeypatch, {TAG: {"on_arrive": True, "email": ME}, "BB:00": {"on_arrive": True}},
+                                       {"pushover": OTHER})
+    if way == "pressed":
+        ans, _e = await _save_now(h)
+        done, _e = await _save_now(h, ans["preview"]["seen"])
+        assert done["saved"] is True
+    else:
+        _entries(h)
+        await _settle(monkeypatch, h)
+    assert AR.house_saved(h.hass)
+    assert {k: c.get("saved_now") for k, c in store.data.items()} == {k: (True if way == "pressed" else None) for k in store.data}
+    for page_says in (None, True, False):
+        cfg = {**store.data[TAG], **({} if page_says is None else {"saved_now": page_says})}
+        kept = AR.with_recipients(dict(cfg), [("notify.mobile_app_pixel", "")], before=store.data[TAG], hass=h.hass)
+        assert kept.get("saved_now") == store.data[TAG].get("saved_now"), (page_says, kept.get("saved_now"))
 
 
 @pytest.mark.parametrize("form", FORMS)
