@@ -82,7 +82,6 @@ ENTER_M, LEAVE_M, DWELL_S = 0.1, 0.3, 5.0        # the defaults a new sub-zone g
 MARGIN_MAX_M, DWELL_MAX_S = 3.0, 600.0
 _TRACKED_KINDS = ("ble", "private_ble", "ibeacon")   # sensor._should_track: the labelled ones
 _MONITOR = "subzone_monitor"
-_LOAD_LOCK = "_subzones_load_lock"
 _SENSOR_RE = re.compile(r"^binary_sensor\.[a-z0-9_]{1,120}$")
 _DISTANCE_RE = re.compile(r"^sensor\.[a-z0-9_]{1,120}$")
 MAX_RADARS = 50
@@ -884,17 +883,13 @@ class SubzoneStore:
 async def async_get_store(hass: HomeAssistant) -> SubzoneStore:
     """The store, loaded on first use and kept in hass.data. Loading only
     reads; nothing writes the file until a sub-zone is added."""
-    dom = hass.data.setdefault(DOMAIN, {})
-    store = dom.get(DATA_SUBZONES)
-    if isinstance(store, SubzoneStore):
+    from .safe_store import async_load_once  # noqa: PLC0415
+
+    async def make() -> SubzoneStore:
+        store = SubzoneStore(hass)
+        await store.async_load()
         return store
-    async with dom.setdefault(_LOAD_LOCK, asyncio.Lock()):
-        store = dom.get(DATA_SUBZONES)
-        if not isinstance(store, SubzoneStore):
-            store = SubzoneStore(hass)
-            await store.async_load()
-            dom[DATA_SUBZONES] = store
-    return store
+    return await async_load_once(hass, DATA_SUBZONES, make, kind=SubzoneStore)
 
 
 # ── Entities (binary_sensor.py, sensor.py) ────────────────────────────────────

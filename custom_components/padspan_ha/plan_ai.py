@@ -72,12 +72,11 @@ from . import ws_house3d_stairs as S
 from .fabric_truth import placement_metres
 from .ws_common import _point_in_polygon
 from .quiet_errors import note as _quiet_error
-from .safe_store import async_load_readable
+from .safe_store import async_load_once, async_load_readable
 
 _LOGGER = logging.getLogger(__name__)
 
 SCHEMA = 1
-_LOAD_LOCK = "plan_ai_load_lock"      # hass.data[DOMAIN]: one first load at a time
 _DATA_JOB = "plan_ai_job"             # hass.data[DOMAIN]: the one running job (Job)
 _DATA_STARTS = "plan_ai_starts"       # hass.data[DOMAIN]: when sessions started (monotonic), for the rate caps
 
@@ -312,17 +311,11 @@ class PlanAiStore:
 async def async_get_store(hass: HomeAssistant) -> PlanAiStore:
     """The store, loaded on first use and kept in hass.data. Loading reads;
     it writes only to sweep a session a restart cut short."""
-    dom = hass.data.setdefault(DOMAIN, {})
-    store = dom.get(DATA_PLAN_AI)
-    if isinstance(store, PlanAiStore):
+    async def make() -> PlanAiStore:
+        store = PlanAiStore(hass)
+        await store.async_load()
         return store
-    async with dom.setdefault(_LOAD_LOCK, asyncio.Lock()):
-        store = dom.get(DATA_PLAN_AI)
-        if not isinstance(store, PlanAiStore):
-            store = PlanAiStore(hass)
-            await store.async_load()
-            dom[DATA_PLAN_AI] = store
-    return store
+    return await async_load_once(hass, DATA_PLAN_AI, make, kind=PlanAiStore)
 
 
 def _bump(hass: HomeAssistant, event: str, n: int = 1) -> None:

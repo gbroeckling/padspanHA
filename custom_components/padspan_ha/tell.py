@@ -82,7 +82,7 @@ from .presence_rules import (
     _finite, device_is_theirs, home_context, person_identity, person_is_home, place_name, placed_in_house,
 )
 from .quiet_errors import note as _quiet_error
-from .safe_store import async_load_readable
+from .safe_store import async_load_once, async_load_readable
 from .screens import MESSAGE_MAX, NAME_MAX
 from .ws_common import _text_up_to, id_text
 
@@ -210,12 +210,14 @@ class TellStore:
 
 
 async def async_get_store(hass: HomeAssistant) -> TellStore:
-    dom = hass.data.setdefault(DOMAIN, {})
-    st = dom.get(DATA_TELL)
-    if st is None:
-        st = dom[DATA_TELL] = TellStore(hass)
-    await st.async_load()
-    return st
+    """The store, loaded once by whoever asks first (safe_store.async_load_once), and in hass.data only once
+    loaded: two first askers at once each read the file into the one instance, and the second read put back over a
+    change made between them what the file held before it."""
+    async def make() -> TellStore:
+        st = TellStore(hass)
+        await st.async_load()
+        return st
+    return await async_load_once(hass, DATA_TELL, make)
 
 
 async def async_clear(hass: HomeAssistant) -> bool:

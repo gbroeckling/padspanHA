@@ -21,7 +21,6 @@ Used by:
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import time
 from datetime import datetime
@@ -41,7 +40,6 @@ LOOK_S = 600.0
 FIRST_S = 30.0                          # after a start
 RETRY_S = 3600.0                        # a try that failed is not made again before this
 DUE = (3, 30)                           # local time: the robovac's dock reading is at 03:00
-_LOAD_LOCK = "_location_truth_lock"
 
 
 def _now() -> float:
@@ -131,17 +129,13 @@ class LocationTruthStore:
 
 async def async_get_store(hass: HomeAssistant) -> LocationTruthStore:
     """The store, loaded on first use and kept in hass.data. Loading only reads."""
-    dom = hass.data.setdefault(DOMAIN, {})
-    st = dom.get(DATA_LOCATION_TRUTH)
-    if isinstance(st, LocationTruthStore):
+    from .safe_store import async_load_once  # noqa: PLC0415
+
+    async def make() -> LocationTruthStore:
+        st = LocationTruthStore(hass)
+        await st.async_load()
         return st
-    async with dom.setdefault(_LOAD_LOCK, asyncio.Lock()):
-        st = dom.get(DATA_LOCATION_TRUTH)
-        if not isinstance(st, LocationTruthStore):
-            st = LocationTruthStore(hass)
-            await st.async_load()
-            dom[DATA_LOCATION_TRUTH] = st
-    return st
+    return await async_load_once(hass, DATA_LOCATION_TRUTH, make, kind=LocationTruthStore)
 
 
 # ── Once a day ────────────────────────────────────────────────────────────────

@@ -646,22 +646,17 @@ class ScanHistoryStore:
         await self.store.async_save(self._data)
 
 
-_LOAD_LOCK = "_scan_history_load_lock"
 
 
 async def async_get_store(hass: HomeAssistant) -> ScanHistoryStore:
     """The records' store, loaded on first use and kept in hass.data. Loading only reads."""
-    dom = hass.data.setdefault(DOMAIN, {})
-    st = dom.get(DATA_SCAN_HISTORY)
-    if isinstance(st, ScanHistoryStore):
+    from .safe_store import async_load_once  # noqa: PLC0415
+
+    async def make() -> ScanHistoryStore:
+        st = ScanHistoryStore(hass)
+        await st.async_load()
         return st
-    async with dom.setdefault(_LOAD_LOCK, asyncio.Lock()):
-        st = dom.get(DATA_SCAN_HISTORY)
-        if not isinstance(st, ScanHistoryStore):
-            st = ScanHistoryStore(hass)
-            await st.async_load()
-            dom[DATA_SCAN_HISTORY] = st
-    return st
+    return await async_load_once(hass, DATA_SCAN_HISTORY, make, kind=ScanHistoryStore)
 
 
 def _hist(hass: HomeAssistant) -> ScanHistoryStore | None:

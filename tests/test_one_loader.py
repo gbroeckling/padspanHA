@@ -330,3 +330,68 @@ def test_a_robovac_store_asked_twice_while_it_loads_is_one_store_read_by_one_tim
     assert ones[0] is ones[1] is hass.data[DOMAIN][vi.DATA_VACUUM]
     assert twos[0] is twos[1] is hass.data[DOMAIN][RF.DATA_FLEET]["r2"]
     assert sorted(made) == ["1", "r2"] and started == ["r2"], (made, started)
+
+
+# ── every store loaded on first use: one loader (safe_store.async_load_once) ─────────────────────────────────────────
+# (module, getter, store class). Guests and tell put their store in hass.data before it was loaded, and two first
+# askers at once each read the file into it: the second read put back over a change made between them what the file
+# held. The others each kept a lock of their own for the same rule.
+_FIRST_USE = [("guest_tags", "async_get_store", "GuestStore"), ("tell", "async_get_store", "TellStore"),
+              ("house3d_store", "async_get_store", "House3dStore"),
+              ("location_truth_store", "async_get_store", "LocationTruthStore"),
+              ("plan_ai", "async_get_store", "PlanAiStore"), ("robot_beacon_store", "store_for", "BeaconStore"),
+              ("robot_tighten", "store_for", "TightenStore"), ("scan_history", "async_get_store", "ScanHistoryStore"),
+              ("subzones", "async_get_store", "SubzoneStore"), ("wled_exact", "async_get_store", "WledLooksStore")]
+
+
+@pytest.mark.parametrize("mod,getter,cls", _FIRST_USE, ids=[m for m, _g, _c in _FIRST_USE])
+def test_two_first_askers_of_a_store_get_one_load_and_a_change_between_them_is_kept(monkeypatch, mod, getter, cls):
+    import importlib
+    m = importlib.import_module(f"custom_components.padspan_ha.{mod}")
+    store_cls = getattr(m, cls)
+    loads = []
+    gates = {1: asyncio.Event(), 2: asyncio.Event()}
+
+    async def load(self, *_a, **_k):
+        # What each store's load does to the instance: the file's content read into it. A store that keeps its own
+        # "loaded" guard (guests, tell) checks it first and sets it last, as its real load does.
+        if getattr(self, "loaded", False):
+            return None
+        loads.append(self)
+        n = len(loads)
+        if n in gates:
+            await gates[n].wait()
+        self.t_file = ["as saved"]
+        if hasattr(self, "loaded"):
+            self.loaded = True
+        return None
+    monkeypatch.setattr(store_cls, "async_load", load)
+
+    async def go():
+        from types import SimpleNamespace
+        hass = SimpleNamespace(data={}, config=MagicMock())   # not a Mock: a store's Store(hass, ...) takes it as is
+        first = asyncio.ensure_future(getattr(m, getter)(hass))
+        for _ in range(3):
+            await asyncio.sleep(0)
+        second = asyncio.ensure_future(getattr(m, getter)(hass))
+        for _ in range(3):
+            await asyncio.sleep(0)
+        gates[1].set()
+        a = await first
+        a.t_file.append("changed")             # a change through the first asker's store, before the second has it
+        gates[2].set()
+        b = await second
+        return a, b
+    a, b = asyncio.run(go())
+    assert a is b, "one instance for every asker"
+    assert len(loads) == 1, "one load of the file"
+    assert a.t_file == ["as saved", "changed"], a.t_file
+
+
+def test_no_store_keeps_a_load_lock_of_its_own():
+    """The rule lives in one place (safe_store.async_load_once): a getter that loads on first use goes through it, not
+    through a lock of its own beside it."""
+    from pathlib import Path
+    own = [p.name for p in sorted(Path(pkg.__file__).parent.glob("*.py"))
+           if p.name != "safe_store.py" and "_LOAD_LOCK" in p.read_text(encoding="utf-8")]
+    assert own == [], own

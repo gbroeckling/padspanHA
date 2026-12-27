@@ -50,6 +50,7 @@ from . import robot_beacon_store as BS
 from . import robot_beacon_tighten as T
 from . import vacuum_import as vi
 from .quiet_errors import note as _quiet_error
+from .safe_store import async_load_once
 
 STORE_KEY = "padspan_ha.robot_beacon_tighten"
 SCHEMA = 1
@@ -59,7 +60,6 @@ DATA_STATUS = "robot_tighten_status"     # the status cache, by (beacon rev, sto
 SETTING = "positioning_room_floor"
 KEEP_BATCHES = 20
 KEEP_ARCHIVES = 5
-_LOAD_LOCK = "_robot_tighten_store_lock"
 _KINDS = ("pause", "dock", "outing", "answer")
 
 
@@ -101,17 +101,11 @@ class TightenStore:
 
 
 async def store_for(hass) -> TightenStore:
-    dom = hass.data.setdefault(DOMAIN, {})
-    st = dom.get(DATA_STORE)
-    if isinstance(st, TightenStore):
+    async def make() -> TightenStore:
+        st = TightenStore(hass)
+        await st.async_load()
         return st
-    async with dom.setdefault(_LOAD_LOCK, asyncio.Lock()):
-        st = dom.get(DATA_STORE)
-        if not isinstance(st, TightenStore):
-            st = TightenStore(hass)
-            await st.async_load()
-            dom[DATA_STORE] = st
-    return st
+    return await async_load_once(hass, DATA_STORE, make, kind=TightenStore)
 
 
 # ── the switches ──────────────────────────────────────────────────────────────
