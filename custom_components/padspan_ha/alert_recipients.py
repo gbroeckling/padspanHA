@@ -529,12 +529,17 @@ def alarm_share(hass: Any, key: str) -> dict[str, Any] | None:
     """What the house's alarms take through this alert beyond its own places, which its form says ("Alarms go to ...
     through this alert") and its Remove takes away (the owner's choice of 2026-12-27, "Add Remove"): {"stops": those
     places, "keep": what its notice_places keeps (its own places among them), "after": where the house's alarms would
-    go once they are removed (_notice_list, on the alerts as they would be)}. None when there is nothing to remove:
-    the house not saved yet (v0.38.374's loop reads the alert's old fields then, and picking its places ends that);
-    an alert still waiting, or not saved at the update, or changed since (its alarms are its own places then); one
-    whose places the house's alarms do not read (alarms_read); or one whose notice_places holds nothing beyond them.
-    The places are read only from notice_places, which _from_follow reads for such an alert, so removing them never
-    adds anyone: what stays is what it held."""
+    go once they are removed (_notice_list, on the alerts as they would be), and what the press changes for the
+    house's alarms, each as sent (_as_sent), by comparing "after" with where they go now (notice_places): "gone", no
+    longer told of alarms at all; "still_kept" / "still_other", places among the stops still told afterwards, as the
+    place kept at the update standing in (no Follow alert gives one then) or another way (another alert, a place added
+    in Settings); "new_kept" / "new_other", told afterwards and not now, the same two ways. The alert's own
+    notice_places only shrinks, but the house's alarms can gain someone: they read the first FOLLOW_TARGETS_MAX alerts
+    whose places differ, so an alert that gives nothing any more lets the next one in, and with no Follow place left the
+    kept one stands in. The confirm names both. None when there is nothing to remove: the house not saved yet
+    (v0.38.374's loop reads the alert's old fields then, and picking its places ends that); an alert still waiting, or
+    not saved at the update, or changed since (its alarms are its own places then); one whose places the house's
+    alarms do not read (alarms_read); or one whose notice_places holds nothing beyond them."""
     try:
         configs = _configs(hass)
         cfg = configs.get(key) if configs is not None else None
@@ -549,9 +554,22 @@ def alarm_share(hass: Any, key: str) -> dict[str, Any] | None:
         if not stops:
             return None
         keep = [p for p in held if p in rows]
-        follow = _follow_read(hass, {**configs, key: {**cfg, "notice_places": [list(p) for p in keep]}})[0]
-        after = _notice_list(hass, _once(follow), clean(_settings(hass).get("notice_fallback")) or [], "alarm")
-        return {"stops": [list(p) for p in stops], "keep": [list(p) for p in keep], "after": _as_sent(hass, after)}
+        now = notice_places(hass, "alarm")
+        if now is NOT_KNOWN:
+            return None
+        follow = _once(_follow_read(hass, {**configs, key: {**cfg, "notice_places": [list(p) for p in keep]}})[0])
+        fallback = clean(_settings(hass).get("notice_fallback")) or []
+        after = _as_sent(hass, _notice_list(hass, follow, fallback, "alarm"))
+        now = _as_sent(hass, now)
+        # The kept place stands in only while no Follow alert gives a place; one also added in Settings is that.
+        added = _as_sent(hass, clean(_settings(hass).get("notice_targets")) or [])
+        kept = [] if follow else [p for p in _as_sent(hass, fallback) if p not in added]
+        still = [p for p in _as_sent(hass, stops) if p in after]
+        new = [p for p in after if p not in now]
+        return {"stops": [list(p) for p in stops], "keep": [list(p) for p in keep], "after": after,
+                "gone": [p for p in now if p not in after],
+                "still_kept": [p for p in still if p in kept], "still_other": [p for p in still if p not in kept],
+                "new_kept": [p for p in new if p in kept], "new_other": [p for p in new if p not in kept]}
     except Exception:  # noqa: BLE001 — nothing offered to remove
         _quiet_error("alert_recipients:alarm_share")
         return None

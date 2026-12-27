@@ -74,5 +74,11 @@
 "After this, alarms still go to other places chosen in PadSpan.": "Daarna gaan alarmen nog steeds naar andere bestemmingen die in PadSpan zijn gekozen.",
 "After this, nobody is told of alarms: they will show only in Home Assistant's own notifications. Pick where to send them in Settings.": "Daarna hoort niemand van alarmen: ze verschijnen alleen in de eigen meldingen van Home Assistant. Kies in Instellingen waar ze heen gaan.",
 "Yes, remove": "Ja, verwijderen",
-"No": "Nee"
+"No": "Nee",
+"No longer told of alarms at all: {places}.": "Krijgt helemaal geen alarmen meer: {places}.",
+"Still told of alarms, as the place PadSpan kept at the update for when no Follow alert gives one: {places}.": "Krijgt nog steeds alarmen, als de bestemming die PadSpan bij de update bewaarde voor als geen Follow-melding er een geeft: {places}.",
+"Still told of alarms another way: {places}.": "Krijgt nog steeds alarmen, op een andere manier: {places}.",
+"Newly told of alarms, as the place PadSpan kept at the update for when no Follow alert gives one: {places}.": "Krijgt voortaan alarmen, als de bestemming die PadSpan bij de update bewaarde voor als geen Follow-melding er een geeft: {places}.",
+"Newly told of alarms: {places}. Alarms take the places of five alerts at most, and another alert takes this one's turn.": "Krijgt voortaan alarmen: {places}. Alarmen nemen de bestemmingen van hoogstens vijf meldingen, en een andere melding neemt de plaats van deze in.",
+"After this, alarms also go to a place they did not go to before.": "Daarna gaan alarmen ook naar een bestemming waar ze eerder niet heen gingen."
 }

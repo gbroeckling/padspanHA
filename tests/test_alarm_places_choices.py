@@ -389,18 +389,25 @@ async def _saved_with_a_share(monkeypatch, others=None, settings=None):
 
 PHONE_ALERT = {"on_arrive": True, "notify_service": "notify.mobile_app_pixel"}
 # the house -> where alarms go after the Remove: with no Follow place left, the one kept at the update (the old pick,
-# smtp_home) stands in, as in any house; the places added in Settings as well.
+# smtp_home) stands in, as in any house; the places added in Settings as well. Then what the confirm names: no longer
+# told at all, and still told as the kept place (the review's C-7: not a contradiction, said why).
+SMTP, BY_MAIL = ["notify.smtp_home", ""], ["", ME]
 SHARES = {
-    "the only alert": ({}, {}, [["notify.smtp_home", ""]]),
-    "another alert to a phone": ({"BB:00": PHONE_ALERT}, {}, [["notify.mobile_app_pixel", ""]]),
-    "a place added in Settings": ({}, {"notice_targets": [["notify.pushover", ""]]}, [["notify.smtp_home", ""], ["notify.pushover", ""]]),
-    "nobody kept, nothing added": ({}, {"_drop_fallback": True}, []),
+    "the only alert": ({}, {}, [SMTP], {"gone": [BY_MAIL], "still_kept": [SMTP]}),
+    "another alert to a phone": ({"BB:00": PHONE_ALERT}, {}, [["notify.mobile_app_pixel", ""]], {"gone": [SMTP, BY_MAIL]}),
+    "a place added in Settings": ({}, {"notice_targets": [["notify.pushover", ""]]}, [SMTP, ["notify.pushover", ""]],
+                                  {"gone": [BY_MAIL], "still_kept": [SMTP]}),
+    "nobody kept, nothing added": ({}, {"_drop_fallback": True}, [], {"gone": [SMTP, BY_MAIL]}),
+    # The review's C-3: the same address typed on a second alert keeps it told; said so, not "no longer".
+    "a second alert with the same address": ({"BB:00": {"email": ME}}, {}, [SMTP, BY_MAIL],
+                                             {"still_other": [SMTP, BY_MAIL]}),
 }
+CHANGES = ("gone", "still_kept", "still_other", "new_kept", "new_other")
 
 
 @pytest.mark.parametrize("which", sorted(SHARES))
 async def test_3_remove_names_who_stops_and_where_alarms_go_then_takes_only_that(monkeypatch, which):
-    others, settings, want = SHARES[which]
+    others, settings, want, changes = SHARES[which]
     settings = dict(settings)
     drop = settings.pop("_drop_fallback", False)
     h, store = await _saved_with_a_share(monkeypatch, others, settings)
@@ -410,6 +417,7 @@ async def test_3_remove_names_who_stops_and_where_alarms_go_then_takes_only_that
     ans, err = await _share(h)
     assert err is None and ans["share"]["stops"] == [["notify.smtp_home", ""], ["", ME]], "who stops being told"
     assert ans["share"]["after"] == want, "where the house's alarms go afterwards ([]: nobody)"
+    assert {k: ans["share"][k] for k in CHANGES} == {k: changes.get(k, []) for k in CHANGES}, "what the press changes"
     done, err = await _share(h, stops=ans["share"]["stops"])
     assert err is None and done["removed"] is True
     assert done["config"].get("notice_places") == [] and "_places_state" not in done["config"], "the form drawn from it"
@@ -422,7 +430,20 @@ async def test_3_remove_names_who_stops_and_where_alarms_go_then_takes_only_that
     assert again["share"] is None, "nothing left to remove: no Remove"
 
 
-async def test_3_over_made_up_houses_remove_never_adds_anyone_and_says_where_alarms_go(monkeypatch):
+def _says_what_changes(h, share, alarms_before):
+    """The share names exactly what the press changes for the house's alarms: who is no longer told, who is newly told
+    (split by why, all of them), and the stops still told."""
+    after = AR._as_sent(h.hass, AR.notice_places(h.hass))  # noqa: SLF001
+    assert after == share["after"], "where the confirm said"
+    assert share["gone"] == [p for p in alarms_before if p not in after], "no longer told at all"
+    assert sorted(share["new_kept"] + share["new_other"]) == sorted(p for p in after if p not in alarms_before), "newly told"
+    stops = AR._as_sent(h.hass, share["stops"])  # noqa: SLF001
+    assert sorted(share["still_kept"] + share["still_other"]) == sorted(p for p in stops if p in after)
+
+
+async def test_3_over_made_up_houses_remove_takes_only_the_share_and_names_who_is_newly_told(monkeypatch):
+    """The alert's own notice_places only shrinks, and nothing else about it changes; the house's alarms may gain
+    someone (the next alert, or the kept place standing in), and the confirm names every one by name."""
     rng, removed = random.Random(1227), 0
     for _n in range(300):
         made = _made_up(rng)
@@ -434,13 +455,43 @@ async def test_3_over_made_up_houses_remove_never_adds_anyone_and_says_where_ala
                 continue
             held = AR.clean(store.data[key].get("notice_places")) or []
             rest = {k: v for k, v in json.loads(json.dumps(store.data[key])).items() if k != "notice_places"}
+            alarms_before = AR._as_sent(h.hass, AR.notice_places(h.hass))  # noqa: SLF001
             assert (await AR.async_remove_alarm_share(h.hass, key, share["stops"]))["removed"] is True, made
             now = AR.clean(store.data[key].get("notice_places")) or []
             assert set(now) <= set(held) and not set(now) & {tuple(p) for p in share["stops"]}, made
             assert {k: v for k, v in store.data[key].items() if k != "notice_places"} == rest, made
-            assert AR._as_sent(h.hass, AR.notice_places(h.hass)) == share["after"], made  # noqa: SLF001
+            _says_what_changes(h, share, alarms_before)
             removed += 1
     assert removed >= 20, removed
+
+
+@pytest.mark.parametrize("phones,at", [(5, 0), (5, 3), (6, 0), (6, 4), (9, 2)],
+                         ids=["six-alerts-first", "six-alerts-fourth", "seven-alerts-first", "seven-alerts-fifth",
+                              "ten-alerts-third"])
+async def test_3_with_more_than_five_alerts_the_next_alert_newly_told_is_named(monkeypatch, phones, at):
+    """The review's C-2: the alarms read the first five alerts whose places differ, so once this alert gives them
+    nothing the next alert's place joins. The confirm names it as newly told; nothing claims nobody is added."""
+    others = {f"P{i}": {"on_arrive": True, "notify_service": f"notify.p{i}"} for i in range(phones)}
+    order = list(others)
+    configs = {**{k: others[k] for k in order[:at]}, TAG: {"email": ME}, **{k: others[k] for k in order[at:]}}
+    h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), **{f"p{i}": OTHER for i in range(phones)}}},
+                                  configs)
+    await _settle(monkeypatch, h)
+    assert store.data[TAG]["notice_places"] == [list(SMTP), list(BY_MAIL)] and AR.alarms_read(h.hass, TAG)
+    alarms_before = AR._as_sent(h.hass, AR.notice_places(h.hass))  # noqa: SLF001
+    ans, err = await _share(h)
+    share = ans["share"]
+    nxt = f"notify.p{FOLLOW_MAX - 1}"                       # the first alert past the five, now read
+    assert share["new_other"] == [[nxt, ""]] and share["new_kept"] == [], share
+    assert share["gone"] == [list(SMTP), list(BY_MAIL)]
+    done, _e = await _share(h, stops=share["stops"])
+    assert done["removed"] is True
+    _says_what_changes(h, share, alarms_before)
+    member, _e = await _share(h, admin=False)
+    assert member["share"] is None, "nothing left to remove"
+
+
+FOLLOW_MAX = AR.FOLLOW_TARGETS_MAX
 
 
 async def test_3_if_what_it_would_remove_changed_nothing_is_removed(monkeypatch):
@@ -509,13 +560,33 @@ def test_3_the_forms_remove_names_who_stops_and_where_alarms_go_and_is_drawn_fro
     line = "Alarms go to notify.smtp_home; jordan@example.com by mail through this alert."
     assert first["remove"] and first["alarmsLine"] and first["removeButton"] and first["lines"] == [line], first
     lines = confirm["lines"]
-    assert lines[:2] == [line, "Alarms will no longer go to notify.smtp_home; jordan@example.com by mail through this alert."], lines
+    assert lines[:3] == [line, "Alarms will no longer go to notify.smtp_home; jordan@example.com by mail through this alert.",
+                         "No longer told of alarms at all: notify.smtp_home; jordan@example.com by mail."], lines
     # The place by the name the page knows for it (an earlier drawing on this page learnt "Pixel 7").
-    assert lines[2].startswith("After this, alarms go to ") and lines[2].endswith("notify.mobile_app_pixel)."), lines
-    assert lines[3] == "Yes, removeNo"
+    assert lines[3].startswith("After this, alarms go to ") and lines[3].endswith("notify.mobile_app_pixel)."), lines
+    assert lines[4] == "Yes, removeNo"
     key = "AA:00" if form == "manage" else "ble:x"
     assert got["asked"] == [{"addr": key}, {"addr": key, "stops": [["notify.smtp_home", ""], ["", "jordan@example.com"]]}]
     assert not after["remove"] and not after["alarmsLine"], "drawn again from the server's answer"
+
+
+@pytest.mark.parametrize("form", FORMS)
+def test_3_the_confirm_names_who_is_newly_told_and_who_is_still_told_and_why(page, form):
+    """C-2 and C-7: a place newly told is named as such, the kept place still told says why; to a member, only that
+    someone is newly told."""
+    lines = page["remove"][form]["newly"]["steps"][1]["lines"]
+    for want in ("No longer told of alarms at all: jordan@example.com by mail.",
+                 "Still told of alarms, as the place PadSpan kept at the update for when no Follow alert gives one: "
+                 "notify.smtp_home.",
+                 "Newly told of alarms: notify.p4. Alarms take the places of five alerts at most, and another alert takes "
+                 "this one's turn.",
+                 "After this, alarms go to notify.smtp_home; notify.p4."):
+        assert want in lines, (want, lines)
+    member = page["remove"][form]["memberAdds"]["steps"][1]["lines"]
+    assert "After this, alarms also go to a place they did not go to before." in member
+    assert not any("notify." in l for l in member[2:]), "no other place by name to a member"
+    plain = page["remove"][form]["member"]["steps"][1]["lines"]
+    assert not any("did not go to before" in l for l in plain)
 
 
 @pytest.mark.parametrize("form", FORMS)

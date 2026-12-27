@@ -142,14 +142,23 @@ async function alertForm(which, cfg, answers, { admin = true, enhanced = false }
                saved: /Saved/.test(text()) });
   return { steps, asked };
 }
-const SHARE = { stops: [["notify.smtp_home", ""], ["", ME]], after: [["notify.mobile_app_pixel", ""]] };
+const NONE = { gone: [], still_kept: [], still_other: [], new_kept: [], new_other: [] };
+const SHARE = { ...NONE, stops: [["notify.smtp_home", ""], ["", ME]], after: [["notify.mobile_app_pixel", ""]],
+                gone: [["notify.smtp_home", ""], ["", ME]] };
+// A sixth alert's phone let in, the kept place still told: what alert_recipients.py alarm_share gives then.
+const NEWLY = { ...NONE, stops: SHARE.stops, after: [["notify.smtp_home", ""], ["notify.p4", ""]], gone: [["", ME]],
+                still_kept: [["notify.smtp_home", ""]], new_other: [["notify.p4", ""]] };
+const MEMBER = { stops: SHARE.stops, after: null, gone: null, still_kept: null, still_other: null, new_kept: null, new_other: null,
+                 after_someone: true };
 const AFTER = { ...ALARMS_ONLY, notice_places: [] };
 out.remove = {};
 for (const which of ["follow-basic", "follow-advanced", "manage"]) {
   out.remove[which] = {
     removed: await alertForm(which, ALARMS_ONLY, [{ share: SHARE }, { removed: true, share: null, changed: false, config: AFTER }]),
     nobody: await alertForm(which, ALARMS_ONLY, [{ share: { ...SHARE, after: [] } }, { removed: false, changed: true, share: { ...SHARE, after: [] } }]),
-    member: await alertForm(which, ALARMS_ONLY, [{ share: { stops: SHARE.stops, after: null, after_someone: true } }], { admin: false }),
+    newly: await alertForm(which, ALARMS_ONLY, [{ share: NEWLY }]),
+    member: await alertForm(which, ALARMS_ONLY, [{ share: MEMBER }], { admin: false }),
+    memberAdds: await alertForm(which, ALARMS_ONLY, [{ share: { ...MEMBER, adds_someone: true } }], { admin: false }),
     enhancedMember: await alertForm(which, ALARMS_ONLY, [], { admin: false, enhanced: true }),
     waiting: await alertForm(which, { on_arrive: true, email: ME, _places_state: "waiting",
                                       _places_now: { alert: [["", ME]], alarms: [["", ME], ["notify.smtp_home", ""]] } }, []),

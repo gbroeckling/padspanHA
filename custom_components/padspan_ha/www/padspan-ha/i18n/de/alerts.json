@@ -74,5 +74,11 @@
 "After this, alarms still go to other places chosen in PadSpan.": "Danach gehen Alarme weiter an andere Ziele, die in PadSpan gewählt sind.",
 "After this, nobody is told of alarms: they will show only in Home Assistant's own notifications. Pick where to send them in Settings.": "Danach erfährt niemand von Alarmen: Sie erscheinen nur in den eigenen Benachrichtigungen von Home Assistant. Wähle in den Einstellungen, wohin sie gehen.",
 "Yes, remove": "Ja, entfernen",
-"No": "Nein"
+"No": "Nein",
+"No longer told of alarms at all: {places}.": "Bekommt gar keine Alarme mehr: {places}.",
+"Still told of alarms, as the place PadSpan kept at the update for when no Follow alert gives one: {places}.": "Bekommt weiter Alarme, als das Ziel, das PadSpan beim Update behalten hat, für den Fall, dass kein Follow-Hinweis eines gibt: {places}.",
+"Still told of alarms another way: {places}.": "Bekommt weiter Alarme, auf anderem Weg: {places}.",
+"Newly told of alarms, as the place PadSpan kept at the update for when no Follow alert gives one: {places}.": "Bekommt neu Alarme, als das Ziel, das PadSpan beim Update behalten hat, für den Fall, dass kein Follow-Hinweis eines gibt: {places}.",
+"Newly told of alarms: {places}. Alarms take the places of five alerts at most, and another alert takes this one's turn.": "Bekommt neu Alarme: {places}. Alarme nehmen die Ziele von höchstens fünf Hinweisen, und ein anderer Hinweis rückt an die Stelle von diesem.",
+"After this, alarms also go to a place they did not go to before.": "Danach gehen Alarme auch an ein Ziel, an das sie vorher nicht gingen."
 }

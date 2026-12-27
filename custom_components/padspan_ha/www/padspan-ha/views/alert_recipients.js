@@ -307,9 +307,19 @@ function alarmRemove(el, words, ask, done) {
     plain();
     if (!share) { say(t("This alert gives the alarms nothing more to remove."), "#94a3b8"); return; }
     if (changed) say(t("What this alert gives the alarms changed. Look again."), "#fbbf24");
-    say(t("Alarms will no longer go to {places} through this alert.", { places: share.stops.map(placeName).join("; ") }));
+    const names = (list) => list.map(placeName).join("; ");
+    say(t("Alarms will no longer go to {places} through this alert.", { places: names(share.stops) }));
+    // What the press changes for the house's alarms, as the server worked it out (alert_recipients.py alarm_share):
+    // who is no longer told at all, who is still told and why, and who is newly told. Never "nobody is added".
+    const some = (k) => (Array.isArray(share[k]) && share[k].length ? share[k] : null);
+    if (some("gone")) say(t("No longer told of alarms at all: {places}.", { places: names(share.gone) }));
+    if (some("still_kept")) say(t("Still told of alarms, as the place PadSpan kept at the update for when no Follow alert gives one: {places}.", { places: names(share.still_kept) }));
+    if (some("still_other")) say(t("Still told of alarms another way: {places}.", { places: names(share.still_other) }));
+    if (some("new_kept")) say(t("Newly told of alarms, as the place PadSpan kept at the update for when no Follow alert gives one: {places}.", { places: names(share.new_kept) }), "#fbbf24");
+    if (some("new_other")) say(t("Newly told of alarms: {places}. Alarms take the places of five alerts at most, and another alert takes this one's turn.", { places: names(share.new_other) }), "#fbbf24");
     const after = Array.isArray(share.after) ? share.after : null;
-    if (after && after.length) say(t("After this, alarms go to {places}.", { places: after.map(placeName).join("; ") }));
+    if (!after && share.adds_someone) say(t("After this, alarms also go to a place they did not go to before."), "#fbbf24");
+    if (after && after.length) say(t("After this, alarms go to {places}.", { places: names(after) }));
     else if (!after && share.after_someone) say(t("After this, alarms still go to other places chosen in PadSpan."));
     else say(t("After this, nobody is told of alarms: they will show only in Home Assistant's own notifications. Pick where to send them in Settings."), "#f87171");
     box.appendChild(el("div", { style: "display:flex;gap:8px" }, [

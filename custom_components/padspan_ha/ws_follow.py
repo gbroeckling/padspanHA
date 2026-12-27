@@ -229,12 +229,15 @@ async def ws_follow_alert_delete(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.async_response
 @admin_if_enhanced_security
 async def ws_follow_alert_alarms_remove(hass: HomeAssistant, connection, msg) -> None:
-    """Remove beside an alert's "Alarms go to ... through this alert" (the owner's choice of 2026-12-27): without
-    `stops`, who would stop being told the house's alarms through this alert and where they would go afterwards, for
-    its confirm (alert_recipients.alarm_share); with the `stops` the confirm named, their removal, and nothing else
-    about the alert (alert_recipients.async_remove_alarm_share), answered with the alert as its form is drawn. The same
-    permission as saving the alert; refused while the alerts are not loaded. Anyone but an administrator is not told
-    the other places by name (another alert's address, a phone's name): only whether anyone is still told."""
+    """Stops the house's alarms going to the places one alert gives them beyond its own places, after a confirm.
+
+    The Remove beside an alert's "Alarms go to ... through this alert": without `stops`, what the press would change,
+    for its confirm (alert_recipients.alarm_share: who stops being told through this alert, who is no longer told of
+    alarms at all, who is newly told, and where they go afterwards); with the `stops` the confirm named, their removal,
+    and nothing else about the alert (alert_recipients.async_remove_alarm_share), answered with the alert as its form
+    is drawn. The same permission as saving the alert; refused while the alerts are not loaded. Anyone but an
+    administrator is not told the other places by name (another alert's address, a phone's name): only whether anyone
+    is still told, and whether anyone is newly told."""
     alert_store = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)
     if alert_store is None:
         return
@@ -242,11 +245,14 @@ async def ws_follow_alert_alarms_remove(hass: HomeAssistant, connection, msg) ->
     addr = str(msg.get("addr") or "").strip()
     admin = getattr(getattr(connection, "user", None), "is_admin", False) is True
 
+    named = ("after", "gone", "still_kept", "still_other", "new_kept", "new_other")
+
     def shown(share: Any) -> Any:
         if share is None:
             return None
-        out = {"stops": share["stops"], "after": share["after"]}
-        return out if admin else {**out, "after": None, "after_someone": bool(share["after"])}
+        out = {"stops": share["stops"], **{k: share[k] for k in named}}
+        return out if admin else {**out, **{k: None for k in named}, "after_someone": bool(share["after"]),
+                                  "adds_someone": bool(share["new_kept"] or share["new_other"])}
     if "stops" not in msg:
         connection.send_result(msg["id"], {"share": shown(alarm_share(hass, addr))})
         return
@@ -269,11 +275,14 @@ async def ws_follow_alert_alarms_remove(hass: HomeAssistant, connection, msg) ->
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_alert_places_save_now(hass: HomeAssistant, connection, msg) -> None:
-    """Settings' Save now, while the house waits for the update's save (the owner's choice of 2026-12-27): without
-    `seen`, what that save would write now, by name; with the `seen` of that answer, the save itself, run on his word,
-    only if it is still what he saw, else the new list (alert_recipients.async_save_now). Administrators only, as the
-    other changes in Settings' Where alarms go; refused while the settings or the alerts are not loaded
-    (ws_common.loaded_or_refuse): nothing can be worked out from a non-answer."""
+    """Saves where the alerts and the alarms go now, for a house still waiting for the update's save, after showing it.
+
+    Settings' Save now: without `seen`, what that save would write now, by name, and what is not loaded yet so would
+    be left out (alert_recipients.save_now_preview); with the `seen` of that answer, the save itself, on the
+    administrator's word, only if it is still what was shown, else the new list (alert_recipients.async_save_now).
+    Administrators only, as the other changes in Settings' Where alarms go; refused while the settings or the alerts
+    are not loaded (ws_common.loaded_or_refuse: nothing can be worked out from a non-answer), and while Home Assistant
+    is still starting (alert_recipients.save_now_refusal)."""
     if (loaded_or_refuse(hass, connection, msg, DATA_SETTINGS) is None
             or loaded_or_refuse(hass, connection, msg, DATA_ALERTS) is None):
         return
