@@ -977,7 +977,7 @@ def test_a_dxf_scans_furniture_reaches_the_3d_view_marked_guessed_and_a_roomplan
     [t] = HI.scan_furniture(measured)
     assert t["recipe"]["height_m"] == 0.74 and "height_guessed" not in t, "a RoomPlan scan's height is measured"
     src = (_WWW.parents[1] / "ws_house3d_import.py").read_text(encoding="utf-8")
-    assert '**({"height_guessed": True} if it.get("height_guessed") else {})' in src, "scan_pieces passes the mark on"
+    assert '**({"height_guessed": True} if o.get("guessed") else {})' in src, "scan_pieces passes the mark on"
 
 
 # ── "Which room is this?" pre-filled from the scan's own label, and asked on a near tie (2026-12-20) ──────────────────

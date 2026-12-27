@@ -1198,7 +1198,8 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
     try:
         from . import scan_history as SH  # noqa: PLC0415
         await SH.async_get_store(hass)
-        links = SH.storey_links(hass)
+        # One voice a capture: what either file of a capture says of a storey is said for both (scan_history.voices_of).
+        links = SH.storey_links(hass, SH.voices_of(await SH.places_now(hass)))
     except Exception:  # noqa: BLE001 — no links: the storey is asked
         _quiet_error("ws_maps:scan_create_links")
         links = {}
@@ -1476,19 +1477,18 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
         await SH.async_after_upload(hass, info, frame)
 
 
-def scan_passages_m(maps: list, mdl: Any) -> list[dict]:
-    """A phone scan's passages (maps[*].scan.passages, picture fractions, where a scan has them) in metres on its map's
-    floor, through where the plan stands now: read for the rooms' connections (room_connections.py), never stored here."""
+def scan_passages_m(places: list) -> list[dict]:
+    """The phone scans' passages (the doorways a scan's outline was closed across) in metres on their floor, one per
+    passage of each place (scan_history.places_now: the passages its scans saw together, fused, where the place stands
+    now), so two files of one capture, or two captures of one room, give one link, never two: read for the rooms'
+    connections (room_connections.py), never stored here. Each its place's own ref ("<place>:<i>"), so the link's id
+    comes from the place (room_graph.merge keeps an owner's edit of a link whose id changed with it, by its rooms and
+    place)."""
     out = []
-    for m in maps or ():
-        scan = m.get("scan") if isinstance(m, dict) else None
-        for i, p in enumerate((scan.get("passages") or ()) if isinstance(scan, dict) else ()):
-            try:
-                a = mdl.map_frac_to_metres(float(p["a"][0]), float(p["a"][1]), m["id"])
-                b = mdl.map_frac_to_metres(float(p["b"][0]), float(p["b"][1]), m["id"])
-            except (KeyError, TypeError, ValueError, IndexError):
-                continue
-            if a and b:
-                out.append({"floor_id": str(m.get("floor_id") or ""), "a_m": list(a), "b_m": list(b),
-                            "ref": f"{m['id']}:{i}", "confirm": p.get("confirm") is True})
+    for p in places or ():
+        for q in p.get("passages") or ():
+            a, b = q.get("a"), q.get("b")
+            if a and b and str(q.get("id") or "").startswith("scan:"):
+                out.append({"floor_id": str(p.get("floor_id") or ""), "a_m": [float(a[0]), float(a[1])], "b_m": [float(b[0]), float(b[1])],
+                            "ref": str(q["id"])[len("scan:"):], "confirm": q.get("confirm") is True})
     return out

@@ -169,10 +169,12 @@ room_connections:crossings
 room_connections:house3d
 room_connections:passages
 room_connections:refresh
+room_connections:scans
 room_connections:watch
 telemetry:payload_room_connections
 floor_stack:invalidate
 floor_stack:report
+scan_history:answers
 scan_history:count
 scan_history:invalidate
 scan_history:lofts

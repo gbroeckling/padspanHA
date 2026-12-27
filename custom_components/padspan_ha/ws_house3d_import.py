@@ -50,7 +50,7 @@ from .roomplan_import import RoomPlanParseError, parse_roomplan
 from .sh3d_import import Sh3dParseError, parse_sh3d_furniture
 from .licence import hass_addon_allowed
 from .ws_common import _tier_at_least
-from .const import DATA_MAPS, DATA_MODEL, DATA_SETTINGS, DEFAULT_FLOOR_ID, DOMAIN, refusal
+from .const import DATA_SETTINGS, DEFAULT_FLOOR_ID, DOMAIN, refusal
 from .ws_floorplan_import import MAX_SH3D_BYTES, ROOMPLAN_OFF_CODE
 from .ws_house3d import OFF_CODE, OFF_MESSAGE, PRO_MESSAGE
 from .quiet_errors import note as _quiet_error
@@ -533,29 +533,40 @@ def scan_guess_saved(stored: dict[str, Any], pieces: dict[str, Any]) -> tuple[li
     return words, marked
 
 
-def scan_pieces(hass: HomeAssistant) -> dict[str, Any]:
-    """The furniture of every scanned plan, as pieces in the house's metres, where each plan stands NOW (its own
-    placement: move the plan and they move with it). Read only, never part of the 3D file: the ⋯ list's "Furniture
-    from scans" draws them, off unless a screen ticks it (views/live_aboard_show.js)."""
-    dom = hass.data.get(DOMAIN, {})
-    ms, mdl = dom.get(DATA_MAPS), dom.get(DATA_MODEL)
+def scan_pieces_of(places: list[dict[str, Any]]) -> dict[str, Any]:
+    """Pure. The furniture of the house's room scans (scan_history.places_now: every place's scans fused into one model,
+    in the house's metres where the place stands NOW: move a plan and they move with it), as pieces: each fused piece
+    ONCE, so two files of one capture, or two captures of one room, never draw a box twice (2026-12-27, the owner: "a
+    double scan is smart enough to choose the best info from both scans"). Its id is stable for its place and detail
+    (scan_<place>_<detail>: Furnish's own pieces never refer to it, a guess placed takes ids of its own). Each says what
+    the scans say of it (scan_seen {captures, unsure?, outside?}: seen by one capture only with low confidence, or
+    standing outside every drawn room), which the views draw lighter (live_aboard_furnish.js createPieceLayer,
+    atlas_aboard.js underlayOf), and height_guessed where its kind and height were only guessed (a DXF's, with no
+    capture that measured it). Stairs are left out: a scan's flight is for the stairs card to keep, not a guide."""
     out: dict[str, Any] = {}
-    for m in (ms.list_maps() if ms else []):
-        items = ((m.get("scan") or {}).get("furniture") or []) if isinstance(m, dict) and m.get("kind") == "scan" else []
-        t = mdl.map_transform(m["id"]) if (items and mdl is not None) else None
-        if not t:
-            continue
-        turn = math.degrees(float(t.get("rotation_rad") or 0.0))
-        for i, it in enumerate(items):
-            at = mdl.map_frac_to_metres(float(it["at"][0]), float(it["at"][1]), m["id"])
-            if at is None:
+    for p in places or []:
+        fid = str(p.get("floor_id") or DEFAULT_FLOOR_ID)
+        for o in p.get("objects") or []:
+            h = o.get("h")
+            if not isinstance(h, (int, float)) or h <= 0 or not o.get("size_m") or not o.get("at"):
                 continue
-            pid = f"scan_{m['id']}_{i}"
-            out[pid] = {"id": pid, "recipe": it["recipe"], "origin": "scan", "label": it.get("label") or "", "library_id": None,
-                        "submission_id": None, "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID), "x_m": _mm(at[0]), "y_m": _mm(at[1]),
-                        "z_m": 0.0, "rotation": round((float(it.get("rotation") or 0.0) + turn) % 360.0, 1) % 360.0,
-                        "entity_id": None, "entity_reg_id": None, **({"height_guessed": True} if it.get("height_guessed") else {})}
+            pid = re.sub(r"[^A-Za-z0-9_]", "_", f"scan_{o['id']}")
+            piece = roomplan_piece({"category": o.get("c") or "unknown", "center_m": o["at"], "size_m": o["size_m"], "height_m": h,
+                                    "angle_deg": float(o.get("turn_deg") or 0.0)}, pid)
+            if piece is None or piece["recipe"]["kind"] == "stairs":
+                continue
+            seen = {"captures": int(o.get("captures") or 1), **({"unsure": True} if o.get("unsure") else {}),
+                    **({"outside": True} if o.get("outside") else {})}
+            out[pid] = {**piece, "origin": "scan", "floor_id": fid, "scan_seen": seen, **({"height_guessed": True} if o.get("guessed") else {})}
     return out
+
+
+async def scan_pieces(hass: HomeAssistant) -> dict[str, Any]:
+    """The furniture of the house's room scans as pieces (scan_pieces_of), read only, never part of the 3D file: the ⋯
+    list's "Furniture from scans" draws them, off unless a screen ticks it (views/live_aboard_show.js), and Furnish's
+    "Place the scan's guess" and "Size to the scan" read them. Worked out off the event loop (scan_history.places_now)."""
+    from .scan_history import places_now  # noqa: PLC0415
+    return scan_pieces_of(await places_now(hass))
 
 
 # A scan's doors are doors and its windows windows. A plain opening (no door in it) is a doorway when its foot is on

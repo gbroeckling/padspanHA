@@ -435,7 +435,7 @@ def test_ai_plan_reading_photos_and_scan_furniture_are_pro_or_maps(gates) -> Non
     assert 'and hass_addon_allowed(hass, "maps"):' in pkg["ws_plan_ai.py"] and "_tier_at_least" not in pkg["ws_plan_ai.py"]
     assert 'if not hass_addon_allowed(hass, "maps"):' in pkg["ws_house3d_photo.py"] and "_tier_at_least" not in pkg["ws_house3d_photo.py"]
     # Furniture from scans was every house's (0.38.274): free while maps is not on sale (the gate of a free feature).
-    assert 'sp = scan_pieces(hass) if hass_addon_gate(hass, "maps") else None' in pkg["ws_house3d.py"]
+    assert 'sp = await scan_pieces(hass) if hass_addon_gate(hass, "maps") else None' in pkg["ws_house3d.py"]
     assert '"maps": hass_addon_allowed(hass, "maps"),' in pkg["ai_wizard.py"]
     assert ('const scanLoad = scr && host.house3d && addonGate({ tier: host.tier, addons_licensed: host.addons, addons_on_sale: host.addonsOnSale }, "maps")'
             in _src("views/lights_map.js"))
@@ -582,7 +582,9 @@ def test_furniture_from_scans_stays_free_until_maps_is_on_sale(disk, tmp_path, m
     from tests.test_house3d_edit import _on
     from tests.test_house3d_store import _run
     monkeypatch.setattr(licence, "_clock", lambda: float(FREE_BASICS_FROM_TS if on_sale else FREE_BASICS_FROM_TS - 1))
-    monkeypatch.setattr(WI, "scan_pieces", lambda hass: [{"kind": "sofa"}])
+    async def pieces(hass):
+        return {"scan_x": {"kind": "sofa"}}
+    monkeypatch.setattr(WI, "scan_pieces", pieces)
     h, conn = _on(tmp_path, tier="free" if who == "free" else "pro")
     if who == "maps":
         h.data[DOMAIN][DATA_SETTINGS].data.update(license_tier="free", license_addons=["maps"])

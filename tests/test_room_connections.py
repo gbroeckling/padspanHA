@@ -98,11 +98,17 @@ def test_the_view_is_what_is_drawn_and_writes_nothing(monkeypatch):
 
 
 def test_a_scans_passages_are_read_in_metres(monkeypatch):
-    scan = {"id": "scan1", "floor_id": "g", "scan": {"passages": [{"a": [0.8, 0.1], "b": [0.8, 0.2], "width_m": 1.0, "confirm": False}]}}
-    hass, _mdl = _hass(monkeypatch, maps=[scan])
+    """A place's passages (scan_history.places_now: its scans fused, in the house's metres), one link each, its id from
+    the place."""
+    from custom_components.padspan_ha import scan_history as SH
+    hass, _mdl = _hass(monkeypatch)
+
+    async def places(_h, floor_id=None):
+        return [{"id": "imp_1", "floor_id": "g", "passages": [{"a": [8.0, 1.0], "b": [8.0, 2.0], "id": "scan:imp_1:0", "confirm": False}]}]
+    monkeypatch.setattr(SH, "places_now", places)
     view, _ = _run(RC.async_view(hass))
     lk = next(lk for lk in view["links"] if lk["source"] == "scan")
-    assert {lk["a"], lk["b"]} == {"Kitchen", "Atrium"} and lk["enabled"] is True and lk["from"] == "scan:scan1:0"
+    assert {lk["a"], lk["b"]} == {"Kitchen", "Atrium"} and lk["enabled"] is True and lk["from"] == "scan:imp_1:0"
 
 
 def test_the_owners_edit_is_stored_and_kept(monkeypatch):

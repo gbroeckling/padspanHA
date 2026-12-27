@@ -341,19 +341,23 @@ def test_a_scans_furniture_is_kept_with_its_plan_and_follows_it(monkeypatch, tmp
     from tests.test_roomplan_import import _bytes, _room
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     ms.maps_dir = tmp_path
-    assert HI.scan_pieces(h) == {}, "no scanned plan, nothing"
+    from tests.test_house3d_store import _run
+    pieces = lambda: _run(HI.scan_pieces(h))  # noqa: E731 — worked out off the event loop, from the place's fused model
+    assert pieces() == {}, "no scanned plan, nothing"
     doc = _room(0.0, 0.0, 4.0, 3.0)
     doc["objects"].append({**doc["objects"][0], "category": {"stairs": {}}})          # a scan's stairs are for Furnish, not a guide
     m = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=base64.b64encode(_bytes(doc)).decode(), name="")["map"]
     kept = m["scan"]["furniture"]
     assert len(kept) == 1 and kept[0]["recipe"]["kind"] == "table" and kept[0]["at"] == [0.5, 0.5] and kept[0]["label"] == "Table"
     assert (kept[0]["recipe"]["width_m"], kept[0]["recipe"]["depth_m"], kept[0]["recipe"]["height_m"]) == (1.2, 0.8, 0.75)
-    got = HI.scan_pieces(h)
-    pid = f"scan_{m['id']}_0"
-    assert list(got) == [pid] and (got[pid]["x_m"], got[pid]["y_m"], got[pid]["floor_id"], got[pid]["origin"]) == (2.5, 2.0, "main", "scan")
-    # The plan moved: its furniture with it, worked out at the read.
+    got = pieces()
+    (pid,) = got
+    assert pid.startswith("scan_imp_") and got[pid]["recipe"]["kind"] == "table" and got[pid]["label"] == "Table"
+    assert (got[pid]["x_m"], got[pid]["y_m"], got[pid]["floor_id"], got[pid]["origin"]) == (2.5, 2.0, "main", "scan")
+    assert (got[pid]["recipe"]["width_m"], got[pid]["recipe"]["depth_m"], got[pid]["recipe"]["height_m"]) == (1.2, 0.8, 0.75)
+    # The plan moved: its furniture with it, worked out at the read; the same id (its place's and its detail's).
     mdl.data["map_transforms"][m["id"]].update(origin_x_m=10.0, origin_y_m=-4.0)      # as 3D Stack's Save Alignment leaves it
-    assert (HI.scan_pieces(h)[pid]["x_m"], HI.scan_pieces(h)[pid]["y_m"]) == (12.5, -2.0)
+    assert (pieces()[pid]["x_m"], pieces()[pid]["y_m"]) == (12.5, -2.0)
     assert HI.SCAN_FURNITURE_MAX == 150 and len(HI.scan_furniture({"across_m": 5.0, "down_m": 4.0, "objects": [
         {"category": "chair", "center_m": [1, 1], "size_m": [0.5, 0.5], "height_m": 0.9, "angle_deg": 0}] * 400})) == 150
 
@@ -380,7 +384,8 @@ def test_a_scans_places_on_its_picture_go_when_the_picture_is_changed_and_a_scan
     n = len(ms.list_maps())
     out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=base64.b64encode(_bytes(far)).decode(), name="")
     assert out["ok"] is False and out["code"] == "too_large" and len(ms.list_maps()) == n
-    assert HI.scan_pieces(h) == {}
+    from tests.test_house3d_store import _run
+    assert _run(HI.scan_pieces(h)) == {}
 
 
 def test_a_scan_is_placed_among_the_floors_rooms_and_nothing_else_moves(monkeypatch, tmp_path, disk):  # noqa: F811

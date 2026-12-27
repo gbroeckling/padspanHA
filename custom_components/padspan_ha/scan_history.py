@@ -600,25 +600,37 @@ def other_storeys(hass: HomeAssistant, parsed: dict[str, Any], floor_id: str) ->
 FLOOR_HEIGHT_TOL_M = 0.6
 
 
-def storey_links(hass: HomeAssistant) -> dict[str, dict[str, str]]:
+def storey_links(hass: HomeAssistant, voices: dict[str, dict] | None = None) -> dict[str, dict[str, str]]:
     """Each file of several storeys drawn on this house, by its sha: its storeys each linked to a floor ({sha: {level
     id: floor id}}), so the same file added again on another floor draws, unasked, the storey that floor's place says
     (plan_file_import._roomplan). Only records in force speak (in_force: a record whose plan was deleted, a wrong pick
     among them, is no default), each storey's floor by storey_floors; a storey is linked only where every record in
     force of that file puts it on the same floor, so two that disagree ask again, and no record's age or order decides.
-    The records' store must be loaded (async_get_store)."""
+    One voice a capture (2026-12-27): `voices` (voices_of, places_now's) makes the files of one capture (its JSON and
+    its USDZ: two shas) one say, so what either file says of a storey is said for both, and the other file added again
+    draws that storey unasked too; where they disagree, both ask. The records' store must be loaded (async_get_store)."""
     floors = floor_order(hass)
     order = [f["id"] for f in floors]
     plans = _plans(hass)
-    said: dict[str, dict[str, set]] = {}
+    voices = voices or {}
+    by_capture: dict[str, list[dict]] = {}
     for rec in _stored(_hist(hass)).values():
         lv = rec.get("level") if isinstance(rec.get("level"), dict) else None
         if not in_force(rec, plans) or not rec.get("sha") or not lv or rec.get("floor_id") not in order:
             continue
-        pairs = [(str(lv.get("id")), rec["floor_id"])] + [(str(o["id"]), o["floor_id"])
-                                                         for o in storey_floors(floors, rec.get("levels") or [], lv.get("id"), rec["floor_id"])]
-        for level_id, fl in pairs:
-            said.setdefault(rec["sha"], {}).setdefault(level_id, set()).add(fl)
+        by_capture.setdefault((voices.get(rec.get("id")) or {}).get("capture") or rec["id"], []).append(rec)
+    said: dict[str, dict[str, set]] = {}
+    for recs in by_capture.values():
+        say: dict[str, set] = {}
+        for rec in recs:
+            lv = rec["level"]
+            pairs = [(str(lv.get("id")), rec["floor_id"])] + [(str(o["id"]), o["floor_id"])
+                                                             for o in storey_floors(floors, rec.get("levels") or [], lv.get("id"), rec["floor_id"])]
+            for level_id, fl in pairs:
+                say.setdefault(level_id, set()).add(fl)
+        for sha in {rec["sha"] for rec in recs}:
+            for level_id, fls in say.items():
+                said.setdefault(sha, {}).setdefault(level_id, set()).update(fls)
     return {sha: links for sha, by in said.items()
             if (links := {k: next(iter(v)) for k, v in by.items() if len(v) == 1 and None not in v})}
 
@@ -819,6 +831,16 @@ def _plan_copy(sc: dict) -> dict[str, Any]:
     return {"passages": pas, "furniture": fur}
 
 
+def _answers_copy(sc: dict) -> dict[str, Any]:
+    """A scan plan's flights and lofts with the owner's answer to each (scan_stairs, scan_lofts: kept on the plan, as
+    that card answers them), copied for places_of's one flight and one loft a place (_answers). Never part of what a
+    place's model is built from (its cache key): a Keep changes no model."""
+    def rows(key: str) -> list[dict]:
+        return [{"n": x.get("n"), "state": x.get("state") or "open", "outline": [[float(p[0]), float(p[1])] for p in x.get("outline") or []]}
+                for x in sc.get(key) or [] if isinstance(x, dict) and len(x.get("outline") or []) >= 3]
+    return {"stairs": rows("stairs"), "lofts": rows("lofts")}
+
+
 _CACHE = "scan_place_cache"
 _CACHE_LOCK = threading.Lock()
 CACHE_MAX = 8               # places' models kept built: a card opened, Take, Keep and the upload's own read the same one
@@ -845,7 +867,7 @@ def _snapshot(hass: HomeAssistant, rooms: bool = False) -> dict[str, Any]:
         maps[m["id"]] = {"id": m["id"], "kind": m.get("kind"), "name": str(m.get("name") or ""), "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID),
                          "fit": bool(placed.get("fit")), "traced": list(rb), "lofts": len(sc.get("lofts") or []),
                          "scan": _scan_copy(sc) if m.get("kind") == "scan" and m["id"] not in have else None,
-                         **({"plan": _plan_copy(sc)} if m.get("kind") == "scan" else {})}
+                         **({"plan": _plan_copy(sc), "answers": _answers_copy(sc)} if m.get("kind") == "scan" else {})}
         tr = mdl.map_transform(m["id"]) if mdl is not None else None
         if isinstance(tr, dict):
             t[m["id"]] = dict(tr)
@@ -1580,16 +1602,40 @@ def _agree(a: float, b: float) -> bool:
     return abs(a - b) <= OBJECT_SIZE_AGREE * max(a, b, 1e-9)
 
 
+def _facing(P: list) -> float | None:
+    """The way a piece's footprint faces: its first side's direction (a scan's footprint runs from its back left corner
+    along its width first, roomplan_import._scan3d's corner order, and a plan's furniture is drawn the same way,
+    _furniture_objects), or None for a footprint that is no four-cornered box."""
+    if len(P) != 4 or math.dist(P[0], P[1]) <= 1e-9:
+        return None
+    return math.atan2(P[1][1] - P[0][1], P[1][0] - P[0][0])
+
+
+def _box_facing(cx: float, cy: float, w: float, d: float, turn: float, face: float | None) -> list[list[float]]:
+    """A box's footprint (_box_poly) laid with its first side the way `face` says (the quarter turn of `turn` nearest
+    it, its width and depth swapped on an odd quarter): a sofa's or a bed's back stays where a scan saw it, never turned
+    round by a box's own symmetry. `face` None: as _box_poly lays it."""
+    if face is not None:
+        k = min(range(-1, 3), key=lambda k: abs(wrap(turn + k * math.pi / 2 - face)))
+        turn += k * math.pi / 2
+        if k % 2:
+            w, d = d, w
+    return _box_poly(cx, cy, w, d, turn)
+
+
 def _fuse_object(obs: list[dict]) -> dict[str, Any]:
     """Several captures' word on one piece (each {poly, c, b, h, g, _w, _n: the capture's order}): its kind the heaviest's;
-    where every size agrees with the heaviest's within OBJECT_SIZE_AGREE each way, its middle, width, depth, base and
-    height their weighted means and its turn their weighted circular mean (each box first turned by quarter turns to lie
-    as the heaviest's: a box turned a quarter is the same box with its sides swapped); else the heaviest's own footprint
-    (the newer of two as heavy)."""
+    where every size agrees with the heaviest's within OBJECT_SIZE_AGREE each way, its middle, width, depth and turn their
+    weighted means (each box first turned by quarter turns to lie as the heaviest's: a box turned a quarter is the same
+    box with its sides swapped), facing the way the heaviest faces (_box_facing); else the heaviest's own footprint (the
+    newer of two as heavy). Its base and height from the captures that measured them (2026-12-27: "a guessed DXF height
+    loses to a measured one"): their weighted mean; a guessed height counts only where no capture measured one."""
     ref = max(obs, key=lambda o: (o["_w"], o["_n"]))
     out = {"c": ref.get("c"), "g": all(o.get("g") for o in obs)}
     if len(obs) == 1:
         return {**out, "poly": [list(p) for p in ref["poly"]], "b": ref.get("b"), "h": ref.get("h")}
+    said = [o for o in obs if not o.get("g")] or obs
+    heights = {"b": _mean([(o["b"], o["_w"]) for o in said if o.get("b") is not None]), "h": _mean([(o["h"], o["_w"]) for o in said if o.get("h") is not None])}
     rx, ry, rw, rd, rt = _box_of(ref["poly"])
     boxes = []
     for o in obs:
@@ -1599,10 +1645,9 @@ def _fuse_object(obs: list[dict]) -> dict[str, Any]:
             w, d = d, w
         boxes.append((x, y, w, d, rt + wrap(t + k * math.pi / 2 - rt), o))
     if not all(_agree(w, rw) and _agree(d, rd) for _x, _y, w, d, _t, _o in boxes):
-        return {**out, "poly": [list(p) for p in ref["poly"]], "b": ref.get("b"), "h": ref.get("h")}
+        return {**out, "poly": [list(p) for p in ref["poly"]], **heights}
     m = lambda i: sum(b[i] * b[5]["_w"] for b in boxes) / sum(b[5]["_w"] for b in boxes)  # noqa: E731
-    return {**out, "poly": _box_poly(m(0), m(1), m(2), m(3), m(4)), "b": _mean([(o["b"], o["_w"]) for o in obs if o.get("b") is not None]),
-            "h": _mean([(o["h"], o["_w"]) for o in obs if o.get("h") is not None])}
+    return {**out, "poly": _box_facing(m(0), m(1), m(2), m(3), m(4), _facing(ref["poly"])), **heights}
 
 
 def _fuse(item: dict, kind: str) -> None:
@@ -2058,18 +2103,24 @@ def _stands(t: Any, was: Any) -> bool:
     return gap is not None and gap <= HAND_SAME_M
 
 
-def place_model(snap: dict, rec: dict, every: list[dict]) -> dict[str, Any]:
+def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = None) -> dict[str, Any]:
     """Pure (off the loop). The place's model, from the house as the snapshot holds it (each scan where its plan stands
     now), built once for the same records, placements, answers, plans' passages and furniture, drawn rooms and doors (the
     cache: CACHE_MAX places). Built from its scans in force only; `gone` lists the place's scans whose plans are gone, as
     history (in_force). With the drawn rooms in the snapshot (_snapshot(rooms=True), which every reader of a model
     takes), the rooms it covers decide its furniture's parts, and its re-place is worked out (replace_plan). A scan
     standing where the place's last re-place put it stands where PadSpan put it, as its upload did (placed "upload"),
-    not lined up by hand."""
+    not lined up by hand. `only`: the record ids of some of its scans, built as a model of their own where they stand
+    (places_of: the scans that won't line up with the rest of their place, each heard once where its plan stands); its
+    id the place's and its first scan's ("<place>+<record>"), with no re-place and no history of its own."""
     pid, scans = _place_scans(rec, every, snap["maps"])
     gone = [{"id": r["id"], "name": r.get("name"), "at": r.get("at"), "app": r.get("app"), "file": r.get("file"), "gone": True}
-            for r in _gone_scans(rec, every, snap["maps"])]
+            for r in _gone_scans(rec, every, snap["maps"])] if only is None else []
     dec = snap["places"].get(pid) or {}
+    if only is not None:
+        scans = [r for r in scans if r["id"] in only]
+        dec = {k: v for k, v in dec.items() if k in ("accepted", "kept")}
+        pid = f"{pid}+{scans[0]['id']}"
     dropped = set(dec.get("dropped") or [])
     floor = str(rec.get("floor_id") or DEFAULT_FLOOR_ID)
     drawn = {n: g["points"] for n, g in snap["rooms"].items() if g["floor"] == floor} if isinstance(snap.get("rooms"), dict) else None
@@ -2102,7 +2153,7 @@ def place_model(snap: dict, rec: dict, every: list[dict]) -> dict[str, Any]:
     except Exception:  # noqa: BLE001 — the lofts are said where they can be found
         _quiet_error("scan_history:place_lofts_found")
         model["lofts_found"] = None
-    model["replace"] = replace_plan(model, drawn, doors, dec) if drawn is not None else None
+    model["replace"] = replace_plan(model, drawn, doors, dec) if drawn is not None and only is None else None
     with _CACHE_LOCK:
         cache[key] = model
         while len(cache) > CACHE_MAX:
@@ -2292,7 +2343,10 @@ def _place_now(model: dict) -> dict[str, Any]:
     line = lambda x, keys: {"a": list(x["line"][0]), "b": list(x["line"][1]), **{k: x[k] for k in keys if x.get(k) is not None}, **seen(x)}  # noqa: E731
 
     def piece(x: dict) -> dict:
-        cx, cy, w, d, t = _box_of(x["poly"])
+        # Its size and turn the way it faces (_facing: width along its first side, its back where the scan saw it, so
+        # a sofa drawn from it faces the room as it does), else its footprint's own box.
+        P, face = x["poly"], _facing(x["poly"])
+        cx, cy, w, d, t = (*_centre(P), math.dist(P[0], P[1]), math.dist(P[1], P[2]), face) if face is not None else _box_of(P)
         return {"id": f"{pid}:{x['uid']}", "c": x.get("c"), "poly": [list(p) for p in x["poly"]], "at": [round(cx, 3), round(cy, 3)],
                 "size_m": [round(w, 3), round(d, 3)], "turn_deg": round(math.degrees(t), 1), "b": x.get("b"), "h": x.get("h"),
                 "guessed": bool(x.get("g")), "part": x.get("part"), **seen(x)}
@@ -2318,7 +2372,13 @@ def _place_now(model: dict) -> dict[str, Any]:
 
 def places_of(snap: dict, floor_id: str | None = None) -> list[dict[str, Any]]:
     """Pure (off the loop), places_now's body on a snapshot taken with the drawn rooms (_snapshot(hass, rooms=True)):
-    every place in force, each once, the oldest first."""
+    every place in force, each once, the oldest first. Every scan in force is heard exactly once (2026-12-27): in its
+    place's model; or, where it won't line up with the rest of its place (left out, never merged where it happens to
+    stand), in a model of its own with the place's other scans that won't either, built where their plans stand (the
+    first of them lies where it stands, the rest lined up on it, so two files of one capture left out together are still
+    one voice), each such model an entry of its own after its place ({..., apart_of: the place's id}), and so on for any
+    that won't line up with those either. A scan the owner left out of its place (dropped) is heard nowhere: he said
+    what it saw is no part of the place."""
     every = _records_of(snap)
     out, seen = [], set()
     for r in every:
@@ -2328,7 +2388,68 @@ def places_of(snap: dict, floor_id: str | None = None) -> list[dict[str, Any]]:
         seen.add(pid)
         if floor_id is not None and str(r.get("floor_id") or DEFAULT_FLOOR_ID) != str(floor_id):
             continue
-        out.append(_place_now(place_model(snap, r, every)))
+        model = place_model(snap, r, every)
+        out.append({**_place_now(model), "answers": _answers(snap, model)})
+        left = [m["id"] for m in model.get("members") or [] if not m["dropped"] and m["id"] not in model["moves"]]
+        while left:
+            sub = place_model(snap, r, every, only=set(left))
+            if not sub["moves"]:
+                break                                      # none of them has walls to stand on: nothing to hear
+            out.append({**_place_now(sub), "answers": _answers(snap, sub), "apart_of": model["id"]})
+            left = [m["id"] for m in sub.get("members") or [] if m["id"] not in sub["moves"]]
+    return out
+
+
+def _answers(snap: dict, model: dict) -> dict[str, list[dict]]:
+    """Pure. One flight and one loft a place (2026-12-27: "Per place: one flight, one loft"): each flight and loft its
+    scans' plans offer (_answers_copy), laid on the place's model (each plan where it stands, moved by its line-up), as
+    {map_id, n, state, flight | loft (what it is the same as: a fused flight's id, or a group of the plans' lofts that
+    lie over one another), speaker (the one whose card offers it), with {map_id, n}: the speaker's}. A flight is the
+    place's fused stairs piece nearest it (OBJECT_SAME_M: the objects' own matching); a loft the same as another where
+    either covers SAME_ROOM of the smaller. Of the plans offering one, the one the owner answered speaks for it (kept,
+    or set aside: his answer stands, the first by when its scan came), else the newest scan's: so two files of one
+    capture, or two captures of one stairwell, offer it once, and a Keep's own "already" checks stay as they are.
+    {stairs: [...], lofts: [...]}."""
+    flights = [(x["id"], x["at"]) for x in _place_now(model).get("stairs") or []] if model.get("objects") else []
+    rows: dict[str, list[dict]] = {"stairs": [], "lofts": []}
+    for m in model.get("members") or []:
+        move, t = model["moves"].get(m["id"]), m.get("t")
+        got = (snap["maps"].get(m["map_id"]) or {}).get("answers")
+        if move is None or not got or not fabric_truth.placement_is_readable(t):
+            continue
+        lay = lambda P: [moved(fabric_truth.placement_metres(t, p[0], p[1]), *move) for p in P]  # noqa: E731, B023
+        for kind in ("stairs", "lofts"):
+            for x in got[kind]:
+                rows[kind].append({"map_id": m["map_id"], "n": x["n"], "state": x["state"], "_P": lay(x["outline"])})
+    for x in rows["stairs"]:
+        c = _centre(x["_P"])
+        near = min(((math.dist(c, at), fid) for fid, at in flights), default=(math.inf, None))
+        x["flight"] = near[1] if near[0] <= OBJECT_SAME_M else f"{x['map_id']}#{x['n']}"
+    for i, x in enumerate(rows["lofts"]):
+        x["loft"] = next((y["loft"] for y in rows["lofts"][:i] if _covers(y["_P"], x["_P"]) >= SAME_ROOM), f"{x['map_id']}#{x['n']}")
+    for kind, key in (("stairs", "flight"), ("lofts", "loft")):
+        for k in dict.fromkeys(x[key] for x in rows[kind]):
+            same = [x for x in rows[kind] if x[key] == k]
+            who = next((x for x in same if x["state"] != "open"), same[-1])
+            for x in same:
+                x.update(speaker=x is who or x["state"] != "open", **{"with": {"map_id": who["map_id"], "n": who["n"]}})
+        for x in rows[kind]:
+            x.pop("_P")
+    return rows
+
+
+def voices_of(places: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
+    """Pure. Who speaks for what, from places_of's answer: {record id and map id: {place (the entry it is heard in),
+    capture (its capture's id: one scanning session, its files one voice)}} for every scan heard; a scan heard nowhere
+    (dropped by the owner) is absent. The readers that count or vote by capture (floor stacking, the storeys an upload
+    remembers, a correction's check) ask this, so the two files of one capture never count twice."""
+    out: dict[str, dict[str, str]] = {}
+    for p in places:
+        for m in p.get("members") or []:
+            if m.get("capture") is not None and m.get("lined_up"):
+                v = {"place": p["id"], "capture": m["capture"], "map_id": m["map_id"]}
+                out[m["id"]] = v
+                out.setdefault(m["map_id"], v)
     return out
 
 
@@ -2362,7 +2483,40 @@ async def places_now(hass: HomeAssistant, floor_id: str | None = None) -> list[d
     }]."""
     await async_get_store(hass)
     snap = _snapshot(hass, rooms=True)
-    return await hass.async_add_executor_job(places_of, snap, floor_id)
+    out = await hass.async_add_executor_job(places_of, snap, floor_id)
+    if floor_id is None:
+        hass.data.setdefault(DOMAIN, {})[PLACES_COUNTS] = counts_of(out)
+    return out
+
+
+async def answers_now(hass: HomeAssistant, map_id: str, floor_id: str, kind: str) -> tuple[dict[Any, dict], dict[str, dict]]:
+    """A scan plan's flights (kind "stairs") or lofts ("lofts") as its place hears them (places_of's answers: one each a
+    place): ({n: {state, flight | loft, speaker, with {map_id, n}}}, the place's fused flights by id {id: {poly, h, b,
+    ...}}). ({}, {}) for a plan heard in no place (left out by the owner, or with no record): each of its own then speaks
+    for itself, as before places were read. Read by the stairs' and the lofts' cards and their Keep (scan_stairs.py,
+    scan_lofts.py)."""
+    try:
+        places = await places_now(hass, floor_id)
+    except Exception:  # noqa: BLE001 — each of the plan's own speaks for itself
+        _quiet_error("scan_history:answers")
+        return {}, {}
+    for p in places:
+        mine = {x["n"]: x for x in (p.get("answers") or {}).get(kind) or [] if x["map_id"] == map_id}
+        if mine:
+            return mine, {x["id"]: x for x in p.get("stairs") or []}
+    return {}, {}
+
+
+# The house's room scans counted apart, as the usage report says them (telemetry.plan_sources, env.plans): places_now
+# keeps the last whole-house count here, and the report asks places_now first (telemetry.ensure_scan_places).
+PLACES_COUNTS = "scan_places_counts"
+
+
+def counts_of(places: list[dict[str, Any]]) -> dict[str, int]:
+    """Pure. {places, captures, files}: the places (an entry apart from its place, places_of's apart_of, is no place of
+    its own), the captures (scanning sessions) and the scan files heard in them."""
+    return {"places": sum(1 for p in places if not p.get("apart_of")), "captures": sum(len(p.get("captures") or []) for p in places),
+            "files": sum(len(c.get("files") or []) for p in places for c in p.get("captures") or [])}
 
 
 def _inside_share(A: list, B: list) -> float:
