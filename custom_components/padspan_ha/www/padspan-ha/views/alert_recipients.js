@@ -442,7 +442,10 @@ export function noticePlaces(el, ctx, settings, save) {
       // While the alerts failed to load, where alarms go is these places, worked out by the server: read again.
       const rm = button(t("Remove"), async () => { if (await put({ notice_fallback: [] })) { view.fallback = []; if (failed) read(); else draw(); } });
       box.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center;font-size:11px;color:#94a3b8" }, [
-        el("span", {}, t("PadSpan picked this when it was updated, for alarms while your Follow alerts have no place: {places}.", { places: fallback.map(placeName).join("; ") })), rm]));
+        // While the alerts failed to load it is used whatever the Follow alerts give (backup_places): said so.
+        el("span", {}, failed
+          ? t("PadSpan picked this when it was updated: {places}. Until Home Assistant is restarted, alarms go there too.", { places: fallback.map(placeName).join("; ") })
+          : t("PadSpan picked this when it was updated, for alarms while your Follow alerts have no place: {places}.", { places: fallback.map(placeName).join("; ") })), rm]));
     }
     if (!failed && !follow.length && !(fallback || []).length && !added.length && fallback !== null) {
       line(t("Nobody is chosen, so they show only in Home Assistant's own notifications. Pick where to send them."), "#fbbf24");

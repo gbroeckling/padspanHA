@@ -84,5 +84,6 @@
 "Not loaded in Home Assistant yet, so any place it gives is left out: {names}. If you wait until it loads, PadSpan may save more places.": "Nog niet geladen in Home Assistant, dus elke bestemming die het geeft blijft weg: {names}. Als je wacht tot het geladen is, slaat PadSpan misschien meer bestemmingen op.",
 "Unavailable now, so an address it would mail is left out: {names}.": "Nu niet beschikbaar, dus een adres dat het zou mailen blijft weg: {names}.",
 "Who PadSpan would pick keeps changing between two readings: {names}. Saving now keeps the pick of this moment.": "Wie PadSpan zou kiezen verandert tussen twee metingen: {names}. Nu opslaan houdt de keuze van dit moment.",
-"{address} was typed for it, but nothing in your Home Assistant can mail it now. Saved now, it would get neither this alert nor the alarms.": "{address} is ervoor ingetypt, maar niets in je Home Assistant kan het nu mailen. Nu opgeslagen krijgt het deze melding en de alarmen niet."
+"{address} was typed for it, but nothing in your Home Assistant can mail it now. Saved now, it would get neither this alert nor the alarms.": "{address} is ervoor ingetypt, maar niets in je Home Assistant kan het nu mailen. Nu opgeslagen krijgt het deze melding en de alarmen niet.",
+"PadSpan picked this when it was updated: {places}. Until Home Assistant is restarted, alarms go there too.": "PadSpan heeft dit bij de update gekozen: {places}. Tot Home Assistant opnieuw is gestart, gaan alarmen daar ook heen."
 }

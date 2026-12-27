@@ -188,6 +188,10 @@ def test_1_settings_tells_an_administrator_in_true_words_where_alarms_go_until_a
     assert (FAILED_WORDS + "go to these places: notify.pushover; Pixel 7 (notify.mobile_app_pixel); jordan@example.com by mail."
             in got["places"]["lines"]), got["places"]["lines"]
     assert not any(l.startswith(("Reading where", "From your Follow", "Your Follow alerts")) for l in got["places"]["lines"])
+    # C-6: the kept place is used whatever the Follow alerts give in this state, and its line says so.
+    assert ("PadSpan picked this when it was updated: notify.pushover. Until Home Assistant is restarted, alarms go there "
+            "too.Remove" in got["places"]["lines"]), got["places"]["lines"]
+    assert not any("while your Follow alerts have no place" in l for l in got["places"]["lines"])
     # Removing the kept place is read back from the server: the line never names a place alarms no longer go to.
     assert got["places"]["saved"] == [{"notice_fallback": []}] and got["places"]["askedAfter"] == ["padspan_ha/notify_services_list"]
     assert (FAILED_WORDS + "go to these places: Pixel 7 (notify.mobile_app_pixel); jordan@example.com by mail."
