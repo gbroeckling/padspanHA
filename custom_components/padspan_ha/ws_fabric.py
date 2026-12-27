@@ -1742,7 +1742,7 @@ async def ws_fabric_health(hass: HomeAssistant, connection, msg) -> None:
             checks.append({
                 "group": "multifloor", "name": "Floor Transition Learning",
                 "ok": True, "value": f"{_ft_total} observations, {_ft_pairs} pairs" if _ft_on else
-                ("suspended" if _ft_suspended else "off"),
+                ("Suspended" if _ft_suspended else "Off"),
                 "detail": (f"{_ft_total} floor transitions recorded across {_ft_pairs} floor pairs" +
                            (f" ({', '.join(k + ':' + str(v.get('n',0)) for k,v in _ft.items() if isinstance(v,dict))})" if _ft_pairs else "")
                            if _ft_total else "No floor transitions recorded yet. They are recorded when devices change floors")

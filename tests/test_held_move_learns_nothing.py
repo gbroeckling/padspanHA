@@ -1040,7 +1040,7 @@ async def test_health_says_floor_changes_are_not_recorded_while_adaptive_learnin
     else:
         assert "7" not in line["value"] + line["detail"], line
         # The one cause that applies, and only what helps: never "turn on" a switch that is already on.
-        assert line["value"] == ("suspended" if suspended else "off"), line
+        assert line["value"] == ("Suspended" if suspended else "Off"), line     # as the other checks write "Off"
         assert ("Adaptive learning is off" in line["detail"]) is (not switch), line
         assert ("Turn Adaptive learning on" in line["detail"] or "Turn it on" in line["detail"]) is (not switch), line
         assert ("databases are suspended" in line["detail"]) is suspended, line
