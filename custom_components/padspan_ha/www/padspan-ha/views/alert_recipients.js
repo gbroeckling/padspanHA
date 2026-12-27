@@ -243,11 +243,12 @@ export function recipientRows(el, ctx, opt) {
       if (opt.roomNever) note(t("Its room changes were never sent: nobody to tell for them. Save to send them to these places too."), "#fbbf24");
     }
     // Which way the house was saved decides what is true of the past (the server's saved_now): settled by itself, the
-    // places are where these went until then; saved on an administrator's Save now, they are what PadSpan could reach
-    // at that moment, with something in Home Assistant not loaded.
+    // places are where these went until then; saved on an administrator's Save now, they are what PadSpan could pick
+    // at that moment, whatever the house was still waiting for then (an integration, a mailbox, a changing pick, or
+    // only the settle's second look), so the words name no reason.
     if (opt.picked && opt.picked.length && _same(now, opt.picked)) {
       note(opt.savedNow
-        ? t("PadSpan saved this when Save now was pressed, while something in Home Assistant had not loaded. It is what PadSpan could reach then, not always where these went before. You can change it.")
+        ? t("PadSpan saved this when an administrator pressed Save now: what it could pick at that moment.")
         : t("PadSpan picked this when it was updated: it is where these went until then. You can change it."), "#94a3b8");
     }
     // Saved at the update and not changed since: the alarms still take what they took from it then (notice_places),

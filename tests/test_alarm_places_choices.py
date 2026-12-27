@@ -695,8 +695,7 @@ def test_3_the_confirm_names_who_is_newly_told_and_who_is_still_told_and_why(pag
 
 
 SETTLED_PICK = "PadSpan picked this when it was updated: it is where these went until then. You can change it."
-PRESSED_PICK = ("PadSpan saved this when Save now was pressed, while something in Home Assistant had not loaded. It is "
-                "what PadSpan could reach then, not always where these went before. You can change it.")
+PRESSED_PICK = "PadSpan saved this when an administrator pressed Save now: what it could pick at that moment."
 SETTLED_UNUSED = ("jordan@example.com was typed here before, but nothing in your Home Assistant could mail it, so it "
                   "never got these.")
 PRESSED_UNUSED = ("jordan@example.com was typed here, but nothing in your Home Assistant could mail it when Save now was "

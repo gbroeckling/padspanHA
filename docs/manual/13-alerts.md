@@ -121,7 +121,7 @@ was going to, once:
   loaded and so left out, named as Home Assistant names it. Waiting until that loads may give other
   places. **Save these places** then saves exactly that, the same way as when the house settles. If what
   it would save changed in between, it saves nothing and shows the new list. Afterwards each alert's form
-  says its places are what PadSpan could reach when Save now was pressed (not always where it went before),
+  says an administrator pressed Save now and its places are what PadSpan could pick at that moment,
   and an address left out says to add it as a place and save to get these again. For an alert, picking
   its places ends the wait for it at once: the automatic pick no longer gets it. For alarms, places you
   add under **Where alarms go** are told as well as the automatic pick, not instead of it, until the
