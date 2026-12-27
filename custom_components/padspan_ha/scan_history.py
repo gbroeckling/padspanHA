@@ -73,7 +73,7 @@ from homeassistant.core import HomeAssistant
 from . import fabric_truth
 from . import roomplan_import as RP
 from .const import (DATA_FABRIC, DATA_MAPS, DATA_MODEL, DATA_SCAN_HISTORY, DEFAULT_FLOOR_ID, DOMAIN, FABRIC_STORE_KEY, MAPS_STORE_KEY,
-                    MODEL_STORE_KEY, NOT_LOADED_MESSAGE, SCAN_HISTORY_STORE_KEY)
+                    MODEL_STORE_KEY, SCAN_HISTORY_STORE_KEY)
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -1085,7 +1085,8 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
     """Every scan plan's record as its Library row shows it, {map_id: summary}; the corrections read again."""
     ms, mdl, _fab = _stores(hass)
     if ms is None:
-        raise Refused("not_loaded", NOT_LOADED_MESSAGE)
+        from .ws_common import store_refusal  # noqa: PLC0415
+        raise Refused(*store_refusal(hass, DATA_MAPS))
     hs = await async_get_store(hass)
     stored = _stored(hs)
     changed = False
@@ -1738,7 +1739,8 @@ async def take(hass: HomeAssistant, map_id: str, room: str, accept_turn: bool = 
     from .ws_backup import _auto_backup  # noqa: PLC0415
     ms, mdl, fab = _stores(hass)
     if fab is None or ms is None or mdl is None:
-        raise Refused("not_loaded", NOT_LOADED_MESSAGE)
+        from .ws_common import store_refusal  # noqa: PLC0415
+        raise Refused(*store_refusal(hass, DATA_FABRIC, DATA_MAPS, DATA_MODEL))
     snap, _every_ = await _every(hass, rooms=True)
     w = await hass.async_add_executor_job(_work, snap, map_id)
     if not w["many"]:
@@ -1866,7 +1868,8 @@ async def undo(hass: HomeAssistant, map_id: str, room: str) -> dict[str, Any]:
     from .ws_backup import _auto_backup  # noqa: PLC0415
     ms = _stores(hass)[0]
     if ms is None:
-        raise Refused("not_loaded", NOT_LOADED_MESSAGE)
+        from .ws_common import store_refusal  # noqa: PLC0415
+        raise Refused(*store_refusal(hass, DATA_MAPS))
     snap, every = await _every(hass)
     rec = _find(every, map_id, snap["maps"])
     took = ((rec.get("proposal") or {}).get("rooms") or {}).get(room)

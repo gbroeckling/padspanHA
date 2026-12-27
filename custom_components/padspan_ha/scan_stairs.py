@@ -40,7 +40,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from . import scan_lofts as SL
-from .const import DATA_HOUSE3D, DATA_MAPS, DATA_MODEL, DEFAULT_FLOOR_ID, DOMAIN, HOUSE3D_STORE_KEY, MAPS_STORE_KEY, NOT_LOADED_MESSAGE
+from .const import DATA_HOUSE3D, DATA_MAPS, DATA_MODEL, DEFAULT_FLOOR_ID, DOMAIN, HOUSE3D_STORE_KEY, MAPS_STORE_KEY
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -238,7 +238,8 @@ async def preview(hass: HomeAssistant, map_id: str) -> dict[str, Any]:
     to_floor, landing_m, already, why, rise_m}]}."""
     ms, mdl, _h = _stores(hass)
     if ms is None or mdl is None:
-        raise Refused("not_loaded", NOT_LOADED_MESSAGE)
+        from .ws_common import store_refusal  # noqa: PLC0415
+        raise Refused(*store_refusal(hass, DATA_MAPS, DATA_MODEL))
     m = _scan(ms, map_id)
     await _records(hass)
     try:
@@ -290,7 +291,8 @@ async def keep(hass: HomeAssistant, map_id: str, n: int) -> dict[str, Any]:
     from .ws_backup import _auto_backup  # noqa: PLC0415
     ms, mdl, _h = _stores(hass)
     if ms is None or mdl is None:
-        raise Refused("not_loaded", NOT_LOADED_MESSAGE)
+        from .ws_common import store_refusal  # noqa: PLC0415
+        raise Refused(*store_refusal(hass, DATA_MAPS, DATA_MODEL))
     m = _scan(ms, map_id)
     st = _flight(m, n)
     if (st.get("state") or "open") != "open":
@@ -355,7 +357,8 @@ async def not_stairs(hass: HomeAssistant, map_id: str, n: int) -> dict[str, Any]
     """Set one flight aside: nothing in the house changes, the card stops asking."""
     ms = _stores(hass)[0]
     if ms is None:
-        raise Refused("not_loaded", NOT_LOADED_MESSAGE)
+        from .ws_common import store_refusal  # noqa: PLC0415
+        raise Refused(*store_refusal(hass, DATA_MAPS))
     st = _flight(_scan(ms, map_id), n)
     if (st.get("state") or "open") != "open":
         raise Refused("decided", "These stairs were already kept or set aside: Undo it first.")
@@ -372,7 +375,8 @@ async def undo(hass: HomeAssistant, map_id: str, n: int) -> dict[str, Any]:
     from .ws_backup import _auto_backup  # noqa: PLC0415
     ms = _stores(hass)[0]
     if ms is None:
-        raise Refused("not_loaded", NOT_LOADED_MESSAGE)
+        from .ws_common import store_refusal  # noqa: PLC0415
+        raise Refused(*store_refusal(hass, DATA_MAPS))
     m = _scan(ms, map_id)
     st = _flight(m, n)
     state = st.get("state") or "open"

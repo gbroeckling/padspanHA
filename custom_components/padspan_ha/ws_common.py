@@ -377,10 +377,20 @@ def loaded_or_refuse(hass: HomeAssistant, connection, msg, key: str) -> Any:
     holds that each read of a store that loads late uses it, or is one that only shows."""
     store = hass.data.get(DOMAIN, {}).get(key)
     if store is None:
-        failed = store_state(hass, key) == "failed"
-        connection.send_error(msg["id"], "not_loaded" if failed else "not_ready",
-                              LOAD_FAILED_MESSAGE if failed else NOT_LOADED_MESSAGE)
+        connection.send_error(msg["id"], *store_refusal(hass, key))
     return store
+
+
+def store_refusal(hass: HomeAssistant, *keys: str) -> tuple[str, str]:
+    """The code and the words of a refusal because a store is missing, by what the server knows of it (store_state):
+    ("not_loaded", LOAD_FAILED_MESSAGE) when one of `keys` missing failed to load at this start (restart Home
+    Assistant: the panel's ui_error.refusedRead draws it as failing), else ("not_ready", NOT_LOADED_MESSAGE) while
+    PadSpan is still loading it. The one meaning of each code: every refusal for a missing store takes both from here
+    (loaded_or_refuse, and the scan and stair cards' Refused, which have no connection)."""
+    missing = [k for k in keys if store_state(hass, k) != "loaded"]
+    if any(store_state(hass, k) == "failed" for k in missing):
+        return "not_loaded", LOAD_FAILED_MESSAGE
+    return "not_ready", NOT_LOADED_MESSAGE
 
 
 def enhanced_security_on(hass: HomeAssistant) -> bool:

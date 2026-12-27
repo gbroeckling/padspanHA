@@ -1801,7 +1801,7 @@ PLAN_CARRY_EVENTS: frozenset[str] = frozenset(f"plan_carry:{k}" for k in PLAN_CA
 # 2026-12-21: refused for a scan with no room outline (no_outline: lined up by hand instead); a plan unticked in a whole
 # floor's correction (plan_unticked).
 SCAN_CORRECT_WARNINGS: tuple[str, ...] = ("poor_match", "stretch", "not_this_room")
-SCAN_CORRECT_REFUSALS: tuple[str, ...] = ("not_loaded", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size",
+SCAN_CORRECT_REFUSALS: tuple[str, ...] = ("not_loaded", "not_ready", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size",
                                           "hand", "hand_size", "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already",
                                           "pick_outline", "backup_failed", "failed", "no_outline")
 SCAN_CORRECT_JS: tuple[str, ...] = ("previewed", "way_asked", "way_as_is", "way_turned", *(f"warning_{c}" for c in SCAN_CORRECT_WARNINGS),

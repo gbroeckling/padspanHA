@@ -265,3 +265,49 @@ def test_every_store_s_load_is_marked_as_it_ends_and_only_its_own(monkeypatch, k
     fresh = MagicMock()
     fresh.data = {DOMAIN: {}}
     assert store_state(fresh, C.DATA_TRACEBACK) == "loading"
+
+
+def test_each_refusal_code_for_a_missing_store_has_one_meaning():
+    """not_loaded means one thing everywhere: the store failed to load at this start (restart Home Assistant; the
+    panel's ui_error.refusedRead draws it as failing, with no retry promised). not_ready means it is still loading.
+    Both come with their words from one place, ws_common.store_refusal, by what the server knows of the store: no
+    refusal names either code itself (the scan and stair cards sent not_loaded with "still loading" words, while
+    their stores, loaded before any call, can only be missing when their load failed)."""
+    offenders = []
+    for path in sorted(_PKG.glob("*.py")):
+        if path.name == "ws_common.py":
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            args = node.args
+            for i, a in enumerate(args):
+                if not isinstance(a, ast.Constant):
+                    continue
+                nxt = args[i + 1] if i + 1 < len(args) else None
+                if a.value == "not_loaded" or (a.value == "not_ready" and isinstance(nxt, ast.Name)
+                                               and nxt.id == "NOT_LOADED_MESSAGE"):
+                    offenders.append(f"{path.name}:{node.lineno}")
+    assert offenders == [], offenders
+
+
+@pytest.mark.parametrize("state", ["loading", "failed"], ids=["loading", "failed"])
+def test_the_scan_and_stair_cards_refuse_by_the_one_rule(state):
+    """A scan card's read with the plans' store missing: not_ready while PadSpan loads it, not_loaded with the words
+    that say to restart once its load failed: the same code, words and meaning as every other read."""
+    import asyncio
+    from custom_components.padspan_ha import scan_history, scan_lofts, scan_stairs
+    from custom_components.padspan_ha.const import DATA_MAPS, LOAD_FAILED_MESSAGE
+    from custom_components.padspan_ha.ws_common import STORES_NOT_LOADED
+    marks = {STORES_NOT_LOADED: {DATA_MAPS}} if state == "failed" else {}
+    want = ("not_loaded", LOAD_FAILED_MESSAGE) if state == "failed" else ("not_ready", NOT_LOADED_MESSAGE)
+    got = []
+    for ask in (lambda h: scan_history.history(h), lambda h: scan_stairs.preview(h, "m1"),
+                lambda h: scan_lofts.preview(h, "m1")):
+        try:
+            res = ask(_hass(**marks))
+            if asyncio.iscoroutine(res):
+                asyncio.run(res)
+        except (scan_history.Refused, scan_stairs.Refused, scan_lofts.Refused) as err:
+            got.append((err.code, str(err)))
+    assert got == [want] * 3, got
