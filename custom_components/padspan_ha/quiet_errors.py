@@ -1126,6 +1126,7 @@ ws_settings:set_followed_removed
 ws_settings:set_positioning_algorithm
 ws_settings:set_tasmota
 ws_settings:set_toggle_entities
+ws_vacuum:calibration_load
 ws_vacuum:fit
 ws_vacuum:footprint
 ws_vacuum:import_preview

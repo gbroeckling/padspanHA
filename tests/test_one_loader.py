@@ -500,3 +500,35 @@ def test_the_start_s_once_steps_decide_before_anything_can_use_calibration(disk)
     asyncio.run(pkg._ensure_stores(hass, critical_only=False))
     assert visible == [False, False], visible
     assert DATA_CALIBRATION in hass.data[DOMAIN]
+
+
+@pytest.mark.parametrize("second_load", ["reads", "fails-too"], ids=["reads", "fails-too"])
+def test_a_robovac_command_loads_calibration_before_it_refuses(disk, second_load):
+    """After the start's own calibration load failed, a robovac command that needs calibration loads it through the one
+    loader (ws_vacuum._load_calibration) instead of saying to restart Home Assistant, which one more load may make
+    untrue; only when that load fails too does it refuse, with the restart words (store_refusal). The points are only
+    read."""
+    import inspect
+    import json
+    from custom_components.padspan_ha import ws_vacuum
+    from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER, STORES_NOT_LOADED, store_refusal
+    hass, _settings = _hass()
+    hass.data[DOMAIN][STORES_NOT_LOADED] = {DATA_CALIBRATION}
+    hass.data[DOMAIN][STORE_LOADING_OVER] = True
+    on_disk = json.dumps(disk.doc)
+    if second_load == "fails-too":
+        disk.fail.add(1)
+    asyncio.run(ws_vacuum._load_calibration(hass))
+    if second_load == "reads":
+        assert hass.data[DOMAIN][DATA_CALIBRATION].data["points"][0]["id"] == "cp_kept"
+    else:
+        assert DATA_CALIBRATION not in hass.data[DOMAIN]
+        assert store_refusal(hass, DATA_CALIBRATION)[0] == "not_loaded"
+    assert json.dumps(disk.doc) == on_disk
+    # Each robovac command that refuses for calibration loads it first.
+    src = inspect.getsource(ws_vacuum)
+    for refusal in ("*store_refusal(hass, DATA_CALIBRATION))", "*store_refusal(hass, DATA_CALIBRATION, DATA_MODEL))",
+                    "*store_refusal(hass, DATA_MODEL, DATA_CALIBRATION))"):
+        at = src.index(refusal)
+        before = src[src.rindex("\nasync def ", 0, at):at]
+        assert "await _load_calibration(hass)" in before, refusal

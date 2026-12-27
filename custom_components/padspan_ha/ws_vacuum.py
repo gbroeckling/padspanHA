@@ -520,6 +520,7 @@ async def ws_vacuum_cal_pending_accept(hass: HomeAssistant, connection, msg) -> 
     if _refused(hass, connection, msg):
         return
     vs = await _store(hass, msg)
+    await _load_calibration(hass)
     cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
     if not cal:
         connection.send_error(msg["id"], *store_refusal(hass, DATA_CALIBRATION))
@@ -1245,6 +1246,7 @@ async def ws_vacuum_findings(hass: HomeAssistant, connection, msg) -> None:
     the rooms change: a big house after many runs is seconds of arithmetic."""
     if _refused(hass, connection, msg):
         return
+    await _load_calibration(hass)
     dom = hass.data.get(DOMAIN, {})
     if not dom.get(DATA_CALIBRATION) or not dom.get(DATA_MODEL):
         connection.send_error(msg["id"], *store_refusal(hass, DATA_CALIBRATION, DATA_MODEL))
@@ -1255,6 +1257,20 @@ async def ws_vacuum_findings(hass: HomeAssistant, connection, msg) -> None:
     if found and msg.get("card"):
         _count_shown(hass, {f["group"] for f in found})
     connection.send_result(msg["id"], out)
+
+
+async def _load_calibration(hass: HomeAssistant) -> None:
+    """Calibration, when no load has put it in hass.data yet, loaded now by the one loader (calibration_store
+    .async_get_store; one in the start's first seconds is waited for): after the start's own load failed, one more
+    load may read it, so a command refuses only once that fails too, and then says to restart Home Assistant
+    (store_refusal). Calibration is only loaded here: nothing in it is changed, and the robovac is not asked."""
+    if hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION) is not None:
+        return
+    from .calibration_store import async_get_store  # noqa: PLC0415
+    try:
+        await async_get_store(hass)
+    except Exception:  # noqa: BLE001 - the refusal that follows says it (store_refusal)
+        _quiet_error("ws_vacuum:calibration_load")
 
 
 def found_on(vs: vi.VacuumStore) -> bool:
@@ -1388,6 +1404,7 @@ async def ws_vacuum_found_act(hass: HomeAssistant, connection, msg) -> None:
     from . import vacuum_findings as vf  # noqa: PLC0415
     from .const import FABRIC_STORE_KEY  # noqa: PLC0415
     from .ws_backup import _auto_backup  # noqa: PLC0415
+    await _load_calibration(hass)
     dom = hass.data.get(DOMAIN, {})
     mdl, fab = dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
     vs = await _store(hass, msg)
