@@ -65,7 +65,7 @@ const MG = await import(`./marker_groups.js${_shared}`).catch(() => import(`./ma
  *  less than steepPx on screen, and never further than leanM (m) from its
  *  spot, however far out the view is: what stands on a line here is a
  *  sensor's marker, and a marker drawn rooms away reads as the sensor
- *  being there (the owner, 2026-12-27: "moved some of my motion sensors to
+ *  being there (the owner, 27 Dec 2026: "moved some of my motion sensors to
  *  incorrect locations on the map"; from 0.38.372 it could go the whole
  *  leanPx, 5 m at a wall's whole-house zoom, a reach made for names, which
  *  have gone by the names' layout since). Nothing that near clears: the
