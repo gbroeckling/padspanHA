@@ -189,8 +189,94 @@ def test_the_refusal_is_the_one_helper():
     defs = [p.name for p in _PKG.glob("*.py") if re.search(r"^def loaded_or_refuse\(", p.read_text(encoding="utf-8"), re.M)]
     assert defs == ["ws_common.py"], defs
     follow = (_PKG / "ws_follow.py").read_text(encoding="utf-8")
-    assert follow.count("loaded_or_refuse(hass, connection, msg, DATA_ALERTS)") == 3
+    held = _alert_commands_refusing_otherwise(follow)
+    assert held["wrong"] == {}, held["wrong"]
+    assert {"ws_follow_alert_get", "ws_follow_alert_save", "ws_follow_alert_delete", "ws_follow_alert_alarms_remove",
+            "ws_alert_places_save_now"} <= held["readers"], "the walk finds the commands that read the alerts"
+    assert "ws_area_delete" not in held["readers"] and "ws_room_tags" not in held["readers"]
     assert "loaded_or_refuse(hass, connection, msg, DATA_ALERTS)" in (_PKG / "ws_notify.py").read_text(encoding="utf-8")
+
+
+def _alert_commands_refusing_otherwise(src: str) -> dict:
+    """Every websocket command in `src` that reads or changes the alerts: one that names DATA_ALERTS, calls something
+    imported from alert_recipients, or draws an alert (_as_shown). Each must ask loaded_or_refuse(hass, connection,
+    msg, DATA_ALERTS) and return on None before any of those, and none may refuse another way (store_refusal, or a
+    not_ready / not_loaded code of its own). {"readers": their names, "wrong": {name: why}}."""
+    readers, wrong = set(), {}
+    for fn in ast.walk(ast.parse(src)):
+        if not isinstance(fn, ast.AsyncFunctionDef) or not any(
+                "websocket_command" in ast.dump(d) for d in fn.decorator_list):
+            continue
+        from_ar = {a.asname or a.name for n in ast.walk(fn) if isinstance(n, ast.ImportFrom)
+                   and (n.module or "").endswith("alert_recipients") for a in n.names}
+        refusals, reads, why = [], [], []
+        for n in ast.walk(fn):
+            if not isinstance(n, ast.Call):
+                continue
+            name = getattr(n.func, "id", getattr(n.func, "attr", ""))
+            if name == "loaded_or_refuse" and any(getattr(a, "id", "") == "DATA_ALERTS" for a in n.args):
+                refusals.append(n)
+            elif name in from_ar or name == "_as_shown":
+                reads.append(n.lineno)
+            elif name == "store_refusal" or (name == "send_error" and any(
+                    isinstance(a, ast.Constant) and a.value in ("not_ready", "not_loaded") for a in n.args)):
+                why.append(f"refuses another way at line {n.lineno}")
+        # DATA_ALERTS anywhere but as the refusal's own argument is a read of the store.
+        args = {id(a) for r in refusals for a in r.args}
+        reads += [n.lineno for n in ast.walk(fn) if isinstance(n, ast.Name) and n.id == "DATA_ALERTS" and id(n) not in args]
+        refusal_at = min((r.lineno for r in refusals), default=None)
+        first_read = min(reads, default=None)
+        if first_read is None and refusal_at is None:
+            continue
+        readers.add(fn.name)
+        # Each refusal stops the command: it is tested in an `if ... is None` that returns, or its result is.
+        stops = []
+        for st in ast.walk(fn):
+            if isinstance(st, ast.If) and isinstance(st.body[-1], ast.Return) and "Is()" in ast.dump(st.test):
+                stops += [id(c) for c in ast.walk(st.test) if isinstance(c, ast.Call)]
+                named = {c.id for c in ast.walk(st.test) if isinstance(c, ast.Name)}
+                stops += [id(a.value) for a in ast.walk(fn) if isinstance(a, ast.Assign) and isinstance(a.value, ast.Call)
+                          and {getattr(t, "id", "") for t in a.targets} & named]
+        if any(id(r) not in stops for r in refusals):
+            why.append("goes on after loaded_or_refuse refused")
+        if refusal_at is None:
+            why.append("reads the alerts without loaded_or_refuse")
+        elif first_read is not None and first_read < refusal_at:
+            why.append(f"reads the alerts at line {first_read}, before loaded_or_refuse at line {refusal_at}")
+        if why:
+            wrong[fn.name] = why
+    return {"readers": readers, "wrong": wrong}
+
+
+_NEW_COMMAND = '''
+@websocket_api.websocket_command({"type": "padspan_ha/x"})
+@websocket_api.async_response
+async def ws_x(hass, connection, msg):
+    %s
+    connection.send_result(msg["id"], {})
+'''
+
+
+@pytest.mark.parametrize("body,ok", [
+    ("store = hass.data[DOMAIN].get(DATA_ALERTS)", False),
+    ("from .alert_recipients import notices_view\n    notices_view(hass)", False),
+    ("from .alert_recipients import notices_view as nv\n    nv(hass)", False),
+    ("x = _as_shown(hass, 'a', {})", False),
+    ("connection.send_error(msg['id'], 'not_ready', 'wait')\n    return\n    hass.data[DOMAIN][DATA_ALERTS]", False),
+    ("s = hass.data[DOMAIN].get(DATA_ALERTS)\n    s = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)", False),
+    ("s = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)\n    if s is None:\n        return\n    "
+     "from .alert_recipients import notices_view\n    notices_view(hass)", True),
+    ("s = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)\n    "
+     "from .alert_recipients import notices_view\n    notices_view(hass)", False),
+    ("x = 1", True),
+], ids=["reads-the-store", "calls-alert-recipients", "calls-it-renamed", "draws-an-alert", "refuses-its-own-way",
+        "reads-before-the-refusal", "refuses-first", "goes-on-after-the-refusal", "reads-nothing"])
+def test_a_new_alert_command_is_held_by_the_rule_with_no_number_to_edit(body, ok):
+    """The rule above, on a command added to ws_follow.py: one that reads the alerts without the one refusal first, or
+    refuses its own way, is named; one that refuses first, or reads nothing of them, is not."""
+    src = (_PKG / "ws_follow.py").read_text(encoding="utf-8") + _NEW_COMMAND % body
+    got = _alert_commands_refusing_otherwise(src)
+    assert ("ws_x" not in got["wrong"]) is ok, got["wrong"].get("ws_x")
 
 
 # ── what the start knows of each store's load ───────────────────────────────────────────────────────────────────────
