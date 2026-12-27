@@ -50,6 +50,12 @@ becomes the one the place's scans show together, laid on the place's model, on e
 puts it back while it is still as the take left it. The usage report counts each in words only
 (telemetry.SCAN_HISTORY_EVENTS). Everything that reads many records or builds a place runs off the event loop, from
 copies taken on it (_snapshot).
+Since 2026-12-27 (the owner: "a double scan is smart enough to choose the best info from both scans") a place's model
+FUSES its captures (two files of one capture one voice; what captures agree on their weighted mean, by RoomPlan's own
+confidence kept on each new record's details as `q`), its furniture follows the owner's rule ("If they look complete the
+new one wins"), and the place stands as one over every room it covers (its re-place, once after the update, with a
+backup, a ledger and Undo: "The place stands as one" below; scan_places also keeps each place's rooms, its re-place
+ledger and the update's once-only marker). places_now is the one read of it all for every other reader.
 """
 from __future__ import annotations
 
@@ -1784,8 +1790,8 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
             if word is not None:
                 obs[cap] = _one_capture(obs[cap], word, kind) if cap in obs else word
                 touched[id(item)] = (item, kind)
-            else:
-                obs.setdefault(cap, {})
+            elif kind == "sections":
+                obs.setdefault(cap, {})                    # a label says only who saw it
             (row["added"] if new else row["confirmed"])[count] = (row["added"] if new else row["confirmed"]).get(count, 0) + 1
 
         # Each detail is matched with what the scans before saw, never with this scan's own (two walls of one scan side
@@ -3016,8 +3022,8 @@ async def ws_scan_place_drop(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_scan_place_change(hass: HomeAssistant, connection, msg) -> None:
-    """Answer a change a later scan shows (a wall moved, furniture or stairs found elsewhere): take the later one, keep
-    what the place had, or ask again (a backup first): the house is not changed."""
+    """Answer a change a later scan shows (a wall moved, stairs found elsewhere; furniture is never asked about): take the
+    later one, keep what the place had, or ask again (a backup first): the house is not changed."""
     async def work() -> dict[str, Any]:
         async with _lock(hass):
             return await answer_change(hass, msg["map_id"], msg["key"], msg["answer"])

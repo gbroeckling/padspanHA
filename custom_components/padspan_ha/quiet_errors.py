@@ -173,10 +173,14 @@ room_connections:watch
 telemetry:payload_room_connections
 floor_stack:invalidate
 floor_stack:report
+scan_history:count
 scan_history:invalidate
 scan_history:lofts
 scan_history:place
 scan_history:place_lofts
+scan_history:place_lofts_found
+scan_history:replace_put_back
+scan_history:replace_upload
 scan_history:report
 scan_stairs:allowed
 scan_stairs:preview_house
