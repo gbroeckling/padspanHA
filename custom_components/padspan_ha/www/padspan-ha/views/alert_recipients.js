@@ -289,7 +289,7 @@ export function mayChange(ctx) {
   return !(st && st.enhanced_security === true && !(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin));
 }
 
-/** "Alarms go to ... through this alert" with its Remove (the owner's choice of 2026-12-27): Remove asks the server who
+/** "Alarms go to ... through this alert" with its Remove (an owner's choice): Remove asks the server who
  *  would stop being told and where the house's alarms would go afterwards (ask(), padspan_ha/follow_alert_alarms_remove)
  *  and shows that; "Yes, remove" sends back the places it named (ask(stops)), and the server removes only those. Its
  *  answer goes to done(r) (the form is drawn again from the alert as stored); a changed share is shown again. */
@@ -358,7 +358,7 @@ export function noticePlaces(el, ctx, settings, save) {
     if (r && r.notices) { view = state._noticeView = r.notices; _learn(view); }
     draw();
   }, () => { say(false, t("Where they go could not be read. Try again.")); });
-  // Save now (the owner's choice of 2026-12-27): the first press asks what the update's save would write now and shows
+  // Save now (an owner's choice): the first press asks what the update's save would write now and shows
   // it by name; "Save these places" sends back what was shown (seen), and the server saves only that. Its answer is
   // drawn: saved (the places as now saved), or a new list when what would be saved changed meanwhile.
   const took = (r) => {
