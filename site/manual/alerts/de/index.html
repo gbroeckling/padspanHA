@@ -100,13 +100,13 @@ Seite, um die es geht:</p>
   <tr><td>Ein Wasser-, Rauch-, Gas- oder CO-Alarm, und wenn er endet</td><td>Den <b>Atlas</b>, mit dem Alarm und seinem <b>Zurücksetzen</b></td></tr>
   <tr><td>Der Beacon des Saugroboters ist abgefallen</td><td>Die Karte dieses Saugroboters auf dem Atlas, mit <b>Er ist wieder drauf</b></td></tr>
   <tr><td>Der Urlaubsmodus ist zu Ende oder wurde ausgeschaltet</td><td>Den <b>Atlas</b></td></tr>
-  <tr><td>Ein Hinweis zu einem Gast</td><td><b>Gäste</b></td></tr>
+  <tr><td>Eine Meldung zu einem Gast</td><td><b>Gäste</b></td></tr>
   <tr><td>Gestern zu Hause</td><td><b>Traceback</b> an diesem Tag</td></tr>
 </table>
 </div>
 <p>Das geht auch, während PadSpan schon offen ist. <b>Test senden</b> in Folgen trägt denselben Link, so
 kannst du das Antippen ausprobieren. Ist die eigene Seite des Atlas ausgeschaltet, öffnen die
-Atlas-Hinweise stattdessen die <b>Übersicht</b>, und dort öffnet sich keine Karte des Saugroboters (außer
+Benachrichtigungen, die den Atlas öffnen, stattdessen die <b>Übersicht</b>, und dort öffnet sich keine Karte des Saugroboters (außer
 deine Übersicht ist der Atlas: <b>Den Atlas als Übersicht zeigen</b>).</p>
 <ul>
 <li><b>E-Mail</b> (SMTP oder Gmail von Home Assistant): Die Adresse steht in der letzten Zeile der
@@ -411,7 +411,7 @@ als 6 Stunden <b>offen gelassen</b> wurde.</li>
 („Leak · Laundry“, „Window open in the rain · Bedroom“), dazu wie viele es noch gibt, bis er vorbei
 ist. Die Reihenfolge, der schlimmste zuerst: Rauch, Gas, CO, ein Leck, eine Öffnung im Regen, eine
 offen gelassene Tür.</p>
-<h2 id="hinweise-des-urlaubsmodus">Hinweise des Urlaubsmodus</h2>
+<h2 id="meldungen-des-urlaubsmodus">Meldungen des Urlaubsmodus</h2>
 <p>Der Urlaubsmodus (PadSpan Pro oder das Add-on Urlaubsmodus &amp; Voreinstellungen) steuert deine Lichter, während du weg bist
 (<a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/ATLAS_GUIDE.md">Atlas-Anleitung</a>). Er sagt dir, wenn er aufhört:</p>
 <ul>
@@ -422,18 +422,18 @@ the iPhone app. If nobody meant to, turn it back on in Whole House Presets: with
 carries on with the routine it was using.“ Ein Zurücksetzen auf Werkseinstellungen sagt das
 ebenfalls.</li>
 </ul>
-<p>Der Hinweis ist eine Home-Assistant-Benachrichtigung und geht außerdem dorthin, wohin deine
+<p>Die Meldung ist eine Home-Assistant-Benachrichtigung und geht außerdem dorthin, wohin deine
 Follow-Hinweise gehen, und an die Ziele, die unter <b>Einstellungen → Atlas → Atlas — Mapped Light
 Control → Wohin Alarme gehen</b> hinzugefügt sind.</p>
 <p><code>binary_sensor.padspan_vacation_mode</code> und das Ereignis <code>padspan_ha_vacation_mode</code> gibt es für deine
 eigenen Automationen.</p>
-<h2 id="hinweise-zu-gästen">Hinweise zu Gästen</h2>
+<h2 id="meldungen-zu-gästen">Meldungen zu Gästen</h2>
 <p>Wenn du einen Gast-Tag verleihst (<b>Gäste → Lend to a guest</b>; Gast-Tags werden unter
 <b>Einstellungen → Ortung → Handys und Gast-Tags</b> eingeschaltet), hat der Aufenthalt eigene
-Hinweise:</p>
+Meldungen:</p>
 <div style="overflow-x:auto">
 <table>
-  <tr><th>Hinweis</th><th>Wann</th></tr>
+  <tr><th>Meldung</th><th>Wann</th></tr>
   <tr><td><b>PadSpan: Sam arrived</b></td><td>Der Tag wird im Haus gehört, wenn <b>Tell me when they arrive</b> angehakt ist.</td></tr>
   <tr><td><b>PadSpan: Sam left</b></td><td>Der Tag wird nicht mehr gehört, wenn <b>Tell me when they leave</b> angehakt ist. Eine schwache Batterie kann genauso aussehen wie Gehen.</td></tr>
   <tr><td><b>PadSpan: Sam in the Office</b></td><td>Der Gast ist eine halbe Minute lang in einem Raum, den du gesperrt hast (<b>Rooms they shouldn't go into</b>).</td></tr>
@@ -446,10 +446,10 @@ Hinweise:</p>
 <b>A Home Assistant notification</b>. Ein neuer Aufenthalt beginnt mit dem Ziel des letzten
 Aufenthalts, solange es noch in der Liste steht. Gab es keinen davor, oder werden beendete
 Aufenthalte gar nicht aufbewahrt, beginnt er mit <b>A Home Assistant notification</b>.</li>
-<li><b>Quiet hours</b>: dann keine Hinweise zu Ankunft oder Abschied. Hinweise zu gesperrten Räumen
+<li><b>Quiet hours</b>: dann keine Meldungen zu Ankunft oder Abschied. Meldungen zu gesperrten Räumen
 kommen trotzdem.</li>
 </ul>
-<p>Jeder dieser Hinweise löst auch das Ereignis <code>padspan_ha_guest</code> aus. Die
+<p>Jede dieser Meldungen löst auch das Ereignis <code>padspan_ha_guest</code> aus. Die
 <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/GUEST_TAGS_GUIDE.md">Anleitung zu Gast-Tags</a> hat den Rest.</p>
 <h2 id="gestern-zu-hause">Gestern zu Hause</h2>
 <p>Eine kurze Nachricht jeden Morgen über den Vortag. Aus, bis du sie unter

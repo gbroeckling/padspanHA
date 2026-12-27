@@ -35,12 +35,12 @@ Seite, um die es geht:
 | Ein Wasser-, Rauch-, Gas- oder CO-Alarm, und wenn er endet | Den **Atlas**, mit dem Alarm und seinem **Zurücksetzen** |
 | Der Beacon des Saugroboters ist abgefallen | Die Karte dieses Saugroboters auf dem Atlas, mit **Er ist wieder drauf** |
 | Der Urlaubsmodus ist zu Ende oder wurde ausgeschaltet | Den **Atlas** |
-| Ein Hinweis zu einem Gast | **Gäste** |
+| Eine Meldung zu einem Gast | **Gäste** |
 | Gestern zu Hause | **Traceback** an diesem Tag |
 
 Das geht auch, während PadSpan schon offen ist. **Test senden** in Folgen trägt denselben Link, so
 kannst du das Antippen ausprobieren. Ist die eigene Seite des Atlas ausgeschaltet, öffnen die
-Atlas-Hinweise stattdessen die **Übersicht**, und dort öffnet sich keine Karte des Saugroboters (außer
+Benachrichtigungen, die den Atlas öffnen, stattdessen die **Übersicht**, und dort öffnet sich keine Karte des Saugroboters (außer
 deine Übersicht ist der Atlas: **Den Atlas als Übersicht zeigen**).
 
 - **E-Mail** (SMTP oder Gmail von Home Assistant): Die Adresse steht in der letzten Zeile der
@@ -364,7 +364,7 @@ Auf einem Wandbildschirm (`?kiosk=1`) nennt ein Banner oben den schlimmsten Alar
 ist. Die Reihenfolge, der schlimmste zuerst: Rauch, Gas, CO, ein Leck, eine Öffnung im Regen, eine
 offen gelassene Tür.
 
-## Hinweise des Urlaubsmodus
+## Meldungen des Urlaubsmodus
 
 Der Urlaubsmodus (PadSpan Pro oder das Add-on Urlaubsmodus & Voreinstellungen) steuert deine Lichter, während du weg bist
 ([Atlas-Anleitung](../../ATLAS_GUIDE.md)). Er sagt dir, wenn er aufhört:
@@ -376,20 +376,20 @@ Der Urlaubsmodus (PadSpan Pro oder das Add-on Urlaubsmodus & Voreinstellungen) s
   carries on with the routine it was using.“ Ein Zurücksetzen auf Werkseinstellungen sagt das
   ebenfalls.
 
-Der Hinweis ist eine Home-Assistant-Benachrichtigung und geht außerdem dorthin, wohin deine
+Die Meldung ist eine Home-Assistant-Benachrichtigung und geht außerdem dorthin, wohin deine
 Follow-Hinweise gehen, und an die Ziele, die unter **Einstellungen → Atlas → Atlas — Mapped Light
 Control → Wohin Alarme gehen** hinzugefügt sind.
 
 `binary_sensor.padspan_vacation_mode` und das Ereignis `padspan_ha_vacation_mode` gibt es für deine
 eigenen Automationen.
 
-## Hinweise zu Gästen
+## Meldungen zu Gästen
 
 Wenn du einen Gast-Tag verleihst (**Gäste → Lend to a guest**; Gast-Tags werden unter
 **Einstellungen → Ortung → Handys und Gast-Tags** eingeschaltet), hat der Aufenthalt eigene
-Hinweise:
+Meldungen:
 
-| Hinweis | Wann |
+| Meldung | Wann |
 |---|---|
 | **PadSpan: Sam arrived** | Der Tag wird im Haus gehört, wenn **Tell me when they arrive** angehakt ist. |
 | **PadSpan: Sam left** | Der Tag wird nicht mehr gehört, wenn **Tell me when they leave** angehakt ist. Eine schwache Batterie kann genauso aussehen wie Gehen. |
@@ -401,10 +401,10 @@ Hinweise:
   **A Home Assistant notification**. Ein neuer Aufenthalt beginnt mit dem Ziel des letzten
   Aufenthalts, solange es noch in der Liste steht. Gab es keinen davor, oder werden beendete
   Aufenthalte gar nicht aufbewahrt, beginnt er mit **A Home Assistant notification**.
-- **Quiet hours**: dann keine Hinweise zu Ankunft oder Abschied. Hinweise zu gesperrten Räumen
+- **Quiet hours**: dann keine Meldungen zu Ankunft oder Abschied. Meldungen zu gesperrten Räumen
   kommen trotzdem.
 
-Jeder dieser Hinweise löst auch das Ereignis `padspan_ha_guest` aus. Die
+Jede dieser Meldungen löst auch das Ereignis `padspan_ha_guest` aus. Die
 [Anleitung zu Gast-Tags](../../GUEST_TAGS_GUIDE.md) hat den Rest.
 
 ## Gestern zu Hause
