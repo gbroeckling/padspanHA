@@ -840,7 +840,8 @@ await tryCase("scan: no button without a scan; Size to the scan sets the measure
 
 // A DXF scan's furniture (2026-12-20): its kind and height guessed on the server (height_guessed). Size to the scan
 // takes its footprint and says the height is guessed, the piece keeping its own; placed, the guess keeps no such mark,
-// but its guess as placed (scan_guess, 2026-12-22: the usage report's "changed or removed later").
+// but its guess as placed (scan_guess, 2026-12-22: the usage report's "changed or removed later"). What the scans said of
+// a piece (scan_seen, 2026-12-27: seen by one capture that was unsure of it, drawn lighter) stays with the guide too.
 await tryCase("scan: a guessed height is said, never taken, and not carried into a placed piece", async () => {
   const name = "scan: a guessed height is said, never taken, and not carried into a placed piece";
   const inSheet = (starts) => buttonsIn("la3d-sheet").find(b => b.textContent.startsWith(starts)) || null;
@@ -850,7 +851,7 @@ await tryCase("scan: a guessed height is said, never taken, and not carried into
   const mk = (pid, kind, label, x, y, w, dd, h) => ({ id: pid, recipe: { kind, params: {}, colors: [], width_m: w, depth_m: dd, height_m: h }, origin: "scan",
     label, library_id: null, submission_id: null, floor_id: p0.floor_id, x_m: x, y_m: y, z_m: 0, rotation: p0.rotation, entity_id: null, entity_reg_id: null, height_guessed: true });
   SCAN = { scan_g_0: mk("scan_g_0", "table", "Table", p0.x_m, p0.y_m, 1.2, 0.8, 0.75),
-           scan_g_1: mk("scan_g_1", "chair", "Chair", p0.x_m + (p0.x_m > 5 ? -1.5 : 1.5), p0.y_m + 1.5, 0.5, 0.5, 0.85) };
+           scan_g_1: { ...mk("scan_g_1", "chair", "Chair", p0.x_m + (p0.x_m > 5 ? -1.5 : 1.5), p0.y_m + 1.5, 0.5, 0.5, 0.85), scan_seen: { captures: 1, unsure: true } } };
   slot.reload(); await settle(30);
   slide("Width", p0.recipe.width_m); await settle();
   const said = sheetText().includes("The scan found table here: 1.20 m × 0.80 m, its height guessed");
@@ -864,7 +865,7 @@ await tryCase("scan: a guessed height is said, never taken, and not carried into
   if (fill) fill.click();
   await settle();
   const added = Object.values(draftPieces()).filter(q => q.origin === "import" && q.recipe.kind === "chair");
-  const clean = added.length === 1 && !("height_guessed" in added[0]) && near(added[0].recipe.height_m, 0.85, 1e-3)
+  const clean = added.length === 1 && !("height_guessed" in added[0]) && !("scan_seen" in added[0]) && near(added[0].recipe.height_m, 0.85, 1e-3)
     && JSON.stringify(added[0].scan_guess) === JSON.stringify({ kind: "chair", width_m: 0.5, depth_m: 0.5, height_m: 0.85 });
   check(name, said && !!sizeB && /keeps its own/.test(title || "") && sized && clean,
     { said, title, sized, p1: p1.recipe, added: added.map(q => [Object.keys(q), q.scan_guess]), sheet: sheetText().slice(0, 400) });
