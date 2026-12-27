@@ -17,7 +17,7 @@ import os
 
 import pytest
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import mock_storage
+from pytest_homeassistant.common import mock_storage
 
 from custom_components.padspan_ha import ws_key_reader as KR
 
