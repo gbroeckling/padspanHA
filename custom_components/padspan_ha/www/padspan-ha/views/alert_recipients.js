@@ -61,8 +61,7 @@ export function waiting(cfg) {
 }
 
 /** What a house not saved yet waits for, [[word, what]] (alert_recipients.py waiting_for), in words, and what ends it.
- *  where: "alert" (an alert's form), "alarms" (Settings' Where alarms go) or "save" (Save now's list: what it waits
- *  for alone). */
+ *  where: "alert" (an alert's form) or "alarms" (Settings' Where alarms go). */
 export function waitWords(list, where) {
   const out = [];
   const names = (word) => (list || []).filter((w) => w[0] === word && w[1]).map((w) => w[1]).join(", ");
@@ -73,7 +72,7 @@ export function waitWords(list, where) {
   // A member is told the reason without names (an entity's id can hold an address): an administrator sees them.
   const nameless = (list || []).some((w) => ["integration", "mailbox", "changing"].includes(w[0]) && !w[1]);
   if (nameless) out.push(t("It waits for something in Home Assistant an administrator can fix; Settings names it for them."));
-  if (where !== "save") out.push(where === "alarms"
+  out.push(where === "alarms"
     ? t("Until then the places you add below are told as well as the automatic pick, not instead of it. Giving your Follow alerts their places changes where alarms go at once.")
     : t("Or pick this alert's places: they are used at once, and the automatic pick no longer gets it."));
   return out.join(" ");
@@ -389,7 +388,13 @@ export function noticePlaces(el, ctx, settings, save) {
     if (!preview) { box.appendChild(button(t("Save now"), () => ask({}))); return; }
     const p = preview, names = (list) => list.map(placeName).join("; ");
     if (changed) line(t("What PadSpan would save changed since you looked. This is the new list."), "#fbbf24");
-    line(t("If you save now, PadSpan saves these places, as it would once Home Assistant has finished setting up:"), "#e2e8f0");
+    // The truth of saving now (alert_recipients.py save_now_preview): what it picks at this moment, with what is not
+    // loaded left out, named as the waiting line names it. Waiting may give more; saving now keeps this for good.
+    const missing = (word) => (p.waiting || []).filter((w) => w[0] === word && w[1]).map((w) => w[1]).join(", ");
+    line(t("If you save now, PadSpan saves these places as it picks them now, and keeps them:"), "#e2e8f0");
+    if (missing("integration")) line(t("Not loaded in Home Assistant yet, so any place it gives is left out: {names}. If you wait until it loads, PadSpan may save more places.", { names: missing("integration") }), "#fbbf24");
+    if (missing("mailbox")) line(t("Unavailable now, so an address it would mail is left out: {names}.", { names: missing("mailbox") }), "#fbbf24");
+    if (missing("changing")) line(t("Who PadSpan would pick keeps changing between two readings: {names}. Saving now keeps the pick of this moment.", { names: missing("changing") }), "#fbbf24");
     const alarms = p.alarms || [];
     line(alarms.length ? t("Alarms: {places}.", { places: names(alarms) })
       : t("Alarms: nobody. They would show only in Home Assistant's own notifications."), alarms.length ? "#e2e8f0" : "#f87171");
@@ -398,9 +403,8 @@ export function noticePlaces(el, ctx, settings, save) {
       line(a.places.length ? t("{name}: {places}.", { name: a.name, places: names(a.places) })
         : t("{name}: no place. It would tell nobody until you pick one.", { name: a.name }), a.places.length ? "#e2e8f0" : "#fbbf24");
       if ((a.alarms || []).length) line(t("Alarms also go to {places} through it.", { places: names(a.alarms) }));
+      if (a.unused) line(t("{address} was typed for it, but nothing in your Home Assistant can mail it now. Saved now, it would get neither this alert nor the alarms.", { address: a.unused }), "#fbbf24");
     }
-    const still = waitWords(p.waiting, "save");
-    if (still) line(still, "#fbbf24");
     box.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center" }, [
       button(t("Save these places"), () => ask({ seen: p.seen })),
       button(t("Cancel"), () => { preview = null; changed = false; draw(); })]));

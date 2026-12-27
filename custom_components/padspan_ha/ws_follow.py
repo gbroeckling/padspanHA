@@ -288,6 +288,9 @@ async def ws_alert_places_save_now(hass: HomeAssistant, connection, msg) -> None
         return
     from .alert_recipients import async_save_now, notices_view  # noqa: PLC0415
     out = await async_save_now(hass, msg.get("seen"))
+    if out.get("starting"):
+        connection.send_error(msg["id"], "starting", "Home Assistant is still starting. Save now can be used once it has started.")
+        return
     if out.get("failed"):
         connection.send_error(msg["id"], "not_saved", "PadSpan could not save the places. Nothing changed. Try again.")
         return

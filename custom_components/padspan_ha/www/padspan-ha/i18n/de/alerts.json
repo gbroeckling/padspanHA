@@ -58,7 +58,6 @@
 "PadSpan could not load your alerts. Until Home Assistant is restarted, alarms show only in Home Assistant's own notifications and on the red banner. Add a place below to send them there.": "PadSpan konnte deine Hinweise nicht laden. Bis Home Assistant neu gestartet ist, erscheinen Alarme nur in den eigenen Benachrichtigungen von Home Assistant und im roten Banner. Füge unten ein Ziel hinzu, damit sie auch dorthin gehen.",
 "Save now": "Jetzt speichern",
 "What PadSpan would save changed since you looked. This is the new list.": "Was PadSpan speichern würde, hat sich geändert, seit du nachgesehen hast. Das ist die neue Liste.",
-"If you save now, PadSpan saves these places, as it would once Home Assistant has finished setting up:": "Wenn du jetzt speicherst, speichert PadSpan diese Ziele, so wie es das täte, sobald Home Assistant fertig eingerichtet ist:",
 "Alarms: {places}.": "Alarme: {places}.",
 "Alarms: nobody. They would show only in Home Assistant's own notifications.": "Alarme: niemand. Sie würden nur in den eigenen Benachrichtigungen von Home Assistant erscheinen.",
 "For alarms while your Follow alerts have no place: {places}.": "Für Alarme, solange deine Follow-Hinweise kein Ziel haben: {places}.",
@@ -80,5 +79,10 @@
 "Still told of alarms another way: {places}.": "Bekommt weiter Alarme, auf anderem Weg: {places}.",
 "Newly told of alarms, as the place PadSpan kept at the update for when no Follow alert gives one: {places}.": "Bekommt neu Alarme, als das Ziel, das PadSpan beim Update behalten hat, für den Fall, dass kein Follow-Hinweis eines gibt: {places}.",
 "Newly told of alarms: {places}. Alarms take the places of five alerts at most, and another alert takes this one's turn.": "Bekommt neu Alarme: {places}. Alarme nehmen die Ziele von höchstens fünf Hinweisen, und ein anderer Hinweis rückt an die Stelle von diesem.",
-"After this, alarms also go to a place they did not go to before.": "Danach gehen Alarme auch an ein Ziel, an das sie vorher nicht gingen."
+"After this, alarms also go to a place they did not go to before.": "Danach gehen Alarme auch an ein Ziel, an das sie vorher nicht gingen.",
+"If you save now, PadSpan saves these places as it picks them now, and keeps them:": "Wenn du jetzt speicherst, speichert PadSpan diese Ziele so, wie es sie jetzt wählt, und behält sie:",
+"Not loaded in Home Assistant yet, so any place it gives is left out: {names}. If you wait until it loads, PadSpan may save more places.": "Noch nicht in Home Assistant geladen, also fehlt jedes Ziel, das es gibt: {names}. Wenn du wartest, bis es geladen ist, speichert PadSpan vielleicht mehr Ziele.",
+"Unavailable now, so an address it would mail is left out: {names}.": "Gerade nicht verfügbar, also fehlt eine Adresse, die es mailen würde: {names}.",
+"Who PadSpan would pick keeps changing between two readings: {names}. Saving now keeps the pick of this moment.": "Wen PadSpan wählen würde, ändert sich zwischen zwei Ablesungen: {names}. Jetzt speichern behält die Wahl dieses Moments.",
+"{address} was typed for it, but nothing in your Home Assistant can mail it now. Saved now, it would get neither this alert nor the alarms.": "{address} wurde dafür eingegeben, aber nichts in deinem Home Assistant kann sie jetzt mailen. Jetzt gespeichert, bekäme sie weder diesen Hinweis noch die Alarme."
 }

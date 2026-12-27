@@ -58,7 +58,6 @@
 "PadSpan could not load your alerts. Until Home Assistant is restarted, alarms show only in Home Assistant's own notifications and on the red banner. Add a place below to send them there.": "PadSpan n’a pas pu charger vos alertes. Jusqu’au redémarrage de Home Assistant, les alarmes n’apparaissent que dans les notifications de Home Assistant et dans la bannière rouge. Ajoutez une destination ci-dessous pour les y envoyer.",
 "Save now": "Enregistrer maintenant",
 "What PadSpan would save changed since you looked. This is the new list.": "Ce que PadSpan enregistrerait a changé depuis que vous avez regardé. Voici la nouvelle liste.",
-"If you save now, PadSpan saves these places, as it would once Home Assistant has finished setting up:": "Si vous enregistrez maintenant, PadSpan enregistre ces destinations, comme il le ferait une fois Home Assistant configuré :",
 "Alarms: {places}.": "Alarmes : {places}.",
 "Alarms: nobody. They would show only in Home Assistant's own notifications.": "Alarmes : personne. Elles n’apparaîtraient que dans les notifications de Home Assistant.",
 "For alarms while your Follow alerts have no place: {places}.": "Pour les alarmes tant que vos alertes Follow n’ont aucune destination : {places}.",
@@ -80,5 +79,10 @@
 "Still told of alarms another way: {places}.": "Reçoit toujours les alarmes par un autre chemin : {places}.",
 "Newly told of alarms, as the place PadSpan kept at the update for when no Follow alert gives one: {places}.": "Reçoit désormais les alarmes, comme la destination gardée par PadSpan lors de la mise à jour pour le cas où aucune alerte Follow n’en donne : {places}.",
 "Newly told of alarms: {places}. Alarms take the places of five alerts at most, and another alert takes this one's turn.": "Reçoit désormais les alarmes : {places}. Les alarmes prennent les destinations de cinq alertes au plus, et une autre alerte prend la place de celle-ci.",
-"After this, alarms also go to a place they did not go to before.": "Ensuite, les alarmes vont aussi vers une destination où elles n’allaient pas avant."
+"After this, alarms also go to a place they did not go to before.": "Ensuite, les alarmes vont aussi vers une destination où elles n’allaient pas avant.",
+"If you save now, PadSpan saves these places as it picks them now, and keeps them:": "Si vous enregistrez maintenant, PadSpan enregistre ces destinations telles qu’il les choisit maintenant, et les garde :",
+"Not loaded in Home Assistant yet, so any place it gives is left out: {names}. If you wait until it loads, PadSpan may save more places.": "Pas encore chargé dans Home Assistant, donc toute destination qu’il donne est laissée de côté : {names}. Si vous attendez qu’il soit chargé, PadSpan pourra enregistrer plus de destinations.",
+"Unavailable now, so an address it would mail is left out: {names}.": "Indisponible pour l’instant, donc une adresse qu’il enverrait est laissée de côté : {names}.",
+"Who PadSpan would pick keeps changing between two readings: {names}. Saving now keeps the pick of this moment.": "Ce que PadSpan choisirait change d’une lecture à l’autre : {names}. Enregistrer maintenant garde le choix de ce moment.",
+"{address} was typed for it, but nothing in your Home Assistant can mail it now. Saved now, it would get neither this alert nor the alarms.": "{address} a été saisie pour elle, mais rien dans votre Home Assistant ne peut l’envoyer maintenant. Enregistrée maintenant, elle ne recevrait ni cette alerte ni les alarmes."
 }

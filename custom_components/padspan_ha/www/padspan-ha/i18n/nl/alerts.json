@@ -58,7 +58,6 @@
 "PadSpan could not load your alerts. Until Home Assistant is restarted, alarms show only in Home Assistant's own notifications and on the red banner. Add a place below to send them there.": "PadSpan kon je meldingen niet laden. Tot Home Assistant opnieuw is gestart, verschijnen alarmen alleen in de eigen meldingen van Home Assistant en in de rode balk. Voeg hieronder een bestemming toe om ze daarheen te sturen.",
 "Save now": "Nu opslaan",
 "What PadSpan would save changed since you looked. This is the new list.": "Wat PadSpan zou opslaan is veranderd sinds je keek. Dit is de nieuwe lijst.",
-"If you save now, PadSpan saves these places, as it would once Home Assistant has finished setting up:": "Als je nu opslaat, slaat PadSpan deze bestemmingen op, zoals het zou doen zodra Home Assistant klaar is met instellen:",
 "Alarms: {places}.": "Alarmen: {places}.",
 "Alarms: nobody. They would show only in Home Assistant's own notifications.": "Alarmen: niemand. Ze zouden alleen in de eigen meldingen van Home Assistant verschijnen.",
 "For alarms while your Follow alerts have no place: {places}.": "Voor alarmen zolang je Follow-meldingen geen bestemming hebben: {places}.",
@@ -80,5 +79,10 @@
 "Still told of alarms another way: {places}.": "Krijgt nog steeds alarmen, op een andere manier: {places}.",
 "Newly told of alarms, as the place PadSpan kept at the update for when no Follow alert gives one: {places}.": "Krijgt voortaan alarmen, als de bestemming die PadSpan bij de update bewaarde voor als geen Follow-melding er een geeft: {places}.",
 "Newly told of alarms: {places}. Alarms take the places of five alerts at most, and another alert takes this one's turn.": "Krijgt voortaan alarmen: {places}. Alarmen nemen de bestemmingen van hoogstens vijf meldingen, en een andere melding neemt de plaats van deze in.",
-"After this, alarms also go to a place they did not go to before.": "Daarna gaan alarmen ook naar een bestemming waar ze eerder niet heen gingen."
+"After this, alarms also go to a place they did not go to before.": "Daarna gaan alarmen ook naar een bestemming waar ze eerder niet heen gingen.",
+"If you save now, PadSpan saves these places as it picks them now, and keeps them:": "Als je nu opslaat, slaat PadSpan deze bestemmingen op zoals het ze nu kiest, en houdt ze:",
+"Not loaded in Home Assistant yet, so any place it gives is left out: {names}. If you wait until it loads, PadSpan may save more places.": "Nog niet geladen in Home Assistant, dus elke bestemming die het geeft blijft weg: {names}. Als je wacht tot het geladen is, slaat PadSpan misschien meer bestemmingen op.",
+"Unavailable now, so an address it would mail is left out: {names}.": "Nu niet beschikbaar, dus een adres dat het zou mailen blijft weg: {names}.",
+"Who PadSpan would pick keeps changing between two readings: {names}. Saving now keeps the pick of this moment.": "Wie PadSpan zou kiezen verandert tussen twee metingen: {names}. Nu opslaan houdt de keuze van dit moment.",
+"{address} was typed for it, but nothing in your Home Assistant can mail it now. Saved now, it would get neither this alert nor the alarms.": "{address} is ervoor ingetypt, maar niets in je Home Assistant kan het nu mailen. Nu opgeslagen krijgt het deze melding en de alarmen niet."
 }

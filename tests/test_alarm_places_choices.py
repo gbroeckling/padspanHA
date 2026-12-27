@@ -243,6 +243,52 @@ async def test_2_save_now_first_shows_by_name_what_it_would_save_and_writes_noth
     store.store.async_save.assert_not_called()
 
 
+@pytest.mark.parametrize("configs", [
+    {TAG: {"on_arrive": True, "email": ME}, "BB:00": {"on_arrive": True}},
+    {TAG: {"email": ME}},
+    {TAG: {"on_arrive": True, "email": ME}, "CC:00": {"on_room_change": True, "email": "sam@example.com"}},
+], ids=["typed-and-ticked", "typed-nothing-ticked", "two-addresses"])
+async def test_2_the_preview_shows_what_saving_now_leaves_out_for_good(monkeypatch, configs):
+    """The review's B-2: the house HAS pushover and SMTP, but SMTP's entry is retrying, so nothing can mail a typed
+    address now. The preview names each such address (the press marks it: it would get neither the alert nor the
+    alarms), and the integration not loaded by what Home Assistant calls it; what it shows is what the press writes."""
+    h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}}, json.loads(json.dumps(configs)))
+    _entries(h, "smtp")
+    h.hass.data[DOMAIN][AR._DATA_NAMES] = {"smtp": "SMTP"}            # as the loader names it
+    ans, err = await _save_now(h)
+    assert err is None
+    p = ans["preview"]
+    typed = {k: c["email"] for k, c in configs.items() if c.get("email")}
+    assert {a["name"]: a["unused"] for a in p["alerts"]} == {k: typed.get(k, "") for k in configs}, p["alerts"]
+    assert ["integration", "SMTP"] in p["waiting"], "named as Home Assistant names it"
+    done, err = await _save_now(h, p["seen"])
+    assert err is None and done["saved"] is True
+    assert {k: c.get("address_not_used", "") for k, c in store.data.items()} == {k: typed.get(k, "") for k in configs}, \
+        "the press marks exactly the addresses the preview named"
+
+
+@pytest.mark.parametrize("started", [False, True], ids=["home-assistant-starting", "home-assistant-started"])
+async def test_2_save_now_is_not_offered_or_taken_while_home_assistant_is_still_starting(monkeypatch, started):
+    """Offered only once Home Assistant has started and PadSpan's files are in: then what the house waits for is
+    something that stays (an integration that does not load, a mailbox, a pick that keeps changing), the houses Save
+    now is for. While Home Assistant starts every integration is still loading: neither offered nor taken, and
+    nothing is written."""
+    from custom_components.padspan_ha import presence_coordinator as PC
+    h, store = await _house_that_waits(monkeypatch)
+    monkeypatch.setattr(PC, "ha_started", lambda _h: started)
+    before = _snapshot(h, store)
+    assert AR.notices_view(h.hass)["can_save_now"] is started
+    assert (AR.save_now_refusal(h.hass) is None) is started
+    ans, err = await _save_now(h)
+    if started:
+        assert err is None and ans["preview"]["seen"]
+        return
+    assert ans is None and err == "starting"
+    good = AR.save_now_preview(h.hass, AR.work_out(h.hass))["seen"]       # even with what would be saved
+    ans, err = await _save_now(h, good)
+    assert ans is None and err == "starting" and _snapshot(h, store) == before and not AR.house_saved(h.hass)
+
+
 async def test_2_the_second_press_saves_exactly_what_the_update_would_have_saved(monkeypatch):
     """Over made-up houses: the press writes what the update's own save writes once the house settles (the same
     marks: picked_at_update, notice_places, address_not_used; the house's mark), and nothing else."""
@@ -329,14 +375,23 @@ def test_2_save_now_shows_the_list_by_name_and_saves_only_what_was_shown(page):
     got = page["saveNow"]["saved"]
     first, shown, done = got["steps"]
     assert "Save now" in first["buttons"], "offered while the house waits"
-    for want in ("If you save now, PadSpan saves these places, as it would once Home Assistant has finished setting up:",
+    # B-2: the header says what is true (what PadSpan picks now, kept), what is not loaded is named as left out before
+    # the list, and an address the press marks as nothing could mail it is named under its alert.
+    for want in ("If you save now, PadSpan saves these places as it picks them now, and keeps them:",
+                 "Not loaded in Home Assistant yet, so any place it gives is left out: Google Mail. If you wait until it "
+                 "loads, PadSpan may save more places.",
                  "Alarms: notify.smtp_home; jordan@example.com by mail.",
                  "For alarms while your Follow alerts have no place: notify.smtp_home.",
                  "Keys: jordan@example.com by mail.", "Alarms also go to notify.smtp_home through it.",
                  "Wallet: no place. It would tell nobody until you pick one.",
-                 "It waits for Google Mail to load in Home Assistant (Settings → Devices & services): fix it there, or "
-                 "disable it there if you don't use it."):
+                 "sam@example.com was typed for it, but nothing in your Home Assistant can mail it now. Saved now, it "
+                 "would get neither this alert nor the alarms."):
         assert want in shown["lines"], (want, shown["lines"])
+    lines = shown["lines"]
+    assert lines.index("If you save now, PadSpan saves these places as it picks them now, and keeps them:") < lines.index(
+        "Alarms: notify.smtp_home; jordan@example.com by mail."), "the header and what is left out come first"
+    assert sum("was typed for it" in l for l in lines) == 1, "only the address the server named"
+    assert not any("as it would once Home Assistant has finished" in l for l in lines), "never claims the settled result"
     assert {"Save these places", "Cancel"} <= set(shown["buttons"]) and "Save now" not in shown["buttons"]
     assert got["asked"] == [{"type": "padspan_ha/alert_places_save_now"},
                             {"type": "padspan_ha/alert_places_save_now", "seen": "abc"}], "the second press sends what was shown"

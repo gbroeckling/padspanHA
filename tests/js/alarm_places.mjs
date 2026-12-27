@@ -85,8 +85,8 @@ async function saveNow(notices, answers, { admin = true } = {}) {
 const WAITING = { follow: [], fallback: null, added: [], failed: false, can_save_now: true,
                   waiting: [["integration", "Google Mail"]], labels: { "notify.mobile_app_pixel": "Pixel 7" } };
 const PREVIEW = { alarms: [["notify.smtp_home", ""], ["", ME]], fallback: [["notify.smtp_home", ""]],
-                  alerts: [{ name: "Keys", places: [["", ME]], alarms: [["notify.smtp_home", ""]] },
-                           { name: "Wallet", places: [], alarms: [] }],
+                  alerts: [{ name: "Keys", places: [["", ME]], alarms: [["notify.smtp_home", ""]], unused: "" },
+                           { name: "Wallet", places: [], alarms: [], unused: "sam@example.com" }],
                   waiting: [["integration", "Google Mail"]], labels: { "notify.mobile_app_pixel": "Pixel 7" }, seen: "abc" };
 const SAVED = { follow: [["", ME]], fallback: [["notify.smtp_home", ""]], added: [], failed: false, can_save_now: false, waiting: [] };
 out.saveNow = {

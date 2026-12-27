@@ -993,23 +993,37 @@ def _alert_name(hass: Any, key: str, cfg: Any) -> str:
 
 def save_now_preview(hass: Any, worked: dict[str, Any]) -> dict[str, Any]:
     """What the update's save of `worked` would write, by name, for Settings' Save now (shown before it is pressed
-    again): "alarms", where the house's alarms would go after it (the one rule, _notice_list, on the alerts as they
-    would be); "fallback", the place kept for alarms while no Follow alert gives one; "alerts", each alert it saves
-    [{"name", "places", "alarms": what the house's alarms would take from it beyond its places}], with no place
-    saying so by none; "waiting", what the house still waits for; "seen", what the press must send back."""
+    again), everything it changes for good: "alarms", where the house's alarms would go after it (the one rule,
+    _notice_list, on the alerts as they would be); "fallback", the place kept for alarms while no Follow alert gives
+    one; "alerts", each alert it saves [{"name", "places", "alarms": what the house's alarms would take from it beyond
+    its places, "unused": the address typed for it that nothing here can mail now, which the save marks so
+    (address_not_used): it would get neither the alert nor the alarms}], with no place saying so by none; "waiting",
+    what the house still waits for (an integration not loaded, a mailbox down, a pick that keeps changing): what
+    saving now leaves out, by name, as the waiting line names it; "seen", what the press must send back."""
     configs = _configs(hass) or {}
     after = {k: (dict(c) if isinstance(c, dict) else c) for k, c in configs.items()}
     _apply_alerts(hass, worked, after)
     follow, counted = _follow_read(hass, after)
     alerts = []
-    for key, (places, notices, _unused) in worked["alerts"].items():
+    for key, (places, notices, unused) in worked["alerts"].items():
         read = _from_follow(hass, after[key])[1] in counted
         alerts.append({"name": _alert_name(hass, key, configs.get(key)), "places": [list(p) for p in places],
-                       "alarms": [list(p) for p in notices if read and list(p) not in [list(q) for q in places]]})
+                       "alarms": [list(p) for p in notices if read and list(p) not in [list(q) for q in places]],
+                       "unused": unused})
     return {"alarms": _as_sent(hass, _notice_list(hass, _once(follow), clean(worked["fallback"]) or [], "alarm")),
             "fallback": worked["fallback"], "alerts": sorted(alerts, key=lambda a: a["name"].lower()),
             "waiting": [list(w) for w in waiting_for(hass)], "labels": target_labels(hass),
             "mail_targets": mail_targets(hass), "seen": _fingerprint(worked)}
+
+
+def save_now_refusal(hass: Any) -> str | None:
+    """Why Save now is not offered now: "starting" while Home Assistant itself is still starting, or PadSpan's
+    settings or alerts are not in (waiting_for says "starting" or "loading"). In the first minutes of a start every
+    integration is still loading, so a press would save a pick made before they are in, and the waiting line could not
+    yet name what is missing. None once the house waits only for something that stays: an integration that does not
+    load, a mailbox that is down, a pick that keeps changing, the houses Save now is for. The one rule: Settings offers
+    it (notices_view) and the press is refused (async_save_now) by it."""
+    return "starting" if any(w[0] in ("starting", "loading") for w in waiting_for(hass)) else None
 
 
 async def async_save_now(hass: Any, seen: Any = None) -> dict[str, Any]:
@@ -1017,9 +1031,11 @@ async def async_save_now(hass: Any, seen: Any = None) -> dict[str, Any]:
     save (_async_save_house), with his press in place of the settle check. Without `seen`: what it would write now
     (save_now_preview), nothing written. With the `seen` of what he was shown: saved only if that is still what it
     would write; else nothing is written and he is shown the new list ("changed"). A house saved meanwhile is left as
-    it is ("already")."""
+    it is ("already"). While save_now_refusal gives a reason, nothing is worked out or written ("starting")."""
     if house_saved(hass):
         return {"saved": True, "already": True}
+    if save_now_refusal(hass):
+        return {"saved": False, "starting": True}
     worked = work_out(hass)
     preview = save_now_preview(hass, worked)
     if not seen:
@@ -1207,7 +1223,8 @@ def notices_view(hass: Any) -> dict[str, Any]:
     house whose Follow alerts give no place (None: the house is not saved yet), "added": an administrator's,
     "waiting": [[WAIT_WORDS word, what]] while it is not saved, "failed": the alerts failed to load at this start,
     "backup": then, where alarms go until Home Assistant is restarted (backup_places; None: not known either),
-    "can_save_now": the house waits and its alerts and settings are loaded, so Save now is offered (async_save_now)}."""
+    "can_save_now": the house waits, its alerts and settings are loaded, and Home Assistant has started
+    (save_now_refusal), so Save now is offered (async_save_now)}."""
     data = _settings(hass)
     fb = data.get("notice_fallback")
     if _configs(hass) is None:
@@ -1227,7 +1244,7 @@ def notices_view(hass: Any) -> dict[str, Any]:
             "added": [list(p) for p in clean(data.get("notice_targets")) or []],
             "waiting": [list(w) for w in waiting_for(hass)],
             "failed": failed, "backup": None if backup is NOT_KNOWN else _as_sent(hass, backup),
-            "can_save_now": fb is None and loaded and _configs(hass) is not None}
+            "can_save_now": fb is None and loaded and _configs(hass) is not None and save_now_refusal(hass) is None}
 
 
 def _as_sent(hass: Any, pairs: Any) -> list[list[str]]:
