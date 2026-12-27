@@ -846,25 +846,45 @@ async def test_2_the_save_now_mark_belongs_to_the_save_that_wrote_the_places(mon
     assert "picked_at_update" in cfg or "saved_now" not in cfg, "never without the places it is about"
 
 
+# The rows an owner's Save sends -> whether the stored saved_now stays as it was (else it is absent after).
+ROW_MODES = {"no rows, from a form drawn waiting": True, "the same places": True, "other places": False,
+             "a new alert": False}
+PAGE_SAYS = [None, True, False, "yes", 1, []]           # None: the page sends no saved_now at all
+
+
+@pytest.mark.parametrize("mode", sorted(ROW_MODES))
 @pytest.mark.parametrize("way", ["settled", "pressed"])
-async def test_2_the_save_marks_which_way_the_house_was_saved_and_the_page_cannot(monkeypatch, way):
-    """saved_now is written on each alert Save now saves, never by the settle; an owner's save of other places drops it
-    (C-3), and no page can set or drop it."""
-    h, store = await _house_that_waits(monkeypatch, {TAG: {"on_arrive": True, "email": ME}, "BB:00": {"on_arrive": True}},
-                                       {"pushover": OTHER})
-    if way == "pressed":
-        ans, _e = await _save_now(h)
-        done, _e = await _save_now(h, ans["preview"]["seen"])
-        assert done["saved"] is True
-    else:
-        _entries(h)
-        await _settle(monkeypatch, h)
-    assert AR.house_saved(h.hass)
-    assert {k: c.get("saved_now") for k, c in store.data.items()} == {k: (True if way == "pressed" else None) for k in store.data}
-    for page_says in (None, True, False):
-        cfg = {**store.data[TAG], **({} if page_says is None else {"saved_now": page_says})}
-        kept = AR.with_recipients(dict(cfg), [("notify.mobile_app_pixel", "")], before=store.data[TAG], hass=h.hass)
-        assert kept.get("saved_now") is None, (page_says, kept.get("saved_now"))
+async def test_2_the_save_marks_which_way_the_house_was_saved_and_the_page_cannot(monkeypatch, way, mode):
+    """saved_now is written on each alert Save now saves, never by the settle. Through the real save
+    (ws_follow_alert_save), whatever the page sends for it (nothing, true, false, or a value of another type), the
+    stored mark after is the server's own: as it was while the places stay the update's (no rows from a form drawn
+    waiting, left as stored; the same places), absent once the owner gives other places (C-3) and on a new alert."""
+    for page_says in PAGE_SAYS:
+        h, store = await _house_that_waits(monkeypatch, {TAG: {"on_arrive": True, "email": ME}, "BB:00": {"on_arrive": True}},
+                                           {"pushover": OTHER, "mobile_app_pixel": PHONE})
+        if way == "pressed":
+            ans, _e = await _save_now(h)
+            done, _e = await _save_now(h, ans["preview"]["seen"])
+            assert done["saved"] is True
+        else:
+            _entries(h)
+            await _settle(monkeypatch, h)
+        assert AR.house_saved(h.hass)
+        assert {k: c.get("saved_now") for k, c in store.data.items()} == {k: (True if way == "pressed" else None) for k in store.data}
+        key = "DD:00" if mode == "a new alert" else TAG
+        page = {"on_arrive": True} if mode == "a new alert" else await _page_of(h, TAG)
+        before = json.loads(json.dumps(store.data.get(key, {})))
+        rows = {"no rows, from a form drawn waiting": [], "the same places": page.get("recipients"),
+                "other places": [["notify.mobile_app_pixel", ""]], "a new alert": [["notify.mobile_app_pixel", ""]]}[mode]
+        sent = {**page, "recipients": rows, **({"_places_state": "waiting"} if not rows else {})}
+        sent.pop("saved_now", None)
+        if page_says is not None:
+            sent["saved_now"] = page_says
+        _a, err = await _try_save(h, store, key, sent)
+        assert err is None, (page_says, err)
+        want = before.get("saved_now") if ROW_MODES[mode] else None
+        assert store.data[key].get("saved_now") == want and ("saved_now" in store.data[key]) is (want is not None), \
+            (page_says, store.data[key])
 
 
 @pytest.mark.parametrize("form", FORMS)
