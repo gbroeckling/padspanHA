@@ -190,11 +190,12 @@ await tryCase("far: looking down from far off, where its leanM is too near to cl
   slot._raised.disable(false);
   await later(300); await later(300);
   await later(600);
-  // From this far the whole leanPx is many metres (the reach 0.38.372 to 0.38.378 gave it, and it took it here).
-  const it = item(), lean = Math.hypot(it.lift[0], it.lift[2]), m = marker();
+  // From this far the whole leanPx is many metres (the reach 0.38.372 to 0.38.379 gave it, and it took it here).
+  // It still leans (lean > 0) and covers less than before, within the cap: nothing that near clears.
+  const after = slot._raised.overlaps(), it = item(), lean = Math.hypot(it.lift[0], it.lift[2]), m = marker();
   check("far: looking down from far off, where its leanM is too near to clear, it still stands within leanM of its spot",
-    before.count > 0 && it.shown && lean <= RA.LIFT.leanM + 1e-6 && it.lift[1] === 0
-    && near(m.at[0], m.home[0] + it.lift[0], 2e-3) && near(m.at[2], m.home[2] + it.lift[2], 2e-3), { before, it, lean, m });
+    before.count > 0 && it.shown && lean > 0 && lean <= RA.LIFT.leanM + 1e-6 && it.lift[1] === 0 && after.area < before.area
+    && near(m.at[0], m.home[0] + it.lift[0], 2e-3) && near(m.at[2], m.home[2] + it.lift[2], 2e-3), { before, after, it, lean, m });
   down();
   await later(300); await later(300); await later(600);
 });

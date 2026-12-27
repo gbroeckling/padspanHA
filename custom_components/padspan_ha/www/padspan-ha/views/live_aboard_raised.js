@@ -4,8 +4,8 @@
 // See LICENSE file or https://www.gnu.org/licenses/gpl-3.0.html
 //
 // Live Aboard, the 3D house: what stands on a line above its spot on the floor
-// (a motion sensor's marker and its code on their dashed line, a tag and its
-// name on its stem) keeps clear of the words around it. "If you're going to
+// (a motion sensor's marker and its code on their dashed line) keeps clear of
+// the words around it. "If you're going to
 // have the motion sensor or anything else on a dotted line above the actual
 // sensor, make the height adjust so it doesn't cover up other text." (the owner,
 // 2026-11-02)
@@ -68,8 +68,8 @@ const MG = await import(`./marker_groups.js${_shared}`).catch(() => import(`./ma
  *  being there (the owner, 2026-12-27: "moved some of my motion sensors to
  *  incorrect locations on the map"; from 0.38.372 it could go the whole
  *  leanPx, 5 m at a wall's whole-house zoom, a reach made for names, which
- *  have gone by the names' layout since). Nothing that near clears: it
- *  stays, on the spot it covers least. */
+ *  have gone by the names' layout since). Nothing that near clears: the
+ *  spot within it that covers least (chooseSpot), else where it is. */
 export const LIFT = { restMs: 220, easeMs: 240, frameMs: { high: 33, low: 66 }, pad: 3, keep: 6, gain: 40, nearer: 0.15,
                       downM: 1.6, upM: 0.6, stepM: 0.2, leanPx: [24, 40, 58, 76], leanM: 1.6, steepPx: 14 };
 
