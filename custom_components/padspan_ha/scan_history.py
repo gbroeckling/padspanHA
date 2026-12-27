@@ -1141,22 +1141,45 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #             scans): a wall along a known wall within WALL_MOVED_M (a wall's thickness), a door or window of the
 #             same kind within DOOR_SAME_M, an object of the same kind within OBJECT_SAME_M, a floor surface at the same
 #             height covering the same ground, a room label of the same word within LABEL_SAME_M
-#   build     a detail nobody saw before is added (nothing seen before is lost because a later scan missed it); one
-#             seen again is confirmed, and keeps the most each scan saw of it (the highest wall top and its profile:
-#             a scan that looked up saw more; the longest stretch of a wall). A wall beside a known one, further than
+#   build     a detail nobody saw before is added (nothing seen before is lost because a later scan missed it). One
+#             seen again is FUSED (2026-12-27, the owner: "a double scan is smart enough to choose the best info from
+#             both scans and improve the overall accuracy"): each capture's word on it is kept (one word a capture,
+#             weighed by RoomPlan's own confidence in it, weight_of) and the detail is their weighted mean where they
+#             agree within the scans' own error: a wall's direction and place across it where they agree within AGREE_M
+#             (its stretch the union of all), its foot and top where those agree within AGREE_M (else the lowest foot,
+#             and the highest top with its profile: a scan that looked up saw more); a door's or window's ends, sill
+#             and head, its kind the heaviest's; an object of the same kind (any kind, where one side's kind was only
+#             guessed) whose size agrees within OBJECT_SIZE_AGREE, its middle, size, base, height and turn, its kind the
+#             heaviest's (one whose size doesn't agree: the heaviest's own, the newer of two as heavy); a floor surface
+#             the union of all, its height their mean. n captures that agree put a wall about 1/sqrt(n) of one scan's
+#             error from where it is, and each fills what another missed. Every detail says which captures saw it
+#             (seen_by, captures), their weight together and whether it is unsure (seen by one capture, weight
+#             UNSURE_WEIGHT or less: a RoomPlan "low"), never left out for it. A wall beside a known one, further than
 #             WALL_MOVED_M from it, is another wall (a closet's front, a wall built in front of one) where this scan
 #             sees the known one too, or could not have seen it (behind the new one): added, both kept
 #   differ    a wall beside a known one where this scan should have seen the known one, in the space it scanned, and
-#             doesn't, has moved: a CHANGE, one per known wall (the pieces of this scan's wall along it together). A
-#             piece of furniture or a stair of the same kind found elsewhere while its old place went unseen is a
-#             change too: shown to the owner, never merged on its own. Accepted, the later one wins (for furniture,
-#             once the owner has seen it); kept, the model keeps what it had. A change is named by the known detail's
+#             doesn't, has moved: a CHANGE, one per known wall (the pieces of this scan's wall along it together); so
+#             is one along a known wall further from it than the scans' own error (AGREE_M, within a wall's thickness:
+#             never averaged, research: "where sources disagree by more than the weaker one's known error, show the
+#             difference"). A stair of the same kind found elsewhere while its old place went unseen is a change too.
+#             Accepted, the later one wins; kept, the model keeps what it had. A change is named by the known detail's
 #             own name (the scan that first saw it and its place in that scan's record) and the later scan's, so an
-#             answer stays with that detail whatever is left out, put back or pruned since
+#             answer stays with that detail whatever is left out, put back or pruned since. Furniture is never asked
+#             about (below)
+#   furniture the owner's rule, 2026-12-27: "If they look complete the new one wins". In each room part of the place
+#             (a drawn room it covers, rooms_covered; with none, the place as a whole), the newest capture that looks
+#             complete there (its walls along COMPLETE_WALLS of the part's fused walls, its floor, else its outline, over
+#             COMPLETE_FLOOR of the part) decides its furniture: its pieces stand, an older piece matching one combined
+#             with it, an older piece it doesn't have gone (it saw that part whole and the piece wasn't there). A newer
+#             capture that doesn't look complete there removes nothing: its pieces are added, the older stay
 #   sessions  two files of one capture (a DXF and the RoomPlan JSON exported from the same OpenPlan3D scan) are one
-#             scan, not two that agree: after lining up their walls coincide to SAME_CAPTURE_M nearly everywhere (two
+#             capture, not two that agree: after lining up their walls coincide to SAME_CAPTURE_M nearly everywhere (two
 #             separate captures never do: a phone scan repeats to about 5 cm), with the same wall length, and no day
-#             either file says differs. A detail's confidence counts captures, not files
+#             either file says differs. ONE voice: each detail takes each attribute from the file that measured it
+#             (RoomPlan's JSON or USDZ: measured sizes, heights, sills and heads, kinds, confidence) before a DXF's
+#             (guessed heights, no confidence), the other filling only what is missing (_one_capture)
+#   outside   a part of the place standing in no drawn room (a room not on the plan) is never drawn as if it fitted:
+#             each detail there more than OUTSIDE_M outside every drawn room of the floor says so (outside)
 # What is built on the model: the lofts (loft_finder.find_lofts over the place's combined heights, as one scan's are
 # read; a loft seen partly in two scans is found from both) and each room's outline offered (every lined-up scan's
 # outline of that room together, laid on the model: a later scan that missed an alcove doesn't shrink the room). A
@@ -1179,7 +1202,25 @@ OBJECT_SAME_M = 0.6         # an object of the same kind this near is the same (
 OBJECT_MOVED_M = 4.0        # ...and one of the kind found this far or nearer, its old place unseen, has moved
 LABEL_SAME_M = 1.5
 FLOOR_SAME_M = 0.2
-PLACES = "scan_places"      # the records' store: {place id: {dropped: [record ids], accepted: [change keys], kept: [change keys]}}
+# What one capture's word on a detail is worth (2026-12-27): RoomPlan's own confidence in it ...
+Q_WEIGHT = {"high": 1.0, "medium": 0.6, "low": 0.3}
+NO_Q_WEIGHT = 0.6           # ... measured with none said (a USDZ, a DXF's walls and doors, a record from before 0.38.381): as medium
+GUESSED_WEIGHT = 0.3        # ... an object whose kind and height were guessed from its footprint (a DXF's): as low
+UNSURE_WEIGHT = 0.3         # a detail one capture saw, weighing this or less, is unsure (drawn lighter, never left out)
+AGREE_M = 0.10              # two captures this near agree, and are averaged: about twice the best phone app's 5 cm error
+                            # (ISPRS 2026, in "House mapping hard cases"); further apart they disagree (a change, as a wall
+                            # beyond WALL_MOVED_M), and a wall's foot or top further apart takes the lowest or highest
+OBJECT_SIZE_AGREE = 0.25    # two captures' pieces of the same kind agree in size within this share each way (a chair is
+                            # a chair seen from two sides; a sofa seen half is not averaged with one seen whole)
+COMPLETE_WALLS = 0.85       # a capture looks complete in a room part with its walls along this share of the part's fused
+COMPLETE_FLOOR = 0.85       # walls, and its floor (else its outline) over this share of the part: a scan that saw the room
+                            # whole, leaving a corner behind a wardrobe, and never one that saw half of it
+OUTSIDE_M = 0.3             # a detail or an outline this far outside every drawn room is outside them: a wall's thickness
+                            # and the scans' placement error, so a wall on a room's edge is in it
+OUTSIDE_SHARE = 0.10        # a place pokes outside the rooms it is placed on along this share of its outline or more
+PLACES = "scan_places"      # the records' store: {place id: {dropped: [record ids], accepted: [change keys], kept: [change keys],
+                            # rooms: the drawn rooms it covers as last placed, replaced: [the re-place ledger, oldest first],
+                            # once: the once-only marker of the re-place after the update (2026-12-27)}}
 
 
 def _find(every: list[dict], map_id: str, plans: Any) -> dict:
@@ -1297,18 +1338,273 @@ def _should_see(d: dict, K: list, w: list) -> bool:
     return bool(here) and min(q[0] for q in here) + e < p[0] < max(q[0] for q in here) - e and min(q[1] for q in here) + e < p[1] < max(q[1] for q in here) - e
 
 
-def build_place(scans: list[dict], decisions: dict | None = None) -> dict[str, Any]:
+def weight_of(d: dict) -> float:
+    """What one capture's word on a detail is worth: RoomPlan's own confidence in it (Q_WEIGHT), else NO_Q_WEIGHT for
+    what was measured with none said, GUESSED_WEIGHT for an object whose kind and height were guessed (`g`)."""
+    q = d.get("q")
+    if q in Q_WEIGHT:
+        return Q_WEIGHT[q]
+    return GUESSED_WEIGHT if d.get("g") else NO_Q_WEIGHT
+
+
+def _measured(d: dict, kind: str) -> bool:
+    """Whether a file measured this detail (RoomPlan's JSON or USDZ) rather than drew it (a DXF): a wall or raised door
+    with its heights, an opening with its sill, head or confidence, an object not guessed; a floor surface (only a
+    measured file has one) always."""
+    if kind in ("walls", "doors"):
+        return d.get("top") is not None or d.get("foot") is not None
+    if kind == "openings":
+        return any(d.get(k) is not None for k in ("sill", "head", "q"))
+    if kind == "objects":
+        return not d.get("g")
+    return True
+
+
+def _one_capture(ob: dict, new: dict, kind: str) -> dict:
+    """One capture's word on a detail, said again: by its other file (a DXF and the JSON of one scan) or by another piece
+    of the same scan along one known wall. Each attribute from the file that measured it (_measured: RoomPlan's JSON or
+    USDZ before a DXF), the other filling only what is missing; never `g` (a measured piece is no guess for being said
+    by a DXF too). A wall's stretch the union of the two (each may have seen more of it): its place is the same anyway
+    (that is what made them one capture)."""
+    first, other = (new, ob) if _measured(new, kind) and not _measured(ob, kind) else (ob, new)
+    out = dict(first)
+    for k, v in other.items():
+        if k != "g" and out.get(k) is None and v is not None:
+            out[k] = v
+    if kind == "walls":
+        out["line"] = _extend(out["line"], other["line"])
+    return out
+
+
+def _fuse_line(obs: list[tuple[Any, float]]) -> list:
+    """Lines several captures say of one wall, as one: their directions and their places across the wall weighted means,
+    their stretch the union of all (each may have seen more of it), laid the way the heaviest runs (the first of two as
+    heavy). One line alone is itself."""
+    if len(obs) == 1:
+        return [list(obs[0][0][0]), list(obs[0][0][1])]
+    ref = max(obs, key=lambda o: o[1])[0]
+    rx, ry, _ln = _unit(*ref)
+    sx = sy = 0.0
+    for line, w in obs:
+        ux, uy, _l = _unit(*line)
+        if ux * rx + uy * ry < 0:
+            ux, uy = -ux, -uy
+        sx, sy = sx + w * ux, sy + w * uy
+    n = math.hypot(sx, sy) or 1.0
+    ux, uy = sx / n, sy / n
+    nx, ny = -uy, ux
+    total = sum(w for _l, w in obs)
+    off = sum(w * ((q[0][0] + q[1][0]) / 2 * nx + (q[0][1] + q[1][1]) / 2 * ny) for q, w in obs) / total
+    ts = [p[0] * ux + p[1] * uy for q, _w in obs for p in q]
+    lo, hi = min(ts), max(ts)
+    return [[round(lo * ux + off * nx, 3), round(lo * uy + off * ny, 3)], [round(hi * ux + off * nx, 3), round(hi * uy + off * ny, 3)]]
+
+
+def _profile_on(profile: list, src: Any, line: Any) -> list:
+    """A wall's top along it ([[t 0..1 from a to b, y]]) as said along one capture's line `src`, laid along the fused
+    `line` (its stretch and the way it runs may differ)."""
+    ux, uy, ln = _unit(*line)
+    if ln <= 0:
+        return profile
+    out = []
+    for t, y in profile:
+        p = (src[0][0] + (src[1][0] - src[0][0]) * t, src[0][1] + (src[1][1] - src[0][1]) * t)
+        out.append([round(min(1.0, max(0.0, ((p[0] - line[0][0]) * ux + (p[1] - line[0][1]) * uy) / ln)), 3), y])
+    return sorted(out)
+
+
+def _mean(vals: list[tuple[float, float]]) -> float | None:
+    """The weighted mean of (value, weight) pairs, or None for none."""
+    total = sum(w for _v, w in vals)
+    return round(sum(v * w for v, w in vals) / total, 3) if vals and total > 0 else None
+
+
+def _heights(obs: list[dict]) -> dict[str, Any]:
+    """A wall's (or raised door's) foot and top from every capture that measured them: their weighted mean where they
+    agree within AGREE_M; else the lowest foot, and the highest top with that capture's profile (a scan that looked up
+    saw more)."""
+    out: dict[str, Any] = {}
+    feet = [(o["foot"], o["_w"]) for o in obs if o.get("foot") is not None]
+    if feet:
+        out["foot"] = _mean(feet) if max(v for v, _w in feet) - min(v for v, _w in feet) <= AGREE_M else min(v for v, _w in feet)
+    tops = [o for o in obs if o.get("top") is not None]
+    if tops:
+        if max(o["top"] for o in tops) - min(o["top"] for o in tops) <= AGREE_M:
+            out["top"] = _mean([(o["top"], o["_w"]) for o in tops])
+            src = max((o for o in tops if o.get("profile")), key=lambda o: o["_w"], default=None)
+        else:
+            src = max(tops, key=lambda o: o["top"])
+            out["top"] = src["top"]
+        if src is not None and src.get("profile"):
+            out["profile"] = src["profile"]
+            out["_profile_line"] = src.get("line")
+    return out
+
+
+def _box_of(P: list) -> tuple[float, float, float, float, float]:
+    """An object's footprint as a box: (middle x, middle y, width, depth, turn), the box laid along its sides' main
+    direction (roomplan_import._main_turn), width along the turn."""
+    t = RP._main_turn([(P[i - 1], P[i]) for i in range(len(P))])  # noqa: SLF001
+    c, s = math.cos(t), math.sin(t)
+    us, vs = [p[0] * c - p[1] * s for p in P], [p[0] * s + p[1] * c for p in P]
+    u, v = (min(us) + max(us)) / 2, (min(vs) + max(vs)) / 2
+    return u * c + v * s, v * c - u * s, max(us) - min(us), max(vs) - min(vs), -t
+
+
+def _box_poly(cx: float, cy: float, w: float, d: float, turn: float) -> list[list[float]]:
+    c, s = math.cos(turn), math.sin(turn)
+    return [[round(cx + u * c - v * s, 3), round(cy + u * s + v * c, 3)] for u, v in ((-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2))]
+
+
+def _agree(a: float, b: float) -> bool:
+    return abs(a - b) <= OBJECT_SIZE_AGREE * max(a, b, 1e-9)
+
+
+def _fuse_object(obs: list[dict]) -> dict[str, Any]:
+    """Several captures' word on one piece (each {poly, c, b, h, g, _w, _n: the capture's order}): its kind the heaviest's;
+    where every size agrees with the heaviest's within OBJECT_SIZE_AGREE each way, its middle, width, depth, base and
+    height their weighted means and its turn their weighted circular mean (each box first turned by quarter turns to lie
+    as the heaviest's: a box turned a quarter is the same box with its sides swapped); else the heaviest's own footprint
+    (the newer of two as heavy)."""
+    ref = max(obs, key=lambda o: (o["_w"], o["_n"]))
+    out = {"c": ref.get("c"), "g": all(o.get("g") for o in obs)}
+    if len(obs) == 1:
+        return {**out, "poly": [list(p) for p in ref["poly"]], "b": ref.get("b"), "h": ref.get("h")}
+    rx, ry, rw, rd, rt = _box_of(ref["poly"])
+    boxes = []
+    for o in obs:
+        x, y, w, d, t = _box_of(o["poly"])
+        k = min(range(-1, 3), key=lambda k: abs(wrap(t + k * math.pi / 2 - rt)))
+        if k % 2:
+            w, d = d, w
+        boxes.append((x, y, w, d, rt + wrap(t + k * math.pi / 2 - rt), o))
+    if not all(_agree(w, rw) and _agree(d, rd) for _x, _y, w, d, _t, _o in boxes):
+        return {**out, "poly": [list(p) for p in ref["poly"]], "b": ref.get("b"), "h": ref.get("h")}
+    m = lambda i: sum(b[i] * b[5]["_w"] for b in boxes) / sum(b[5]["_w"] for b in boxes)  # noqa: E731
+    return {**out, "poly": _box_poly(m(0), m(1), m(2), m(3), m(4)), "b": _mean([(o["b"], o["_w"]) for o in obs if o.get("b") is not None]),
+            "h": _mean([(o["h"], o["_w"]) for o in obs if o.get("h") is not None])}
+
+
+def _fuse(item: dict, kind: str) -> None:
+    """A detail's fields worked out again from every capture's word on it (item["obs"], {capture id: word}, in the order
+    the captures came): the fusion (the section's words), and seen_by, captures, weight and unsure."""
+    obs = [{**ob, "_w": weight_of(ob), "_n": n} for n, ob in enumerate(item["obs"].values())]
+    if kind == "walls":
+        item["line"] = _fuse_line([(o["line"], o["_w"]) for o in obs])
+        for k in ("foot", "top", "profile"):
+            item.pop(k, None)
+        h = _heights(obs)
+        src = h.pop("_profile_line", None)
+        if h.get("profile") and src:
+            h["profile"] = _profile_on(h["profile"], src, item["line"])
+        item.update(h)
+    elif kind in ("openings", "doors"):
+        ref = max(obs, key=lambda o: o["_w"])
+        if len(obs) == 1:
+            item["line"] = [list(ref["line"][0]), list(ref["line"][1])]
+        else:
+            ends = []
+            for o in obs:
+                a, b = o["line"]
+                if math.dist(a, ref["line"][0]) + math.dist(b, ref["line"][1]) > math.dist(a, ref["line"][1]) + math.dist(b, ref["line"][0]):
+                    a, b = b, a
+                ends.append((a, b, o["_w"]))
+            item["line"] = [[_mean([(e[i][k], e[2]) for e in ends]) for k in (0, 1)] for i in (0, 1)]
+        if ref.get("kind") is not None:
+            item["kind"] = ref["kind"]
+        for k in ("sill", "head", "foot", "top"):
+            v = _mean([(o[k], o["_w"]) for o in obs if o.get(k) is not None])
+            if v is not None:
+                item[k] = v
+    elif kind == "objects":
+        item.update(_fuse_object(obs))
+        if not item.get("g"):
+            item.pop("g", None)
+    elif kind == "floors":
+        polys = [o["poly"] for o in obs]
+        if len(polys) > 1:
+            U = RP.union_outline(polys, largest=True)
+            item["poly"] = [[round(p[0], 3), round(p[1], 3)] for p in U] if U and len(U) >= 3 else max(polys, key=_area)
+        h = _mean([(o["h"], o["_w"]) for o in obs if o.get("h") is not None])
+        if h is not None:
+            item["h"] = h
+    item["seen_by"] = list(item["obs"])
+    item["captures"] = len(obs)
+    item["weight"] = round(sum(o["_w"] for o in obs), 2)
+    item["unsure"] = len(obs) == 1 and item["weight"] <= UNSURE_WEIGHT + 1e-9
+
+
+def _word(d: dict) -> dict:
+    """One file's word on a detail, as kept among a capture's words: its geometry and attributes, never its place in the
+    file (`i`) or what the model added."""
+    return {k: v for k, v in d.items() if k not in ("i", "uid", "seen_by", "captures", "weight", "unsure", "obs", "part", "outside")}
+
+
+def _kind_meets(x: dict, o: dict) -> bool:
+    """Two pieces may be one: the same kind, or either's kind only guessed (a DXF's box, its kind guessed from its
+    footprint, is the measured piece where it stands, whatever the guess said); never a stair with anything else."""
+    return x.get("c") == o.get("c") or ((bool(x.get("g")) or bool(o.get("g"))) and "stairs" not in (x.get("c"), o.get("c")))
+
+
+def _part_samples(walls: list, P: list | None) -> list[tuple[float, float]]:
+    """The fused walls' samples (every 0.1 m) along a room part: inside its outline or within OUTSIDE_M of it (a room is
+    traced inside its walls); all of them for the place as a whole (P None)."""
+    pts = RP._samples([(tuple(a), tuple(b)) for a, b in walls], 0.1)  # noqa: SLF001
+    if P is None:
+        return pts
+    return [p for p in pts if RP._inside(list(p), P) or min(RP._seg_gap(p, P[i - 1], P[i]) for i in range(len(P))) <= OUTSIDE_M]  # noqa: SLF001
+
+
+def looks_complete(geo: dict, walls: list, P: list | None, whole: list) -> bool:
+    """Pure. Whether a capture looks complete in a room part (the owner's rule, "If they look complete the new one wins"):
+    its walls (`geo` walls, lined up on the model) lie within WALL_MOVED_M of COMPLETE_WALLS of the part's fused walls
+    (`walls`, sampled along it), and its floor surfaces (else its rooms' outlines) cover COMPLETE_FLOOR of the part
+    (`P`, a drawn room's outline; None: the place as a whole, `whole` its outlines). RoomPlan's completedEdges may
+    sharpen this one day; it isn't needed."""
+    samples = _part_samples(walls, P)
+    mine = [(tuple(a), tuple(b)) for a, b in geo.get("walls") or []]
+    if not samples or not mine:
+        return False
+    near = _Near(mine, WALL_MOVED_M + 0.05)
+    if sum(1 for x, y in samples if near.dist(x, y) <= WALL_MOVED_M) < COMPLETE_WALLS * len(samples):
+        return False
+    floor = [F for F in (geo.get("floors") or geo.get("outlines") or []) if len(F) >= 3]
+    area = [p for Q in ([P] if P is not None else whole) if len(Q) >= 3 for p in RP._room_samples([tuple(q) for q in Q])]  # noqa: SLF001
+    if not floor or not area:
+        return False
+    return sum(1 for p in area if any(RP._inside(list(p), F) for F in floor)) >= COMPLETE_FLOOR * len(area)  # noqa: SLF001
+
+
+def _outside(p: Any, drawn: dict[str, list]) -> bool:
+    """A point more than OUTSIDE_M outside every drawn room."""
+    for P in drawn.values():
+        if RP._inside(list(p), P) or min(RP._seg_gap(p, P[i - 1], P[i]) for i in range(len(P))) <= OUTSIDE_M:  # noqa: SLF001
+            return False
+    return True
+
+
+def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[str, list] | None = None) -> dict[str, Any]:
     """Pure. A place's model from its scans, oldest first (the section's words): each scan {id, name, at, app, file, day,
     placed (False, or "upload" / "hand": placed by its upload, or lined up by hand since), dropped, details (in the
     house's metres through its placement: _house_details)}. `decisions` {accepted, kept}: change keys the owner
-    answered. {scans [{id, lined_up, left_out?, moved_m, turn_deg, shift_m, ask, flip, doors, same_capture_as, added
-    {kind: n}, confirmed {kind: n}, dropped}], walls, openings, objects, floors, sections (each detail {..., uid,
-    seen_by [scan ids], captures (how many captures saw it)}), changes [{key, kind, scan, a, b, by_m?, to?}], answered
-    (the same, with answer accepted | kept), moves {scan id: (turn, about, shift)} (a scan left out has none)}."""
+    answered. `drawn`: the drawn rooms of its floor ({name: outline in house metres}): the room parts its furniture is
+    decided in, and what a part outside them is outside of; None (a test of the fusion alone): the place as one part.
+    {scans [{id, lined_up, left_out?, moved_m, turn_deg, shift_m, ask, flip, doors, same_capture_as, added {kind: n},
+    confirmed {kind: n}, dropped}], walls, openings, objects, floors, sections (each detail {..., uid, seen_by [capture
+    ids], captures (how many captures saw it), weight (theirs together), unsure, outside?}, an object also part: the
+    drawn room it stands in, or None), objects_gone [{uid, c, part, by}] (pieces the newest complete capture of their
+    part didn't see), changes [{key, kind, scan, a, b, by_m?, to?}], answered (the same, with answer accepted | kept),
+    moves {scan id: (turn, about, shift)} (a scan left out has none), capture {scan id: its capture's id}, anchor (the
+    scan lying where it stands, or None), rooms (the drawn rooms it covers, rooms_covered), outlines (every lined-up
+    scan's outlines on the model), outside {walls, openings, objects, at, labels} (its details outside every drawn
+    room; zeros with none)}."""
     dec = decisions or {}
     accepted, kept = set(dec.get("accepted") or []), set(dec.get("kept") or [])
     model: dict[str, list] = {"walls": [], "openings": [], "objects": [], "floors": [], "sections": [], "doors": []}
     rows, changes, answered, moves, lined_walls, capture = [], [], [], {}, {}, {}
+    order: dict[str, int] = {}                          # each capture by when it came (its first file's turn)
+    geo: dict[str, dict[str, list]] = {}                # each capture's walls, floors and outlines on the model
+    laid: list[list] = []
 
     def say(c: dict) -> None:
         if c["key"] in accepted:
@@ -1350,18 +1646,32 @@ def build_place(scans: list[dict], decisions: dict | None = None) -> dict[str, A
         d = _move_details(sc["details"], move)
         mine = [w["line"] for w in d["walls"]]
         lined_walls[sc["id"]] = mine
-        # One capture exported twice: counted once.
+        # One capture exported twice: one voice.
         twin = next((o for o, L in lined_walls.items() if o != sc["id"] and capture.get(o, o) == o and _same_capture(L, mine)
                      and not (sc.get("day") and next((x.get("day") for x in scans if x["id"] == o), None) not in (None, sc.get("day")))), None)
         capture[sc["id"]] = twin or sc["id"]
         if twin:
             row["same_capture_as"] = twin
         cap = capture[sc["id"]]
+        order.setdefault(cap, len(order))
+        polys = lambda k: [o["poly"] for o in d.get(k) or [] if len(o.get("poly") or []) >= 3]  # noqa: E731
+        g = geo.setdefault(cap, {"walls": [], "floors": [], "outlines": []})
+        g["walls"] += mine
+        g["floors"] += polys("floors")
+        g["outlines"] += polys("outlines")
+        laid.extend(polys("outlines") or polys("floors"))
+        touched: dict[int, tuple[dict, str]] = {}
 
-        def note(item: dict, kind: str, new: bool) -> None:
-            item.setdefault("seen_by", []).append(sc["id"])
-            item.setdefault("captures", set()).add(cap)
-            (row["added"] if new else row["confirmed"])[kind] = (row["added"] if new else row["confirmed"]).get(kind, 0) + 1
+        def note(item: dict, kind: str, count: str, new: bool, word: dict | None) -> None:
+            """This capture's word on the detail kept (with what its other file said, where it said it too), and what
+            this scan added or confirmed counted."""
+            obs = item.setdefault("obs", {})
+            if word is not None:
+                obs[cap] = _one_capture(obs[cap], word, kind) if cap in obs else word
+                touched[id(item)] = (item, kind)
+            else:
+                obs.setdefault(cap, {})
+            (row["added"] if new else row["confirmed"])[count] = (row["added"] if new else row["confirmed"]).get(count, 0) + 1
 
         # Each detail is matched with what the scans before saw, never with this scan's own (two walls of one scan side
         # by side, or two chairs, stay two).
@@ -1369,13 +1679,18 @@ def build_place(scans: list[dict], decisions: dict | None = None) -> dict[str, A
         known = [x["line"] for x in model["walls"][:before["walls"]]]
 
         def add_wall(w: dict, n: int) -> None:
-            model["walls"].append({**w, "line": [list(w["line"][0]), list(w["line"][1])], "uid": f"{sc['id']}#{w.get('i', n)}"})
-            model["walls"][-1].pop("i", None)
-            note(model["walls"][-1], "walls", True)
+            model["walls"].append({"line": [list(w["line"][0]), list(w["line"][1])], "uid": f"{sc['id']}#{w.get('i', n)}"})
+            note(model["walls"][-1], "walls", "walls", True, _word(w))
             if w.get("profile"):
                 row["added"]["tops"] = row["added"].get("tops", 0) + 1
 
-        # Walls: along a known wall (the same), beside one (another wall, or that wall moved), or nowhere near (new).
+        def along(q: Any, K: Any) -> bool:
+            m = _match(q, [K])
+            return m is not None and abs(m[1]) <= AGREE_M
+
+        # Walls: along a known wall within the scans' error (the same: fused), within a wall's thickness but further
+        # (a change, unless this scan sees the known wall too), beside one (another wall, or that wall moved), or
+        # nowhere near (new).
         off_known: dict[int, list] = {}
         for n, w in enumerate(d["walls"]):
             a, b = w["line"]
@@ -1392,19 +1707,21 @@ def build_place(scans: list[dict], decisions: dict | None = None) -> dict[str, A
                 else:
                     off_known.setdefault(m[0], []).append((w, m[1]))
                 continue
-            known_w["line"] = _extend(known_w["line"], [a, b])
-            if w.get("foot") is not None:
-                known_w["foot"] = w["foot"] if known_w.get("foot") is None else min(known_w["foot"], w["foot"])
-            if w.get("top") is not None and (known_w.get("top") is None or w["top"] > known_w["top"] + 0.05):
-                had = known_w.get("top") is not None
-                known_w["top"] = w["top"]                  # a scan that looked up saw more of it
-                if w.get("profile"):
-                    known_w["profile"] = w["profile"]
-                if had or w.get("profile"):
-                    row["added"]["tops"] = row["added"].get("tops", 0) + 1
-            note(known_w, "walls", False)
-        # A known wall this scan should have seen and has beside it instead: moved. One change per known wall, this
-        # scan's pieces along it together.
+            if abs(m[1]) > AGREE_M:
+                # Within a wall's thickness but further than the scans' own error. Where another piece of this scan
+                # lies on the known wall (this scan sees it too), a piece of it at a seam: only its stretch counted,
+                # its place never averaged in. Else the wall is said elsewhere: shown, never averaged.
+                if any(along(q, known_w["line"]) for q in mine if q is not w["line"]):
+                    note(known_w, "walls", "walls", False, None)
+                else:
+                    off_known.setdefault(m[0], []).append((w, m[1]))
+                continue
+            had_top = known_w.get("top")
+            note(known_w, "walls", "walls", False, _word(w))
+            if w.get("top") is not None and (had_top is None or w["top"] > had_top + AGREE_M) and (had_top is not None or w.get("profile")):
+                row["added"]["tops"] = row["added"].get("tops", 0) + 1     # a scan that looked up saw more of it
+        # A known wall this scan should have seen and has beside it instead (or along it further than the scans' error):
+        # moved. One change per known wall, this scan's pieces along it together.
         for j, pieces in off_known.items():
             known_w = model["walls"][j]
             to = [list(pieces[0][0]["line"][0]), list(pieces[0][0]["line"][1])]
@@ -1414,28 +1731,24 @@ def build_place(scans: list[dict], decisions: dict | None = None) -> dict[str, A
                  "to": to, "by_m": round(max(abs(o) for _w, o in pieces), 2)}
             say(c)
             if c["key"] in accepted:                       # the owner took the later wall: it stands where this scan has it
-                known_w["line"] = to
+                word: dict[str, Any] = {"line": to}
                 for w, _off in pieces:
-                    for k in ("foot", "top", "profile"):
-                        if w.get(k) is not None:
-                            known_w[k] = w[k]
-                note(known_w, "walls", False)
+                    word.update({k: w[k] for k in ("foot", "top", "profile", "q") if w.get(k) is not None})
+                known_w["obs"] = {}                        # the later one wins: what the scans before said of it is past
+                note(known_w, "walls", "walls", False, word)
         # Doors, windows and openings; the scan's raised doors with their feet (the lofts read them).
         for key_, kind in (("openings", "openings"), ("doors", "doors")):
             for o in d.get(key_) or []:
                 grp = lambda x: "window" if x.get("kind") == "window" else "door"  # noqa: E731
                 hit = next((x for x in model[key_][:before[key_]] if grp(x) == grp(o) and math.dist(_mid(x["line"]), _mid(o["line"])) <= DOOR_SAME_M), None)
                 if hit is None:
-                    model[key_].append(dict(o))
-                    note(model[key_][-1], kind, True)
+                    model[key_].append({k: v for k, v in o.items() if k in ("line", "kind")})
+                    note(model[key_][-1], key_, kind, True, _word(o))
                 else:
-                    for k in ("sill", "head", "foot", "top"):
-                        if hit.get(k) is None and o.get(k) is not None:
-                            hit[k] = o[k]
-                    note(hit, kind, False)
-        # Objects: furniture and stairs, by kind and place; one of a kind found elsewhere while its old place went
-        # unseen has moved (a change: the later place wins once the owner has seen it). What this scan saw is its walls
-        # as lined up.
+                    note(hit, key_, kind, False, _word(o))
+        # Objects: furniture and stairs, by kind and place; a stair found elsewhere while its old place went unseen has
+        # moved (a change: the later place wins once the owner has seen it). Furniture is never asked about: the newest
+        # complete capture of its part decides it (_furniture_rule). What this scan saw is its walls as lined up.
         here = [p for q in mine for p in q]
         box = (min(p[0] for p in here), max(p[0] for p in here), min(p[1] for p in here), max(p[1] for p in here)) if here else None
         seen_now: set[int] = set()
@@ -1443,54 +1756,49 @@ def build_place(scans: list[dict], decisions: dict | None = None) -> dict[str, A
         prior = before["objects"]
         for n, o in enumerate(d.get("objects") or []):
             c = _centre(o["poly"])
-            i = next((k for k, x in enumerate(model["objects"][:prior]) if x.get("c") == o.get("c") and k not in seen_now
+            i = next((k for k, x in enumerate(model["objects"][:prior]) if _kind_meets(x, o) and k not in seen_now
                       and math.dist(_centre(x["poly"]), c) <= OBJECT_SAME_M), None)
             if i is None:
                 news.append((n, o))
             else:
                 seen_now.add(i)
-                hit = model["objects"][i]
-                for k in ("b", "h"):
-                    if hit.get(k) is None and o.get(k) is not None:
-                        hit[k] = o[k]
-                note(hit, "stairs" if o.get("c") == "stairs" else "furniture", False)
+                note(model["objects"][i], "objects", "stairs" if o.get("c") == "stairs" else "furniture", False, _word(o))
         for n, o in news:
             c = _centre(o["poly"])
-            gone = [k for k, x in enumerate(model["objects"][:prior]) if x.get("c") == o.get("c") and k not in seen_now and box
+            gone = [k for k, x in enumerate(model["objects"][:prior]) if o.get("c") == "stairs" and x.get("c") == "stairs" and k not in seen_now and box
                     and box[0] <= _centre(x["poly"])[0] <= box[1] and box[2] <= _centre(x["poly"])[1] <= box[3]
                     and math.dist(_centre(x["poly"]), c) <= OBJECT_MOVED_M]
-            if gone and o.get("c"):
+            if gone:
                 k = min(gone, key=lambda k: math.dist(_centre(model["objects"][k]["poly"]), c))
                 seen_now.add(k)
                 was = model["objects"][k]
-                ch = {"key": f"object:{was['uid']}:{sc['id']}", "kind": "stairs_moved" if o.get("c") == "stairs" else "furniture_moved",
-                      "scan": sc["id"], "what": o.get("c"), "a": list(_centre(was["poly"])), "b": list(c)}
+                ch = {"key": f"object:{was['uid']}:{sc['id']}", "kind": "stairs_moved", "scan": sc["id"], "what": o.get("c"),
+                      "a": list(_centre(was["poly"])), "b": list(c)}
                 say(ch)
                 if ch["key"] in accepted:
-                    was.update({q: o[q] for q in ("poly", "b", "h") if o.get(q) is not None})
-                    note(was, "stairs" if o.get("c") == "stairs" else "furniture", False)
+                    was["obs"] = {}
+                    note(was, "objects", "stairs", False, _word(o))
                 continue
-            model["objects"].append({**o, "uid": f"{sc['id']}#{o.get('i', n)}"})
-            model["objects"][-1].pop("i", None)
-            note(model["objects"][-1], "stairs" if o.get("c") == "stairs" else "furniture", True)
+            model["objects"].append({"c": o.get("c"), "poly": [list(p) for p in o["poly"]], "uid": f"{sc['id']}#{o.get('i', n)}"})
+            note(model["objects"][-1], "objects", "stairs" if o.get("c") == "stairs" else "furniture", True, _word(o))
         # Floor surfaces (a loft's own floor among them) and the room labels.
         for f in d.get("floors") or []:
             hit = next((x for x in model["floors"][:before["floors"]] if x.get("h") is not None and f.get("h") is not None and abs(x["h"] - f["h"]) <= FLOOR_SAME_M
                         and _covers(x["poly"], f["poly"]) >= SAME_ROOM), None)
             if hit is None:
-                model["floors"].append(dict(f))
-                note(model["floors"][-1], "floors", True)
+                model["floors"].append({"poly": [list(p) for p in f["poly"]], "h": f.get("h")})
+                note(model["floors"][-1], "floors", "floors", True, _word(f))
             else:
-                if _area(f["poly"]) > _area(hit["poly"]):
-                    hit["poly"] = f["poly"]                # the more of it seen
-                note(hit, "floors", False)
+                note(hit, "floors", "floors", False, _word(f))
         for x in d.get("sections") or []:
             hit = next((y for y in model["sections"][:before["sections"]] if y["l"] == x["l"] and math.dist(y["at"], x["at"]) <= LABEL_SAME_M), None)
             if hit is None:
                 model["sections"].append(dict(x))
-                note(model["sections"][-1], "labels", True)
+                note(model["sections"][-1], "sections", "labels", True, None)
             else:
-                note(hit, "labels", False)
+                note(hit, "sections", "labels", False, None)
+        for item, kind in touched.values():
+            _fuse(item, kind)
 
     todo = []
     for sc in scans:
@@ -1501,6 +1809,7 @@ def build_place(scans: list[dict], decisions: dict | None = None) -> dict[str, A
             todo.append((sc, row))
     # The first scan lies where it was placed; each after it is lined up on what is known by then. One that meets
     # nothing known yet is tried again after the rest (a whole floor's scan may join it to the others).
+    anchor = None
     while todo:
         waiting = []
         for sc, row in todo:
@@ -1508,15 +1817,66 @@ def build_place(scans: list[dict], decisions: dict | None = None) -> dict[str, A
             if move is None:
                 waiting.append((sc, row))
                 continue
+            anchor = anchor or sc["id"]
             row.update({k: v for k, v in (("moved_m", 0.0), ("turn_deg", 0.0), ("shift_m", 0.0)) if k not in row})
             merge(sc, row, move)
         if len(waiting) == len(todo) or not any(r.get("left_out") == "apart" for _s, r in waiting):
             break
         todo = waiting
+    for x in model["sections"]:
+        x["seen_by"], x["captures"] = list(x.get("obs") or {}), len(x.get("obs") or {})
+    rooms = RP.rooms_covered(laid, drawn) if drawn and laid else []
+    gone = _furniture_rule(model, geo, order, {n: drawn[n] for n in rooms} if drawn else {}, laid)
+    out_of: dict[str, Any] = {"walls": 0, "openings": 0, "objects": 0, "at": None, "labels": []}
+    if drawn:
+        spots = []
+        for k, at in (("walls", lambda x: _mid(x["line"])), ("openings", lambda x: _mid(x["line"])), ("objects", lambda x: _centre(x["poly"]))):
+            for x in model[k]:
+                if _outside(at(x), drawn):
+                    x["outside"] = True
+                    out_of[k] += 1
+                    spots.append(at(x))
+        if spots:
+            out_of["at"] = [round(sum(p[0] for p in spots) / len(spots), 2), round(sum(p[1] for p in spots) / len(spots), 2)]
+            out_of["labels"] = sorted({x["l"] for x in model["sections"] if _outside(x["at"], drawn)})
     for k in model:
         for x in model[k]:
-            x["captures"] = len(x.get("captures") or ())
-    return {"scans": rows, **model, "changes": changes, "answered": answered, "moves": moves, "capture": capture}
+            x.pop("obs", None)
+    return {"scans": rows, **model, "objects_gone": gone, "changes": changes, "answered": answered, "moves": moves, "capture": capture,
+            "anchor": anchor, "rooms": rooms, "outlines": [[list(p) for p in P] for P in laid], "outside": out_of}
+
+
+def _furniture_rule(model: dict, geo: dict, order: dict, parts: dict[str, list], laid: list) -> list[dict]:
+    """The owner's rule for furniture (the section's words: "If they look complete the new one wins"), on model["objects"]
+    in place: each piece (stairs aside: a stair moved is asked about) belongs to the room part it stands in (`parts`, the
+    drawn rooms the place covers; one standing in none, or a place covering none, to the place as a whole); in each part
+    the newest capture that looks complete there (looks_complete) decides: a piece it saw stands (combined with what older
+    captures said of it, already), and one only captures before it saw is gone; a piece a newer capture saw stands. The
+    pieces gone: [{uid, c, part, by (the deciding capture)}]."""
+    walls = [w["line"] for w in model["walls"]]
+    by_part: dict[Any, list[int]] = {}
+    for i, x in enumerate(model["objects"]):
+        part = next((n for n, P in parts.items() if RP._inside(list(_centre(x["poly"])), P)), None)  # noqa: SLF001
+        x["part"] = part
+        if x.get("c") != "stairs":
+            by_part.setdefault(part, []).append(i)
+    drop: set[int] = set()
+    gone = []
+    newest_first = sorted(order, key=lambda c: -order[c])
+    for part, idx in by_part.items():
+        P = parts.get(part) if part is not None else None
+        deciding = next((c for c in newest_first if looks_complete(geo.get(c) or {}, walls, P, laid)), None)
+        if deciding is None:
+            continue
+        for i in idx:
+            x = model["objects"][i]
+            saw = x.get("obs") or {}
+            if deciding in saw or any(order.get(c, -1) > order[deciding] for c in saw):
+                continue
+            drop.add(i)
+            gone.append({"uid": x["uid"], "c": x.get("c"), "part": part, "by": deciding})
+    model["objects"] = [x for i, x in enumerate(model["objects"]) if i not in drop]
+    return gone
 
 
 def combined_heights(model: dict) -> dict[str, Any]:
