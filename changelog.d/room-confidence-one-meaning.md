@@ -1,0 +1,4 @@
+# Room confidence is for the room shown
+
+### Changed
+- **A device's room confidence is always about the room it is shown in.** It is the share of the recent room votes for that room. Until now, while a move was pending, it was usually the share for the room the votes were moving to, even though PadSpan still showed the old room: the Kitchen shown with 6 of 8 votes for the Pantry read 75 %. It now reads 25 %, the Kitchen's share. So while someone is about to change rooms, the confidence reads lower than before. The voice answer then says "is probably in" more often, and the history records and the device tracker's accuracy (where it comes from the room vote) read lower for that time. Once the move is shown, the number is the same as before. Which room a device is shown in, and what PadSpan learns, do not change.
