@@ -30,7 +30,9 @@ A RECIPIENT is a place the owner can name, kept as a pair (notify target, addres
                              a house whose Follow alerts give no place, the one saved at the update (notice_fallback).
                              Vacation Mode never had that stand-in, and has none. Before the house is saved:
                              v0.38.374's own loop, and the places an administrator added, at once. Never one place
-                             twice for the same person (distinct).
+                             twice for the same person (distinct). While PadSpan's alerts are still loading where it
+                             goes is NOT_KNOWN: held, said once they are in. Once their load has FAILED at this start
+                             (alerts_failed): the places saved in Settings (backup_places), once.
   async_freeze(hass)         saves the house, once, when it has settled: Home Assistant started, PadSpan's stores
                              loaded, every config entry of an integration that may give a notify target loaded (in any
                              other state of Home Assistant's own list it waits: still setting up, retrying, failed with
@@ -81,8 +83,8 @@ class _NotKnown:
     be read. Never "nobody", never an empty list: it has no truth value, so `x or []` on it raises instead of passing
     it off as "no Follow place" (which sent an alarm to the stand-in in a saved house: R-14). Test it with
     `is NOT_KNOWN`. A notice then goes to nobody, shows in Home Assistant's own notification, and is said once to all
-    its places when the alerts have loaded (async_alerts_loaded). If they never load, it stays only shown: an alarm
-    is said again at the next start by its latch."""
+    its places when the alerts have loaded (async_alerts_loaded). Once their load has failed at this start, it is not
+    this: the notice goes to the places saved in Settings (backup_places), and one held meanwhile is said there."""
 
     def __bool__(self) -> bool:
         raise TypeError("NOT_KNOWN is not nobody: test it with `is NOT_KNOWN`")
@@ -347,20 +349,24 @@ async def async_send_alert(hass: Any, cfg: Any, title: str, message: str, *, lin
 
 async def async_send_notice(hass: Any, title: str, message: str, what: str, link: str, kind: str) -> Any:
     """A notice of the house (see the module's words): True a place took it, False none did, NOT_KNOWN the alerts are
-    not loaded, so where it goes cannot be known: then it is sent to nobody, not even to the places an administrator
-    added (a notice counted as sent would never reach the Follow alerts' places)."""
+    not loaded yet, so where it goes cannot be known: then it is sent to nobody, not even to the places an administrator
+    added (a notice counted as sent would never reach the Follow alerts' places). Once their load has FAILED at this
+    start, the wait would never end: then it goes to the Settings places (backup_places), now, once."""
     from .presence_coordinator import async_send_to  # noqa: PLC0415
     data = _settings(hass)
     added = clean(data.get("notice_targets")) or []
-    sent = False
-    if house_saved(hass):
+    sent = backup = False
+    saved = house_saved(hass)
+    if saved:
         places = notice_places(hass, kind)
+    else:
+        places = NOT_KNOWN if _configs(hass) is None else added
+    if places is NOT_KNOWN:
+        places = backup_places(hass, kind)          # NOT_KNOWN still, unless the alerts' load has failed
         if places is NOT_KNOWN:
             return NOT_KNOWN
-    else:
-        if _configs(hass) is None:
-            return NOT_KNOWN
-        places = added
+        backup = True
+    elif not saved:
         from . import alert_rule_374  # noqa: PLC0415
         from .alert_store import follow_alert_targets  # noqa: PLC0415
         targets = follow_alert_targets(hass, FOLLOW_TARGETS_MAX) or ([] if kind == "vacation" else [("", "")])
@@ -375,7 +381,36 @@ async def async_send_notice(hass: Any, title: str, message: str, what: str, link
             sent = True
         except Exception as err:  # noqa: BLE001 — FollowNotifyNotSent or the call's own
             _LOGGER.warning("%s not sent via %s: %s", what, place[0] or "an address", err)
+    if backup and sent:
+        from .telemetry import bump  # noqa: PLC0415
+        bump(hass, "alert_places:backup_sent")      # a count, never the notice: bump never raises
     return sent
+
+
+def alerts_failed(hass: Any) -> bool:
+    """PadSpan's alerts failed to load at this start (ws_common.store_state "failed": their load raised, or the start's
+    loading ended without them): the places the Follow alerts give cannot be read in this run, and no wait for them
+    ends before Home Assistant is restarted."""
+    from .ws_common import store_state  # noqa: PLC0415
+    return _configs(hass) is None and store_state(hass, DATA_ALERTS) == "failed"
+
+
+def backup_places(hass: Any, kind: str = "alarm") -> Any:
+    """Where a notice of the house goes while PadSpan's alerts failed to load (alerts_failed; the owner's choice of
+    2026-12-27, "Settings places"): the places saved in Settings → Where alarms go, each exactly as the settings hold
+    it, each person once (_notice_list): the one PadSpan kept at the update (notice_fallback: none in a house not saved
+    yet, and never for Vacation Mode, which never had it) and the ones an administrator added (notice_targets). The
+    Follow alerts' own places cannot be read then. NOT_KNOWN in every other state: the alerts loaded (notice_places and
+    v0.38.374's loop decide), still loading (held, said once they are in), or the settings not loaded either (nothing
+    is known)."""
+    from .ws_common import store_state  # noqa: PLC0415
+    if not alerts_failed(hass) or store_state(hass, DATA_SETTINGS) != "loaded":
+        return NOT_KNOWN
+    try:
+        return _notice_list(hass, [], clean(_settings(hass).get("notice_fallback")) or [], kind)
+    except Exception:  # noqa: BLE001 — not known: held, as while they load
+        _quiet_error("alert_recipients:backup_places")
+        return NOT_KNOWN
 
 
 def hold_notice(hass: Any, notice: dict[str, Any]) -> None:
@@ -493,17 +528,24 @@ def notice_places(hass: Any, kind: str = "alarm") -> Any:
     """Where a notice of the saved house goes now (see the module's words), each person once (distinct); NOT_KNOWN
     while the alerts are not loaded (the stand-in is for a house whose Follow alerts give no place, which is not known
     then), or when it can't be worked out."""
-    data = _settings(hass)
     try:
         places = follow_places(hass)
         if places is NOT_KNOWN:
             return NOT_KNOWN
-        if not places and kind != "vacation":
-            places = clean(data.get("notice_fallback")) or []
-        return distinct(hass, places + (clean(data.get("notice_targets")) or []))
+        return _notice_list(hass, places, clean(_settings(hass).get("notice_fallback")) or [], kind)
     except Exception:  # noqa: BLE001 — not known: nobody now, said once it is
         _quiet_error("alert_recipients:notice_places")
         return NOT_KNOWN
+
+
+def _notice_list(hass: Any, follow: list[tuple[str, str]], fallback: list[tuple[str, str]], kind: str) -> list[tuple[str, str]]:
+    """The one rule for a notice of a saved house, from the places the Follow alerts give (`follow`) and the one kept
+    at the update (`fallback`): those places, or, for an alarm when they give none, the one kept; then the ones an
+    administrator added (notice_targets); each person once (distinct). Vacation Mode never had the kept one. Used for a
+    notice now (notice_places), while the alerts failed to load (backup_places: no Follow place can be read), and for
+    what a change would make of it (save_now_preview, alarm_share)."""
+    places = follow if follow or kind == "vacation" else fallback
+    return distinct(hass, list(places) + (clean(_settings(hass).get("notice_targets")) or []))
 
 
 # ── v0.38.374's rule, worked out (not sent: alert_rule_374 sends) ──────────
@@ -1006,7 +1048,8 @@ def notices_view(hass: Any) -> dict[str, Any]:
     """Settings' "Where alarms go": {"follow": where the Follow alerts send them now (None: not known, the alerts
     not loaded), "fallback": the one saved for a
     house whose Follow alerts give no place (None: the house is not saved yet), "added": an administrator's,
-    "waiting": [[WAIT_WORDS word, what]] while it is not saved}."""
+    "waiting": [[WAIT_WORDS word, what]] while it is not saved, "failed": the alerts failed to load at this start,
+    "backup": then, where alarms go until Home Assistant is restarted (backup_places; None: not known either)}."""
     data = _settings(hass)
     fb = data.get("notice_fallback")
     if _configs(hass) is None:
@@ -1017,12 +1060,16 @@ def notices_view(hass: Any) -> dict[str, Any]:
         follow = [list(p) for p in todays_notice_pick(hass, targets) or []] if targets else []
     else:
         follow = [list(p) for p in follow_places(hass)]
-    if follow is not None:
+    def used(pairs: Any) -> list[list[str]]:
         # What is really used: a target that takes no address (a phone) is shown alone, as it is sent.
-        follow = [[t, a if not (t and a) or can_take_address(hass, t, a) else ""] for t, a in follow]
-    return {"follow": follow, "fallback": None if fb is None else [list(p) for p in clean(fb) or []], "labels": target_labels(hass),
+        return [[t, a if not (t and a) or can_take_address(hass, t, a) else ""] for t, a in pairs]
+    failed = alerts_failed(hass)
+    backup = backup_places(hass) if failed else NOT_KNOWN
+    return {"follow": None if follow is None else used(follow),
+            "fallback": None if fb is None else [list(p) for p in clean(fb) or []], "labels": target_labels(hass),
             "added": [list(p) for p in clean(data.get("notice_targets")) or []],
-            "waiting": [list(w) for w in waiting_for(hass)]}
+            "waiting": [list(w) for w in waiting_for(hass)],
+            "failed": failed, "backup": None if backup is NOT_KNOWN else used(backup)}
 
 
 def target_labels(hass: Any, admin: bool = True) -> dict[str, str]:

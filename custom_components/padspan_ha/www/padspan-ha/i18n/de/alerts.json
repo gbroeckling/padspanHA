@@ -53,5 +53,7 @@
 "Show where they go": "Zeigen, wohin sie gehen",
 "Also sent to: {places}.": "Außerdem gesendet an: {places}.",
 "No other place is added.": "Kein weiteres Ziel hinzugefügt.",
-"Change": "Ändern"
+"Change": "Ändern",
+"PadSpan could not load your alerts. Until Home Assistant is restarted, alarms go to these places: {places}.": "PadSpan konnte deine Hinweise nicht laden. Bis Home Assistant neu gestartet ist, gehen Alarme an diese Ziele: {places}.",
+"PadSpan could not load your alerts. Until Home Assistant is restarted, alarms show only in Home Assistant's own notifications and on the red banner. Add a place below to send them there.": "PadSpan konnte deine Hinweise nicht laden. Bis Home Assistant neu gestartet ist, erscheinen Alarme nur in den eigenen Benachrichtigungen von Home Assistant und im roten Banner. Füge unten ein Ziel hinzu, damit sie auch dorthin gehen."
 }

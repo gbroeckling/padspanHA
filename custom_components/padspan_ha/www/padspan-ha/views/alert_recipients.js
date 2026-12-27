@@ -309,24 +309,37 @@ export function noticePlaces(el, ctx, settings, save) {
     box.replaceChildren();
     head();
     line(t("Leak, smoke, gas and CO alarms and the robovac's beacon notice go to these places. Vacation Mode turned off goes to the same, but never to the one PadSpan picked."));
-    if (!view || view.follow === null) {          // not read yet, or PadSpan's alerts not loaded yet
+    // Not read yet, or PadSpan's alerts not loaded yet. Once their load has failed (view.failed) the server knows where
+    // alarms go until Home Assistant is restarted: the places saved here (alert_recipients.py backup_places).
+    if (!view || (view.follow === null && !(view.failed && Array.isArray(view.backup)))) {
       line(t("Reading where they go..."));
       box.appendChild(button(t("Show where they go"), read));
       box.appendChild(status);
       return;
     }
+    const failed = view.follow === null;
     const follow = view.follow || [], fallback = view.fallback, added = view.added || [];
-    line(follow.length ? t("From your Follow alerts (they follow what you choose there): {places}.", { places: follow.map(placeName).join("; ") })
-      : t("Your Follow alerts have no place to send to."));
+    if (failed) {
+      const backup = view.backup;
+      line(backup.length ? t("PadSpan could not load your alerts. Until Home Assistant is restarted, alarms go to these places: {places}.", { places: backup.map(placeName).join("; ") })
+        : t("PadSpan could not load your alerts. Until Home Assistant is restarted, alarms show only in Home Assistant's own notifications and on the red banner. Add a place below to send them there."), "#f87171");
+    } else {
+      line(follow.length ? t("From your Follow alerts (they follow what you choose there): {places}.", { places: follow.map(placeName).join("; ") })
+        : t("Your Follow alerts have no place to send to."));
+    }
     if (fallback === null) {
-      line(t("PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below."), "#fbbf24");
-      line(waitWords(view.waiting, "alarms"), "#fbbf24");
+      // Not saved yet. With its alerts not loaded for this run, nothing is waited for: the line above says it all.
+      if (!failed) {
+        line(t("PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below."), "#fbbf24");
+        line(waitWords(view.waiting, "alarms"), "#fbbf24");
+      }
     } else if (fallback.length) {
-      const rm = button(t("Remove"), async () => { if (await put({ notice_fallback: [] })) { view.fallback = []; draw(); } });
+      // While the alerts failed to load, where alarms go is these places, worked out by the server: read again.
+      const rm = button(t("Remove"), async () => { if (await put({ notice_fallback: [] })) { view.fallback = []; if (failed) read(); else draw(); } });
       box.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center;font-size:11px;color:#94a3b8" }, [
         el("span", {}, t("PadSpan picked this when it was updated, for alarms while your Follow alerts have no place: {places}.", { places: fallback.map(placeName).join("; ") })), rm]));
     }
-    if (!follow.length && !(fallback || []).length && !added.length && fallback !== null) {
+    if (!failed && !follow.length && !(fallback || []).length && !added.length && fallback !== null) {
       line(t("Nobody is chosen, so they show only in Home Assistant's own notifications. Pick where to send them."), "#fbbf24");
     }
     if (!editing) {
@@ -338,7 +351,7 @@ export function noticePlaces(el, ctx, settings, save) {
     line(t("Also send them to:"), "#e2e8f0");
     const rows = recipientRows(el, ctx, { rows: added, nobody: "" });
     box.appendChild(rows.node);
-    const btn = button(t("Save"), async () => { if (await put({ notice_targets: rows.rows() })) { view.added = rows.rows(); editing = false; draw(); } });
+    const btn = button(t("Save"), async () => { if (await put({ notice_targets: rows.rows() })) { view.added = rows.rows(); editing = false; if (failed) read(); else draw(); } });
     box.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center" }, [btn, status]));
   }
   draw();

@@ -874,6 +874,7 @@ const W_EVENT = {
   "alert_sent:old_rule": "Follow alerts sent by the old rule (waiting for the update's save)",
   "alert_sent:places": "Follow alerts sent to their saved places",
   "alert_sent:nobody": "Follow alerts sent to nobody: no place chosen",
+  "alert_places:backup_sent": "Alarms sent to the places in Settings: the alerts failed to load",
   "held_readings:floor": "Held readings: a held reading decided a device's floor",
   "held_readings:room": "Held readings: a held reading decided a device's room",
   "held_readings:back": "Held readings: a hold ended with the receiver hearing the device again",

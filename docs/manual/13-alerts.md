@@ -123,7 +123,11 @@ was going to, once:
   saved. In the seconds before PadSpan's
   alerts have loaded at a start (in any house, saved or not), where a notice goes cannot be known: an
   alarm, the robovac's beacon notice or Vacation Mode's goes to nobody and only shows in Home Assistant's
-  own notifications, and is sent once to all its places as soon as they have loaded. Two things it cannot see: a mail platform set up in YAML that
+  own notifications, and is sent once to all its places as soon as they have loaded. If they fail to load
+  (a damaged file, say), that wait would never end: until Home Assistant is restarted, such a notice goes
+  at once to the places saved in Settings (**Where alarms go**: the ones you added, and the one PadSpan
+  kept at the update, but never Vacation Mode's notice to that one), once, and Settings says so. With no
+  place there it shows only in Home Assistant's own notifications and on the red banner. Two things it cannot see: a mail platform set up in YAML that
   failed once at the start and never retries, and a custom integration that registers its notify
   services long after the start.
 - **Then for good.** After the save the old pick sends only for an alert from before the update that
@@ -278,6 +282,12 @@ off**. It saves as soon as you tick or untick it.
   Home Assistant's own notifications, which only your household sees, and Settings asks you to pick.
   An alarm shown that way while PadSpan's files were still loading is sent to its places once they
   are saved. Nothing else ever stands in.
+- **If PadSpan's alerts fail to load** at a start (a damaged file, not just the first seconds), the
+  Follow alerts' places can't be read. Until Home Assistant is restarted, alarms go to the places saved
+  in **Where alarms go**: the ones you added, and the one PadSpan kept at the update (Vacation Mode's
+  notice only to the ones you added). Each is sent once. **Where alarms go** says so and names them,
+  and you can add a place there. With none, alarms show only in Home Assistant's own notifications and
+  on the red banner.
 - An alarm that latched before this notification existed, or while it was off, sends nothing when
   it clears.
 

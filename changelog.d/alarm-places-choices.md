@@ -1,0 +1,4 @@
+# Where alarms go: when the alerts fail to load
+
+### Changed
+- **Alarms still go out when PadSpan's alerts fail to load.** If PadSpan can't load your alert settings at a start (a damaged file, not just the first seconds), leak, smoke, gas and CO alarms used to be held until Home Assistant was restarted, shown only in Home Assistant's own notifications and on the red banner. Now they go at once to the places saved in **Settings → Atlas → Atlas — Mapped Light Control → Where alarms go**: the ones you added, and the one PadSpan kept at the update. Vacation Mode's notice goes only to the ones you added. Each is sent once. **Where alarms go** says that PadSpan could not load your alerts and names the places alarms go to until a restart. With no place there, nothing changes: they show in Home Assistant's own notifications and on the red banner. Your Follow alerts' own places can't be read in that state.

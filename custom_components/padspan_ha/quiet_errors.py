@@ -197,6 +197,7 @@ alert_link:follow_page
 alert_link:is_up
 alert_link:shut_out
 alert_recipients:alarms_read
+alert_recipients:backup_places
 alert_recipients:can_take_address
 alert_recipients:distinct
 alert_recipients:freeze

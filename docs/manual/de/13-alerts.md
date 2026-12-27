@@ -132,7 +132,12 @@ Hinweis einmal mit den Zielen, an die er ging:
   was du sonst geändert hast; nach dem Speichern zeigt das Formular, was gespeichert ist.
   In den Sekunden, bevor PadSpans Hinweise beim Start geladen sind (in jedem Haus, gespeichert oder nicht),
   ist nicht bekannt, wohin eine Meldung des Hauses geht: Sie geht an niemanden, erscheint nur in den
-  Benachrichtigungen von Home Assistant und geht einmal an alle ihre Ziele, sobald die Hinweise geladen sind. Zwei Dinge sieht
+  Benachrichtigungen von Home Assistant und geht einmal an alle ihre Ziele, sobald die Hinweise geladen sind.
+  Scheitert das Laden (etwa an einer beschädigten Datei), würde dieses Warten nie enden: Bis Home Assistant
+  neu gestartet ist, geht eine solche Meldung sofort an die Ziele in den Einstellungen (**Wohin Alarme
+  gehen**: die hinzugefügten und das eine, das PadSpan beim Update behielt, die Meldung des Urlaubsmodus
+  aber nie an dieses), einmal, und die Einstellungen sagen das. Ist dort kein Ziel, erscheint sie nur in
+  den Benachrichtigungen von Home Assistant und im roten Banner. Zwei Dinge sieht
   es nicht: eine in YAML eingerichtete Mail-Plattform, die beim Start einmal scheiterte und es nie erneut
   versucht, und eine eigene Integration, die ihre notify-Dienste lange nach dem Start anmeldet.
 - **Dann für immer.** Nach dem Speichern sendet die alte Wahl nur noch für einen Hinweis von vor dem Update,
@@ -290,6 +295,14 @@ Installation hat dort niemanden. Ist niemand da, oder kann keines der Ziele ihn 
 in den eigenen Benachrichtigungen von Home Assistant, die nur dein Haushalt sieht, und die
 Einstellungen bitten dich zu wählen. Ein Alarm, der so gezeigt wurde, während PadSpans Dateien noch
 luden, geht an seine Ziele, sobald sie gespeichert sind. Nichts anderes springt ein.
+
+**Wenn PadSpans Hinweise nicht geladen werden können** (eine beschädigte Datei, nicht nur die ersten
+Sekunden nach dem Start), sind die Ziele der Follow-Hinweise nicht lesbar. Bis Home Assistant neu
+gestartet ist, gehen Alarme dann an die Ziele unter **Wohin Alarme gehen**: die hinzugefügten und das
+eine, das PadSpan beim Update behielt (die Meldung des Urlaubsmodus nur an die hinzugefügten). Jeder
+geht einmal. **Wohin Alarme gehen** sagt das und nennt sie, und du kannst dort ein Ziel hinzufügen. Ist
+keines da, erscheinen Alarme nur in den eigenen Benachrichtigungen von Home Assistant und im roten
+Banner.
 
 Die Benachrichtigung läuft über PadSpan. Für einen Alarm, der dich auch erreichen muss, wenn PadSpan
 nicht läuft, nimm zusätzlich eine Home-Assistant-Automation direkt auf dem Sensor.

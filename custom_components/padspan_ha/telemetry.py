@@ -178,7 +178,9 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         mail), given places by the owner or none, still waiting, from before
         the update not saved yet, and whether the house is saved
         (env.alert_counts); which way each alert was sent: by the old rule,
-        to its places, or to nobody (ALERT_SENT_EVENTS); never an alert, a
+        to its places, or to nobody (ALERT_SENT_EVENTS); how many of the
+        house's notices went to the places saved in Settings because the
+        alerts failed to load (ALERT_PLACES_EVENTS); never an alert, a
         target or an address
     old phone tags: how many PadSpan's update took out of Home Assistant's
         tag list, at the start that did it (PHONE_TAGS_EVENTS), and, only
@@ -2255,6 +2257,11 @@ PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in
 # the alerts when the report is built. Counts only, never an alert, a target or an address.
 ALERT_SENT_WORDS: tuple[str, ...] = ("old_rule", "places", "nobody")
 ALERT_SENT_EVENTS: frozenset[str] = frozenset(f"alert_sent:{w}" for w in ALERT_SENT_WORDS)
+# The owner's choices about where alarms go (alert_recipients, 2026-12-27), each counted where it happens: a notice of
+# the house sent to the Settings places because PadSpan's alerts failed to load at this start (backup_sent, one per
+# notice a place took). Counts only, never a notice, a target or an address.
+ALERT_PLACES_WORDS: tuple[str, ...] = ("backup_sent",)
+ALERT_PLACES_EVENTS: frozenset[str] = frozenset(f"alert_places:{w}" for w in ALERT_PLACES_WORDS)
 # Held readings count in all of positioning (presence_coordinator._held_after, positioning_held_readings, 2026-12-25),
 # only while it is on, of the house's own devices, a poll each: a held reading decided the floor (floor) or, on the same
 # floor, the room (room): without it this poll's answer would have been another; and how the hold of the receiver a
@@ -3370,6 +3377,7 @@ def event_allowed(name: str) -> bool:
             or name in RADAR_DISTANCE_EVENTS
             or name in PARKED_OUTSIDE_EVENTS
             or name in ALERT_SENT_EVENTS
+            or name in ALERT_PLACES_EVENTS
             or name in HELD_READINGS_EVENTS
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS

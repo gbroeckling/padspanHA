@@ -53,5 +53,7 @@
 "Show where they go": "Tonen waar ze heen gaan",
 "Also sent to: {places}.": "Ook verstuurd naar: {places}.",
 "No other place is added.": "Geen andere bestemming toegevoegd.",
-"Change": "Wijzigen"
+"Change": "Wijzigen",
+"PadSpan could not load your alerts. Until Home Assistant is restarted, alarms go to these places: {places}.": "PadSpan kon je meldingen niet laden. Tot Home Assistant opnieuw is gestart, gaan alarmen naar deze bestemmingen: {places}.",
+"PadSpan could not load your alerts. Until Home Assistant is restarted, alarms show only in Home Assistant's own notifications and on the red banner. Add a place below to send them there.": "PadSpan kon je meldingen niet laden. Tot Home Assistant opnieuw is gestart, verschijnen alarmen alleen in de eigen meldingen van Home Assistant en in de rode balk. Voeg hieronder een bestemming toe om ze daarheen te sturen."
 }
