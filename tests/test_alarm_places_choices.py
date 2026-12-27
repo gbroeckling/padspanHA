@@ -3,7 +3,8 @@
 # Licensed under the GNU General Public License v3.0
 """Three of the owner's choices about where alarms go (2026-12-27), each held as a rule over several houses.
 
-1. "Settings places": when PadSpan's alerts FAILED to load at a start (a damaged file, not the first seconds), the
+1. "Settings places": when PadSpan's alerts FAILED to load at a start (the start marked their load as raised: a
+   file that cannot be read at all; not the first seconds, and not a damaged file, which is set aside), the
    house's notices go to the places saved in Settings → Where alarms go (the ones added, and the one PadSpan kept at the
    update; Vacation Mode never to that one), once each, until Home Assistant is restarted. While the alerts are still
    loading nothing changes: held, said once they are in.
@@ -12,7 +13,8 @@
    function, his press in place of the settle check) only if what it would write is still what he saw.
 3. "Add Remove": beside an alert's "Alarms go to ... through this alert", one press (after a confirm that names who
    stops being told and where alarms go afterwards) takes those places off the house's alarms, and nothing else about
-   the alert. It never adds anyone.
+   the alert. The alert's own share only shrinks; the house's alarms may gain the next alert's place (they read
+   five alerts) or the kept place, and the confirm names who is newly told.
 """
 from __future__ import annotations
 
@@ -134,6 +136,20 @@ async def test_1_alerts_missing_but_not_marked_failed_are_not_known_yet_and_noth
         await AR.async_alerts_loaded(h.hass)
         await AR.async_alerts_loaded(h.hass)
         assert _sent(h) == [("mobile_app_pixel", {}), ("pushover", {})], "then to all its places, once"
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+async def test_1_a_damaged_file_loads_no_alerts_and_notices_go_by_the_usual_rule(monkeypatch, kind):
+    """The review's C-1: a damaged alerts file is set aside and the alerts load empty (safe_store): loaded, not failed.
+    A saved house's notices then go by the usual rule with no Follow place: an alarm to the place kept at the update
+    and the places added, Vacation Mode to the added ones; nothing counted as the backup, Settings does not say they
+    failed."""
+    h, _alerts = _house_whose_alerts_failed(monkeypatch, added=[("notify.pushover", "")], how="still loading")
+    _saved(h, {}, [["notify.smtp_home", ""]])
+    assert not AR.alerts_failed(h.hass) and AR.notices_view(h.hass)["failed"] is False
+    await KINDS[kind](h)
+    assert [svc for svc, _d in _sent(h)] == (["pushover"] if kind == "vacation" else ["smtp_home", "pushover"])
+    assert "alert_places:backup_sent" not in h.counted
 
 
 async def test_1_while_the_alerts_are_still_loading_nothing_changes(monkeypatch):

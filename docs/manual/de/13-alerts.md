@@ -122,10 +122,14 @@ Hinweis einmal mit den Zielen, an die er ging:
   und gingen. Das Warten endet, wenn diese Integration behoben ist, oder deaktiviert, wenn du sie nicht
   nutzt. Ein Eintrag einer Integration, die nicht mehr installiert ist, oder einer, den du deaktiviert
   oder ignoriert hast, lässt es nie warten. Bleibt etwas für immer kaputt, kann ein Administrator unter
-  **Wohin Alarme gehen** auf **Jetzt speichern** drücken. Das zeigt zuerst mit Namen, was PadSpan in
-  diesem Moment speichern würde: wohin Alarme gehen würden, die Ziele jedes noch wartenden Hinweises (und
-  welche kein Ziel bekämen) und worauf das Haus noch wartet. **Diese Ziele speichern** speichert dann genau
-  das, so wie wenn das Haus zur Ruhe kommt. Hat sich dazwischen geändert, was es speichern würde, speichert
+  **Wohin Alarme gehen** auf **Jetzt speichern** drücken. Das gibt es, sobald Home Assistant fertig
+  gestartet ist, nicht in den ersten Minuten, in denen jede Integration noch lädt. Es zeigt zuerst mit
+  Namen, was PadSpan in diesem Moment speichern und behalten würde: wohin Alarme gehen würden, die Ziele
+  jedes noch wartenden Hinweises (und welche kein Ziel bekämen), jede zu einem Hinweis eingetippte
+  Adresse, die gerade nichts mailen kann (jetzt gespeichert, bekommt sie weder den Hinweis noch die
+  Alarme), und was nicht geladen ist und deshalb fehlt, so benannt, wie Home Assistant es nennt. Warten,
+  bis es geladen ist, kann mehr Ziele geben. **Diese Ziele speichern** speichert dann genau das, so wie
+  wenn das Haus zur Ruhe kommt. Hat sich dazwischen geändert, was es speichern würde, speichert
   es nichts und zeigt die neue Liste. Für einen Hinweis beendet das Wählen seiner Ziele das
   Warten sofort: Die automatische Wahl bekommt ihn nicht mehr. Für Alarme bekommen die unter
   **Wohin Alarme gehen** hinzugefügten Ziele sie zusätzlich zur automatischen Wahl, nicht statt ihr, bis
@@ -138,7 +142,8 @@ Hinweis einmal mit den Zielen, an die er ging:
   In den Sekunden, bevor PadSpans Hinweise beim Start geladen sind (in jedem Haus, gespeichert oder nicht),
   ist nicht bekannt, wohin eine Meldung des Hauses geht: Sie geht an niemanden, erscheint nur in den
   Benachrichtigungen von Home Assistant und geht einmal an alle ihre Ziele, sobald die Hinweise geladen sind.
-  Scheitert das Laden (etwa an einer beschädigten Datei), würde dieses Warten nie enden: Bis Home Assistant
+  Scheitert das Laden (die Datei lässt sich gar nicht lesen, etwa bei einem Fehler der Festplatte),
+  würde dieses Warten nie enden: Bis Home Assistant
   neu gestartet ist, geht eine solche Meldung sofort an die Ziele in den Einstellungen (**Wohin Alarme
   gehen**: die hinzugefügten und das eine, das PadSpan beim Update behielt, die Meldung des Urlaubsmodus
   aber nie an dieses), einmal, und die Einstellungen sagen das. Ist dort kein Ziel, erscheint sie nur in
@@ -152,8 +157,11 @@ Hinweis einmal mit den Zielen, an die er ging:
   gingen sie bis dahin. Du kannst es ändern.** Niemand Neues bekommt ihn, und niemand verliert ihn.
   Ein Hinweis, der ohne eigenes Ziel gespeichert ist und dessen Adresse noch die Alarme bekommt,
   sagt das: **Alarme gehen über diesen Hinweis an ….** **Entfernen** daneben nimmt diese Ziele aus den
-  Alarmen des Hauses. Es sagt zuerst, wer über diesen Hinweis nichts mehr erfährt und wohin Alarme danach
-  gehen (an die Ziele deiner anderen Follow-Hinweise, an die Ziele in den Einstellungen, oder in Rot: an
+  Alarmen des Hauses. Es sagt zuerst, wer über diesen Hinweis nichts mehr erfährt, wer dann gar keine
+  Alarme mehr bekommt, wer sie auf anderem Weg weiter bekommt und wer sie neu bekommt: Alarme lesen die
+  Ziele der ersten fünf Hinweise mit verschiedenen Zielen, bei mehr als fünf rückt also das Ziel des
+  nächsten Hinweises nach, und ohne ein Ziel aus den Follow-Hinweisen springt das Ziel ein, das PadSpan
+  beim Update behielt. Dann sagt es, wohin Alarme danach gehen (an die Ziele deiner anderen Follow-Hinweise, an die Ziele in den Einstellungen, oder in Rot: an
   niemanden, dann erscheinen sie nur in den eigenen Benachrichtigungen von Home Assistant), und fragt noch
   einmal. Sonst ändert sich nichts am Hinweis. Solange ein Hinweis noch wartet, beschreibt seine Zeile die
   automatische Wahl und hat kein Entfernen: Das Wählen seiner Ziele beendet das.
@@ -181,7 +189,9 @@ Hinweis einmal mit den Zielen, an die er ging:
     eine Adresse; diese Version liest alle Ziele der ersten fünf Hinweise mit verschiedenen Zielen;
   - ein Hinweis, den PadSpan mit der automatischen Wahl gespeichert hat, steht dort wieder auf
     Automatisch und wählt bei jedem Senden neu, wie vor dem Update;
-  - ein Hinweis, der noch auf das Speichern des Updates wartet, geht dort wie vor dem Update.
+  - ein Hinweis, der noch auf das Speichern des Updates wartet, geht dort wie vor dem Update;
+  - **Entfernen** neben **Alarme gehen über diesen Hinweis an …** kennt es nicht: Die entfernten Ziele
+    bekommen die Alarme dort wieder.
 - **Ein Hinweis von vor dem Update, der später zurückkommt** (eine wiederhergestellte Sicherung deiner
   Hinweise, einer, der nach dem Zurückgehen in einem älteren PadSpan angelegt wurde), wird genauso mit
   seiner alten Wahl gespeichert und geht bis dahin dorthin, wohin 0.38.374 ihn schickte. Einer, der
@@ -307,13 +317,15 @@ in den eigenen Benachrichtigungen von Home Assistant, die nur dein Haushalt sieh
 Einstellungen bitten dich zu wählen. Ein Alarm, der so gezeigt wurde, während PadSpans Dateien noch
 luden, geht an seine Ziele, sobald sie gespeichert sind. Nichts anderes springt ein.
 
-**Wenn PadSpans Hinweise nicht geladen werden können** (eine beschädigte Datei, nicht nur die ersten
-Sekunden nach dem Start), sind die Ziele der Follow-Hinweise nicht lesbar. Bis Home Assistant neu
+**Wenn PadSpans Hinweise nicht geladen werden können** (die Datei lässt sich gar nicht lesen, etwa bei
+einem Fehler der Festplatte; nicht nur die ersten Sekunden nach dem Start), sind die Ziele der Follow-Hinweise nicht lesbar. Bis Home Assistant neu
 gestartet ist, gehen Alarme dann an die Ziele unter **Wohin Alarme gehen**: die hinzugefügten und das
-eine, das PadSpan beim Update behielt (die Meldung des Urlaubsmodus nur an die hinzugefügten). Jeder
-geht einmal. **Wohin Alarme gehen** sagt das und nennt sie, und du kannst dort ein Ziel hinzufügen. Ist
+eine, das PadSpan beim Update behielt (die Meldung des Urlaubsmodus nur an die hinzugefügten). Jede
+Meldung geht einmal. **Wohin Alarme gehen** sagt das und nennt sie, und du kannst dort ein Ziel hinzufügen. Ist
 keines da, erscheinen Alarme nur in den eigenen Benachrichtigungen von Home Assistant und im roten
-Banner.
+Banner. Eine beschädigte Datei ist nicht das: PadSpan legt sie beiseite und startet ohne Hinweise, also
+gehen Alarme nach der üblichen Regel an das Ziel, das PadSpan beim Update behielt, und an die
+hinzugefügten Ziele.
 
 Die Benachrichtigung läuft über PadSpan. Für einen Alarm, der dich auch erreichen muss, wenn PadSpan
 nicht läuft, nimm zusätzlich eine Home-Assistant-Automation direkt auf dem Sensor.

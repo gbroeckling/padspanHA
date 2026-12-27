@@ -245,7 +245,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/ai_wizard_check_claude` | – | always | `ai_wizard.py` | Checks that PadSpan's AI Task can answer (an account with credit) before an AI map-building run starts. |
 | `padspan_ha/ai_wizard_info` | `surface` (optional), `kiosk` (optional), `live` (optional) | always | `ai_wizard.py` | {reason, offer, wizard, tier, trial_offerable}: the rule's answer for this screen, and where this house is with the helper (settings.ai_map… |
 | `padspan_ha/ai_wizard_mark` | `what`, `surface` (optional), `step` (optional), `setup_step` (optional), `page` (optional), `map_id` (optional), `floor_id` (optional), `scale_session` (optional), `rooms_session` (optional) | always | `ai_wizard.py` | One thing the person did with the helper: shown and opened (by where), a step reached (where it reopens), Not now, Don't ask again, came ba… |
-| `padspan_ha/alert_places_save_now` | `seen` (optional) | always | `ws_follow.py` | Settings' Save now, while the house waits for the update's save (the owner's choice of 2026-12-27): without `seen`, what that save would wr… |
+| `padspan_ha/alert_places_save_now` | `seen` (optional) | always | `ws_follow.py` | Saves where the alerts and the alarms go now, for a house still waiting for the update's save, after showing it. |
 | `padspan_ha/area_add` | `name`, `floor_id` (optional) | always | `ai_wizard.py` | Creates a Home Assistant area of this name, on this floor, for a room drawn in Mapping → Edit. |
 | `padspan_ha/area_delete` | `area_id` | always | `ws_follow.py` | Delete an HA area and clean up PadSpan room_meta. |
 | `padspan_ha/atlas_carries_add` | `person`, `key` | always | `ws_settings.py` | Adds one key to what a person carries (Live Aboard's People & devices), the rest of the list kept as the server has it: how the panel's key saves give a key to its person. Answers {carried, atlas_3d_carries}. |
@@ -342,7 +342,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/floor_stack_undo` | `floor_id`, `shown` (optional) | always | `floor_stack.py` | Undo a floor's newest move: each record put back while still as the move left it. |
 | `padspan_ha/floorplan_import_roomplan` | `roomplan_base64` | always | `ws_floorplan_import.py` | Parse an Apple RoomPlan JSON export into levels + room polygons. |
 | `padspan_ha/floorplan_import_sh3d` | `sh3d_base64` | always | `ws_floorplan_import.py` | Parse a Sweet Home 3D (.sh3d) file into levels + room polygons. |
-| `padspan_ha/follow_alert_alarms_remove` | `addr`, `stops` (optional) | with Enhanced security | `ws_follow.py` | Remove beside an alert's "Alarms go to ... |
+| `padspan_ha/follow_alert_alarms_remove` | `addr`, `stops` (optional) | with Enhanced security | `ws_follow.py` | Stops the house's alarms going to the places one alert gives them beyond its own places, after a confirm. |
 | `padspan_ha/follow_alert_delete` | `addr` | with Enhanced security | `ws_follow.py` | Delete a follow-alert configuration for a tracked object. |
 | `padspan_ha/follow_alert_get` | – | – | `ws_follow.py` | Return all saved follow-alert configurations (persisted in AlertStore). |
 | `padspan_ha/follow_alert_save` | `addr` (optional), `config` (optional) | with Enhanced security | `ws_follow.py` | Save follow/alert configuration for a tracked object. |
