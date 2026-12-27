@@ -113,6 +113,12 @@ def test_every_refusal_the_server_can_answer_has_its_word():
     Undo's own (nothing, moved_since) are the server's undo words; a warning's are warning_*."""
     src = (_ROOT / "custom_components" / "padspan_ha" / "scan_correct.py").read_text(encoding="utf-8")
     codes = set(re.findall(r'Refused\("([a-z_]+)"', src))
+    if "store_refusal(" in src:                       # a store missing: its code by the one rule (ws_common)
+        from types import SimpleNamespace
+        from custom_components.padspan_ha.const import DOMAIN
+        from custom_components.padspan_ha.ws_common import STORES_NOT_LOADED, store_refusal
+        codes |= {store_refusal(SimpleNamespace(data={DOMAIN: marks}), "a_store")[0]
+                  for marks in ({}, {STORES_NOT_LOADED: {"a_store"}})}
     assert codes - {"nothing", "moved_since"} == set(T.SCAN_CORRECT_REFUSALS) | set(T.SCAN_CORRECT_WARNINGS), sorted(codes ^ set(T.SCAN_CORRECT_REFUSALS))
 
 
