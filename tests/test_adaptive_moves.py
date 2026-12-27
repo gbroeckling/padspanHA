@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from custom_components.padspan_ha import presence_coordinator as PC
 from custom_components.padspan_ha.const import DATA_ADAPTIVE, DOMAIN
 
@@ -110,11 +112,29 @@ def test_a_motion_sensor_gone_quiet_is_asked_again_not_taken_for_an_answer():
     assert h.stay("Office", 1800).moves == [("Kitchen", "Office")] and h.asked == n, "counted once, then left alone"
 
 
-def test_the_caller_never_counts_a_poll_that_did_not_hear_the_device():
-    """One that is away stays listed in its last room with its old votes: those polls are no stay there."""
-    import inspect
-    src = inspect.getsource(PC.PresenceCoordinator._smooth_room)
-    assert "confidence >= 0.7 and _live_ema and _is_identified_device:\n            self._adaptive_move(" in src
+@pytest.mark.parametrize("unheard", [1, 3, 8], ids=["one-poll", "three-polls", "eight-polls"])
+def test_the_caller_never_counts_a_poll_that_did_not_hear_the_device(monkeypatch, unheard):
+    """One that is away stays listed in its last room with its old votes: those polls are no stay there. Held by what
+    the real poll (_smooth_room) does: every heard poll in the room shown goes to _adaptive_move, a poll in which no
+    receiver heard the device goes to it never, whatever the vote still says, and the next heard poll counts again."""
+    from tests import test_room_connections_vote as V
+    from tests.test_held_move_learns_nothing import _learning
+    c = V._coord(on=False)
+    got = _learning(c, monkeypatch)
+    w = V._Walk(c)
+
+    def moves_in(readings):
+        mark = len(got)
+        shown = w.poll(readings)
+        return shown, [g for g in got[mark:] if g[0] == "move"]
+    for _ in range(12):
+        shown, counted = moves_in(V.AT_KITCHEN)
+    assert shown == "Kitchen" and counted == [("move", "Kitchen")], "a heard poll in the room shown is counted"
+    for n in range(unheard):
+        shown, counted = moves_in({})
+        assert counted == [], (n, shown)
+    shown, counted = moves_in(V.AT_KITCHEN)
+    assert shown == "Kitchen" and counted == [("move", "Kitchen")], "heard again: counted again"
 
 
 def test_the_flicker_limit_follows_the_houses_room_change_delay():
