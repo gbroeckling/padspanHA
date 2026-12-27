@@ -565,7 +565,8 @@ def test_a_places_model_is_built_once_for_the_same_scans_and_answers():
     one = SH.place_model(snap, every[1], every)
     assert SH.place_model(snap, every[1], every) is one and len(snap["cache"]) == 1
     snap["places"] = {"imp_1": {"dropped": ["imp_2"]}}
-    assert SH.place_model(snap, every[1], every) is not one and len(snap["cache"]) == 2
+    assert SH.place_model(snap, every[1], every) is not one and len(snap["cache"]) == 1, \
+        "rebuilt for the answer, replacing the place's older model (2026-12-27: every reader asks places_now)"
 
 
 def test_a_records_size_is_bounded_and_its_walls_kept_once():

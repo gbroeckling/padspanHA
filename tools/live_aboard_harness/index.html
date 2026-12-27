@@ -59,6 +59,13 @@ if (q.get("finish")) {
   FILE.rooms = { Kitchen: { floor: "tile", wall: "#9fc5a8" }, "Living Room": { floor: "wood", wall: "#3f6e8c", walls: { 1: "#aa3322" } }, Hall: { floor: "light_wood" } };
   FILE.floors = { main: { outside: "#c8b89a" } };
 }
+// scan=1: a room scan's furniture beside the file (house3d_get's scan_pieces: the place's fused pieces, 2026-12-27), a
+// table the scans agree on and a chair one scan was unsure of (scan_seen.unsure: drawn lighter), in the Living Room;
+// the screen's "Furniture from scans" ticked by the check (localStorage padspan_la3d_show_atlas).
+const SCAN = q.get("scan") ? Object.fromEntries([["scan_imp_1_imp_1_0", "table", 6.0, 3.0, 1.2, 0.8, 0.75, { captures: 2 }],
+  ["scan_imp_1_imp_1_1", "chair", 7.2, 4.0, 0.5, 0.5, 0.85, { captures: 1, unsure: true }]].map(([id, kind, x, y, w, d, h, seen]) => [id,
+  { id, recipe: { kind, params: {}, colors: [], width_m: w, depth_m: d, height_m: h }, origin: "scan", label: kind, library_id: null, submission_id: null,
+    floor_id: "main", x_m: x, y_m: y, z_m: 0, rotation: 0, entity_id: null, entity_reg_id: null, scan_seen: seen }])) : null;
 // walkers=1 (with people=1): four fictional people with figures who walk from spot to spot, a step every read
 // (walkers_fixture.js). A Save from a figure's card (a hold on one) lands in FILE and is recorded in window.__saved.
 const WALK = q.get("walkers") ? (await import("./walkers_fixture.js")).walkersFixture(q, MODEL, STATES, FILE) : null;
@@ -90,7 +97,7 @@ host = { el, view, floors: MODEL.floors, model: MODEL, byRoom: {}, hiddenEids: n
     edit: q.get("edit") ? (ch) => Promise.resolve({ data: PLANS ? JSON.parse(JSON.stringify(FILE)) : {} }) : undefined,
     // tool=heights|door|window|doorway|strip[&teid=light.x]: the setup wizard's way in (taken once).
     openTool: q.get("tool") ? { take: (() => { let t = { tool: q.get("tool"), eid: q.get("teid") || null }; return () => { const r = t; t = null; return r; }; })() } : undefined,
-    states: STATES, people: { read: () => Promise.resolve(WALK ? WALK.snapshot() : { objects: { list: window.__people || [] } }), everyMs: 5000 }, load: () => Promise.resolve({ data: JSON.parse(JSON.stringify(FILE)) }) },
+    states: STATES, people: { read: () => Promise.resolve(WALK ? WALK.snapshot() : { objects: { list: window.__people || [] } }), everyMs: 5000 }, load: () => Promise.resolve({ data: JSON.parse(JSON.stringify(FILE)), ...(SCAN ? { scan_pieces: JSON.parse(JSON.stringify(SCAN)) } : {}) }) },
   classFilter: q.get("cls") || "all", onClassFilter: (c) => { (window.__cls ||= []).push(c); },   // the chips' picks, recorded
   weather: { settings: { atlas_weather_enabled: true }, states: STATES, entities: {} },
   saveView: async () => {}, onHexesBuilt() {}, render, rerender: render, states: STATES };

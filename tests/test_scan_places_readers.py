@@ -311,3 +311,16 @@ def test_a_scan_row_says_its_places_re_place_suggested_or_done(monkeypatch, tmp_
     assert _call(SH.ws_scan_place_replace, h, conn, map_id=sid, shown=pv["replace"]["shown"])["ok"] is True
     assert _call(SH.ws_scan_history, h, conn)["scans"][sid]["replace"] == {"state": "replaced", "rooms": ["Living", "Nook"]}
     assert json.dumps(_call(SH.ws_scan_history, h, conn)).count("replace") >= 1
+
+
+def test_the_place_cache_keeps_one_model_a_place_as_every_reader_asks():
+    """Every reader asks places_now (the 3D house at each read): a place's model built again, its scans moved, replaces
+    its own older one, so the cache holds the house's places, never their past."""
+    snap = _snap([_rec(1, 0.0), _rec(2, 0.0, rooms=("Den",), at="2026-12-0%dT01:00:00Z")])
+    snap["stored"]["imp_2"]["place"] = "imp_2"
+    SH.places_of(snap)
+    assert len(snap["cache"]) == 2
+    for dx in (0.5, 1.0, 1.5):
+        snap["t"]["s1"] = {**_T, "origin_x_m": dx}
+        SH.places_of(snap)
+        assert len(snap["cache"]) == 2, dx

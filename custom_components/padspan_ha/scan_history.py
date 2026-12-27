@@ -843,7 +843,11 @@ def _answers_copy(sc: dict) -> dict[str, Any]:
 
 _CACHE = "scan_place_cache"
 _CACHE_LOCK = threading.Lock()
-CACHE_MAX = 8               # places' models kept built: a card opened, Take, Keep and the upload's own read the same one
+CACHE_MAX = 48              # places' models kept built: a card opened, Take, Keep and the upload's own read the same one,
+                            # and since every reader asks places_now (2026-12-27: the 3D house at each read, the rooms'
+                            # links, a correction), one for every place of a house scanned room by room; a place's
+                            # model built again replaces its own older one, so the cache holds the house's places, not
+                            # their past
 
 
 def _snapshot(hass: HomeAssistant, rooms: bool = False) -> dict[str, Any]:
@@ -2170,6 +2174,8 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
         model["lofts_found"] = None
     model["replace"] = replace_plan(model, drawn, doors, dec) if drawn is not None and only is None else None
     with _CACHE_LOCK:
+        for k in [k for k, v in cache.items() if isinstance(v, dict) and v.get("id") == model["id"]]:
+            cache.pop(k, None)                           # this place as it was: never asked again
         cache[key] = model
         while len(cache) > CACHE_MAX:
             cache.pop(next(iter(cache)))
@@ -2485,8 +2491,10 @@ async def places_now(hass: HomeAssistant, floor_id: str | None = None) -> list[d
       walls             [{a, b, foot?, top?, profile?, uid, seen_by [capture ids], captures, weight, unsure, outside}]
       openings          [{a, b, kind, sill?, head?, ...the same}]; passages [{a, b, id "scan:<place>:<i>", width_m,
                         confirm, pocket?, ...}] (the doorways its outline was closed across: one link each)
-      objects, stairs   [{id "<place>:<uid>" (stable), c (RoomPlan's kind), poly, at, size_m, turn_deg, b, h, guessed (its
-                        kind and height guessed: a DXF's), part (the drawn room it stands in, or None), ...the same}]
+      objects, stairs   [{id "<place>:<uid>" (stable), c (RoomPlan's kind), poly (from its back left corner along its width
+                        first), at, size_m [width, depth], turn_deg (the way it faces: its first side's direction), b, h,
+                        guessed (its kind and height guessed: a DXF's, no capture measured it), part (the drawn room it
+                        stands in, or None), ...the same}]
       floors            [{poly, h, ...}]; lofts: loft_finder's lofts over the place's heights together
       outside           {walls, openings, objects, at, labels}: what stands outside every drawn room (a room not on the plan)
       objects_gone      [{uid, c, part, by}]: pieces the newest complete capture of their part didn't see
@@ -2495,7 +2503,11 @@ async def places_now(hass: HomeAssistant, floor_id: str | None = None) -> list[d
                         ledger, once
       counts            {files, captures, twins, seen_by_2, unsure}
       gone              the place's scans whose plans are gone (history)
-    }]."""
+      answers           {stairs, lofts}: each flight and loft its scans' plans offer, and which plan's card speaks for it
+                        (_answers: one flight and one loft a place)
+      apart_of          on an entry of the scans that won't line up with the rest of their place, heard where they stand:
+                        that place's id (its own id "<place>+<record>"; places_of)
+    }]. The last whole-house answer's counts are kept for the usage report (PLACES_COUNTS)."""
     await async_get_store(hass)
     snap = _snapshot(hass, rooms=True)
     out = await hass.async_add_executor_job(places_of, snap, floor_id)
