@@ -326,6 +326,9 @@ export function whosWhereCard(ctx){
         }
       }
       ctx.state._whosWherePhones = next;
+      // A read asked for while this one was on its way (Track, as it answered: again set over reading) is made now,
+      // keeping these names until it answers: this answer may be from before the Track.
+      if (now.again) readPhones();
       if (card.isConnected !== false) draw();
     });
   };

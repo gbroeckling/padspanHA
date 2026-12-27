@@ -380,6 +380,29 @@ check("guess: from the display name too, accents aside", RR.guessArea({ name: "e
   await tick();
   const set = sent.filter(c => c[0] === "padspan_ha/object_label_set");
   check("a Track then names only the phone it was pressed for", set.length === 1 && set[0][1].address === "irk:cc", set);
+  {
+    // A read asked for while one is on its way is not lost: the redraw after that Track reads the names again (held
+    // here), and a Track answered meanwhile asks once more (as track() does: again over reading). The answer on its
+    // way may be from before that Track, so the names are read again once it lands.
+    let release = null;
+    const held = new Promise(r => { release = r; });
+    const cw = mkCtx("live", snapOf(radios, objects));
+    cw.state._whosWherePhones = cr.state._whosWherePhones;
+    let reads = 0;
+    cw.actions.wsCall = async (type, data) => {
+      if (type === "padspan_ha/object_label_list") { reads++; if (reads === 1) await held; }
+      return cr.actions.wsCall(type, data);
+    };
+    const cardW = WW.whosWhereCard(cw);
+    document.body.appendChild(cardW);
+    await tick();
+    check("the redraw after a Track reads the names again", reads === 1 && cw.state._whosWherePhones.reading === true, reads);
+    cw.state._whosWherePhones = { ...cw.state._whosWherePhones, again: true };   // a Track answered meanwhile
+    release();
+    await tick(); await tick(); await tick();
+    check("a Track answered while the names were on their way reads them once more", reads === 2, reads);
+    cardW.remove();
+  }
 
   // Another error: the server's words and the minute, and no read again before it.
   followed.clear();
