@@ -193,8 +193,8 @@ def test_the_lost_connection_rule_lives_in_ui_error_only_and_its_import_heals() 
             own.append(path.name)
     assert own == [], own
     panel = (WWW / "panel.js").read_text(encoding="utf-8")
-    at = panel.index("(function loadUiError(n)")
-    assert "setTimeout(() => loadUiError(n + 1)" in panel[at:at + 600]
+    at = panel.index("(function loadUiError(n, asked)")
+    assert "setTimeout(() => loadUiError(n + 1, import(`./views/ui_error.js?b=${BUILD_ID}&again=${n + 1}`)), 30000)" in panel[at:at + 600]
     # The views read the read and connection rules through the panel's one copy (ctx.helpers), which heals for all
     # of them: none calls them from a copy of its own.
     assert "refusedRead: (e) => self._refusedRead(e)," in panel

@@ -168,12 +168,18 @@ let UI_ERROR = null;
 let DAY_THEME = null;
 // It also holds the rule for a failed read (refusedRead) and its words (errorText): one fetch that failed (a tablet's
 // Wi-Fi) made every refusal read "not read yet" for the page's life, so a failed import is asked again every 30 s, by
-// another address (a browser may keep a failed module's answer for its address), until it lands.
-(function loadUiError(n) {
-  import(`./views/ui_error.js?b=${BUILD_ID}${n ? `&again=${n}` : ""}`)
+// another address (a browser may keep a failed module's answer for its address), until it lands. The views read it
+// through this one copy (ctx.helpers), so they heal with it. The first ask is at the top level, as every file the
+// first screen loads (first_open.js, tests/js_imports.py).
+const _uiErrorFirst = import(`./views/ui_error.js?b=${BUILD_ID}`);
+(function loadUiError(n, asked) {
+  asked
     .then(m => { UI_ERROR = m; })
-    .catch(err => { console.warn("PadSpan: ui_error module failed to load", err); setTimeout(() => loadUiError(n + 1), 30000); });
-})(0);
+    .catch(err => {
+      console.warn("PadSpan: ui_error module failed to load", err);
+      setTimeout(() => loadUiError(n + 1, import(`./views/ui_error.js?b=${BUILD_ID}&again=${n + 1}`)), 30000);
+    });
+})(0, _uiErrorFirst);
 // The top bar's status dot (views/status_dot.js): what is wrong, from the
 // live poll. Optional like the rest: until it lands, or if it never does,
 // there is simply no dot.
