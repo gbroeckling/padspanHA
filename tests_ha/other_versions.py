@@ -11,10 +11,10 @@ A pytest plugin, loaded by the "Home Assistant versions" workflow:
 Everything here is about the test harness, never about the integration: a
 release where PadSpan HA itself does not import or set up must stay red.
 
-- Home Assistant 2026.11 and newer: the harness is `pytest-homeassistant`
-  (Home Assistant's own; pytest-homeassistant-custom-component stopped at
-  2026.10.4). The tests import the old package's name, so that name is
-  answered with the new package.
+- Home Assistant before 2026.11: the harness is
+  pytest-homeassistant-custom-component (Home Assistant's own
+  `pytest-homeassistant` starts at 2026.11). The tests import the new
+  package's name, so that name is answered with the old package.
 - Harness releases before Home Assistant 2026.4 have no `hass_config_dir`
   fixture, so the one in conftest.py would do nothing and every test would
   share one config folder inside the installed package. The folder
@@ -43,35 +43,35 @@ from pathlib import Path
 import pytest
 
 _OLD, _NEW = "pytest_homeassistant_custom_component", "pytest_homeassistant"
-_OLD_HARNESS = importlib.util.find_spec(_OLD) is not None
+_OLD_HARNESS = importlib.util.find_spec(_NEW) is None
 
 
 class _RenamedHarness(importlib.abc.MetaPathFinder, importlib.abc.Loader):
-    """`pytest_homeassistant_custom_component[.x]` is `pytest_homeassistant[.x]`:
+    """`pytest_homeassistant[.x]` is `pytest_homeassistant_custom_component[.x]`:
     the same module object, imported when first asked for."""
 
     def __init__(self) -> None:
         self._own_spec: dict[str, object] = {}
 
     def find_spec(self, fullname, path=None, target=None):
-        if fullname == _OLD or fullname.startswith(_OLD + "."):
+        if fullname == _NEW or fullname.startswith(_NEW + "."):
             return importlib.util.spec_from_loader(fullname, self)
         return None
 
     def create_module(self, spec):
-        module = importlib.import_module(_NEW + spec.name[len(_OLD):])
+        module = importlib.import_module(_OLD + spec.name[len(_NEW):])
         self._own_spec[spec.name] = module.__spec__
         return module
 
     def exec_module(self, module) -> None:
         # The import system has just written the alias's spec over the
         # module's own; put it back.
-        module.__spec__ = self._own_spec[_OLD + module.__name__[len(_NEW):]]
+        module.__spec__ = self._own_spec[_NEW + module.__name__[len(_OLD):]]
 
 
-if not _OLD_HARNESS:
+if _OLD_HARNESS:
     # First, ahead of the finders that would load the files a second time
-    # under the old name.
+    # under the new name.
     sys.meta_path.insert(0, _RenamedHarness())
 
 
@@ -88,7 +88,7 @@ def pytest_load_initial_conftests() -> None:
 
 @pytest.fixture(autouse=True)
 def _config_dir_for_an_old_harness(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    if hasattr(importlib.import_module(_OLD + ".plugins"), "hass_config_dir"):
+    if not _OLD_HARNESS or hasattr(importlib.import_module(_OLD + ".plugins"), "hass_config_dir"):
         return
     try:
         path = request.getfixturevalue("hass_config_dir")
