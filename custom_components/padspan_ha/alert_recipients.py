@@ -918,7 +918,7 @@ async def _async_save_house(hass: Any, worked: dict[str, Any]) -> bool:
     try:
         wrote = _apply_alerts(hass, worked)
     except Exception:  # noqa: BLE001 — nothing was written: looked at again
-        _quiet_error("alert_recipients:freeze")
+        _quiet_error("alert_recipients:freeze_apply")
         return False
     dom.pop(_DATA_SEEN, None)
     dom.pop(_DATA_CHANGING, None)

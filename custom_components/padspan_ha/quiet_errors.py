@@ -203,6 +203,7 @@ alert_recipients:backup_places
 alert_recipients:can_take_address
 alert_recipients:distinct
 alert_recipients:freeze
+alert_recipients:freeze_apply
 alert_recipients:freeze_save
 alert_recipients:freeze_save_settings
 alert_recipients:learn_integration
