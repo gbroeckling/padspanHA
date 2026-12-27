@@ -361,6 +361,57 @@ def test_every_store_s_load_is_marked_as_it_ends_and_only_its_own(monkeypatch, k
     assert store_state(hass, getattr(C, key)) == "failed"
 
 
+def test_the_start_s_list_of_stores_is_every_store_it_loads():
+    """__init__._START_STORES (what the end of the start's loading marks failed when missing) holds every store
+    _ensure_stores loads: each (KEY, _init_...) pair it queues, by the key's value."""
+    import inspect
+    import custom_components.padspan_ha as pkg
+    from custom_components.padspan_ha import const as C
+    tree = ast.parse(inspect.getsource(pkg._ensure_stores).lstrip())
+    queued = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Tuple) and len(node.elts) == 2 and isinstance(node.elts[1], ast.Name) \
+                and node.elts[1].id.startswith("_init_"):
+            k = node.elts[0]
+            queued.add(getattr(C, k.id) if isinstance(k, ast.Name) else k.value)
+    assert len(queued) >= 15 and queued == set(pkg._START_STORES), queued ^ set(pkg._START_STORES)
+
+
+@pytest.mark.parametrize("how", ["the-start-raised", "one-load-raised", "all-loaded-then-one-taken-out"])
+def test_the_end_of_the_start_marks_only_what_its_loading_ended_without(monkeypatch, how):
+    """When the start's loading ends, each store it loads that is missing then is failed (its load raised, or the start
+    raised before it ended: nothing waits for it for ever); a store taken out of hass.data after that reads not known
+    yet, never failed."""
+    import asyncio
+    import custom_components.padspan_ha as pkg
+    from custom_components.padspan_ha.ws_common import store_state
+    hass = MagicMock()
+    hass.data = {DOMAIN: {}}
+    if how == "the-start-raised":
+        async def fails(hass, critical_only=False):
+            raise OSError("could not read")
+        monkeypatch.setattr(pkg, "_ensure_stores", fails)
+    else:
+        async def loads(hass, critical_only=False):
+            for k in pkg._START_STORES:
+                if not (how == "one-load-raised" and k == DATA_ALERTS):
+                    hass.data[DOMAIN][k] = MagicMock()
+            if how == "one-load-raised":
+                from custom_components.padspan_ha.ws_common import STORES_NOT_LOADED
+                hass.data[DOMAIN].setdefault(STORES_NOT_LOADED, set()).add(DATA_ALERTS)
+        monkeypatch.setattr(pkg, "_ensure_stores", loads)
+    asyncio.run(pkg._ensure_deferred_stores(hass))
+    states = {k: store_state(hass, k) for k in pkg._START_STORES}
+    if how == "the-start-raised":
+        assert set(states.values()) == {"failed"}, states
+    elif how == "one-load-raised":
+        assert states[DATA_ALERTS] == "failed" and {v for k, v in states.items() if k != DATA_ALERTS} == {"loaded"}
+    else:
+        assert set(states.values()) == {"loaded"}
+        hass.data[DOMAIN].pop(DATA_ALERTS)
+        assert store_state(hass, DATA_ALERTS) == "loading", "taken out after the start: not known yet"
+
+
 def test_each_refusal_code_for_a_missing_store_has_one_meaning():
     """not_loaded means one thing everywhere: the store failed to load at this start (restart Home Assistant; the
     panel's ui_error.refusedRead draws it as failing, with no retry promised). not_ready means it is still loading.

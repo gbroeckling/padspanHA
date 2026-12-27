@@ -327,16 +327,26 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
         await _load_all(deferred)
 
 
+# Every store the start loads (_ensure_stores), by its key: tests/test_stores_not_loaded.py holds that each one it
+# loads is here.
+_START_STORES = (DATA_SETTINGS, DATA_MAPS, DATA_MODEL, DATA_OBJECTS, DATA_DEVICE_REGISTRY, DATA_ALERTS, DATA_MOVEMENT,
+                 DATA_LOST_AND_FOUND, DATA_FORENSICS, DATA_CAPTURE, DATA_ADAPTIVE, DATA_CALIBRATION, DATA_TRACEBACK,
+                 DATA_TAG_INTEGRATION, DATA_WLED_LOOKS, "vacuum_import")
+
+
 def _start_loading_over(hass: HomeAssistant) -> None:
-    """The start's loading is over: every store's load has ended, each loaded or marked failed as it ended
-    (_ensure_stores; ws_common.store_state reads those marks, never this one). And the calibration loaded by then is
-    asked to train, in the background, only when the positioning setting uses the forest
-    (calibration_store.rf_train_if_used).
+    """The start's loading is over: every store's load has ended. Each was marked failed as its load raised
+    (_ensure_stores); one still missing now is marked failed too, as the start's loading ended without it (the start
+    itself raised before its load ended). That is what ws_common.store_state reads: a store taken out of hass.data
+    after this is never marked, so it reads as not known yet. And the calibration loaded by then is asked to train, in
+    the background, only when the positioning setting uses the forest (calibration_store.rf_train_if_used).
 
     One plain function on purpose: nothing can be awaited between the mark and the ask. The calibration loader asks
     for its own training when it finds the mark set (calibration_store.async_get_store), so a load that ends before
     this is trained here and one that ends after is trained by the loader: exactly one of the two, never none."""
-    from .ws_common import mark_store_loading_over  # noqa: PLC0415
+    from .ws_common import STORES_NOT_LOADED, mark_store_loading_over  # noqa: PLC0415
+    dom = hass.data[DOMAIN]
+    dom.setdefault(STORES_NOT_LOADED, set()).update(k for k in _START_STORES if dom.get(k) is None)
     mark_store_loading_over(hass)
     cal = hass.data[DOMAIN].get(DATA_CALIBRATION)
     if cal:

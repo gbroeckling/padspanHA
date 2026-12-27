@@ -352,11 +352,12 @@ ENHANCED_SECURITY_CODE = "admin_only"
 ENHANCED_SECURITY_MESSAGE = "Only an admin can change this while Enhanced security is on"
 
 
-# What the start knows of each store's load, in hass.data[DOMAIN]: the stores whose load at this start raised
-# (__init__._ensure_stores marks each as it happens; store_state reads it, and nothing else writes it), and whether the
-# start's loading is over (mark_store_loading_over; calibration's training reads it). The second is no mark of any one
-# store: a store missing once the loading is over is not known to have failed (taken out meanwhile, being loaded again,
-# never got to), and only a store marked failed is read as failed.
+# What the start knows of each store's load, in hass.data[DOMAIN]: the stores whose load at this start ended without
+# them (__init__._ensure_stores marks each as its load raises, and __init__._start_loading_over each still missing when
+# the start's loading ends; store_state reads it, and nothing else writes it), and whether the start's loading is over
+# (mark_store_loading_over; calibration's training reads it). The second is no mark of any one store: a store taken out
+# of hass.data after the start (a reload, a test) is not known to have failed, and only a store marked failed is read
+# as failed.
 STORES_NOT_LOADED = "stores_not_loaded"
 STORE_LOADING_OVER = "store_loading_over"
 
