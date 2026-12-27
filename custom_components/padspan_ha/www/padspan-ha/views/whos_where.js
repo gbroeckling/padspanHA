@@ -26,11 +26,6 @@ const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 // A receiver's room, picked where this card says it has none.
 const RR = await import(`./receiver_room.js${new URL(import.meta.url).search}`).catch(() => null);
-// A failed read of PadSpan's names: not read yet, or failing, and when to read again (ui_error.js, the one rule). If
-// that file fails to load for this page, the card still draws: the read is then taken as not read yet (no Track, read
-// again soon), as panel.js takes it until the module lands, never as a refusal guessed.
-const UE = await import(`./ui_error.js${new URL(import.meta.url).search}`).catch(() => null);
-const refusedRead = (e) => (UE ? UE.refusedRead(e) : { failed: null, againMs: 5000 });
 const okRoom = (r) => typeof r === "string" && r !== "" && r !== "unknown" && r !== "not_home";
 const up = (a) => String(a || "").toUpperCase();
 
@@ -312,7 +307,11 @@ export function whosWhereCard(ctx){
       const next = { devices: st?.devices || now.devices || [], labels: now.labels, failed: null };
       if (lb.r && lb.r.labels && typeof lb.r.labels === "object") next.labels = lb.r.labels;
       else if (!now.labels) {
-        const { failed, againMs } = refusedRead(lb.e || {});
+        // Not read yet, or failing, and when to read again: ui_error.js's one rule, through the panel's copy of it
+        // (ctx.helpers.refusedRead, which heals when a failed fetch of that file is asked again). A page without it
+        // takes the read as not read yet (no Track, read again soon), never as a refusal guessed.
+        const rr = ctx.helpers && ctx.helpers.refusedRead;
+        const { failed, againMs } = rr ? rr(lb.e || {}) : { failed: null, againMs: 5000 };
         next.failed = failed;
         const pending = ctx.state._whosWhereAgain;
         if (pending && pending.ms !== againMs) { clearTimeout(pending.id); ctx.state._whosWhereAgain = null; }

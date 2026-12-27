@@ -24,10 +24,6 @@ const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 const ED = await import(`./editions.js${new URL(import.meta.url).search}`);
 const FOCUS = await import(`./focus.js${new URL(import.meta.url).search}`)
   .catch(() => null);
-// Whether a call was cut off by a lost connection (the panel's one rule). Without it, such a failure is said in its
-// own words, as any other.
-const UE = await import(`./ui_error.js${new URL(import.meta.url).search}`)
-  .catch(() => null);
 
 export const NAME = "c4local";
 const HA_CONFIGURE = "/config/integrations/integration/control4";
@@ -185,14 +181,15 @@ function _check(ctx) {
 function _restart(ctx) {
   if (!confirm(t("Restart Home Assistant now? Everything in Home Assistant stops for a minute or two while it starts again."))) return;
   _busy = "restart"; _rerender(ctx);
-  // The connection drops while Home Assistant stops (ui_error.js connectionLost, the panel's one rule for it): that
-  // is the restart going ahead. Any other refusal (an invalid configuration stops it) is said.
+  // The connection drops while Home Assistant stops (ui_error.js connectionLost, the panel's one rule for it, read
+  // through ctx.helpers): that is the restart going ahead. Any other refusal (an invalid configuration stops it) is
+  // said; without the rule, a lost connection is said in its own words, as any other.
   const going = () => { _note = { ok: true, text: t("Home Assistant is restarting.") }; _rerender(ctx); };
   Promise.resolve()
     .then(() => ctx.hass.callService("homeassistant", "restart", {}))
     .then(going)
     .catch((e) => {
-      if (UE && UE.connectionLost(e)) return going();
+      if (ctx.helpers && ctx.helpers.connectionLost && ctx.helpers.connectionLost(e)) return going();
       _busy = ""; _note = { ok: false, text: errorWords(e) }; _rerender(ctx);
     });
 }

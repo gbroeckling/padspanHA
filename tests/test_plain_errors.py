@@ -192,10 +192,22 @@ def test_the_lost_connection_rule_lives_in_ui_error_only_and_its_import_heals() 
         if re.search(r"(\be|\berr|\.code|\.error\.code)\s*===\s*3\b", src):
             own.append(path.name)
     assert own == [], own
-    c4 = (WWW / "views" / "c4local.js").read_text(encoding="utf-8")
-    assert "UE.connectionLost(e)" in c4
     panel = (WWW / "panel.js").read_text(encoding="utf-8")
     at = panel.index("(function loadUiError(n)")
     assert "setTimeout(() => loadUiError(n + 1)" in panel[at:at + 600]
-    who = (WWW / "views" / "whos_where.js").read_text(encoding="utf-8")
-    assert "await import(`./ui_error.js${new URL(import.meta.url).search}`).catch(() => null)" in who
+    # The views read the read and connection rules through the panel's one copy (ctx.helpers), which heals for all
+    # of them: none calls them from a copy of its own.
+    assert "refusedRead: (e) => self._refusedRead(e)," in panel
+    assert "connectionLost: (e) => !!(UI_ERROR && UI_ERROR.connectionLost && UI_ERROR.connectionLost(e))," in panel
+    assert "UI_ERROR.refusedRead(e, this.hass)" in panel
+    own_copy = []
+    for path in sorted((WWW / "views").glob("*.js")):
+        if path.name == "ui_error.js":
+            continue
+        src = path.read_text(encoding="utf-8")
+        for name in ("refusedRead", "connectionLost", "noAnswer"):
+            if re.search(rf"(?<!helpers\.){name}\s*\(", src):
+                own_copy.append((path.name, name))
+    assert own_copy == [], own_copy
+    assert "ctx.helpers.connectionLost(e)" in (WWW / "views" / "c4local.js").read_text(encoding="utf-8")
+    assert "ctx.helpers && ctx.helpers.refusedRead" in (WWW / "views" / "whos_where.js").read_text(encoding="utf-8")

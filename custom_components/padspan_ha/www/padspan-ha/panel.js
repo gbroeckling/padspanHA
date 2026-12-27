@@ -4843,6 +4843,11 @@ class PadSpanHaApp extends HTMLElement {
         /** The words a toast shows for a failure (views/ui_error.js errorText): PadSpan's own
          *  refusal as it is, a plain line for Home Assistant's machinery or a bug on the page. */
         errorText: (e) => self._errorText(e),
+        /** views/ui_error.js's rules for a failed read and a lost connection, through the panel's one copy of that
+         *  module, which is asked for again until it lands: every view reads them here and imports no copy of its
+         *  own, so one failed fetch heals for all of them. */
+        refusedRead: (e) => self._refusedRead(e),
+        connectionLost: (e) => !!(UI_ERROR && UI_ERROR.connectionLost && UI_ERROR.connectionLost(e)),
         /** The note a screen of raw radio data shows to a viewer the backend sends none to, else null (_radioDataNote). */
         radioDataNote: () => self._radioDataNote(),
         /** What the status dot says now (views/status_dot.js trackIssues): [{id, level, text, go}]. */
@@ -6877,7 +6882,7 @@ class PadSpanHaApp extends HTMLElement {
    *  lands), not known, so taken as not read yet: the alerts' read then tries again soon and never calls a guess a
    *  refusal. */
   _refusedRead(e){
-    return UI_ERROR && UI_ERROR.refusedRead ? UI_ERROR.refusedRead(e) : { failed: null, againMs: 5000 };
+    return UI_ERROR && UI_ERROR.refusedRead ? UI_ERROR.refusedRead(e, this.hass) : { failed: null, againMs: 5000 };
   }
 
   /** Enhanced security on and a viewer who is not an administrator: the backend sends them no signal

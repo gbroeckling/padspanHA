@@ -239,20 +239,37 @@ export function errorText(e) {
  *  late (the alerts, panel.js _loadAlertConfigs; the device names, whos_where.js). The server says which state its
  *  store is in (ws_common.loaded_or_refuse); the page keeps no clock of its own.
  *    not read yet  no answer reached the page (noAnswer: a restart of Home Assistant, a dropped socket), not_ready
- *                  (the server is still loading the store), or unknown_command (Home Assistant answers before
- *                  PadSpan has registered its commands, in the first seconds after a restart: the page cannot tell
- *                  that from a page older than its PadSpan, and a read again costs nothing, while "could not be read"
- *                  would be false at every restart): {failed: null}, read again in 5 s.
+ *                  (the server is still loading the store), or unknown_command while PadSpan is not set up yet
+ *                  (padspanSetUp: Home Assistant answers before PadSpan has registered its commands, in the first
+ *                  seconds after a restart): {failed: null}, read again in 5 s.
  *    failing       the server answered and refused or failed: not_loaded (its start ended without the store: the log
- *                  says why), or any other error: {failed: {code, why, restart}}, why in the server's words
+ *                  says why), unknown_command once PadSpan is set up (this page and the PadSpan running don't
+ *                  match: refresh the page, then restart Home Assistant; reading every 5 s would never end), or any
+ *                  other error: {failed: {code, why, restart}}, why in the server's words
  *                  (errorText), read again every minute (and at every refresh, as the view reads). restart: true
  *                  for not_loaded, whose words say what to do (restart Home Assistant) and which reading again will
  *                  not bring this start: the view then promises no try again of its own.
+ *  `hass`: the page's Home Assistant object (padspanSetUp reads it); without it, PadSpan's state is not known and an
+ *  unknown_command is taken as not read yet.
  *  Returns {failed, againMs}. The view draws no form and offers no save from a failed read. Never throws. */
-export function refusedRead(err) {
+export function refusedRead(err, hass) {
   const code = String((err && typeof err === "object" && err.code) || "");
-  if (noAnswer(err) || code === "not_ready" || code === "unknown_command") return { failed: null, againMs: 5000 };
+  if (noAnswer(err) || code === "not_ready" || (code === "unknown_command" && !padspanSetUp(hass))) {
+    return { failed: null, againMs: 5000 };
+  }
   return { failed: { code, why: errorText(err || {}), restart: code === "not_loaded" }, againMs: 60000 };
+}
+
+/** Whether Home Assistant has set PadSpan up: padspan_ha is in hass.config.components only once its setup is done,
+ *  so a command it does not know before then is one it has not registered yet. False when that cannot be read.
+ *  Never throws. */
+export function padspanSetUp(hass) {
+  try {
+    const c = hass && hass.config && hass.config.components;
+    return Array.isArray(c) && c.includes("padspan_ha");
+  } catch (_e) {
+    return false;
+  }
 }
 
 // Shared by every copy of this module on the page. panel.js and
