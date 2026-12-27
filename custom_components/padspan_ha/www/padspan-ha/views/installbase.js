@@ -1583,7 +1583,12 @@ function word(kind, k) {
         refused_failed: "a take refused: it failed and was put back", left_out_not_lined_up: "a later scan left out: it wouldn't line up",
         left_out_apart: "a later scan left out: it met no wall known yet", turn_asked: "a take asked first: it turns the plan",
         taken_turned: "...taken turned", refused_not_lined_up: "a take refused: the scan isn't lined up",
-        refused_changed: "a take refused: the card changed since", refused_old_page: "a take refused: the page is from before an update" }[b] || b}`;
+        refused_changed: "a take refused: the card changed since", refused_old_page: "a take refused: the page is from before an update",
+        seen_by_2: "details of a place seen by 2 captures or more (count)", unsure: "details of a place seen once, with low confidence (count)",
+        replaced_auto: "a place re-placed over every room it covers, by itself after the update", replaced_upload: "...at an upload that made it cover more rooms",
+        replaced_pressed: "...pressed from its card's suggestion", replace_suggested: "the re-place suggested on a card", replace_undone: "a re-place undone",
+        replace_undo_refused: "a re-place's Undo refused (a scan moved since)", replace_waits: "a re-place waiting: its safety backup failed",
+        refused_nothing: "a re-place refused: nothing to re-place" }[b] || b}`;
       if (a === "floor_stack") return `Floor stacking: ${{ seen_offset: "a floor said to sit off the one below (page loads)", seen_lined_up: "the floors said to line up (page loads)",
         seen_unsure: "the check unsure (page loads)", seen_none: "nothing to check by (page loads)", moved: "a floor moved", moved_by_scan: "...as a scan of both storeys said",
         moved_by_stairs: "...as the stairwells said", moved_by_outline: "...as the outside walls said", shift_lt20: "...by under 20 cm", shift_20_50: "...by 20 to 50 cm",

@@ -306,6 +306,13 @@ RAW_READERS = {
     ("scan_history.py", "undo"): ("through", ("_find",), "a room's answer put back, on the scan _find finds"),
     ("scan_history.py", "_place_decisions"): ("through", ("_find", "_place_scans"), "the place's answers"),
     ("scan_history.py", "drop"): ("through", ("_find", "_place_scans"), "a scan left out of its place"),
+    ("scan_history.py", "places_of"): ("in_force", "every place once, from a record in force; its scans through place_model"),
+    ("scan_history.py", "places_now"): ("through", ("places_of",), "the snapshot handed to places_of, off the loop"),
+    ("scan_history.py", "_update_plans"): ("in_force", "every place the update's pass hasn't looked at, from a record in force"),
+    ("scan_history.py", "async_replace_after_update"): ("through", ("_update_plans",), "the places in force, off the loop"),
+    ("scan_history.py", "_replace_at_upload"): ("through", ("_place_of",), "the uploaded plan's place, on the scan _find finds"),
+    ("scan_history.py", "replace_press"): ("through", ("_place_of",), "a place's re-place, on the scan _find finds"),
+    ("scan_history.py", "replace_undo"): ("through", ("_find", "_place_scans"), "a place's re-place undone, on the scan _find finds"),
     ("ws_maps.py", "ws_maps_scan_create"): ("through", ("storey_links", "async_record_import"),
                                             "the storeys an upload remembers, and the new record"),
     ("floor_stack.py", "_input"): ("nothing", "copies the records with the house for the check off the loop; floors_of "

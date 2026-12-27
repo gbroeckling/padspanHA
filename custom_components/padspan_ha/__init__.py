@@ -527,6 +527,15 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         except Exception as err:
             _LOGGER.warning("Live Aboard heights move failed (non-fatal): %s", err)
 
+        # Room scans placed by an older version on fewer rooms than they cover (scan_history.async_replace_after_update):
+        # once a place, after a backup confirmed written, each with Undo; a no-op once every place has been looked at.
+        try:
+            from .scan_history import async_replace_after_update
+
+            await async_replace_after_update(hass)
+        except Exception as err:
+            _LOGGER.warning("Room scans' re-place after the update failed (non-fatal): %s", err)
+
 
         # Phase 4: backfill padspan_id on existing alert configs
         try:
