@@ -1020,8 +1020,8 @@ def test_no_learner_found_in_the_code_runs_while_a_move_is_held(name, monkeypatc
     assert held and tie_breaks, (held, tie_breaks)
 
 
-@pytest.mark.parametrize("switch,suspended", [(False, False), (True, True), (True, False)],
-                         ids=["adaptive-off", "databases-suspended", "adaptive-on"])
+@pytest.mark.parametrize("switch,suspended", [(False, False), (True, True), (True, False), (False, True)],
+                         ids=["adaptive-off", "databases-suspended", "adaptive-on", "off-and-suspended"])
 async def test_health_says_floor_changes_are_not_recorded_while_adaptive_learning_is_off(switch, suspended):
     """Health's "Floor Transition Learning" check is the one reader of the counts. With Adaptive learning off (the
     default) or databases suspended nothing is recorded, so it shows no figure as if it were measured (the counts kept
@@ -1038,5 +1038,9 @@ async def test_health_says_floor_changes_are_not_recorded_while_adaptive_learnin
     if switch and not suspended:
         assert line["value"] == "7 observations, 1 pairs" and "7 floor transitions recorded" in line["detail"], line
     else:
-        assert line["value"] == "Off" and "not recorded while Adaptive learning is off" in line["detail"], line
         assert "7" not in line["value"] + line["detail"], line
+        # The one cause that applies, and only what helps: never "turn on" a switch that is already on.
+        assert line["value"] == ("suspended" if suspended else "off"), line
+        assert ("Adaptive learning is off" in line["detail"]) is (not switch), line
+        assert ("Turn Adaptive learning on" in line["detail"] or "Turn it on" in line["detail"]) is (not switch), line
+        assert ("databases are suspended" in line["detail"]) is suspended, line
