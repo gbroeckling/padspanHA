@@ -349,10 +349,16 @@ ENHANCED_SECURITY_MESSAGE = "Only an admin can change this while Enhanced securi
 
 
 # What the start knows of each store's load, in hass.data[DOMAIN] (store_state reads it; __init__._ensure_stores and
-# _start_loading_over write it, nothing else): the stores whose load at this start ended without them (it
+# mark_store_loading_over write it, nothing else): the stores whose load at this start ended without them (it
 # raised), and whether the start's loading is over (whatever is missing then did not load, however that came about).
 STORES_NOT_LOADED = "stores_not_loaded"
 STORE_LOADING_OVER = "store_loading_over"
+
+
+def mark_store_loading_over(hass: HomeAssistant) -> None:
+    """The one writer of STORE_LOADING_OVER: the start's loading is over. Called only by __init__._start_loading_over,
+    which asks for calibration's training right after it, with nothing awaited between (tests/test_one_loader.py)."""
+    hass.data.setdefault(DOMAIN, {})[STORE_LOADING_OVER] = True
 
 
 def store_state(hass: HomeAssistant, key: str) -> str:

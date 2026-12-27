@@ -336,10 +336,9 @@ def _start_loading_over(hass: HomeAssistant) -> None:
     One plain function on purpose: nothing can be awaited between the mark and the ask. The calibration loader asks
     for its own training when it finds the mark set (calibration_store.async_get_store), so a load that ends before
     this is trained here and one that ends after is trained by the loader: exactly one of the two, never none."""
-    from .ws_common import STORE_LOADING_OVER  # noqa: PLC0415
-    dom = hass.data.setdefault(DOMAIN, {})
-    dom[STORE_LOADING_OVER] = True
-    cal = dom.get(DATA_CALIBRATION)
+    from .ws_common import mark_store_loading_over  # noqa: PLC0415
+    mark_store_loading_over(hass)
+    cal = hass.data[DOMAIN].get(DATA_CALIBRATION)
     if cal:
         cal.rf_train_if_used()
 

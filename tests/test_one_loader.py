@@ -354,21 +354,45 @@ def test_the_start_s_mark_and_its_training_ask_are_one_block_nothing_awaited_bet
     from custom_components.padspan_ha import safe_store
 
     pkg_dir = Path(pkg.__file__).parent
-    writers = []
+    # The mark has one writer, however it would be written: every mention of STORE_LOADING_OVER in the integration is
+    # a read (x.get(STORE_LOADING_OVER)), its definition, or the one assignment in ws_common.mark_store_loading_over;
+    # and its value appears nowhere else as text (a write by the literal key).
+    from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER as KEY
+    other = []
     for path in sorted(pkg_dir.glob("*.py")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
-        for fn in ast.walk(tree):
-            if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        parent = {c: n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+
+        def fn_of(node):
+            while node in parent and not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                node = parent[node]
+            return node.name if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else ""
+        for node in ast.walk(tree):
+            named = (isinstance(node, ast.Name) and node.id == "STORE_LOADING_OVER") or (
+                isinstance(node, ast.Attribute) and node.attr == "STORE_LOADING_OVER")
+            if isinstance(node, ast.Constant) and node.value == KEY and not (
+                    path.name == "ws_common.py" and isinstance(parent.get(node), ast.Assign)):
+                other.append(f"{path.name}:{node.lineno} the key as text")
+            if not named:
                 continue
-            for node in ast.walk(fn):
-                if isinstance(node, ast.Assign) and any(
-                        isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Name) and t.slice.id == "STORE_LOADING_OVER"
-                        for t in node.targets):
-                    writers.append((path.name, fn.name, type(fn).__name__))
-    assert writers == [("__init__.py", "_start_loading_over", "FunctionDef")], writers
+            up = parent.get(node)
+            if isinstance(up, ast.Call) and isinstance(up.func, ast.Attribute) and up.func.attr == "get" and up.args[:1] == [node]:
+                continue                                                        # a read
+            if path.name == "ws_common.py" and isinstance(up, ast.Assign) and up.targets == [node]:
+                continue                                                        # its definition
+            if path.name == "ws_common.py" and isinstance(up, ast.Subscript) and isinstance(parent.get(up), ast.Assign) \
+                    and fn_of(node) == "mark_store_loading_over":
+                continue                                                        # the one writer
+            other.append(f"{path.name}:{node.lineno} in {fn_of(node) or 'the module'}")
+    assert other == [], other
+    # The setter is called from the start's plain function only, and the training is asked right after it.
+    callers = [(p.name, ln) for p in sorted(pkg_dir.glob("*.py"))
+               for ln, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+               if "mark_store_loading_over(" in line and "def mark_store_loading_over" not in line]
+    assert [c[0] for c in callers] == ["__init__.py"], callers
     assert not inspect.iscoroutinefunction(pkg._start_loading_over)
     body = inspect.getsource(pkg._start_loading_over)
-    assert body.index("STORE_LOADING_OVER] = True") < body.index("rf_train_if_used()")
+    assert body.index("mark_store_loading_over(hass)") < body.index("rf_train_if_used()")
 
     # The loader: after its check of the mark, nothing awaited before make() returns.
     make = next(n for n in ast.walk(ast.parse(inspect.getsource(CS.async_get_store).lstrip()))
