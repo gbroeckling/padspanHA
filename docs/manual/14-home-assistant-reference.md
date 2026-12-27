@@ -91,7 +91,7 @@ for the receiver as PadSpan names it, and `<sub-zone>` for the sub-zone's name.
 | `sources` | The receivers hearing it now. Empty while away. | no | no |
 | `home` | `true` while it has been heard within the away timeout. | yes | yes |
 | `last_room` | The last room it was placed in. It stays once the state is `not_home`. | yes | yes |
-| `room_confidence` | 0 to 1: how much of the recent room vote agrees on this room. | no | yes |
+| `room_confidence` | 0 to 1: how much of the recent room vote is for the room it is in now (the state). While a move is pending, the votes for the next room do not count here, so it reads low then. | no | yes |
 | `rssi_margin_confidence` | 0 to 1: how far the winning room's signal is ahead of the next room's. | no | yes |
 | `room_unsure` | Only with **Mark a room as unsure when the signal is thin** on, and only while unsure: `few_scanners` (fewer than 3 receivers hear it) or `far_fingerprint` (no calibration point matches it well). The room is the one it had. | no | yes |
 | `floor_unsure` | `true` only while its floor is unsure (the screens' **Floor unsure**): the calibration points put it on another floor than the receivers do, or, with the signal map on, most of its room lies under or over rooms of the next floor that the map never measured and the receivers on that floor have heard it as well as those on its own at every poll for 45 seconds (until the first poll without that a minute or more after the last poll with it; never a robovac's beacon on the floor its robovac is linked to). The room is the one it has. | no | yes |
@@ -464,7 +464,7 @@ What it answers, in English:
 - "<name> is probably in the <room>."
 - "<name> is in the <room>."
 
-"probably" when the room's `room_confidence` is under 0.5.
+"probably" when the room's `room_confidence` is under 0.5: when too few of the recent room votes are for the room it is in, as while a move is about to happen.
 <!-- /generated:assist -->
 
 The name is the device's PadSpan name ("Alex"). It also matches a name that starts with it ("Alex's

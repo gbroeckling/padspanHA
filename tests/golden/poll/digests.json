@@ -1,7 +1,7 @@
 {
  "two_floors": {
-  "sha256": "87c7542ac3a626fa89fc4601f8aa139c232f4a3e493030baab3833cbb06fd643",
-  "sha256_exact": "cce5f2f7daa2e835d01d2511f3f8b8c9c9d7198f048a10a5e4caea139351b1fe",
+  "sha256": "099c37a27c91b2c39e9f8810dea252c5e3fdffb627bdb3513cc821b18a333735",
+  "sha256_exact": "5655ce639608b62d865ea079528c89406075983a34181b11b19f72464902815c",
   "exact_on": "ee91f523c509c73f",
   "records": 300,
   "polls": 300,
@@ -9,8 +9,8 @@
   "object_polls": 2527
  },
  "two_floors_other_settings": {
-  "sha256": "792f87e099f2ada2fa265bab9ad01a6326012da5ebc97732eaea656214f3ac1a",
-  "sha256_exact": "964d47e5cc785ec764c0844a1a9971d21c59e4561ac603b427a9dc4b158d3533",
+  "sha256": "0146040135eee0fdca62388772a38a998fb105c96175b60fa76a99787eb42b44",
+  "sha256_exact": "353c418cd8b122048d98063de120cb4b19fd6b257eb352d90a6655b830cc9b90",
   "exact_on": "ee91f523c509c73f",
   "records": 150,
   "polls": 150,
@@ -18,8 +18,8 @@
   "object_polls": 1263
  },
  "walk_phone": {
-  "sha256": "80d8e6b8c5b699e1e50b15b46326c254db8041755a5bbdbc20373b90225e241c",
-  "sha256_exact": "834ec05e16ef83d1035cc3d2982e216a517e03c68be439d53ad96dfbeb8aa130",
+  "sha256": "073ae47b0aec83fc8b1c83d9581c32b117cbea59139931296b661a65d6e29ea4",
+  "sha256_exact": "d29892cecf017ab7d26075622895a7331788a04df705829fecabc4386d34e8aa",
   "exact_on": "ee91f523c509c73f",
   "records": 647,
   "polls": 647,
@@ -27,8 +27,8 @@
   "object_polls": 647
  },
  "walk_tag_house_drawn": {
-  "sha256": "f3665c70d96979cdf2e628069910822276515a2f7070e2aaa34f0b23607c55b6",
-  "sha256_exact": "686aceaf1497786b78af2b4618970fe73ab3b714c6028cf58457323d0d92bed1",
+  "sha256": "c4477b0360540b34a6624a98f32362de11701314c17563b587116499ceb72c48",
+  "sha256_exact": "7702109965465455452411aac653df65e62ed7a4ab636469648862878f72a671",
   "exact_on": "ee91f523c509c73f",
   "records": 646,
   "polls": 646,

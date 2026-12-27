@@ -97,53 +97,56 @@ def test_a_move_held_back_by_any_rule_teaches_nothing(name, monkeypatch):
             holds.append(held)
             assert shown == "Kitchen" and got[mark:] == [], (held, got[mark:])
             votes = list(c._room_votes["dev"])
-            # The confidence as it always was: the shown room's share where Still things stay is on or a shut door
-            # holds, the vote's top room's share on the other paths (presence_rules.room_confidence).
-            share = "Kitchen" if name in ("stay_put", "door") else max(set(votes), key=votes.count)
-            assert c._room_confidence["dev"] == round(votes.count(share) / 4, 2), (name, votes)
+            # The confidence has one meaning whatever held the move: the room shown's share of the window
+            # (presence_rules.room_confidence), never the share of the room the votes are for.
+            assert c._room_confidence["dev"] == round(votes.count("Kitchen") / 4, 2), (name, votes)
     assert name in holds, holds
 
 
-def test_the_vote_s_own_gate_keeps_the_confidence_it_always_had(monkeypatch):
-    """The vote's own gate is in every house: what room_confidence reads while it holds a move is as before (the top
-    room's share of the window), only learning stops."""
-    c, to = _scenario("velocity", monkeypatch)
-    w = V._Walk(c)
-    for _ in range(40):
-        w.poll(V.AT_KITCHEN)
-    seen = []
-    for _ in range(6):
-        w.poll(WHERE[to])
-        if c._move_held.get("dev") == "velocity":
-            votes = list(c._room_votes["dev"])
-            seen.append(c._room_confidence["dev"] == round(max(votes.count(r) for r in set(votes)) / 4, 2))
-    assert seen and all(seen)
+# Every kind of vote window: (counts, window, shown, the confidence). The owner's example first: Kitchen shown, 6 of 8
+# votes for the Pantry: the Kitchen's 2 of 8, not the Pantry's 6.
+_CONFIDENCE_CASES = {
+    "shown-is-not-the-top": ({"Pantry": 6, "Kitchen": 2}, 8, "Kitchen", 0.25),
+    "shown-is-the-top": ({"Pantry": 2, "Kitchen": 6}, 8, "Kitchen", 0.75),
+    "shown-has-no-votes": ({"Pantry": 5}, 8, "Kitchen", 0.0),
+    "no-room-shown-yet": ({"Pantry": 3, "Kitchen": 1}, 8, None, 0.38),
+    "no-votes": ({}, 8, "Kitchen", 0.0),
+    "no-votes-no-room": ({}, 8, None, 0.0),
+    "full-window-all-shown": ({"Kitchen": 8}, 8, "Kitchen", 1.0),
+    "part-filled-window": ({"Kitchen": 1}, 8, "Kitchen", 0.12),
+    "tie-shown-in-it": ({"Pantry": 4, "Kitchen": 4}, 8, "Kitchen", 0.5),
+}
 
 
-def test_room_confidence_is_one_rule_that_answers_as_it_always_did():
-    """Every path's confidence comes from presence_rules.room_confidence, and it answers as the vote did before
-    (v0.38.372): the top room's share, the shown room's share only with Still things stay on or a shut door holding.
-    One meaning on every path is the owner's decision, not made here."""
+@pytest.mark.parametrize("case", sorted(_CONFIDENCE_CASES))
+def test_room_confidence_is_the_room_shown_s_share(case):
+    from custom_components.padspan_ha import presence_rules as pr
+    counts, window, shown, want = _CONFIDENCE_CASES[case]
+    assert pr.room_confidence(counts, window, shown) == want
+
+
+def test_room_confidence_has_one_meaning_on_every_path():
+    """The owner's decision (Dec 27, "One meaning"): a device's room confidence is the share of the vote window for the
+    room shown, whatever held a move (Still things stay, a shut door, the vote's own gate, the room connections, the
+    stairs): no flag of a path decides what it means. With no room shown yet it is the vote's top room's share. Over
+    every kind of window (empty, part-filled, full) it is in [0, 1] and never above the top room's share. And every
+    path of the vote takes its confidence from this one rule."""
     import re
 
     from custom_components.padspan_ha import presence_rules as pr
-
-    def before(counts, window, shown, top, still, door):
-        if not counts:
-            return 0.0
-        if (still or door) and shown and top != shown:
-            return round(counts.get(shown, 0) / window, 2)
-        return round(max(counts.values()) / window, 2)
-    rnd = random.Random(372)
+    assert list(inspect.signature(pr.room_confidence).parameters) == ["counts", "window", "shown"]
+    rnd = random.Random(379)
     rooms = ["Kitchen", "Pantry", "Hall"]
     for _ in range(5000):
         window = rnd.randint(1, 12)
         votes = [rnd.choice(rooms) for _v in range(rnd.randint(0, window))]
         counts = {r: votes.count(r) for r in set(votes)}
-        shown, top = rnd.choice(rooms + [None]), rnd.choice(rooms)
-        still, door = rnd.random() < 0.3, rnd.random() < 0.3
-        assert pr.room_confidence(counts, window, shown, top, still_on=still, door_held=door) == \
-            before(counts, window, shown, top, still, door)
+        shown = rnd.choice(rooms + [None])
+        got = pr.room_confidence(counts, window, shown)
+        top = max(counts.values(), default=0)
+        assert 0.0 <= got <= 1.0, (counts, window, shown, got)
+        assert got <= round(top / window, 2), (counts, window, shown, got)
+        assert got == round((votes.count(shown) if shown else top) / window, 2), (counts, window, shown, got)
     src = inspect.getsource(PC.PresenceCoordinator._smooth_room)
     made = re.findall(r"\n\s*confidence = (.+)", src)
     assert made and all(m == "0.0" or m.startswith("room_confidence(") for m in made), made
@@ -255,6 +258,9 @@ def test_whenever_a_won_vote_leaves_the_room_shown_a_hold_says_so(seed, monkeypa
         won = [r for r in set(votes) if votes.count(r) >= 3]
         if won and won[0] != shown:
             assert c._move_held.get("dev") in PC.MOVE_HOLDS, (won, shown)
+        # One meaning, whichever switches are on and whatever held: the room shown's share of the window.
+        assert c._room_confidence["dev"] == round(votes.count(shown) / 4 if shown else
+                                                  max(map(votes.count, votes), default=0) / 4, 2), (votes, shown)
 
 
 # ── what learns, found by walking the code ─────────────────────────────────────────────────────────────────────────

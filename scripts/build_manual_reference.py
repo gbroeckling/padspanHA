@@ -297,7 +297,9 @@ ENTITIES: list[dict] = [
             "sources": "The receivers hearing it now. Empty while away.",
             "home": "`true` while it has been heard within the away timeout.",
             "last_room": "The last room it was placed in. It stays once the state is `not_home`.",
-            "room_confidence": "0 to 1: how much of the recent room vote agrees on this room.",
+            "room_confidence": "0 to 1: how much of the recent room vote is for the room it is in now (the state). "
+                               "While a move is pending, the votes for the next room do not count here, so it reads "
+                               "low then.",
             "rssi_margin_confidence": "0 to 1: how far the winning room's signal is ahead of the next room's.",
             "room_unsure": "Only with **Mark a room as unsure when the signal is thin** on, and only while unsure: "
                            "`few_scanners` (fewer than 3 receivers hear it) or `far_fingerprint` (no calibration "
@@ -703,7 +705,8 @@ def _assist_block() -> str:
     lines = [f"Intent: `{consts['INTENT_WHERE_IS']}`. Slots: " + ", ".join(f"`{s}`" for s in slots) + ".", "",
              "What it answers, in English:", ""]
     lines += [f"- \"{a}\"" for a in answers]
-    lines += ["", f"\"probably\" when the room's `room_confidence` is under {sure}."]
+    lines += ["", f"\"probably\" when the room's `room_confidence` is under {sure}: when too few of the recent "
+              "room votes are for the room it is in, as while a move is about to happen."]
     return "\n".join(lines) + "\n"
 
 

@@ -696,23 +696,17 @@ def vote_size(delay_s: float, poll_s: float) -> tuple[int, int]:
     return window, window // 2 + 1
 
 
-def room_confidence(counts: dict[str, int], window: int, shown: str | None = None, top: str | None = None, *,
-                    still_on: bool = False, door_held: bool = False) -> float:
+def room_confidence(counts: dict[str, int], window: int, shown: str | None = None) -> float:
     """A device's room confidence, the one place it is worked out (presence_coordinator._smooth_room asks nothing
-    else): the vote's top room's share of the window (counts: votes per room; window: its size, not how full it is,
-    so a single poll after a reset never reads 1.0). Where the room shown is not the vote's top room (top: the room
-    the vote is for this poll), the shown room's share instead where Still things stay is on for the device
-    (still_on) or a shut door holds the move (door_held). So 6 of 8 votes for the Pantry with the Kitchen shown
-    reads 0.75 on the other paths (the vote's own gate, the stairs, the room connections) and 0.25 on these two."""
+    else), with one meaning on every path: the share of the vote window for the room shown (counts: votes per room;
+    window: its size, not how full it is, so a single poll after a reset never reads 1.0). While a move is pending
+    or held back, whatever holds it, that is the room shown's share, not the share of the room the votes are for: 6
+    of 8 votes for the Pantry with the Kitchen shown reads 0.25. With no room shown yet, the vote's top room's share.
+    It is never above the top room's share. The owner's decision of Dec 27, 2026 ("One meaning"); until then the
+    shown room's share was given only with Still things stay on or a shut door holding, the top room's elsewhere."""
     if not counts:
         return 0.0
-    # Two meanings, as they have always been. One meaning (the shown room's share wherever the room shown is not the
-    # vote's top room) is the owner's decision, since it changes a number every house sees (the voice answer's "is in"
-    # or "is probably in", the device tracker's accuracy, the records): it would be this one line, with the test
-    # `shown and top != shown` alone, and the goldens and a release note with it.
-    if shown and top != shown and (still_on or door_held):
-        return round(counts.get(shown, 0) / window, 2)
-    return round(max(counts.values()) / window, 2)
+    return round((counts.get(shown, 0) if shown else max(counts.values())) / window, 2)
 
 
 FLOOR_LONE_DB = 3.0         # a floor only one receiver speaks for

@@ -84,10 +84,11 @@ confirmed room assignment.
 
 CONFIDENCE SCORE
 ─────────────────
-Each poll computes room_confidence ∈ [0, 1] based on how decisive the vote window is:
-    confidence = top_room_vote_count / vote_window_size
-At 1.0 the device has been in the same room for every poll in the window.
-At 0.33 (with window=3) only one poll agreed.  Surface in automations via the
+Each poll computes room_confidence ∈ [0, 1] from the vote window (presence_rules.room_confidence):
+    confidence = votes_for_the_room_shown / vote_window_size
+At 1.0 the device has been in the room shown for every poll in the window.
+At 0.33 (with window=3) only one poll agreed. While a move is pending or held
+back it is still the room shown's share, so it reads low then.  Surface in automations via the
 extra_state_attributes of sensor.{device}_area.
 """
 from __future__ import annotations
@@ -197,7 +198,7 @@ def adaptive_flicker_s(vote_window: int, poll_s: float) -> float:
 # after another, to a far room, outdoors or to another floor needs more votes: _smooth_room's _gate), still things
 # stay where they are (positioning_stay_put), the room-connection graph (positioning_room_connections), a shut door
 # (closed_doors_are_walls) and the stairs (positioning_stairs). While any of them holds, nothing learns from the room
-# shown (_learns_here). What the confidence reads meanwhile is presence_rules.room_confidence's, as it was.
+# shown (_learns_here). Meanwhile the confidence is the room shown's share, whatever holds (room_confidence).
 MOVE_HOLDS = ("velocity", "stay_put", "room_link", "door", "stairs")
 _VOTE_GATE = "velocity"
 
@@ -4716,10 +4717,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             # Tie-break: prefer the currently confirmed room over dict order
             top_room = max(counts, key=lambda r: (counts[r], r == confirmed))
             top_count = counts[top_room]
-            # Confidence = fraction of the FULL window agreeing on the top
-            # room (0.0–1.0).  Divide by window size, not current fill — a
-            # single poll after a state reset must not report 1.0 and satisfy
-            # the adaptive-learning / scanner-reliability confidence gates.
+            # The top room's share of the FULL window (0.0–1.0), for the log
+            # of a move below; the confidence kept is the room shown's, worked
+            # out once the move is decided.  Divide by window size, not current
+            # fill — a single poll after a state reset must not report 1.0.
             confidence = room_confidence(counts, vote_window)
             # A clear move is judged on its own room, even while the shown
             # room still holds as many votes.
@@ -4915,11 +4916,10 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if not _door_held and _said and confirmed and _said != confirmed and self._door_holds(confirmed, _said):
             _door_held = True
             self._hold_move(key, "door")
-        # The confidence, one rule for every path (presence_rules.room_confidence): with positioning_stay_put, or a
-        # move a shut door held back, while the votes say another room than the one shown, it is the shown one's...
+        # The confidence, one rule for every path (presence_rules.room_confidence): the room shown's share of the
+        # window, also while the votes say another room...
         if counts:
-            confidence = room_confidence(counts, vote_window, confirmed, top_room, still_on=_still is not None,
-                                         door_held=_door_held)
+            confidence = room_confidence(counts, vote_window, confirmed)
         # ...and nothing is learned of a room while what is heard says another: whatever held the move (_learns_here).
         if (_still is not None and _said and _said != confirmed) or not self._learns_here(key):
             _adaptive_on = False
