@@ -729,9 +729,10 @@ async def _refusals(h):
 
 async def test_c_j_the_server_says_whether_its_alerts_are_still_loading_or_failed_to_load(monkeypatch):
     """C-j: the panel guessed (300 s) how long the server's load may take. The server knows: not_ready while its start
-    is still loading the alerts, not_loaded once their load ended without them (it raised, or the start's loading is
-    over), each in the server's words, for the read, Save, Delete and Send Test alike (ws_common.loaded_or_refuse, the
-    one rule for every store that loads late); and nothing is sent or deleted."""
+    is still loading the alerts, not_loaded once the start marked their load as raised, each in the server's words, for
+    the read, Save, Delete and Send Test alike (ws_common.loaded_or_refuse, the one rule for every store that loads
+    late); and nothing is sent or deleted. Missing and not marked once the start's loading is over (taken out since)
+    is not known to have failed: not_ready still."""
     from custom_components.padspan_ha.const import LOAD_FAILED_MESSAGE, NOT_LOADED_MESSAGE
     from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER, STORES_NOT_LOADED
     h = house(monkeypatch, {"mobile_app_pixel": PHONE})
@@ -741,18 +742,19 @@ async def test_c_j_the_server_says_whether_its_alerts_are_still_loading_or_faile
     assert await _refusals(h) == [("not_ready", NOT_LOADED_MESSAGE)] * 4
     h.hass.data[DOMAIN][STORES_NOT_LOADED] = {DATA_ALERTS}
     assert await _refusals(h) == [("not_loaded", LOAD_FAILED_MESSAGE)] * 4
-    h.hass.data[DOMAIN][STORES_NOT_LOADED] = set()
     h.hass.data[DOMAIN][STORE_LOADING_OVER] = True
     assert await _refusals(h) == [("not_loaded", LOAD_FAILED_MESSAGE)] * 4
+    h.hass.data[DOMAIN][STORES_NOT_LOADED] = set()
+    assert await _refusals(h) == [("not_ready", NOT_LOADED_MESSAGE)] * 4
     assert h.calls == []
 
 
 @pytest.mark.parametrize("loads", [True, False], ids=["the alerts load", "their load fails"])
 def test_c_j_the_start_marks_alerts_that_did_not_load_and_only_those(monkeypatch, loads):
     """The start marks the alerts' load as it ends (__init__._ensure_stores): alerts that did not load are failed from
-    then on (ws_common.store_state), seen from inside a slower store's load, before the start's loading is over (the
-    end state alone held nothing: every store missing then reads failed anyway). Alerts that loaded are never marked;
-    and nothing is marked while it is loading."""
+    then on (ws_common.store_state), seen from inside a slower store's load, before the start's loading is over: the
+    mark is the only thing that makes them failed. Alerts that loaded are never marked; and nothing is marked while it
+    is loading."""
     import asyncio
     import custom_components.padspan_ha as pkg
     from custom_components.padspan_ha import const as C

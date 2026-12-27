@@ -388,9 +388,10 @@ async def async_send_notice(hass: Any, title: str, message: str, what: str, link
 
 
 def alerts_failed(hass: Any) -> bool:
-    """PadSpan's alerts failed to load at this start (ws_common.store_state "failed": their load raised, or the start's
-    loading ended without them): the places the Follow alerts give cannot be read in this run, and no wait for them
-    ends before Home Assistant is restarted."""
+    """PadSpan's alerts failed to load at this start (ws_common.store_state "failed": the start marked their load as
+    raised): the places the Follow alerts give cannot be read in this run, and no wait for them ends before Home
+    Assistant is restarted. Missing and not marked (not got to yet, or taken out since) is not this: not known yet,
+    held."""
     from .ws_common import store_state  # noqa: PLC0415
     return _configs(hass) is None and store_state(hass, DATA_ALERTS) == "failed"
 

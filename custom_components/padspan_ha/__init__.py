@@ -328,10 +328,10 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
 
 
 def _start_loading_over(hass: HomeAssistant) -> None:
-    """The start's loading is over: a store still missing now did not load, however that came about (ws_common
-    .store_state); its reads and changes say not_loaded from now on, no longer not_ready, so a view says so instead of
-    waiting to read it. And the calibration loaded by then is asked to train, in the background, only when the
-    positioning setting uses the forest (calibration_store.rf_train_if_used).
+    """The start's loading is over: every store's load has ended, each loaded or marked failed as it ended
+    (_ensure_stores; ws_common.store_state reads those marks, never this one). And the calibration loaded by then is
+    asked to train, in the background, only when the positioning setting uses the forest
+    (calibration_store.rf_train_if_used).
 
     One plain function on purpose: nothing can be awaited between the mark and the ask. The calibration loader asks
     for its own training when it finds the mark set (calibration_store.async_get_store), so a load that ends before

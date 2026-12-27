@@ -348,9 +348,11 @@ ENHANCED_SECURITY_CODE = "admin_only"
 ENHANCED_SECURITY_MESSAGE = "Only an admin can change this while Enhanced security is on"
 
 
-# What the start knows of each store's load, in hass.data[DOMAIN] (store_state reads it; __init__._ensure_stores and
-# mark_store_loading_over write it, nothing else): the stores whose load at this start ended without them (it
-# raised), and whether the start's loading is over (whatever is missing then did not load, however that came about).
+# What the start knows of each store's load, in hass.data[DOMAIN]: the stores whose load at this start raised
+# (__init__._ensure_stores marks each as it happens; store_state reads it, and nothing else writes it), and whether the
+# start's loading is over (mark_store_loading_over; calibration's training reads it). The second is no mark of any one
+# store: a store missing once the loading is over is not known to have failed (taken out meanwhile, being loaded again,
+# never got to), and only a store marked failed is read as failed.
 STORES_NOT_LOADED = "stores_not_loaded"
 STORE_LOADING_OVER = "store_loading_over"
 
@@ -362,13 +364,17 @@ def mark_store_loading_over(hass: HomeAssistant) -> None:
 
 
 def store_state(hass: HomeAssistant, key: str) -> str:
-    """"loaded" (the store is in hass.data), "failed" (its load at this start ended without it: this start will not
-    have it, and the log says why) or "loading" (PadSpan has not got to it yet: the first seconds of a start). The one
-    rule, for any store the start loads (__init__._ensure_stores)."""
+    """"loaded" (the store is in hass.data), "failed" (missing, and __init__._ensure_stores marked its load at this
+    start as raised: this start will not have it, and the log says why) or "loading" (missing and not marked failed:
+    not known yet. PadSpan has not got to it, is loading it, or it was taken out of hass.data since; whether the start's
+    loading is over says nothing of one store). The one rule, for any store the start loads. "failed" is never
+    guessed: an alarm goes to the Settings places only while the alerts are failed (alert_recipients.alerts_failed),
+    and one sent there while the alerts were only not known yet would go to someone the Follow alerts do not name, and
+    then again to their places once they are in."""
     dom = hass.data.get(DOMAIN, {})
     if dom.get(key) is not None:
         return "loaded"
-    if key in dom.get(STORES_NOT_LOADED, ()) or dom.get(STORE_LOADING_OVER):
+    if key in dom.get(STORES_NOT_LOADED, ()):
         return "failed"
     return "loading"
 

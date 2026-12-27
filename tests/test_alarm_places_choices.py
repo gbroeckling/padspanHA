@@ -53,19 +53,29 @@ def page():
 
 def _house_whose_alerts_failed(monkeypatch, *, saved=True, added=(), how="raised"):
     """A Follow alert to a phone, the place PadSpan kept at the update (smtp_home, or none: a house not saved yet),
-    the places an administrator added; then PadSpan's alerts did not load at this start: their load raised, or the
-    start's loading is over without them (ws_common.store_state "failed")."""
+    the places an administrator added; then PadSpan's alerts are not in hass.data, in one of the states a store can be
+    in (HOW). Only the start's mark of a load that raised is "failed" (ws_common.store_state)."""
     h = house(monkeypatch, {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE, "pushover": OTHER, "signal": OTHER})
     _entries(h)
     _saved(h, {TAG: AR.with_recipients({"on_arrive": True}, [("notify.mobile_app_pixel", "")])},
            [["notify.smtp_home", ""]] if saved else None)
     h.settings["notice_targets"] = [list(a) for a in added]
     alerts = h.hass.data[DOMAIN].pop(DATA_ALERTS)
-    if how == "raised":
+    marked, over = HOW[how]
+    if marked:
         h.hass.data[DOMAIN][STORES_NOT_LOADED] = {DATA_ALERTS}
-    elif how == "loading over":
+    if over:
         h.hass.data[DOMAIN][STORE_LOADING_OVER] = True
     return h, alerts
+
+
+# How the alerts are missing -> (the start marked their load as raised, the start's loading is over). The first two
+# are "failed"; the others are not known yet: the start has not got to them, or they were taken out of hass.data once
+# its loading was over (a reload, a test, anything that is not the start's mark).
+HOW = {"raised": (True, False), "raised, loading over": (True, True),
+       "still loading": (False, False), "taken out after the start": (False, True)}
+FAILED_HOW = sorted(h for h, (marked, _o) in HOW.items() if marked)
+NOT_KNOWN_HOW = sorted(h for h, (marked, _o) in HOW.items() if not marked)
 
 
 KINDS = {**{k: NOTICES[k] for k in ("leak", "smoke", "beacon", "vacation")},
@@ -82,12 +92,12 @@ HOUSES = {
 }
 
 
-@pytest.mark.parametrize("how", ["raised", "loading over"])
+@pytest.mark.parametrize("how", FAILED_HOW)
 @pytest.mark.parametrize("which", sorted(HOUSES))
 @pytest.mark.parametrize("kind", sorted(KINDS))
 async def test_1_alerts_that_failed_to_load_send_the_houses_notices_to_the_settings_places_once(monkeypatch, kind, which, how):
     saved, added, want, want_vacation = HOUSES[which]
-    h, alerts = _house_whose_alerts_failed(monkeypatch, saved=saved, added=added, how=how)
+    h, _alerts = _house_whose_alerts_failed(monkeypatch, saved=saved, added=added, how=how)
     said = await KINDS[kind](h)
     told = want_vacation if kind == "vacation" else want
     assert [svc for svc, _d in _sent(h)] == told, "the Settings places, each once, never the Follow alert's phone"
@@ -99,10 +109,31 @@ async def test_1_alerts_that_failed_to_load_send_the_houses_notices_to_the_setti
     else:
         assert len(set(h.note_ids)) == 1, "nobody: Home Assistant's own notification, as today"
         assert "alert_places:backup_sent" not in h.counted
-    # Whatever loads later in this run, nothing is said a second time.
-    h.hass.data[DOMAIN][DATA_ALERTS] = alerts
-    await AR.async_alerts_loaded(h.hass)
-    assert [svc for svc, _d in _sent(h)] == told
+
+
+@pytest.mark.parametrize("how", NOT_KNOWN_HOW)
+@pytest.mark.parametrize("kind", sorted(KINDS))
+async def test_1_alerts_missing_but_not_marked_failed_are_not_known_yet_and_nothing_goes_to_the_settings_places(
+        monkeypatch, kind, how):
+    """The rule that shipped (R-14), and Real Home Assistant's test of it (tests_ha/test_alert_recipients.py takes the
+    alerts out once the start's loading is over): while the alerts are missing and the start did not mark their load
+    as raised, where a notice goes is not known yet. It goes to nobody, not the Settings places (the kept one would be
+    someone the Follow alerts do not name), and shows in Home Assistant's own notification; Settings does not say they
+    failed."""
+    h, alerts = _house_whose_alerts_failed(monkeypatch, added=[("notify.pushover", "")], how=how)
+    assert not AR.alerts_failed(h.hass) and AR.backup_places(h.hass, "alarm") is AR.NOT_KNOWN
+    assert AR.notices_view(h.hass)["failed"] is False
+    said = await KINDS[kind](h)
+    assert h.calls == [], "nobody: not the kept place, not the added one"
+    assert "alert_places:backup_sent" not in h.counted
+    if kind in ("leak", "smoke", "alarm cleared"):
+        assert said == "shown", said
+    assert len(set(h.note_ids)) == 1, "Home Assistant's own notification"
+    if kind in ("beacon", "vacation"):                  # held, then said once to the Follow alert's place when they are in
+        h.hass.data[DOMAIN][DATA_ALERTS] = alerts
+        await AR.async_alerts_loaded(h.hass)
+        await AR.async_alerts_loaded(h.hass)
+        assert _sent(h) == [("mobile_app_pixel", {}), ("pushover", {})], "then to all its places, once"
 
 
 async def test_1_while_the_alerts_are_still_loading_nothing_changes(monkeypatch):
@@ -118,7 +149,8 @@ async def test_1_one_held_while_loading_goes_to_the_settings_places_once_the_loa
     h, _alerts = _house_whose_alerts_failed(monkeypatch, added=[("notify.pushover", "")], how="still loading")
     await NOTICES["beacon"](h)
     assert h.calls == []
-    h.hass.data[DOMAIN][STORE_LOADING_OVER] = True                     # the start's loading ended without them
+    h.hass.data[DOMAIN][STORES_NOT_LOADED] = {DATA_ALERTS}             # the start marks their load as raised
+    h.hass.data[DOMAIN][STORE_LOADING_OVER] = True
     await AR.async_alerts_loaded(h.hass)
     assert _sent(h) == [("smtp_home", {}), ("pushover", {})]
     await AR.async_alerts_loaded(h.hass)

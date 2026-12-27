@@ -171,8 +171,10 @@ def test_the_refusal_is_the_one_helper():
     from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER, STORES_NOT_LOADED, loaded_or_refuse
     words = {"not_ready": NOT_LOADED_MESSAGE, "not_loaded": LOAD_FAILED_MESSAGE}
     assert "hasn't finished" not in LOAD_FAILED_MESSAGE and "Restart Home Assistant" in LOAD_FAILED_MESSAGE
+    # Failed only by the start's mark of its load; missing once the start's loading is over, unmarked, is not known.
     for marks, code in (({}, "not_ready"), ({STORES_NOT_LOADED: {DATA_ALERTS}}, "not_ready"),
-                        ({STORES_NOT_LOADED: {DATA_OBJECTS}}, "not_loaded"), ({STORE_LOADING_OVER: True}, "not_loaded")):
+                        ({STORES_NOT_LOADED: {DATA_OBJECTS}}, "not_loaded"), ({STORE_LOADING_OVER: True}, "not_ready"),
+                        ({STORES_NOT_LOADED: {DATA_OBJECTS}, STORE_LOADING_OVER: True}, "not_loaded")):
         conn = MagicMock()
         assert loaded_or_refuse(_hass(**marks), conn, {"id": 3}, DATA_OBJECTS) is None
         conn.send_error.assert_called_once_with(3, code, words[code])
@@ -223,8 +225,8 @@ _TIERS = {"DATA_OBJECTS": "ObjectStore", "DATA_DEVICE_REGISTRY": "DeviceRegistry
 @pytest.mark.parametrize("key", sorted(_TIERS), ids=sorted(_TIERS))
 def test_every_store_s_load_is_marked_as_it_ends_and_only_its_own(monkeypatch, key):
     """A store whose load raised is failed from that moment (a read of it says not_loaded), not once the slower stores
-    are in; a store that loaded is loaded; one not got to yet is loading; and once the start's loading is over a store
-    still missing is failed, however that came about (__init__._ensure_stores, _ensure_deferred_stores)."""
+    are in; a store that loaded is loaded; one not got to yet is loading; and the end of the start's loading marks no
+    store: only a load that raised is failed (__init__._ensure_stores, _ensure_deferred_stores)."""
     import asyncio
     import custom_components.padspan_ha as pkg
     from custom_components.padspan_ha import const as C
@@ -261,10 +263,16 @@ def test_every_store_s_load_is_marked_as_it_ends_and_only_its_own(monkeypatch, k
     for k in others:
         assert store_state(hass, getattr(C, k)) == "loaded", k
     assert store_state(hass, C.DATA_SETTINGS) == "loaded"
-    # Before the start's loading is over, a store not got to is still loading; after, missing is failed.
+    # A store not got to is loading; one that loaded and was taken out once the loading is over is not failed either:
+    # nothing marked it.
     fresh = MagicMock()
     fresh.data = {DOMAIN: {}}
     assert store_state(fresh, C.DATA_TRACEBACK) == "loading"
+    assert hass.data[DOMAIN].get(STORE_LOADING_OVER) is True
+    for k in others:
+        hass.data[DOMAIN].pop(getattr(C, k))
+        assert store_state(hass, getattr(C, k)) == "loading", k
+    assert store_state(hass, getattr(C, key)) == "failed"
 
 
 def test_each_refusal_code_for_a_missing_store_has_one_meaning():
