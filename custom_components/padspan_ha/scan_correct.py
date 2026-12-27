@@ -2102,7 +2102,7 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
     if mdl is None or ms is None:
         from .ws_common import store_refusal  # noqa: PLC0415
         _code, _words = store_refusal(hass, DATA_MODEL, DATA_MAPS)    # its sentence is WORDS[code], as each Refused's
-        raise Refused(_code, _code)
+        raise Refused(_code, "not_loaded" if _code == "not_loaded" else "not_ready")
     try:
         sm, srooms, big = _scan_rooms(ms, mdl, scan_id)
     except Refused as err:
