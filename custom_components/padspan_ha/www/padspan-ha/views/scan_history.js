@@ -16,7 +16,7 @@
 // server refuses ("changed") when it would now take something else; the card then shows the place again. A scan of the
 // place whose plan was deleted is listed as history only: part of nothing (scan_history.in_force). Nothing in the house
 // moves on its own. Nothing for a non-admin, in Sample or on a wall screen. Its words are the "lineup" group's.
-// Since 2026-12-27 the place's scans are one model (scan_history.places_now): the card says how many captures (scanning
+// Since December 27, 2026 the place's scans are one model (scan_history.places_now): the card says how many captures (scanning
 // sessions) its files come from, the details two scans or more saw and those one scan was unsure of (drawn lighter), a
 // part standing outside every drawn room, and the place over the rooms it covers: "Re-placed over …" with Undo (done
 // by itself once after the update, or at an upload), or, for a place with a scan lined up by hand, the suggestion and
