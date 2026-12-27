@@ -26,8 +26,11 @@ const { deviceName } = await import(`./device_name.js${new URL(import.meta.url).
 const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`);
 // A receiver's room, picked where this card says it has none.
 const RR = await import(`./receiver_room.js${new URL(import.meta.url).search}`).catch(() => null);
-// A failed read of PadSpan's names: not read yet, or failing, and when to read again.
-const { refusedRead } = await import(`./ui_error.js${new URL(import.meta.url).search}`);
+// A failed read of PadSpan's names: not read yet, or failing, and when to read again (ui_error.js, the one rule). If
+// that file fails to load for this page, the card still draws: the read is then taken as not read yet (no Track, read
+// again soon), as panel.js takes it until the module lands, never as a refusal guessed.
+const UE = await import(`./ui_error.js${new URL(import.meta.url).search}`).catch(() => null);
+const refusedRead = (e) => (UE ? UE.refusedRead(e) : { failed: null, againMs: 5000 });
 const okRoom = (r) => typeof r === "string" && r !== "" && r !== "unknown" && r !== "not_home";
 const up = (a) => String(a || "").toUpperCase();
 

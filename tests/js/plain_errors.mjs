@@ -42,6 +42,16 @@ check("no answer: the library's errors, by their number codes",
 check("a server's refusal is an answer, never no answer",
   JSON.stringify([{ code: "not_ready", message: "x" }, { code: "unknown_error", message: "Unknown error" }, new Error("x"), {}, null, "x"]
     .map(M.noAnswer)), "[false,false,false,false,false,false]");
+// Only the library's shapes are no answer: a browser's own error with a number code (a DOMException: AbortError 20,
+// NotAllowedError 0), a JSON body's number code, or a plain object with another number, is an error of its own.
+const domErr = (name, code) => { const e = new Error("x"); e.name = name; Object.defineProperty(e, "code", { value: code }); return e; };
+check("no answer is the library's shapes only, not any number code",
+  JSON.stringify([domErr("AbortError", 20), domErr("NotAllowedError", 0), domErr("HierarchyRequestError", 3),
+    { error: { code: 429 } }, { code: 429 }, { code: 1, message: "x" }].map(M.noAnswer)), "[false,false,false,false,false,false]");
+check("connectionLost: a call cut off by the lost connection, not a connection never made",
+  JSON.stringify([3, { code: 3 }, { type: "result", success: false, error: { code: 3, message: "Connection lost" } },
+    { message: "Connection lost" }, 1, { type: "result", success: false, error: { code: 1 } }, domErr("HierarchyRequestError", 3),
+    { code: "not_ready" }].map(M.connectionLost)), "[true,true,true,true,false,false,false,false]");
 check("Home Assistant's Unauthorized", M.errorText({ code: "unauthorized", message: "Unauthorized" }), W.admin);
 check("PadSpan's own unauthorized sentence stays",
   M.errorText({ code: "unauthorized", message: "Only an administrator can change Vacation Mode" }), "Only an administrator can change Vacation Mode");

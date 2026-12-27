@@ -124,8 +124,15 @@ def test_a_store_that_is_not_there_says_so_in_one_plain_sentence() -> None:
     from custom_components.padspan_ha.const import NOT_LOADED_MESSAGE
 
     assert NOT_LOADED_MESSAGE.startswith("PadSpan hasn't finished loading.") and "restart Home Assistant" in NOT_LOADED_MESSAGE
-    uses = sum(p.read_text(encoding="utf-8").count("NOT_LOADED_MESSAGE)") for p in PKG.glob("*.py"))
+    # Said directly, or through ws_common.store_refusal (not_ready's words while a store loads; not_loaded's once it
+    # failed to load), the one place a refusal for a missing store takes its code and words from.
+    uses = sum(p.read_text(encoding="utf-8").count("NOT_LOADED_MESSAGE)") + p.read_text(encoding="utf-8").count("store_refusal(hass")
+               for p in PKG.glob("*.py"))
     assert uses >= 60, uses
+    from custom_components.padspan_ha.ws_common import store_refusal
+    from types import SimpleNamespace
+    from custom_components.padspan_ha.const import DOMAIN
+    assert store_refusal(SimpleNamespace(data={DOMAIN: {}}), "a_store") == ("not_ready", NOT_LOADED_MESSAGE)
     # Each keeps its code: what the panel and other callers read.
     src = (PKG / "ws_fabric.py").read_text(encoding="utf-8")
     assert '"no_model", NOT_LOADED_MESSAGE' in src and '"no_fabric", NOT_LOADED_MESSAGE' in src
@@ -169,3 +176,26 @@ def test_error_text_shows_padspans_sentence_and_a_plain_line_for_the_rest(words)
     bad = {k: v for k, v in words.items() if not v["ok"]}
     assert not bad, json.dumps(bad, indent=2, ensure_ascii=False)
     assert len(words) >= 12
+
+
+def test_the_lost_connection_rule_lives_in_ui_error_only_and_its_import_heals() -> None:
+    """One rule for "no answer" and "the connection was lost" (views/ui_error.js noAnswer, connectionLost): no view keeps
+    a copy (c4local's `e === 3 || e.code === 3` missed the library's own shape). And panel.js asks for that module
+    again until it lands: one failed fetch made every refusal read "not read yet" for the page's life; a view that
+    reads it (Who's where) still draws without it, taking a failed read as not read yet."""
+    import re
+    own = []
+    for path in sorted((WWW / "views").glob("*.js")) + [WWW / "panel.js"]:
+        if path.name == "ui_error.js":
+            continue
+        src = path.read_text(encoding="utf-8")
+        if re.search(r"(\be|\berr|\.code|\.error\.code)\s*===\s*3\b", src):
+            own.append(path.name)
+    assert own == [], own
+    c4 = (WWW / "views" / "c4local.js").read_text(encoding="utf-8")
+    assert "UE.connectionLost(e)" in c4
+    panel = (WWW / "panel.js").read_text(encoding="utf-8")
+    at = panel.index("(function loadUiError(n)")
+    assert "setTimeout(() => loadUiError(n + 1)" in panel[at:at + 600]
+    who = (WWW / "views" / "whos_where.js").read_text(encoding="utf-8")
+    assert "await import(`./ui_error.js${new URL(import.meta.url).search}`).catch(() => null)" in who

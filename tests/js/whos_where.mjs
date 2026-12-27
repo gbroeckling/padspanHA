@@ -323,6 +323,15 @@ check("guess: from the display name too, accents aside", RR.guessArea({ name: "e
   check("refusedRead: no answer, or not_ready, is not read yet, read again in 5 s",
     [LOST, 3, { code: "not_ready", message: MSG }].every(e => R(e) === JSON.stringify({ failed: null, againMs: 5000 })),
     [LOST, 3].map(R));
+  // Home Assistant answers before PadSpan has registered its commands, in the first seconds after a restart: not
+  // read yet, never "could not be read". And a browser's own error with a number code is not a lost connection.
+  check("refusedRead: unknown_command is not read yet, read again in 5 s",
+    R({ code: "unknown_command", message: "Unknown command." }) === JSON.stringify({ failed: null, againMs: 5000 }),
+    R({ code: "unknown_command", message: "Unknown command." }));
+  const abort = Object.assign(new Error("The operation was aborted."), { name: "AbortError" });
+  Object.defineProperty(abort, "code", { value: 20 });
+  check("refusedRead: an error of the page's own with a number code is failing, not not read yet",
+    refusedRead(abort).failed !== null && refusedRead(abort).againMs === 60000, R(abort));
   check("refusedRead: not_loaded, or any other error, is failing in the server's words, read again every minute",
     R({ code: "not_loaded", message: FAILED }) === JSON.stringify({ failed: { code: "not_loaded", why: errorText({ message: FAILED }), restart: true }, againMs: 60000 })
     && refusedRead({ code: "unknown_error" }).failed.restart === false

@@ -166,9 +166,14 @@ import(`./ha_sidebar.js?b=${BUILD_ID}`)
 let UI_ERROR = null;
 // The day theme (day_theme.js), imported the first time it is turned on.
 let DAY_THEME = null;
-import(`./views/ui_error.js?b=${BUILD_ID}`)
-  .then(m => { UI_ERROR = m; })
-  .catch(err => console.warn("PadSpan: ui_error module failed to load", err));
+// It also holds the rule for a failed read (refusedRead) and its words (errorText): one fetch that failed (a tablet's
+// Wi-Fi) made every refusal read "not read yet" for the page's life, so a failed import is asked again every 30 s, by
+// another address (a browser may keep a failed module's answer for its address), until it lands.
+(function loadUiError(n) {
+  import(`./views/ui_error.js?b=${BUILD_ID}${n ? `&again=${n}` : ""}`)
+    .then(m => { UI_ERROR = m; })
+    .catch(err => { console.warn("PadSpan: ui_error module failed to load", err); setTimeout(() => loadUiError(n + 1), 30000); });
+})(0);
 // The top bar's status dot (views/status_dot.js): what is wrong, from the
 // live poll. Optional like the rest: until it lands, or if it never does,
 // there is simply no dot.
@@ -6868,8 +6873,9 @@ class PadSpanHaApp extends HTMLElement {
   }
 
   /** views/ui_error.js refusedRead: a failed read of a store PadSpan loads late, as not read yet or failing (in the
-   *  server's words), and when to read it again. Until that module has loaded, not known, so taken as not read yet:
-   *  the alerts' read then tries again soon and never calls a guess a refusal. */
+   *  server's words), and when to read it again. Until that module has loaded (its import is asked again until it
+   *  lands), not known, so taken as not read yet: the alerts' read then tries again soon and never calls a guess a
+   *  refusal. */
   _refusedRead(e){
     return UI_ERROR && UI_ERROR.refusedRead ? UI_ERROR.refusedRead(e) : { failed: null, againMs: 5000 };
   }
