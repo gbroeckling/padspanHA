@@ -2484,14 +2484,35 @@ def _loo_knn(rows: list[tuple], fps: list[dict[str, float]], keysets: list[set[s
     return result
 
 
-async def async_get_store(hass: HomeAssistant) -> CalibrationStore:
+async def _async_start_once_steps(hass: HomeAssistant, cal_store: CalibrationStore) -> None:
+    """The start's once-steps, with the points as read: "Walk a room" on by default, once, now that the saved walks
+    can be seen (settings_store.room_walk_default_stamp); and whether this house has points from pinned beacons
+    (settings_store.auto_points_stamp): one that never did never starts taking them, one that does goes on as it
+    was. Each settings save that fails runs again next start, and never keeps calibration from loading."""
+    _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    if _st is None:
+        return
+    try:
+        await _st.async_room_walk_default_once(cal_store.data.get("points", []))
+    except Exception:  # noqa: BLE001
+        _quiet_error("setup:room_walk_default")
+    try:
+        await _st.async_auto_points_once(cal_store.data.get("points", []))
+    except Exception:  # noqa: BLE001
+        _quiet_error("setup:auto_points")
+
+
+async def async_get_store(hass: HomeAssistant, at_start: bool = False) -> CalibrationStore:
     """The house's calibration, loaded once by whoever asks first (safe_store.async_load_once): the start's deferred
     load (__init__._ensure_stores) or a Calibration call in its first seconds (ws_calibration._get_cal_store). Every
     other asker waits for that load and gets the same instance, so a point saved into it is in what every later save
     writes. The load reads the points without training (async_setup_fast: the start trains in the background once
-    its stores are in; a load after the start's loading is over is trained here). No point is changed here, and
-    nothing else is done: the start's once-steps ("Walk a room" on by default, the automatic points) are the start's
-    own (__init__._init_calibration)."""
+    its stores are in; a load after the start's loading is over is trained here). No point is changed here.
+
+    at_start: the start's own load, which asks for its once-steps (_async_start_once_steps), as 0.38.378 did and no
+    other load: a call's load after the start's failed leaves them to the next start. They run before the store is
+    in hass.data when the start makes the load, so nothing (the automatic points) can use calibration before they
+    have decided; when a call's load came first, the start runs them on that same instance once it has it."""
     async def make() -> CalibrationStore:
         cal_store = CalibrationStore(hass)
         # Phase 3: wire ModelStore for metre conversions
@@ -2500,6 +2521,9 @@ async def async_get_store(hass: HomeAssistant) -> CalibrationStore:
             cal_store.set_model_store(_mdl)
         # Load data but defer RF training to background
         await cal_store.async_setup_fast()
+        if at_start:
+            await _async_start_once_steps(hass, cal_store)
+            made_at_start.append(cal_store)
         # Trained once after this load, whoever asked for it: a load that ends while the start is still loading is
         # trained by the start once its loading is over (__init__._start_loading_over, which finds it in hass.data
         # then); one that ends after (the start's own load of calibration failed) is trained here, as nobody else
@@ -2509,4 +2533,8 @@ async def async_get_store(hass: HomeAssistant) -> CalibrationStore:
         if hass.data.get(DOMAIN, {}).get(STORE_LOADING_OVER):
             cal_store.rf_train_if_used()
         return cal_store
-    return await async_load_once(hass, DATA_CALIBRATION, make)
+    made_at_start: list[CalibrationStore] = []
+    cal = await async_load_once(hass, DATA_CALIBRATION, make)
+    if at_start and not made_at_start:
+        await _async_start_once_steps(hass, cal)
+    return cal

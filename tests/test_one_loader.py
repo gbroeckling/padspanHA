@@ -395,3 +395,20 @@ def test_no_store_keeps_a_load_lock_of_its_own():
     own = [p.name for p in sorted(Path(pkg.__file__).parent.glob("*.py"))
            if p.name != "safe_store.py" and "_LOAD_LOCK" in p.read_text(encoding="utf-8")]
     assert own == [], own
+
+
+def test_the_start_s_once_steps_decide_before_anything_can_use_calibration(disk):
+    """When the start makes the load, "Walk a room" and the automatic points are decided before the store is in
+    hass.data, as in 0.38.378: nothing (the presence poll taking an automatic point) can use calibration before the
+    house's choice is made, so a house that never took them never gets one in between."""
+    hass, settings = _hass()
+    visible = []
+
+    async def step(points):
+        visible.append(DATA_CALIBRATION in hass.data[DOMAIN])
+        await asyncio.sleep(0)                      # a settings save: the loop runs on meanwhile
+    settings.async_room_walk_default_once = AsyncMock(side_effect=step)
+    settings.async_auto_points_once = AsyncMock(side_effect=step)
+    asyncio.run(pkg._ensure_stores(hass, critical_only=False))
+    assert visible == [False, False], visible
+    assert DATA_CALIBRATION in hass.data[DOMAIN]

@@ -199,23 +199,10 @@ async def _ensure_stores(hass: HomeAssistant, *, critical_only: bool = False) ->
     async def _init_calibration():
         # The one loader, whoever asks first (calibration_store.async_get_store): a Calibration call in these seconds
         # waits for this load, or this one for its, and both have the same instance.
+        # The start's own once-steps ("Walk a room" on by default, the automatic points) are asked for here only
+        # (at_start), never by a call's load later in the run: after this load failed, they wait for the next start.
         from .calibration_store import async_get_store as _cal_store
-        cal_store = await _cal_store(hass)
-        # The start's own once-steps, as in 0.38.378: only here, never from a call's load later in the run (after this
-        # load failed, they wait for the next start), with the points as read.
-        # Walk a room on by default, once, now that the saved walks can be seen (settings_store.room_walk_default_stamp).
-        _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
-        if _st is not None:
-            try:   # a failed settings save must not keep calibration from loading; it runs again next start
-                await _st.async_room_walk_default_once(cal_store.data.get("points", []))
-            except Exception:  # noqa: BLE001
-                _quiet_error("setup:room_walk_default")
-            # And whether this house has points from pinned beacons (settings_store.auto_points_stamp): one that never
-            # did never starts taking them, one that does goes on as it was.
-            try:
-                await _st.async_auto_points_once(cal_store.data.get("points", []))
-            except Exception:  # noqa: BLE001
-                _quiet_error("setup:auto_points")
+        cal_store = await _cal_store(hass, at_start=True)
         _pt_count = len(cal_store.data.get("points", []))
         return (DATA_CALIBRATION, cal_store, f"CalibrationStore ready ({_pt_count} points)")
 
