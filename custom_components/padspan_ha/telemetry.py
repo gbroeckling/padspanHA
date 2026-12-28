@@ -468,10 +468,12 @@ Bermuda install, twelve floors, a lighting-only house) get seen at all.
 
 Never: MAC addresses, IRKs or licence keys, device or room or floor NAMES,
 coordinates, entity ids, email addresses, timestamps finer than the day.
-`assert_shareable` walks every value before a send and refuses the whole
-report if anything identifier-shaped is in it — belt on top of the design's
-braces — and tests/test_telemetry.py builds a payload from a house full of
-names and MACs and proves none of them are in it.
+`assert_shareable` refuses the whole report before a send (and in the
+Preview) if anything in it is not on report_schema's list of what the report
+may carry, every key at every level with the kind of value it may hold, so no
+free text can go; then if anything is identifier-shaped. tests/test_telemetry.py
+builds a payload from a house full of names and MACs and proves none of them
+are in it; tests/test_report_schema.py holds every path to the list.
 
 "Become a tester" (tester.py) is a separate channel — its own consent,
 button, address, id and storage — and never part of this report.

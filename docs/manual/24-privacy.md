@@ -79,9 +79,11 @@ scripts still name an old one, and the "how long a reading stays shown" setting 
 Every field is listed in the README.
 
 **Never**: Bluetooth addresses, phone keys or licence keys, any device, room, floor or entity name or
-ID, IP addresses, coordinates, or times finer than the day. Before every send, PadSpan checks every
-value and refuses the whole report if one looks like an address, a key, an email or an entity ID, or
-any text is over 64 characters.
+ID, IP addresses, coordinates, or times finer than the day. PadSpan keeps one list of every field the
+report may carry and what each may hold: a count, a yes or no, or a word from a fixed list. Before
+every send, and in the preview, it refuses the whole report if anything in it is not on that list,
+so no name or other text can go. It also refuses the report if a value looks like an address, a
+key, an email or an entity ID, or any text is over 64 characters.
 
 - **Preview what would be sent** shows the report exactly as it stands, before or after opting in.
 - **New anonymous ID** replaces the install ID at any time.

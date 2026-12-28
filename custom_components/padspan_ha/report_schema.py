@@ -19,8 +19,8 @@ A new field is declared here, with its words taken from the module that makes
 them, or the report is refused. tests/test_report_schema.py builds full reports
 and fails on any path not declared.
 
-The kinds are plain classes with no PadSpan imports. The declaration's words
-live in the modules that own them, so the tree is built on first use
+The kinds are plain classes (they import only quiet_errors). The declaration's
+words live in the modules that own them, so the tree is built on first use
 (`declaration()`), after every module is loaded.
 """
 from __future__ import annotations
@@ -30,6 +30,8 @@ import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable
+
+from .quiet_errors import note as _quiet_error
 
 
 # ── the kinds ────────────────────────────────────────────────────────────────
@@ -167,10 +169,7 @@ class Words(Kind):
         self.name = name
 
     def has(self, w: Any) -> bool:
-        try:
-            return isinstance(w, str) and bool(self._test(w))
-        except Exception:  # noqa: BLE001 — a test that can't say: not on the list
-            return False
+        return isinstance(w, str) and bool(self._test(w))
 
     def check(self, v: Any, path: str) -> None:
         if not self.has(v):
@@ -304,7 +303,8 @@ class Rule(Kind):
             ok = self.test(v)
         except ValueError:
             raise
-        except Exception:  # noqa: BLE001 — a rule that can't say: refused
+        except Exception:  # noqa: BLE001 — a rule that can't say: refused, never a failed send
+            _quiet_error("report_schema:rule")
             ok = False
         if ok is False:
             raise ValueError(f"{_p(path)} {self.why}")
