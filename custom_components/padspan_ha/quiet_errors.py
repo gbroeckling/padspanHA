@@ -540,6 +540,7 @@ robot_beacon:cancel
 robot_beacon:dock
 robot_beacon:event
 robot_beacon:load
+robot_beacon:mark
 robot_beacon:note
 robot_beacon:note_mapping
 robot_beacon:outing

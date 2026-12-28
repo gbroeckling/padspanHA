@@ -23,6 +23,7 @@ import pytest
 from custom_components.padspan_ha import robot_dreame as rd
 from custom_components.padspan_ha import robot_ha as rh
 from custom_components.padspan_ha import robot_presets as rp
+from custom_components.padspan_ha import robot_mark as RM
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import vacuum_import as vi
 from custom_components.padspan_ha import vacuum_run as vr
@@ -61,6 +62,7 @@ def _p10(monkeypatch, *, link=True, use="full", **kw):
     """The house with the owner's P10 picked (no Valetudo address), the floor's rooms in the fabric, and its live camera's
     picture as the fake draws it. pics: every picture asked for, in order."""
     h, vs, reg, rob = _ha(monkeypatch, use=use)
+    h.async_create_task = lambda coro: coro.close()            # the vacuum store's saves (robot_mark), not looked at here
     dre = FakeDreame(h, reg, **kw)
     vs.data["robot"]["entity"] = dre.eid
     h.data[DOMAIN][DATA_FABRIC] = SimpleNamespace(rooms_flat=lambda: ROOMS)
@@ -778,11 +780,11 @@ def test_map_this_floor_marks_its_run_for_the_beacon_program_and_a_refusal_takes
     h, vs, dre, rob = _p10(monkeypatch, battery=80)
     conn = asyncio.run(_wsc(wrs.ws_robot_setup, h, action="map"))
     assert conn.error is None, conn.error
-    mark = getattr(vs, "_beacon_mark", None)
+    mark = RM.mark(vs)
     assert isinstance(mark, dict) and mark["how"] == "mapping" and mark["preset"] is None
     h, vs, dre, rob = _p10(monkeypatch, on_power=False)
     assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="map")).error[0] == "not_charging"
-    assert getattr(vs, "_beacon_mark", None) is None
+    assert RM.mark(vs) is None
 
 
 def test_a_held_mapping_run_reads_paused_so_its_own_start_carries_it_on(monkeypatch):

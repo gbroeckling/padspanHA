@@ -62,6 +62,7 @@ from homeassistant.core import HomeAssistant
 
 from . import robot_beacon as rb
 from . import robot_lineup as rl
+from . import robot_mark as RM
 from . import vacuum_run as vr
 from . import ws_vacuum as wsv
 from .robot_fleet import ROBOT, robot_known
@@ -119,7 +120,8 @@ async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
             try:
                 await drv.start_mapping(context=connection.context(msg))
             except (vr.RunRefused, vr.RobotError):
-                vs._beacon_mark = None
+                if (RM.mark(vs) or {}).get("how") == RM.MAPPING:
+                    RM.end(vs)                            # refused: its mark left for no later clean to take
                 vs._mapping_run = None
                 raise
             vs._mapping_run = {"at": time.time(), **before}

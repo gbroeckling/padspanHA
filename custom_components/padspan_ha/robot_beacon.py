@@ -21,6 +21,7 @@ again shares its weight between the visits, as the room runs' do); a clean's poi
 
 The parts (contracts §21.6):
 - an outing is one clean, opened at the first Cleaning observation and ended docked or idle with the job over;
+  PadSpan's or someone else's as robot_mark.padspans says (the one mark, read by home on an error too);
 - the gates (§21.6.3) decide when, robot_beacon_plan.pick decides that this cell is worth a reading;
 - a reading: write-ahead (robot.beacon.open saved before Pause is sent), Pause, settle, 90 s of every packet
   (vacuum_sampler.StopSampler, timed), resume, resume shown, the job check 30 s later (F1 on the first ever), the
@@ -61,6 +62,7 @@ from . import device_heights as DH
 from . import robot_beacon_plan as P
 from . import robot_beacon_score as S
 from . import robot_beacon_store as BS
+from . import robot_mark as RM
 from . import robot_signal as RSIG
 from . import robot_tighten as RT
 from . import vacuum_import as vi
@@ -79,7 +81,6 @@ RESUME_ALLOW_S = P.RESUME_ALLOW_S    # 15
 # A PadSpan start sent just after its own clean was seen (Home Assistant's state listener can open the outing before
 # the start's note_sent runs): the outing opened this recently, with no reading yet, is PadSpan's clean.
 ADOPT_S = 30.0
-MARK_TTL_S = 900.0                   # a PadSpan start binds to the first outing opening within this
 OUTING_END_S = 600.0                 # docked or idle this long ends an outing when the kind gives no "active"
 FRESH_POSE_S = 10.0                  # gate 12: a new position sample within this
 HEARD_S = 90.0                       # gate 14: the tag heard within this
@@ -154,7 +155,7 @@ RESTART_NEAR_M = 0.5
 SILENT_WINDOW_S = 120.0
 ACT_WAIT_S = 20.0
 ZONEISH = ("zone_cleaning", "segment_cleaning", "room_cleaning")
-MAPPING = "mapping"                  # the mark's how for Map this floor (ws_robot_setup.py): its run is an outing
+MAPPING = RM.MAPPING                 # the mark's how for Map this floor (ws_robot_setup.py): its run is an outing
 FRAME_RETRY_S = 60.0                 # a mapping run's frame not ok yet (its map still growing): checked again then...
 FRAME_TRIES = 5                      # ...this many times at most, then its pauses end as any outing's do
 
@@ -252,22 +253,7 @@ def _h8(obj: Any) -> str:
 
 # ── pure helpers ──────────────────────────────────────────────────────────────────────────────────────────────
 
-def _continued(before: dict | None, after: dict | None) -> bool | None:
-    """Did the same job carry on (contracts §21.4.6)? None when its area or time was unknown before the pause."""
-    b, a = before or {}, after or {}
-    if not isinstance(b.get("area"), (int, float)) or not isinstance(b.get("time"), (int, float)):
-        return None
-    if a.get("status") not in ("cleaning", "returning", "docked"):
-        return False
-    # Heading home or at its dock, the task word follows the status (Dreame's returning or charging, Valetudo's
-    # returning/none): only a robot cleaning again on another task has begun a new job.
-    if a["status"] == "cleaning" and b.get("task") and a.get("task") and a["task"] != b["task"]:
-        return False
-    if isinstance(a.get("area"), (int, float)) and a["area"] < b["area"] - 0.01:
-        return False
-    if isinstance(a.get("time"), (int, float)) and a["time"] < b["time"]:
-        return False
-    return True
+_continued = RM.continued              # one rule for "did the same job carry on" (robot_mark.py)
 
 
 def _held(job: dict | None) -> bool:
@@ -872,19 +858,17 @@ class BeaconEngine:
         return ent in ids and getattr(getattr(event, "context", None), "id", None) not in self._own
 
     def note_sent(self, action: str, how: str | None = None, preset_id: str | None = None) -> None:
-        """One of PadSpan's own controls was sent. A start marks the clean as PadSpan's (§21.5); anything else, or a
-        start with an outing open, is someone else's command (§21.6.6), unless that outing opened from this very start
-        (ADOPT_S)."""
+        """One of PadSpan's own controls was sent. A start has marked the clean as PadSpan's (robot_mark.start, from
+        note_sent below; §21.5); anything else, or a start with an outing open, is someone else's command (§21.6.6),
+        unless that outing opened from this very start (ADOPT_S)."""
         o = self.o
         if action in ("preset", "start") and o is not None and o["by"] == "outside" and self.r is None \
                 and not o["pauses"] and _now() - o["t_start"] <= ADOPT_S:
             self._adopt(o, how or "card", preset_id)
             return
-        if action == "preset" or (action == "start" and self.o is None):
-            self.vs._beacon_mark = {"how": how or "card", "preset": preset_id, "at": _now()}
-            if action == "start":
-                return
-        if (self.o is not None or self.r is not None) and not (action == "start" and self._after_error()):
+        if action == "start" and o is None:
+            return
+        if (o is not None or self.r is not None) and not (action == "start" and self._after_error()):
             self._foreign()
 
     def _after_error(self) -> bool:
@@ -894,9 +878,9 @@ class BeaconEngine:
 
     def _adopt(self, o: dict, how: str, preset: str | None) -> None:
         """The outing just opened as someone else's is PadSpan's own clean (note_sent, ADOPT_S)."""
-        self.vs._beacon_mark = None
         o.update({"by": "padspan", "how": how, "preset": preset, "key": f"{how}:{preset or ''}",
                   "rooms": self._preset_rooms(preset) if how in ("rooms", "zones") else []})
+        self._mark_rooms(o)
         if how in ("rooms", "zones"):
             o["scope"] = "rooms"
         elif how in ("full", "card"):
@@ -909,6 +893,13 @@ class BeaconEngine:
         if isinstance(op, dict) and op.get("id") == o["id"]:
             op.update({"by": "padspan", "how": how, "preset": preset, "rooms": list(o["rooms"])})
             self._side_task(self.vs.async_save(), "padspan_ha beacon adopt")
+
+    def _mark_rooms(self, o: dict) -> None:
+        """The clean's rooms kept with its mark (robot_mark), for the rest of it in another outing: after a restart, or
+        a stay on its dock."""
+        m = RM.mark(self.vs)
+        if m is not None and o["rooms"]:
+            m["rooms"] = list(o["rooms"])
 
     def _foreign(self) -> None:
         r = self.r
@@ -947,9 +938,7 @@ class BeaconEngine:
         if isinstance(drv, vr.ValetudoRestDriver):
             if not drv.base or not tick:
                 return None
-            mark = getattr(self.vs, "_beacon_mark", None)
-            busy = self.o is not None or self.r is not None or self.stuck is not None or (
-                isinstance(mark, dict) and now - mark["at"] <= MARK_TTL_S)
+            busy = self.o is not None or self.r is not None or self.stuck is not None or RM.padspans(self.vs)
             if not busy and self._job is not None and now - self._job_t < STATE_IDLE_S:
                 return None
         try:
@@ -965,7 +954,7 @@ class BeaconEngine:
 
     def _kind_ok(self, job: dict | None) -> bool:
         """A clean; or a mapping run PadSpan started: the outing open is one (its how "mapping"), or, with none open,
-        Map this floor's mark is fresh (note_sent with how "mapping"). Any other mapping run is never an outing."""
+        Map this floor's mark holds (robot_mark, how "mapping"). Any other mapping run is never an outing."""
         kind = (job or {}).get("kind")
         if kind == "clean":
             return True
@@ -973,8 +962,7 @@ class BeaconEngine:
             return False
         if self.o is not None:
             return self.o.get("how") == MAPPING
-        mark = getattr(self.vs, "_beacon_mark", None)
-        return isinstance(mark, dict) and mark.get("how") == MAPPING and _now() - float(mark.get("at") or 0) <= MARK_TTL_S
+        return (RM.mark(self.vs) or {}).get("how") == MAPPING and RM.padspans(self.vs)
 
     def _cleaning_now(self, job: dict | None, pos: tuple[float, float] | None, lk: dict | None) -> bool:
         """Gate 8 (until the §17 derived status lands: then derived["state"] == "cleaning"): cleaning a clean job (or
@@ -1010,6 +998,7 @@ class BeaconEngine:
         else:
             self._job, self._job_t = job, now
             self._dock_track(now, job)
+            RM.fold(self.vs, job)                          # whose clean this is: robot_mark's one rule
         pos = (self._pose["x"], self._pose["y"])
         if self.r is not None:
             # The reading's own loop reads the robot; during its job check the clean goes on, and so does its clock.
@@ -1149,18 +1138,15 @@ class BeaconEngine:
         return list(dict.fromkeys(s["room"] for s in segs if s["room"]))
 
     async def _open_outing(self, job: dict, lk: dict, now: float) -> None:
-        mark = getattr(self.vs, "_beacon_mark", None)
-        fresh = isinstance(mark, dict) and now - float(mark.get("at") or 0) <= MARK_TTL_S
-        # Map this floor's mark is for its mapping run only: a clean opening on it is someone else's.
-        if fresh and (mark.get("how") == MAPPING) != (job.get("kind") == "mapping"):
-            fresh = False
-        self.vs._beacon_mark = None                  # bound to this outing, or expired: used up either way
-        by = "padspan" if fresh and job.get("scheduled") is not True else "outside"
-        how = mark.get("how") if by == "padspan" else None
-        preset = mark.get("preset") if by == "padspan" else None
-        # Its rooms: kept with the mark of a clean resumed after a restart (an Atlas room button's are in memory only,
-        # robot_presets.find), else the preset's.
-        kept = mark.get("rooms") if by == "padspan" and isinstance(mark.get("rooms"), list) else None
+        # PadSpan's clean or someone else's: robot_mark's answer (its first Cleaning a schedule's, or a mapping run on a
+        # clean's mark or the other way round, is not PadSpan's: the mark ends on it).
+        mark = RM.mark(self.vs) if RM.padspans(self.vs) else None
+        by = "padspan" if mark is not None else "outside"
+        how = mark.get("how") if mark is not None else None
+        preset = mark.get("preset") if mark is not None else None
+        # Its rooms: kept with the mark by the clean's first outing (an Atlas room button's are in memory only,
+        # robot_presets.find; the rest of the clean after a restart or a stay on its dock opens another), else the preset's.
+        kept = mark.get("rooms") if mark is not None and isinstance(mark.get("rooms"), list) else None
         task = str(job.get("task") or "")
         zoneish = task in ZONEISH or task.endswith(("/zone", "/segment"))
         scope = "rooms" if how in ("rooms", "zones") or (by == "outside" and zoneish) else "house"
@@ -1196,6 +1182,8 @@ class BeaconEngine:
             self.o.update(came_off=True, came_off_how="standing", known=[], on_at=None)
         if how == MAPPING:
             vi.count_event(self.hass, "robot_dwell:mapping_outing")
+        if by == "padspan":
+            self._mark_rooms(self.o)
         cfg["outing_open"] = {"id": oid, "started": self.o["started"], "by": by, "how": how, "preset": preset,
                               "rooms": list(self.o["rooms"]),
                               "pauses": [], "pauses_s": 0.0, "cleaning_s": 0.0, "floor_id": self.o["floor_id"],
@@ -2037,7 +2025,7 @@ class BeaconEngine:
         if not drv.can_pause_resume():                                              # 3
             self._quiet(o, "no_pause_resume")
             return
-        if o["by"] != "padspan" and not cfg.get("outside"):                         # 4
+        if not (o["by"] == "padspan" and RM.padspans(self.vs)) and not cfg.get("outside"):     # 4: robot_mark
             self._quiet(o, "outside")
             if self._skip_once(o, "outside"):
                 vi.count_event(hass, "robot_dwell:skip_outside")
@@ -2974,10 +2962,6 @@ class BeaconEngine:
             elif shown:
                 cfg["resume_failed"] = 0                 # two failures in a row turn it off, not two ever
                 vi.count_event(hass, "robot_dwell:resume_after_restart")
-                if isinstance(oo, dict) and oo.get("by") == "padspan":
-                    # The rest of that clean is still PadSpan's: the outing that opens now binds to it (§21.5).
-                    self.vs._beacon_mark = {"how": oo.get("how") or "card", "preset": oo.get("preset"), "at": _now(),
-                                            **({"rooms": oo["rooms"]} if isinstance(oo.get("rooms"), list) else {})}
                 await self._clear_open(cut="restart")
             else:
                 vi.count_event(hass, "robot_dwell:resume_failed")
@@ -3666,7 +3650,15 @@ def forget_robot(man: dict, rid: str) -> bool:
 
 
 def note_sent(hass, vs, action: str, how: str | None = None, preset_id: str | None = None) -> None:
+    """One of PadSpan's own controls was sent: the one place every PadSpan start passes. A start (or a preset) marks
+    the clean as PadSpan's (robot_mark.start), then home on an error and the program hear of it."""
     from .robot_home import note_sent as _home_note  # noqa: PLC0415 — it imports this module's neighbours
+    try:
+        vs = _vs(hass, vs)
+        if vs is not None and action in ("preset", "start"):
+            RM.start(vs, how, preset_id)
+    except Exception:  # noqa: BLE001 — the command was sent; whose clean it is is never its trouble
+        _quiet_error("robot_beacon:mark")
     _home_note(hass, vs, action)
     try:
         vs = _vs(hass, vs)
@@ -3682,7 +3674,7 @@ def note_mapping(hass, vs) -> None:
     try:
         vs = _vs(hass, vs)
         if vs is not None and beacon_for(vs).o is None:
-            vs._beacon_mark = {"how": MAPPING, "preset": None, "at": _now()}
+            RM.start(vs, MAPPING)
     except Exception:  # noqa: BLE001 — the mapping is pressed all the same; the program's bookkeeping is never its trouble
         _quiet_error("robot_beacon:note_mapping")
 

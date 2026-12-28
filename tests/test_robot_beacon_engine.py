@@ -22,10 +22,11 @@ from types import SimpleNamespace
 import pytest
 
 from custom_components.padspan_ha import robot_beacon as rb
+from custom_components.padspan_ha import robot_mark as RM
 from custom_components.padspan_ha import robot_beacon_score as S
 from custom_components.padspan_ha import vacuum_import as vi
 from custom_components.padspan_ha.const import DATA_CALIBRATION, DOMAIN
-from tests.robot_beacon_rig import ENTITY, RX, T0, TAG, TZ, Rig, rssi_at
+from tests.robot_beacon_rig import DOCK, ENTITY, RX, T0, TAG, TRACK, TZ, Rig, rssi_at
 
 CC = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
 BEACON_FILES = sorted(CC.glob("robot_beacon*.py")) + [CC / "ws_robot_beacon.py"]
@@ -96,7 +97,8 @@ async def test_off_by_default_nothing_listens_nothing_is_recorded_nothing_is_sen
     await rig.drain()
     assert rig.robot.calls == [] and rig.tracked == [] and rig.pc.listeners == []
     assert rig.hass.bus.count(rb.EVENT_CALL_SERVICE) == 0
-    assert rig.saves == [] and await rig.records() == [] and rig.counted == [] and rig.daily == []
+    # The one save is whose clean it is (robot_mark, for home on an error), with nothing of the program in it.
+    assert rig.saves == [None] and await rig.records() == [] and rig.counted == [] and rig.daily == []
     assert rig.eng.o is None and "beacon" not in rig.vs.data["robot"]
     # The stop listener alone, and it does nothing unless a pause is open.
     assert rig.hass.bus.count(rb.EVENT_HOMEASSISTANT_STOP) == 1
@@ -433,17 +435,18 @@ async def test_padspans_mapping_run_is_an_outing_with_its_90_s_readings(rig):
     assert out["how"] == "mapping" and out["by"] == "padspan" and len(out["pauses"]) == 1
 
 
-async def test_the_mapping_mark_is_used_up_and_never_touches_a_clean_going(rig):
+async def test_the_mapping_mark_is_its_runs_and_never_touches_a_clean_going(rig):
     await _mapping(rig)
     await rig.tick()
-    assert rig.eng.o["how"] == "mapping" and rig.vs._beacon_mark is None
+    assert rig.eng.o["how"] == "mapping" and RM.mark(rig.vs)["how"] == "mapping" and RM.padspans(rig.vs)
     await _home(rig)
+    assert RM.mark(rig.vs) is None                                      # docked, its job over: the mark with it
     # A clean going: Map this floor (refused for a busy robot anyway) marks nothing and stops nothing.
     rig.robot.task = "zone_cleaning"
     await _clean(rig, 3)
     o = rig.eng.o
     rb.note_mapping(rig.hass, rig.vs)
-    assert rig.vs._beacon_mark is None and rig.eng.o is o and not o["stopped"]
+    assert RM.mark(rig.vs)["how"] == "zones" and rig.eng.o is o and not o["stopped"]
 
 
 async def test_a_mapping_runs_resume_that_did_not_carry_on_ends_its_readings_only(rig):
@@ -492,7 +495,7 @@ async def test_a_mapping_mark_never_binds_to_a_clean(rig):
     rig.robot.task = "zone_cleaning"
     rig.begin()
     await rig.tick()
-    assert rig.eng.o["by"] == "outside" and rig.eng.o["how"] is None and rig.vs._beacon_mark is None
+    assert rig.eng.o["by"] == "outside" and rig.eng.o["how"] is None and RM.mark(rig.vs) is None
 
 
 async def test_after_a_mapping_resume_that_failed_no_mapping_run_reads_until_the_program_is_on_again(rig):
@@ -586,17 +589,18 @@ async def test_a_room_location_run_opens_no_outing_and_ends_one(rig):
     assert _pauses(rig) == 0
 
 
-async def test_the_mark_binds_within_900_s_and_is_used_up(rig):
+async def test_the_mark_binds_within_300_s_and_ends_with_its_clean(rig):
+    """robot_mark.START_S, the one window home on an error has always had: a start not shown by then was not taken."""
     rig.eng.start()
     rig.mark(how="full", preset=None)
     rig.robot.status = "docked"
-    for _ in range(80):                                                # 800 s at the dock, preparing
+    for _ in range(28):                                                # 280 s at the dock, preparing
         await rig.tick(move=False)
     rig.begin()
     await rig.tick()
     assert rig.eng.o["by"] == "padspan" and rig.eng.o["how"] == "full" and rig.eng.o["scope"] == "house"
-    assert rig.vs._beacon_mark is None
     await _home(rig)
+    assert RM.mark(rig.vs) is None
     rig.begin()                                                        # the next clean: no new mark
     await rig.tick()
     assert rig.eng.o["by"] == "outside"
@@ -605,7 +609,7 @@ async def test_the_mark_binds_within_900_s_and_is_used_up(rig):
 async def test_an_expired_mark_is_dropped(rig):
     rig.eng.start()
     rig.mark()
-    for _ in range(91):
+    for _ in range(31):
         await rig.tick(move=False)
     rig.begin()
     await rig.tick()
@@ -631,7 +635,7 @@ async def test_a_padspan_start_seen_before_its_note_is_still_padspans(rig):
     rb.note_sent(rig.hass, rig.vs, "preset", how="full")
     o = rig.eng.o
     assert o["by"] == "padspan" and o["how"] == "full" and o["scope"] == "house" and o["stopped"] is None
-    assert rig.vs._beacon_mark is None
+    assert RM.padspans(rig.vs)
     await rig.until_reading()
     await rig.drain()
     assert _pauses(rig) == 1
@@ -1035,7 +1039,12 @@ def _restarted(monkeypatch, tmp_path, *, sent: float, on: bool = True, outing: b
                             "how": "zones", "preset": "p_0d1e2f", "pauses": ["bp_11111111", "bp_0a0b0c0d"],
                             "pauses_s": 95.0, "cleaning_s": 900.0, "floor_id": "main", "frame": "ok"}
     rig = Rig(monkeypatch, tmp_path, beacon=b)
+    if outing:
+        # Its mark, saved with the store (robot_mark): out on its clean since the start, 20 min before the restart.
+        rig.vs.data["robot"][RM.MARK] = {"at": T0 - 1200, "how": "zones", "preset": "p_0d1e2f", "seen": True,
+                                         "shown": True, "job": None}
     rig.robot.status, rig.robot.x, rig.robot.y = "paused", 2.25, 1.25
+    rig.robot.active, rig.robot.on_power = True, False                 # paused out on its clean, off its dock
     return rig
 
 
@@ -1064,6 +1073,7 @@ async def test_a_room_buttons_clean_resumed_after_a_restart_keeps_its_rooms(monk
     rig = _restarted(monkeypatch, tmp_path, sent=T0 - 200)
     rid = "room:s::3:Kitchen:Kitchen"
     rig.cfg["outing_open"].update(how="rooms", preset=rid, rooms=["Kitchen"])
+    rig.vs.data["robot"][RM.MARK].update(how="rooms", preset=rid, rooms=["Kitchen"])
     assert getattr(rig.vs, "_room_started", None) is None
     rig.eng.start()
     await rig.drain()
@@ -1073,6 +1083,55 @@ async def test_a_room_buttons_clean_resumed_after_a_restart_keeps_its_rooms(monk
     assert rig.eng.o["rooms"] == ["Kitchen"] and rig.eng.o["scope"] == "rooms"
     # ...and kept again with the outing that opened now, for a second restart.
     assert rig.cfg["outing_open"]["rooms"] == ["Kitchen"]
+
+
+async def test_the_rest_of_padspans_clean_after_a_restart_is_padspans_with_no_pause_open(monkeypatch, tmp_path):
+    """Its mark is saved with the store (robot_mark): after a restart in the middle of PadSpan's clean, the rest of it is
+    PadSpan's outing, as home on an error has it, not only where a pause was resumed (review of the week of 2026-12-22,
+    1.2: the program opened it as someone else's)."""
+    b = {"on": True, "f1": "passed", "outing_open": {
+        "id": "bo_0a0b0c0d", "started": "2026-11-30T00:00:00+00:00", "by": "padspan", "how": "zones", "preset": "p_0d1e2f",
+        "pauses": [], "pauses_s": 0.0, "cleaning_s": 900.0, "floor_id": "main", "frame": "ok"}}
+    rig = Rig(monkeypatch, tmp_path, beacon=b)
+    rig.vs.data["robot"][RM.MARK] = {"at": T0 - 1200, "how": "zones", "preset": "p_0d1e2f", "seen": True, "shown": True,
+                                     "job": None}
+    rig.begin()
+    rig.eng.start()
+    await rig.drain()
+    await rig.tick()
+    await rig.drain()
+    assert rig.eng.o["by"] == "padspan" and rig.eng.o["how"] == "zones" and rig.eng.o["preset"] == "p_0d1e2f"
+
+
+@pytest.mark.parametrize("count, app, by", [(True, False, "padspan"), (False, False, "outside"), (True, True, "outside")],
+                         ids=["its-count-goes-on", "no-count", "app-clean"])
+async def test_the_rest_of_a_clean_after_a_long_stay_on_its_dock_is_whose_the_mark_says(rig, count, app, by):
+    """A robovac that doesn't say whether its job goes on (active None): a stay on its dock longer than OUTING_END_S
+    ends the outing. What goes on after it is PadSpan's only where robot_mark says so, as home on an error reads it:
+    its clean's own count going on from where it was. With no count it is unknown, so someone else's; a clean begun
+    from its app starts its count again (review of the week of 2026-12-22, 1.2: the program opened the rest of PadSpan's
+    own clean as someone else's whatever it showed)."""
+    r = rig.robot
+    r.stats = count
+    rig.eng.start()
+    rig.mark()
+    rig.begin()
+    r.active = None
+    for _ in range(6):
+        await rig.tick()
+        await rig.drain()
+    assert rig.eng.o["by"] == "padspan"
+    r.status, r.on_power, (r.x, r.y) = "docked", True, DOCK
+    for _ in range(int(rb.OUTING_END_S / 10) + 3):
+        await rig.tick(move=False)
+        await rig.drain()
+    assert rig.eng.o is None
+    if app:
+        r.area, r.time = 0.0, 0.0
+    r.status, r.on_power, (r.x, r.y) = "cleaning", False, TRACK[0]
+    await rig.tick()
+    await rig.drain()
+    assert rig.eng.o["by"] == by
 
 
 async def test_recovery_runs_whatever_the_switch_and_the_addon_say(monkeypatch, tmp_path):
