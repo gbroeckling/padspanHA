@@ -8,6 +8,7 @@ Held here, each over made-up scans only (no real house's data):
     never a move that leaves less than half of it where it stood
   - a scan whose upload's placement isn't known for certain (no record, its plan keeping no pose of it) only gets a
     suggestion; one lined up by hand since, told by that pose, too
+  - a place is on its plan's floor now: a plan moved to another floor takes its place, pieces and links with it
 """
 from __future__ import annotations
 
@@ -134,3 +135,21 @@ def test_a_scan_with_no_record_is_never_moved_by_itself_unless_its_plan_keeps_wh
     assert got == {"replaced": 0, "suggested": 1, "looked": 1} and _x_span(mdl, sid) == (lo, hi)
     rp = _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)["replace"]
     assert rp["state"] == "suggest" and rp["fit"]["rooms"] == ["Living", "Nook"] and rp["shown"]
+
+
+# ═══ B4: a place is on its plan's floor now ═══════════════════════════════════
+
+def test_a_scan_plan_moved_to_another_floor_takes_its_place_furniture_and_links_with_it(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The record says the floor it was added to; the plan may have moved since. The place is on the plan's floor now:
+    listed there, its pieces and links drawn there, and never re-placed against the old floor's rooms."""
+    from custom_components.padspan_ha import ws_house3d_import as HI
+    h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)
+    sid = _upload_living(h, conn, room="Living")
+    _as_before_this_version(h, mdl, sid)
+    _run(ms.async_update_map(sid, floor_id="upstairs"))
+    lo, hi = _x_span(mdl, sid)
+    (p,) = _run(SH.places_now(h))
+    assert p["floor_id"] == "upstairs" and p["rooms"] == [] and p["replace"]["state"] == "fits", p["replace"]
+    assert [x["id"] for x in _run(SH.places_now(h, "upstairs"))] == [p["id"]] and _run(SH.places_now(h, "main")) == []
+    assert {x["floor_id"] for x in HI.scan_pieces_of([p]).values()} <= {"upstairs"}
+    assert _run(SH.async_replace_after_update(h))["replaced"] == 0 and _x_span(mdl, sid) == (lo, hi)

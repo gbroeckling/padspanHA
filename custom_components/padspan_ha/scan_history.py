@@ -911,6 +911,13 @@ def _where_s(snap: dict, rec: dict) -> Any:
     return t if fabric_truth.placement_is_readable(t) else None
 
 
+def _floor_now(snap: dict, rec: dict) -> str:
+    """The floor a record's scan is on now: its plan's (a scan plan moved to another floor takes its scan, and its place,
+    with it; review 2026-12-27), the floor it was added to for a record whose plan is gone. Every place's floor is this."""
+    m = snap["maps"].get(rec.get("map_id")) if in_force(rec, snap["maps"]) else None
+    return str((m or {}).get("floor_id") or rec.get("floor_id") or DEFAULT_FLOOR_ID)
+
+
 def _records_of(snap: dict) -> list[dict[str, Any]]:
     """Pure. Every scan's record, the oldest first: those kept, and one read from each scan plan that has none (each
     with its place: _linked)."""
@@ -961,7 +968,7 @@ PLAN_FILES = ("easy_floorplan", "floorplanner", "spatial_context")
 
 
 def _linked(every: list[dict], rec: dict, snap: dict) -> list[dict]:
-    """Pure. Every scan before `rec` of the same room or floor, oldest first: on its floor, sharing a room, or with
+    """Pure. Every scan before `rec` of the same room or floor, oldest first: on its floor now (_floor_now), sharing a room, or with
     outlines covering each other (SAME_ROOM). All of them, not only the latest: a scan of a whole floor after a kitchen
     and a dining room scanned on their own joins both, and their places become one. Scans only: a plan file from
     another app is a drawing, and is no scan's older twin. Only records in force on both sides (in_force): a scan whose
@@ -973,8 +980,8 @@ def _linked(every: list[dict], rec: dict, snap: dict) -> list[dict]:
     for r in every:
         if r is rec or r.get("id") == rec.get("id"):
             break
-        if r.get("map_id") == rec.get("map_id") or r.get("floor_id") != rec.get("floor_id") or r.get("file") in PLAN_FILES \
-                or not in_force(r, snap["maps"]):
+        if r.get("map_id") == rec.get("map_id") or r.get("file") in PLAN_FILES or not in_force(r, snap["maps"]) \
+                or _floor_now(snap, r) != _floor_now(snap, rec):
             continue
         same = bool(set(r.get("rooms") or []) & set(rec.get("rooms") or []))
         if not same and mine:
@@ -2170,7 +2177,7 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
         dec = {k: v for k, v in dec.items() if k in ("accepted", "kept")}
         pid = f"{pid}+{scans[0]['id']}"
     dropped = set(dec.get("dropped") or [])
-    floor = str(rec.get("floor_id") or DEFAULT_FLOOR_ID)
+    floor = _floor_now(snap, scans[0] if scans else rec)     # the floor its oldest scan's plan is on now
     drawn = {n: g["points"] for n, g in snap["rooms"].items() if g["floor"] == floor} if isinstance(snap.get("rooms"), dict) else None
     doors = (snap.get("doors") or {}).get(floor) or []
     live = _live_replace(dec)
@@ -2461,8 +2468,8 @@ def places_of(snap: dict, floor_id: str | None = None) -> list[dict[str, Any]]:
         if pid in seen or not in_force(r, snap["maps"]):
             continue
         seen.add(pid)
-        if floor_id is not None and str(r.get("floor_id") or DEFAULT_FLOOR_ID) != str(floor_id):
-            continue
+        if floor_id is not None and _floor_now(snap, r) != str(floor_id):
+            continue                                       # r: the place's oldest scan in force, whose plan's floor is its
         model = place_model(snap, r, every)
         out.append({**_place_now(model), "answers": _answers(snap, model)})
         left = [m["id"] for m in model.get("members") or [] if not m["dropped"] and m["id"] not in model["moves"]]
@@ -2619,7 +2626,7 @@ def _work(snap: dict, map_id: str) -> dict[str, Any]:
     move = model["moves"].get(rec["id"])
     lined = move is not None and any(abs(v) > 0 for v in (move[0], *move[2]))
     t_reg = compose(t_new, *move) if lined else dict(t_new)
-    floor = str(rec.get("floor_id") or DEFAULT_FLOOR_ID)
+    floor = model["floor_id"]                                # the place's floor: its plans' now (_floor_now)
     drawn = {n: g["points"] for n, g in (snap.get("rooms") or {}).items() if g["floor"] == floor}
     outs = [[moved(p, *move) for p in P] for P in _outlines_m(rec, t_new)] if move is not None else []
     # Every other lined-up scan of the place's outlines, laid on the model as each is.
@@ -2793,7 +2800,7 @@ async def take(hass: HomeAssistant, map_id: str, room: str, accept_turn: bool = 
     floor, new = w["floor"], [[round(p[0], 3), round(p[1], 3)] for p in row["outline_m"]]
     was = copy.deepcopy(((mdl.room_geometry_m() or {}).get(room) or {}).get("points_m"))
     notes = mdl.data.get("plans_moved_from") if isinstance(mdl.data.get("plans_moved_from"), dict) else {}
-    took: dict[str, Any] = {"state": "taken", "at": _now(), "backup_id": backup_id, "outline_before": was, "outline_after": new,
+    took: dict[str, Any] = {"state": "taken", "at": _now(), "backup_id": backup_id, "floor": floor, "outline_before": was, "outline_after": new,
                             "placement_before": copy.deepcopy(w["t_new"]), "note": copy.deepcopy(notes.get(map_id)), "placement_after": None, "plans": []}
     try:
         if w["lined"] and w["moved_m"] >= 0.01:
@@ -2904,7 +2911,7 @@ async def undo(hass: HomeAssistant, map_id: str, room: str) -> dict[str, Any]:
                                        [FABRIC_STORE_KEY, MODEL_STORE_KEY, MAPS_STORE_KEY, SCAN_HISTORY_STORE_KEY])
         if not backup_id:
             raise Refused("backup_failed", "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.")
-        done, left = await _put_back(hass, map_id, str(rec.get("floor_id") or DEFAULT_FLOOR_ID), room, took)
+        done, left = await _put_back(hass, map_id, str(took.get("floor") or _floor_now(snap, rec)), room, took)
         _invalidate(hass)
         _report(hass, ["undone"])
     _answer_room(hs, rec["id"], room, None)
