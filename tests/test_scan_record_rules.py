@@ -297,9 +297,10 @@ RAW_READERS = {
                                                                            "(its plan is made before it), whose "
                                                                            "place _built_on builds from records in "
                                                                            "force"),
-    ("scan_history.py", "_built_on"): ("through", ("place_model", "_place_scans"), "a later scan's place, at its upload"),
-    ("scan_history.py", "_work"): ("through", ("_find", "_place_scans", "place_model"), "a scan's place and what each "
-                                                                                       "room would take"),
+    ("scan_history.py", "_built_on"): ("through", ("_model_for", "_place_scans"), "a later scan's place, at its upload "
+                                                                                  "(its floor's, for a scan on another floor)"),
+    ("scan_history.py", "_work"): ("through", ("_find", "_place_scans", "_model_for"), "a scan's place and what each "
+                                                                                      "room would take"),
     ("scan_history.py", "ws_scan_rescan_preview"): ("through", ("preview",), "preview works through _work"),
     ("scan_history.py", "ws_scan_history"): ("through", ("history",), "the Library rows, a place's re-place said on them "
                                                                       "(history asks; places_now's places are in force)"),

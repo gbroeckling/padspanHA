@@ -123,3 +123,27 @@ def test_a_newer_capture_not_complete_there_draws_each_piece_once_whatever_its_s
     assert len(m["objects"]) == 3 and all(x["captures"] == 2 for x in m["objects"]), m["objects"]
     assert sorted(round(SH._centre(x["poly"])[0], 2) for x in m["objects"]) == [1.05, 2.3, 3.5]
 
+
+# ═══ B-2: a member on another floor ════════════════════════════════════════════
+
+def test_a_scan_of_the_place_whose_plan_is_on_another_floor_is_heard_there_and_never_re_placed_with_this_floors():
+    """Two files of one capture; one plan moved upstairs by mistake. The place on the main floor is the other alone: its
+    re-place over the living room and the nook writes it alone, never the plan upstairs against the main floor's rooms.
+    The one upstairs is heard there, on its own: its table drawn upstairs, listed when upstairs is asked."""
+    table = [("table", (3.0, 3.0, 4.2, 3.8))]
+    recs = [_rec(1, 0.0, 0.1, 9.3, 10.0, objects=table), _rec(2, 0.0, 0.1, 9.3, 10.0, objects=table)]
+    snap = _snap(recs, _ROOMS, floors={"s2": "upper"})
+    got = SH.places_of(snap)
+    main = [p for p in got if not p.get("apart_of")]
+    up = [p for p in got if p.get("apart_of")]
+    assert [(p["floor_id"], [m["map_id"] for m in p["members"]]) for p in main] == [("main", ["s1"])], main
+    assert [(p["floor_id"], [m["map_id"] for m in p["members"]], p["apart_of"]) for p in up] == [("upper", ["s2"], "imp_1")], up
+    assert [p["id"] for p in SH.places_of(snap, "upper")] == [up[0]["id"]] and [p["id"] for p in SH.places_of(snap, "main")] == [main[0]["id"]]
+    assert sorted(x["floor_id"] for x in HI.scan_pieces_of(got).values()) == ["main", "upper"], "each file's table on the floor its plan is on"
+    every = SH._records_of(snap)
+    model = SH.place_model(snap, every[0], every)
+    assert model["away"] == ["imp_2"] and model["replace"]["state"] == "auto" and model["replace"]["fit"]["rooms"] == ["Living", "Nook"]
+    assert [w["map_id"] for w in model["replace"]["writes"]] == ["s1"], "never the plan upstairs"
+    # The card of the one upstairs reads its floor's model: no re-place of its own.
+    assert SH._place_of(snap, every, "s2")[1]["replace"] is None
+
