@@ -1776,6 +1776,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._floor_house: tuple[Any, tuple[float, ...]] | None = None
         # {key: dB} — how far the floor picked that way led the next one ("Floor unsure" only where that is close).
         self._floor_lead: dict[str, float] = {}
+        # {key: floor} — the floor this poll holds a settled device on (positioning_stay_put, _smooth_room's _kept_floor),
+        # only where it held one: its room and its place are both on it (_shown_place).
+        self._floor_held: dict[str, str] = {}
         # {key: {floor: dBm}} — this poll's loudest_two per floor of the positioned receivers that hear it, as smoothed
         # (_smooth_room's _src_list, the floor pick's own), for _placed's "Floor unsure" in a room the signal map measured
         # under or over rooms it never did. Only while that can be said (_floor_unsure_on), and none where fewer than
@@ -1991,6 +1994,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._solve_floor.clear()
         self._still.clear()
         self._floor_lead.clear()
+        self._floor_held.clear()
         self._floor_heard.clear()
         self._floor_unsure.clear()
         self._stairs_state.clear()
@@ -2711,6 +2715,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self._solve_floor.pop(key, None)
                         self._still.pop(key, None)
                         self._floor_lead.pop(key, None)
+                        self._floor_held.pop(key, None)
                         self._floor_heard.pop(key, None)
                         self._floor_unsure.pop(key, None)
                         self._stairs_state.pop(key, None)
@@ -2787,15 +2792,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         _counts["smoothed"] += 1
                         obj["room_confidence"] = self._room_confidence.get(key, 0.0)
                         obj["rssi_margin_confidence"] = self._rssi_margin_confidence.get(key, 0.0)
-                        # Propagate sub-room position — prefer spatial (real-time geometry)
-                        # over k-NN (historical calibration that may be stale), unless
-                        # Pick the better method found k-NN better in this house.
-                        if self._map_says(key):
-                            _pos = self._map_says(key)
-                        elif self._prefer_knn_now():
-                            _pos = self._knn_position.get(key) or self._spatial_position.get(key)
-                        else:
-                            _pos = self._spatial_position.get(key) or self._knn_position.get(key)
+                        # Propagate sub-room position (_shown_place).
+                        _pos = self._shown_place(key)
                         if key in self._room_unsure:
                             obj["room_unsure"] = self._room_unsure[key]
                         if _pos:
@@ -2854,14 +2852,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         _counts["smoothed"] += 1
                         obj["room_confidence"] = self._room_confidence.get(key, 0.0)
                         obj["rssi_margin_confidence"] = self._rssi_margin_confidence.get(key, 0.0)
-                        # Propagate sub-room position — prefer spatial over k-NN
-                        # (or k-NN, when Pick the better method chose it)
-                        if self._map_says(key):
-                            _pos_ib = self._map_says(key)
-                        elif self._prefer_knn_now():
-                            _pos_ib = self._knn_position.get(key) or self._spatial_position.get(key)
-                        else:
-                            _pos_ib = self._spatial_position.get(key) or self._knn_position.get(key)
+                        # Propagate sub-room position (_shown_place).
+                        _pos_ib = self._shown_place(key)
                         if key in self._room_unsure:
                             obj["room_unsure"] = self._room_unsure[key]
                         if _pos_ib:
@@ -4598,9 +4590,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._fusion_nudges += 1
 
         # ── A settled device's room is on its floor (positioning_stay_put) ──
-        # However the room was found: the strongest receiver, a fingerprint, or adaptive learning's tie-break, which
-        # learned a wrong floor from PadSpan's own wrong answers and went on voting for it.
+        # However the room was found: the strongest receiver, a fingerprint, the signal map, or adaptive learning's
+        # tie-break, which learned a wrong floor from PadSpan's own wrong answers and went on voting for it.
         # With nothing on that floor to name a room by, there is no vote: the room shown does not vote for itself.
+        # Its place is on that floor too (_floor_held, read by _shown_place): the floor is decided here, once a poll.
+        if _kept_floor and not _outside_area:
+            self._floor_held[key] = _kept_floor
+        else:
+            self._floor_held.pop(key, None)
         _said = candidate
         if _kept_floor and candidate and not _outside_area and self._room_floor_of(candidate) not in ("", _kept_floor):
             candidate = next((r for r in (_spatial_candidate, *sorted(room_scores, key=lambda r: -room_scores[r]))
@@ -5979,6 +5976,18 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:linked_floors"] += 1
             return {}
 
+    def _shown_place(self, key: str) -> dict[str, Any] | None:
+        """The place a device is shown at this poll: the signal map's where it speaks, else the receivers' solve
+        (real-time geometry) before k-NN's (calibration that may be stale), or k-NN's first where Pick the better method
+        found it better in this house. Of those, only one on the floor this poll held a settled device on
+        (positioning_stay_put: _floor_held), the floor its room was kept on: the floor is decided once, and the room and
+        the place both follow it, so a map or a fingerprint sure of another floor never puts its spot under a room it
+        is not on. With nothing held (stay put off, or the device not settled), as it always was."""
+        held = self._floor_held.get(key)
+        knn, spatial = self._knn_position.get(key), self._spatial_position.get(key)
+        order = (self._map_says(key), *((knn, spatial) if self._prefer_knn_now() else (spatial, knn)))
+        return next((p for p in order if p and (not held or p.get("floor_id") == held)), None)
+
     def _map_says(self, key: str) -> dict[str, Any] | None:
         """This poll's answer of the signal map for a device, where it has one that stands (signal_locator.speaks)."""
         signal = getattr(self, "signal", None)
@@ -6395,6 +6404,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._solve_floor.pop(key, None)
         self._still.pop(key, None)
         self._floor_lead.pop(key, None)
+        self._floor_held.pop(key, None)
         self._floor_heard.pop(key, None)
         self._floor_unsure.pop(key, None)
         self._stairs_state.pop(key, None)

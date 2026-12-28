@@ -91,12 +91,13 @@ PadSpan knows a room by its name.
 - **An area you rename in Home Assistant** is renamed in PadSpan too, while PadSpan is running: the
   room's outline, its details (colour, height), its neighbours, the receivers placed in it, its
   bounds on each floor plan, its calibration points (room walks too), Follow alerts that watch it,
-  what PadSpan has learned about it, and the room–tag map. PadSpan makes an automatic backup first
+  what PadSpan has learned about it, the room–tag map, and the room of each sub-zone and radar in
+  it. PadSpan makes an automatic backup first
   (**Before renaming room …** in the backup list) and writes one line in Home Assistant's log saying
   what it renamed. If PadSpan already has a room with the new name, nothing is renamed, since that
   would merge two rooms; the log says so.
 - **Not renamed**: past records keep the name the room had then (movement history, lost-and-found,
-  recordings and the time line), as do guest stays, a sub-zone's room label, the Live Aboard
+  recordings and the time line), as do guest stays, the Live Aboard
   director's room list, the ESPresense room map, and the room names inside a saved RoomPlan scan or
   an AI plan's undo. Change those by hand if you need to.
 - **A room that isn't an area any more**, such as one you removed in Home Assistant, or renamed

@@ -540,6 +540,103 @@ def phone_app_beacons(hass: Any) -> set[tuple[str, str, str]]:
     return out
 
 
+# What a phone's own broadcast says it is (Microsoft CDP's device type, device_detail._CDP_WHAT): carried.
+_CDP_PHONES = frozenset({"iPhone", "Android device", "Windows phone"})
+# The Companion app device a key belongs to, by what the app registered (phone_report.app_kind): carried.
+_APP_CARRIED = {"iphone": "phone", "android": "phone", "apple_watch": "watch"}
+CARRY_EVIDENCE_S = 60.0     # carry_evidence is read again this often: a phone's app or its key added shows within it
+
+
+def carried_kind(obj: dict[str, Any], phone_beacons: Any = (), app_keys: dict[str, str] | None = None) -> str | None:
+    """"phone", "watch" or "earbuds" where the device's own evidence says what it IS, else None: unknown is a thing.
+    Never a name or a label, never "Apple sends something" (looks_parked's refusal on doubt is another question): an Apple TV, a HomePod, a Mac, an iPad or another maker's
+    HomeKit sensor sends Apple's Nearby or HomeKit records too and is nobody's body.
+    - AirPods or Beats: Apple's pairing record, or Find My's type for them (device_detail._apple_what);
+    - a phone: Microsoft CDP's declared device type (iPhone, Android device, Windows phone);
+    - a phone: an iBeacon a phone's Companion app sends (`phone_beacons`, phone_app_beacons);
+    - a phone or a watch: a key (an IRK) that belongs to a Companion app device, by the model that app registered
+      (`app_keys`: {canonical id, lower case: phone_report.app_kind}, phone_report.app_key_kinds)."""
+    from .device_detail import _apple_what, _cdp_what  # noqa: PLC0415
+    manuf = obj.get("manufacturer_data") or {}
+    apple = manuf.get("76", manuf.get(76))
+    if isinstance(apple, str) and _apple_what(apple, True)[0] == "AirPods or Beats":
+        return "earbuds"
+    microsoft = manuf.get("6", manuf.get(6))
+    if microsoft is not None and _cdp_what(microsoft) in _CDP_PHONES:
+        return "phone"
+    if _beacon_id(obj.get("ibeacon_uuid"), obj.get("ibeacon_major"), obj.get("ibeacon_minor")) in set(phone_beacons or ()):
+        return "phone"
+    for k in (obj.get("canonical_id"), obj.get("key")):
+        kind = _APP_CARRIED.get((app_keys or {}).get(str(k or "").lower(), ""))
+        if kind:
+            return kind
+    return None
+
+
+def carry_evidence(hass: Any) -> tuple[set[tuple[str, str, str]], dict[str, str]]:
+    """(phone_app_beacons, phone_report.app_key_kinds): what carried_kind reads from Home Assistant, kept for
+    CARRY_EVIDENCE_S so the radar's every snapshot does not walk the registries again. A read that fails is none."""
+    import time  # noqa: PLC0415
+    data = getattr(hass, "data", None)
+    dom = data.setdefault(DOMAIN, {}) if isinstance(data, dict) else {}
+    kept = dom.get("_carry_evidence")
+    now = time.monotonic()
+    if isinstance(kept, tuple) and len(kept) == 3 and 0 <= now - kept[0] < CARRY_EVIDENCE_S:
+        return kept[1], kept[2]
+    beacons: set[tuple[str, str, str]] = set()
+    keys: dict[str, str] = {}
+    try:
+        beacons = phone_app_beacons(hass)
+    except Exception:  # noqa: BLE001 - the registry not readable: no phone's beacon known
+        _quiet_error("presence_rules:body_phone_beacons")
+    try:
+        from .phone_report import app_key_kinds  # noqa: PLC0415
+        keys = app_key_kinds(hass)
+    except Exception:  # noqa: BLE001 - the registries not readable: no key known as a phone's
+        _quiet_error("presence_rules:body_app_keys")
+    dom["_carry_evidence"] = (now, beacons, keys)
+    return beacons, keys
+
+
+def body_of(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None, *, persons: list[Any] | None = None,
+            phone_beacons: Any = None, guests: Any = None, app_keys: dict[str, str] | None = None,
+            own_entity_id: str | None = None) -> str | None:
+    """Is someone with this device, and who: the radar distance's answer to "who may this reading be";
+    no other feature asks it (how long a thing keeps its room and the parked-things suggester keep their own rules,
+    is_carried and looks_parked, as the owner chose). Only on evidence of what the device is
+    or who has it; anything unknown is a thing (fail safe: the radar never moves a thing as a person). None: a thing
+    nobody is with (keys, a collar, a car's tag, an Apple TV, a sensor). Else who, one id for one body, so one person's
+    phone and watch are one:
+
+    - the Home Assistant person who carries it (carrier_of: People & devices' picks, their trackers, their names);
+    - else a guest tag lent to a visitor (`guests`: the keys Guests marks, guest_tags.tag_keys): "guest:<key>";
+    - else a phone, a watch or earbuds by its own evidence (carried_kind), which nobody linked to a person (a child's
+      phone, a housemate's): someone unknown, "worn:<key>".
+
+    `persons`, `guests`, `phone_beacons` and `app_keys` are read here when not given (carry_evidence; a caller asking
+    for many devices reads them once); a read that fails is none."""
+    if not isinstance(obj, dict):
+        return None
+    who = carrier_of(hass, obj, data, own_entity_id, persons)
+    if who is not None:
+        return who
+    key = str(obj.get("key") or "")
+    if guests is None:
+        try:
+            from .guest_tags import tag_keys  # noqa: PLC0415
+            guests = tag_keys(hass, {key: obj}) or ()       # this one device only: whether it is one of them
+        except Exception:  # noqa: BLE001 - Guests not readable: no guest tag
+            _quiet_error("presence_rules:body_guests")
+            guests = ()
+    if key and key in set(guests):
+        return f"guest:{key}"
+    if phone_beacons is None or app_keys is None:
+        read_beacons, read_keys = carry_evidence(hass)
+        phone_beacons = read_beacons if phone_beacons is None else phone_beacons
+        app_keys = read_keys if app_keys is None else app_keys
+    return f"worn:{key}" if carried_kind(obj, phone_beacons, app_keys) else None
+
+
 def looks_parked(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None, *,
                  phone_beacons: Any = (), guests: Any = (), placed_by_others: Any = (),
                  persons: list[Any] | None = None) -> bool:

@@ -78,6 +78,7 @@ OBJECT_STATE: frozenset[str] = frozenset({
     "_room_floor_state", "_solve_floor",  # positioning_room_floor: the room's floor on its own, the solve's own floor
     "_still",                           # positioning_stay_put: how long its signal has been the same (still_watch.py)
     "_floor_lead",                      # positioning_floor_choice: how clear its floor was (floor_choice.py)
+    "_floor_held",                      # positioning_stay_put: the floor this poll held it on (_shown_place reads it)
     "_floor_heard",                     # this poll's loudest two per floor, for Floor unsure (presence_coordinator._placed)
     "_floor_unsure",                    # ...and that Floor unsure, held (presence_coordinator._floor_unsure_hold)
     "_stairs_state",                    # positioning_stairs: when it was last at the stairs, a floor change waited on
@@ -97,7 +98,7 @@ LOCATION_STATE: frozenset[str] = frozenset({
     "_smooth_xy", "_spatial_position", "_spatial_smooth_xy",
     "_coverage_hist", "_outside_by_cov", "_floor_evidence", "_device_floor",
     "_adaptive_last_vec", "_room_unsure", "_unsure_run", "_clear_run",
-    "_room_floor_state", "_solve_floor", "_still", "_floor_lead", "_stairs_state",
+    "_room_floor_state", "_solve_floor", "_still", "_floor_lead", "_floor_held", "_stairs_state",
     "_link_held",                       # positioning_room_connections: the room a move was last held back from
     "_move_held",                       # which rule held its move back at its last vote
     "_floor_unsure",                    # Floor unsure where the map never measured: which floor's receivers heard it

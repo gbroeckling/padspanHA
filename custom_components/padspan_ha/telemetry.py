@@ -166,8 +166,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         (STAY_PUT_EVENTS); never a device, a room or a floor
     a radar's distance, only with a radar linked: how many are linked
         (env.radars_linked); while a screen is open, a radar that started
-        placing the one person in its room, and one passed over for two or
-        more people in its room (RADAR_DISTANCE_EVENTS); never a radar, a
+        placing the one person in its field, and one passed over for two or
+        more people in its field (RADAR_DISTANCE_EVENTS); never a radar, a
         room, a distance or a person
     alerts on Auto-detect not saved with their places yet, only while so:
         why, one word of alert_recipients.WAIT_WORDS (env.alerts_waiting);
@@ -2247,9 +2247,9 @@ HOUSE_SHAPE_EVENTS: frozenset[str] = frozenset(HOUSE_SHAPE_WORDS)
 ROOM_CONNECTIONS_WORDS: tuple[str, ...] = ("better", "kept", "too_few", "held_far", "held_see",
                                            "add", "add_divider", "set", "remove", "reset")
 ROOM_CONNECTIONS_EVENTS: frozenset[str] = frozenset(f"room_connections:{w}" for w in ROOM_CONNECTIONS_WORDS)
-# A radar's distance places the one person in its room (subzones.radar_overlay, 2026-12-21; nothing unless the owner
+# A radar's distance places the one person in its field (subzones.radar_overlay, 2026-12-21; nothing unless the owner
 # links a radar in Mapping's Sub-zones tool): a radar that started placing someone; one passed over because two or more
-# people were in its room. Seen only while a screen asks for positions (the overlay is the screen's). How many radars
+# people were in its field. Seen only while a screen asks for positions (the overlay is the screen's). How many radars
 # are linked is env.radars_linked, read from the store when the report is built. Counts only, never a radar, a room, a
 # distance or a person.
 RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({"radar_distance:placed", "radar_distance:crowd"})
