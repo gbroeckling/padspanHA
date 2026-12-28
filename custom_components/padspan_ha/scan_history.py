@@ -3268,10 +3268,11 @@ async def _put_placements(hass: HomeAssistant, writes: list[tuple[str, dict, Any
 
 async def _write_replace(hass: HomeAssistant, hs: Any, pid: str, plan: dict, backup_id: str, how: str) -> dict[str, Any]:
     """A place re-placed (replace_plan's `plan`, after the backup `backup_id`): its ledger entry (every member's placement
-    before and after, the rooms before and after) written and saved FIRST, marked pending, then every lined-up member's
-    plan laid where the fit puts it, then the entry kept as done. So a stop between two members' writes leaves the
-    entry for its Undo and for the next start to finish (_finish_pending), never a place half moved that nothing knows
-    of. Anything written put back if a write fails (Refused "failed"). The entry."""
+    before and after, whether it moved as placed by its upload for certain, the rooms before and after) written and
+    saved FIRST, marked pending, then every member's plan laid where the fit puts it, then the entry kept as done. So a
+    stop between two members' writes leaves the entry for its Undo and for the next start to finish (_finish_pending),
+    never a place half moved that nothing knows of. Anything written put back if a write fails (Refused "failed"), a
+    member whose write had begun among it (its placement may be in though a later step of it raised). The entry."""
     ms, mdl, _fab = _stores(hass)
     notes = mdl.data.get("plans_moved_from") if isinstance(mdl.data.get("plans_moved_from"), dict) else {}
     members = [{"map_id": w["map_id"], "before": copy.deepcopy(w["before"]), "after": copy.deepcopy(w["after"]), "note": copy.deepcopy(notes.get(w["map_id"]))}
@@ -3280,6 +3281,7 @@ async def _write_replace(hass: HomeAssistant, hs: Any, pid: str, plan: dict, bac
              "rooms_after": list(plan["fit"]["rooms"]), "score_before": plan["fit"]["before"], "score_after": plan["fit"]["score"],
              "members": members}
     done: list[dict] = []
+    begun: list[dict] = []
     places = hs.data.setdefault(PLACES, {})
     was = places.get(pid)
     mine = dict(was or {})
@@ -3288,6 +3290,7 @@ async def _write_replace(hass: HomeAssistant, hs: Any, pid: str, plan: dict, bac
         places[pid] = {**mine, "rooms": list(plan["fit"]["rooms"]), "replaced": led, "once": mine.get("once") or {"at": entry["at"], "by": how}}
         await hs.async_save()
         for m in members:
+            begun.append(m)
             done += await _put_placements(hass, [(m["map_id"], m["after"], m["note"], False)])
         entry["members"] = [{**m, "after": d["after"]} for m, d in zip(members, done)]   # as the store keeps them
         places[pid] = {**places[pid], "replaced": [*led[:-1], entry]}
@@ -3298,45 +3301,78 @@ async def _write_replace(hass: HomeAssistant, hs: Any, pid: str, plan: dict, bac
             places.pop(pid, None)
         else:
             places[pid] = was
-        for m in members[:len(done)]:
+        for m in begun:
             try:
                 await _put_placements(hass, [(m["map_id"], m["before"], m["note"], True)])
             except Exception:  # noqa: BLE001 — the backup holds it
                 _quiet_error("scan_history:replace_put_back")
         try:
             await hs.async_save()                      # the pending entry taken back off the file too
-        except Exception:  # noqa: BLE001 — the next start finds it and its members back where they stood
+        except Exception:  # noqa: BLE001 — the next start finds it pending with nothing moved, and drops it (_finish_pending)
             _quiet_error("scan_history:replace_put_back_save")
         raise Refused("failed", "The scan couldn't be re-placed, so what was written was put back.") from None
     _invalidate(hass)
     return entry
 
 
+def _settled(entry: dict) -> dict:
+    """A ledger entry with its marks of a re-place or an Undo under way taken off."""
+    return {k: v for k, v in entry.items() if k not in ("pending", "undoing")}
+
+
 async def _finish_pending(hass: HomeAssistant, hs: Any) -> int:
-    """At a start: a re-place stopped between its members' writes (its ledger entry still pending: _write_replace) is
-    finished where every member stands where it stood before or where the re-place puts it (its backup was taken and its
-    entry says what to write); one with a member moved anywhere else since is left as it is for its Undo, which says
-    so. How many were finished."""
+    """At a start, each re-place or Undo a stop cut short, as its ledger entry says (review 2026-12-27, round 3):
+      pending   a re-place stopped between its members' writes (_write_replace): finished where it moved a member already
+                and every other stands where it stood before (its backup was taken and its entry says what to write);
+                one that moved none (stopped before its first write, or failed, put everything back and couldn't save
+                that: the owner was told nothing changed) never happened, and is dropped with the marks it brought
+      undoing   an Undo stopped between its members' put-backs (replace_undo): finished where it put a member back
+                already and every other still stands where the re-place left it; one that put none back (stopped before,
+                or failed and laid everything back) leaves the re-place standing, its Undo offered as before
+    One with a member moved anywhere else since is left as it is for its Undo, which says so. How many were settled."""
     ms, mdl, _fab = _stores(hass)
     places = hs.data.setdefault(PLACES, {})
+    at = lambda m, k: _stands(mdl.map_transform(m["map_id"]), m.get(k))  # noqa: E731
     n = 0
     for pid, dec in list(places.items()):
-        led = dec.get("replaced") if isinstance(dec.get("replaced"), list) else []
-        entry = led[-1] if led and isinstance(led[-1], dict) else None
-        if entry is None or not entry.get("pending") or entry.get("undone"):
-            continue
-        there = [m for m in entry.get("members") or [] if ms.get_map(m.get("map_id")) is not None]
-        todo = [m for m in there if not _stands(mdl.map_transform(m["map_id"]), m.get("after"))]
-        if any(not _stands(mdl.map_transform(m["map_id"]), m.get("before")) for m in todo):
-            continue
-        done = {d["map_id"]: d["after"] for d in await _put_placements(hass, [(m["map_id"], m["after"], m.get("note"), False) for m in todo])}
-        members = [{**m, "after": done.get(m.get("map_id"), m.get("after"))} for m in entry.get("members") or []]
-        places[pid] = {**dec, "replaced": [*led[:-1], {**{k: v for k, v in entry.items() if k != "pending"}, "members": members}]}
-        n += 1
+        led = list(dec.get("replaced") or []) if isinstance(dec.get("replaced"), list) else []
+        for i, entry in enumerate(led):
+            if not isinstance(entry, dict) or entry.get("undone") or not (entry.get("pending") or entry.get("undoing")):
+                continue
+            there = [m for m in entry.get("members") or [] if isinstance(m, dict) and ms.get_map(m.get("map_id")) is not None]
+            if entry.get("undoing"):
+                mine = set((entry["undoing"] or {}).get("members") or [m["map_id"] for m in there]) if isinstance(entry["undoing"], dict) else set()
+                todo = [m for m in there if m["map_id"] in mine]
+                if not any(at(m, "before") for m in todo):
+                    led[i] = {**{k: v for k, v in entry.items() if k != "undoing"}}
+                    dec = places[pid] = {**dec, "replaced": led}
+                elif all(at(m, "before") or at(m, "after") for m in todo):
+                    await _put_placements(hass, [(m["map_id"], m["before"], m.get("note"), True) for m in todo if not at(m, "before")])
+                    led[i] = {**_settled(entry), "undone": {"at": _now(), "backup_id": entry["undoing"].get("backup_id"), "finished": True}}
+                    dec = places[pid] = {**dec, "rooms": list(entry.get("rooms_before") or []), "replaced": led}
+                else:
+                    continue
+                n += 1
+                continue
+            if not any(at(m, "after") for m in there):
+                led.pop(i)
+                rest = {k: v for k, v in dec.items() if k not in ("replaced", "rooms", "once")}
+                once = dec.get("once") if (dec.get("once") or {}).get("at") != entry.get("at") else None
+                dec = places[pid] = {**rest, **({"replaced": led} if led else {}), "rooms": list(entry.get("rooms_before") or []),
+                                     **({"once": once} if once else {})}
+                n += 1
+                break                                  # its list changed under the loop: any other of its entries next time
+            todo = [m for m in there if not at(m, "after")]
+            if any(not at(m, "before") for m in todo):
+                continue
+            done = {d["map_id"]: d["after"] for d in await _put_placements(hass, [(m["map_id"], m["after"], m.get("note"), False) for m in todo])}
+            led[i] = {**_settled(entry), "members": [{**m, "after": done.get(m.get("map_id"), m.get("after"))} for m in entry.get("members") or []]}
+            dec = places[pid] = {**dec, "replaced": led}
+            n += 1
     if n:
         await hs.async_save()
         _invalidate(hass)
-        _LOGGER.info("PadSpan: %d room scan re-place(s) stopped part way were finished", n)
+        _LOGGER.info("PadSpan: %d room scan re-place(s) or Undo(s) stopped part way were settled", n)
     return n
 
 
@@ -3373,11 +3409,13 @@ async def replace_press(hass: HomeAssistant, map_id: str, shown: str | None = No
 
 async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = None) -> dict[str, Any]:
     """Undo a place's newest standing re-place (automatic or pressed: _live_replace), after a backup: every member put
-    back where it stood, only while each still stands as the re-place left it (one moved since, by hand or by Take: said, and nothing done; a plan
-    deleted since has nothing to put back; one a re-place stopped part way never moved stands where it stood already).
-    All or nothing: a write that fails lays the members already put back where
-    the re-place had them again ("undo_failed"), so the place stands as before and its Undo is offered as it was. The
-    re-place is never done again by itself. {ok, put_back}."""
+    back where it stood, only while each still stands as the re-place left it (one moved since, by hand or by Take:
+    said, and nothing done; a plan deleted since has nothing to put back; one a re-place stopped part way never moved,
+    or an Undo stopped part way put back already, stands where it stood). Its ledger entry is marked "undoing" (with the
+    members it puts back) and saved first, so a stop between two members' put-backs is finished at the next start
+    (_finish_pending), never refused as moved by its own Undo. All or nothing: a write that fails lays the members
+    already put back (a write begun among them) where the re-place had them again ("undo_failed"), so the place stands
+    as before and its Undo is offered as it was. The re-place is never done again by itself. {ok, put_back}."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     ms, mdl, _fab = _stores(hass)
     if ms is None or mdl is None:
@@ -3392,7 +3430,7 @@ async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = Non
         raise Refused("nothing", "There is no re-place to undo for this scan's place.")
     same_as_shown(shown, _what_undo_writes(pid, live), lambda words: _report(hass, words))
     there = [m for m in live.get("members") or [] if ms.get_map(m.get("map_id")) is not None]
-    if live.get("pending"):                            # stopped part way: a member never moved stands where it stood
+    if live.get("pending") or live.get("undoing"):     # stopped part way: a member never moved, or put back, stands where it stood
         there = [m for m in there if not _stands(mdl.map_transform(m["map_id"]), m.get("before"))]
     if any(not _stands(mdl.map_transform(m["map_id"]), m.get("after")) for m in there):
         _report(hass, ["replace_undo_refused"])
@@ -3402,14 +3440,18 @@ async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = Non
         _report(hass, ["refused_backup_failed"])
         raise Refused("backup_failed", "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.")
     places = hs.data.setdefault(PLACES, {})
+    led = list(dec.get("replaced") or [])
+    i = next(j for j in range(len(led) - 1, -1, -1) if led[j] is live)   # this re-place's own entry, never another's
     put: list[dict] = []
     try:
+        led[i] = {**live, "undoing": {"at": _now(), "backup_id": backup_id, "members": [m["map_id"] for m in there]}}
+        places[pid] = {**dec, "replaced": led}
+        await hs.async_save()
         for m in there:
-            await _put_placements(hass, [(m["map_id"], m["before"], m.get("note"), True)])
             put.append(m)
-        led = list(dec.get("replaced") or [])
-        i = next(j for j in range(len(led) - 1, -1, -1) if led[j] is live)   # this re-place's own entry, never another's
-        led[i] = {**{k: v for k, v in live.items() if k != "pending"}, "undone": {"at": _now(), "backup_id": backup_id}}
+            await _put_placements(hass, [(m["map_id"], m["before"], m.get("note"), True)])
+        led = list(led)
+        led[i] = {**_settled(live), "undone": {"at": _now(), "backup_id": backup_id}}
         places[pid] = {**dec, "rooms": list(live.get("rooms_before") or []), "replaced": led}
         await hs.async_save()
     except Exception:
@@ -3420,6 +3462,10 @@ async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = Non
                 await _put_placements(hass, [(m["map_id"], m["after"], m.get("note"), True)])
             except Exception:  # noqa: BLE001 — the backup holds it
                 _quiet_error("scan_history:replace_undo_put_back")
+        try:
+            await hs.async_save()                      # its mark taken back off the file too
+        except Exception:  # noqa: BLE001 — the next start finds it marked with nothing put back, and leaves it standing
+            _quiet_error("scan_history:replace_undo_put_back_save")
         _invalidate(hass)
         raise Refused("undo_failed", "The re-place couldn't be undone, so every scan of it was laid back where the re-place had put it. "
                                      "Nothing was changed.") from None
@@ -3455,15 +3501,16 @@ async def async_replace_after_update(hass: HomeAssistant) -> dict[str, int]:
     either; one that wants it and can't have it by itself (a scan lined up by hand) keeps its card's suggestion. Once
     every place has been looked at, the pass is done on this house (REPLACE_PASS) and never runs again: a PadSpan backup
     restored since (its own, or one from before the update, which hold no marker) never re-places anything by itself
-    (async_after_restore says the pass is done too). At every start first, a re-place stopped part way is finished
-    (_finish_pending). Called from the integration's start, after the stores are loaded. {replaced, suggested, looked}."""
+    (async_after_restore says the pass is done too). At every start first, a re-place or an Undo stopped part way is
+    settled (_finish_pending). Called from the integration's start, after the stores are loaded. {replaced, suggested,
+    looked}."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     done = {"replaced": 0, "suggested": 0, "looked": 0}
     ms, mdl, _fab = _stores(hass)
     if ms is None or mdl is None:
         return done
     hs = await async_get_store(hass)
-    if any(isinstance(e, dict) and e.get("pending") for d in (hs.data.get(PLACES) or {}).values() for e in (d.get("replaced") or [])[-1:]):
+    if any(isinstance(e, dict) and (e.get("pending") or e.get("undoing")) for d in (hs.data.get(PLACES) or {}).values() for e in (d.get("replaced") or [])):
         async with _lock(hass):
             try:
                 await _finish_pending(hass, hs)

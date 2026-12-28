@@ -188,6 +188,7 @@ scan_history:replace_put_back
 scan_history:replace_put_back_save
 scan_history:replace_rows
 scan_history:replace_undo_put_back
+scan_history:replace_undo_put_back_save
 scan_history:replace_update_place
 scan_history:replace_upload
 scan_history:report

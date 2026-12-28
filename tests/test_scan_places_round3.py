@@ -164,3 +164,135 @@ def test_one_place_that_cant_be_built_leaves_every_other_place_read(monkeypatch)
     assert [p["id"] for p in got] == ["imp_2"]
     assert [p["recipe"]["kind"] for p in HI.scan_pieces_of(got).values()] == ["sofa"], "Furniture from scans still drawn"
 
+
+# ═══ C: an Undo stopped between members ═══════════════════════════════════════
+
+def _undo_stopped_between_members(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, first, second = _replaced_pair(monkeypatch, tmp_path, disk)
+    pid = next(p["id"] for p in _run(SH.places_now(h)) if p["members"][0]["map_id"] == first)
+    entry = SH._hist(h).data[SH.PLACES][pid]["replaced"][-1]
+    was = {m["map_id"]: [fabric_truth.placement_metres(m["before"], f, 0.5)[0] for f in (0.0, 1.0)] for m in entry["members"]}
+    shown = _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["undo"]["shown"]
+    real, calls = mdl.async_put_map_placement, []
+
+    async def stops_second(map_id, record, note, exact=False):
+        calls.append(map_id)
+        if len(calls) == 2:
+            raise _Stop()
+        return await real(map_id, record, note, exact=exact)
+    monkeypatch.setattr(mdl, "async_put_map_placement", stops_second)
+    with pytest.raises(_Stop):
+        _run(SH.replace_undo(h, first, shown))
+    monkeypatch.setattr(mdl, "async_put_map_placement", real)
+    return h, conn, mdl, pid, first, second, {k: tuple(sorted(v)) for k, v in was.items()}
+
+
+def test_an_undo_stopped_between_members_is_finished_at_the_next_start(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, pid, first, second, was = _undo_stopped_between_members(monkeypatch, tmp_path, disk)
+    assert SH._hist(h).data[SH.PLACES][pid]["replaced"][-1].get("undoing"), "marked before any member went back"
+    assert _x_span(mdl, first) == pytest.approx(was[first], abs=0.002) and _x_span(mdl, second) != pytest.approx(was[second], abs=0.002)
+    _run(SH.async_replace_after_update(h))                      # the next start
+    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002), "finished: both back where they stood"
+    entry = SH._hist(h).data[SH.PLACES][pid]["replaced"][-1]
+    assert entry.get("undone") and not entry.get("undoing")
+
+
+def test_an_undo_stopped_between_members_can_be_pressed_again(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, pid, first, second, was = _undo_stopped_between_members(monkeypatch, tmp_path, disk)
+    shown = _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["undo"]["shown"]
+    assert _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=shown) == {"ok": True, "put_back": 1}, "never refused as moved"
+    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002)
+
+
+# ═══ C: a member whose write began is put back too ═════════════════════════════
+
+def _held_pair(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Two captures of the living room placed on it alone (no upload re-places them), their place never looked at by
+    the update."""
+    h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)
+    real = SH._replace_at_upload
+
+    async def held(*a, **k):
+        return None
+    monkeypatch.setattr(SH, "_replace_at_upload", held)
+    first = _upload_living(h, conn, room="Living")
+    second = _upload_living(h, conn, room="Living", w=9.33)
+    monkeypatch.setattr(SH, "_replace_at_upload", real)
+    pid = _as_before_this_version(h, mdl, first)
+    return h, conn, mdl, ms, pid, first, second
+
+
+def test_a_re_place_failing_after_a_members_placement_went_in_puts_that_member_back(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The first member's placement is written, then the plan's own fractions can't be derived again: the re-place fails
+    and says what was written was put back. The first member is among it, never left where the re-place laid it."""
+    h, conn, mdl, ms, pid, first, second = _held_pair(monkeypatch, tmp_path, disk)
+    was = {s: _x_span(mdl, s) for s in (first, second)}
+    real, calls = mdl.async_rederive_map_fracs, []
+
+    async def fails_first(map_id, plan):
+        calls.append(map_id)
+        if len(calls) == 1:
+            raise OSError("disk full")
+        return await real(map_id, plan)
+    monkeypatch.setattr(mdl, "async_rederive_map_fracs", fails_first)
+    assert _run(SH.async_replace_after_update(h))["replaced"] == 0
+    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002), "both stand where they stood"
+    assert not (SH._hist(h).data[SH.PLACES].get(pid) or {}).get("replaced")
+
+
+def test_an_undo_failing_after_a_members_put_back_went_in_lays_that_member_back(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, first, second = _replaced_pair(monkeypatch, tmp_path, disk)
+    after = {s: _x_span(mdl, s) for s in (first, second)}
+    shown = _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["undo"]["shown"]
+    real, calls = mdl.async_rederive_map_fracs, []
+
+    async def fails_first(map_id, plan):
+        calls.append(map_id)
+        if len(calls) == 1:
+            raise OSError("disk full")
+        return await real(map_id, plan)
+    monkeypatch.setattr(mdl, "async_rederive_map_fracs", fails_first)
+    r = _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=shown)
+    assert r.get("ok") is False and r["code"] == "undo_failed", r
+    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(after, abs=0.002), "all or nothing: both where the re-place had them"
+
+
+# ═══ C: a failed re-place whose put-back couldn't be saved ═════════════════════
+
+def test_a_failed_re_place_whose_put_back_couldnt_be_saved_is_never_finished_at_the_next_start(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Pressed: the second member's write fails, the first is put back, the owner told nothing changed; the save that
+    takes the pending entry back off the file fails too. At the next start (the records read from the file again) the
+    entry is pending with no member moved: it never happened, and is dropped, never finished."""
+    h, conn, mdl, ms, pid, first, second = _held_pair(monkeypatch, tmp_path, disk)
+    hs = SH._hist(h)
+    hs.data[SH.REPLACE_PASS] = {"at": "x", "by": "update"}          # the pass done: only the press re-places
+    _run(hs.async_save())
+    was = {s: _x_span(mdl, s) for s in (first, second)}
+    pv = _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]
+    real_put, real_save, failed = mdl.async_put_map_placement, hs.async_save, []
+
+    async def fails_second(map_id, record, note, exact=False):
+        if not exact and map_id == second:
+            failed.append(map_id)
+            raise OSError("disk full")
+        return await real_put(map_id, record, note, exact=exact)
+
+    async def save_fails_after():
+        if failed and len(failed) == 1:
+            failed.append("save")
+            raise OSError("disk full")
+        return await real_save()
+    monkeypatch.setattr(mdl, "async_put_map_placement", fails_second)
+    monkeypatch.setattr(hs, "async_save", save_fails_after)
+    r = _call(SH.ws_scan_place_replace, h, conn, map_id=first, shown=pv["shown"])
+    assert r.get("ok") is False and r["code"] == "failed", r
+    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002)
+    monkeypatch.setattr(mdl, "async_put_map_placement", real_put)
+    monkeypatch.setattr(hs, "async_save", real_save)
+    _run(hs.async_load())                                        # a restart: the file still says pending
+    assert (hs.data[SH.PLACES][pid]["replaced"] or [{}])[-1].get("pending")
+    _run(SH.async_replace_after_update(h))                       # the next start
+    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002), "never finished after the owner was told nothing changed"
+    assert not hs.data[SH.PLACES][pid].get("replaced") and not hs.data[SH.PLACES][pid].get("once")
+    assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["shown"], "still offered"
+
