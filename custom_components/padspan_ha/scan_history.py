@@ -1294,7 +1294,8 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
         for p in await places_now(hass):
             rp = p.get("replace") or {}
             if rp.get("state") in ("replaced", "suggest", "auto"):
-                said = {"state": rp["state"], "rooms": (rp.get("ledger") or [{}])[-1].get("rooms_after") if rp["state"] == "replaced" else (rp.get("fit") or {}).get("rooms")}
+                live = next((e for e in reversed(rp.get("ledger") or []) if not e.get("undone")), {})    # the standing one, as its Undo
+                said = {"state": rp["state"], "rooms": live.get("rooms_after") if rp["state"] == "replaced" else (rp.get("fit") or {}).get("rooms")}
                 standing.update({m["map_id"]: said for m in p.get("members") or [] if not m.get("dropped")})
     except Exception:  # noqa: BLE001 — the rows say the rest
         _quiet_error("scan_history:replace_rows")

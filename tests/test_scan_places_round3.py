@@ -381,6 +381,21 @@ def test_a_passages_link_id_never_moves_to_another_doorway_when_a_scan_is_left_o
     assert all(len(v) == 1 for v in seen.values()), seen
 
 
+# ═══ C: the Library row says the standing re-place's rooms ═════════════════════
+
+def test_the_rows_re_place_rooms_are_the_standing_ones_not_the_last_entrys(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Two places joined: the other's undone re-place, dated after this one's standing one, is last in the ledger. The
+    row says the standing one's rooms, as its Undo undoes it."""
+    h, conn, mdl, ms, first, second = _replaced_pair(monkeypatch, tmp_path, disk)
+    pid = next(p["id"] for p in _run(SH.places_now(h)) if p["members"][0]["map_id"] == first)
+    dec = SH._hist(h).data[SH.PLACES][pid]
+    theirs = {"at": "2099-01-01T00:00:00+00:00", "how": "upload", "backup_id": "bk_x", "rooms_before": ["Den"], "rooms_after": ["Den", "Hall"],
+              "members": [{"map_id": "a_plan_deleted_since", "before": {}, "after": {}, "note": None}], "undone": {"at": "2099-01-02T00:00:00+00:00"}}
+    SH._hist(h).data[SH.PLACES][pid] = {**dec, "replaced": [dec["replaced"][-1], copy.deepcopy(theirs)]}
+    row = _call(SH.ws_scan_history, h, conn)["scans"][first]
+    assert row["replace"] == {"state": "replaced", "rooms": ["Living", "Nook"]}, row
+
+
 # ═══ C: a floor's move carries the re-place ledger ═════════════════════════════
 
 def test_a_floors_move_carries_the_re_place_ledger_so_its_undo_works_and_the_place_stays_padspans(monkeypatch, tmp_path, disk):  # noqa: F811
