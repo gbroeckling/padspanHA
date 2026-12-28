@@ -6,18 +6,24 @@
 
 Every key the report can hold, at every level, is declared here with the kind
 of value it may hold: a count, a number, a yes/no, one word of a closed list,
-a fixed shape (a version, the day), or a map or list of those. `check` walks a
-report against the declaration and refuses (ValueError) anything not declared
-or not of its declared kind. Free text can never pass: no kind here takes a
-string that is not on a closed list or of a fixed shape made of digits.
+a fixed shape (a version, the day), or a map or list of those. `prune` walks a
+report against the declaration and leaves out anything not declared or not of
+its declared kind, the smallest part each time (that value, or that key), and
+says which paths it left out; the rest goes. Free text can never pass: no kind
+here takes a string that is not on a closed list or of a fixed shape made of
+digits, and a value left out is gone, never shortened. `check` is the strict
+form (ValueError for the first part that would be left out), for the builders'
+`fits` and the tests.
 
-telemetry.assert_shareable runs `check` on every report before it is sent and
-on the Preview a house can see; its search for address and key shapes stays
-beside it as a second net, which can only refuse more.
+telemetry.make_shareable prunes every report before it is sent and the Preview
+a house can see (the owner, 2026-12-28: "Drop that field only: send the rest of
+the report, leave out the undeclared field, and note it in Diagnostics");
+its search for address and key shapes stays beside it as a second net, which
+can only leave out more.
 
 A new field is declared here, with its words taken from the module that makes
-them, or the report is refused. tests/test_report_schema.py builds full reports
-and fails on any path not declared.
+them, or it is left out. tests/test_report_schema.py builds full reports and
+fails on any path not declared.
 
 The kinds are plain classes (they import only quiet_errors). The declaration's
 words live in the modules that own them, so the tree is built on first use
@@ -36,11 +42,24 @@ from .quiet_errors import note as _quiet_error
 
 # ── the kinds ────────────────────────────────────────────────────────────────
 
+# What prune gives for a part left out.
+DROP = object()
+
+
 class Kind:
-    """A kind of value. check() raises ValueError naming the path."""
+    """A kind of value. check() raises ValueError naming the path; prune() gives the value as the declaration takes
+    it (DROP for none of it), adding (path, why) to `out` for each part left out."""
 
     def check(self, v: Any, path: str) -> None:
         raise NotImplementedError
+
+    def prune(self, v: Any, path: str, out: list[tuple[str, str]]) -> Any:
+        try:
+            self.check(v, path)
+        except ValueError as err:
+            out.append((path, str(err)))
+            return DROP
+        return v
 
     def fits(self, v: Any) -> bool:
         try:
@@ -63,6 +82,16 @@ class Kind:
 
 def _p(path: str) -> str:
     return path or "the report"
+
+
+class _Parts(Kind):
+    """A kind made of parts: check is prune that leaves nothing out."""
+
+    def check(self, v: Any, path: str) -> None:
+        out: list[tuple[str, str]] = []
+        self.prune(v, path, out)
+        if out:
+            raise ValueError(out[0][1])
 
 
 class _Count(Kind):
@@ -130,15 +159,14 @@ def count(top: int | None = None, low: int = 0) -> Kind:
     return _Count(top, low)
 
 
-class Maybe(Kind):
+class Maybe(_Parts):
     """None, or the kind."""
 
     def __init__(self, kind: Kind) -> None:
         self.kind = kind
 
-    def check(self, v: Any, path: str) -> None:
-        if v is not None:
-            self.kind.check(v, path)
+    def prune(self, v: Any, path: str, out: list[tuple[str, str]]) -> Any:
+        return None if v is None else self.kind.prune(v, path, out)
 
     def child(self, key: Any) -> Kind | None:
         return self.kind.child(key)
@@ -195,26 +223,39 @@ class Shape(Kind):
         return self.name
 
 
-class Fields(Kind):
-    """A map with its keys fixed: each key has its own kind, and no other key may be there."""
+def _drop(out: list[tuple[str, str]], path: str, why: str) -> Any:
+    out.append((path, why))
+    return DROP
+
+
+class Fields(_Parts):
+    """A map with its keys fixed: each key has its own kind, and no other key may be there. A key not declared, or
+    whose value is not of its kind, is left out alone; the map itself only when what is left breaks its own rule
+    (a key it needs, or empty where it may not be)."""
 
     def __init__(self, fields: dict[str, Kind], *, required: Iterable[str] = (), nonempty: bool = False) -> None:
         self.fields, self.required, self.nonempty = dict(fields), tuple(required), nonempty
 
-    def check(self, v: Any, path: str) -> None:
+    def prune(self, v: Any, path: str, out: list[tuple[str, str]]) -> Any:
         if not isinstance(v, dict):
-            raise ValueError(f"{_p(path)} is not a dict")
-        if self.nonempty and not v:
-            raise ValueError(f"{_p(path)} is empty")
-        for k in self.required:
-            if k not in v:
-                raise ValueError(f"{_p(path)} has no {k}")
+            return _drop(out, path, f"{_p(path)} is not a dict")
+        kept: dict[str, Any] = {}
         for k, x in v.items():
             kind = self.fields.get(k) if isinstance(k, str) else None
+            sub = f"{path}.{str(k)[:32]}" if path else str(k)[:32]
             if kind is None:
-                raise ValueError("unexpected top-level key: " + str(k)[:32] if not path
-                                 else f"unexpected key in {path}: {str(k)[:32]}")
-            kind.check(x, f"{path}.{k}" if path else k)
+                _drop(out, sub, "unexpected top-level key: " + str(k)[:32] if not path
+                      else f"unexpected key in {path}: {str(k)[:32]}")
+                continue
+            got = kind.prune(x, f"{path}.{k}" if path else k, out)
+            if got is not DROP:
+                kept[k] = got
+        if self.nonempty and not kept:
+            return _drop(out, path, f"{_p(path)} is empty")
+        for k in self.required:
+            if k not in kept:
+                return _drop(out, path, f"{_p(path)} has no {k}")
+        return kept
 
     def child(self, key: Any) -> Kind | None:
         return self.fields.get(key) if isinstance(key, str) else None
@@ -228,23 +269,28 @@ class Fields(Kind):
         return "map"
 
 
-class Map(Kind):
+class Map(_Parts):
     """A map whose keys are words of one closed list, each with a value of one kind."""
 
     def __init__(self, keys: Words, values: Kind, *, max_len: int | None = None, nonempty: bool = False) -> None:
         self.keys, self.values, self.max_len, self.nonempty = keys, values, max_len, nonempty
 
-    def check(self, v: Any, path: str) -> None:
+    def prune(self, v: Any, path: str, out: list[tuple[str, str]]) -> Any:
         if not isinstance(v, dict):
-            raise ValueError(f"{_p(path)} is not a dict")
-        if self.nonempty and not v:
-            raise ValueError(f"{_p(path)} is empty")
+            return _drop(out, path, f"{_p(path)} is not a dict")
         if self.max_len is not None and len(v) > self.max_len:
-            raise ValueError(f"{_p(path)} is too long")
+            return _drop(out, path, f"{_p(path)} is too long")
+        kept: dict[str, Any] = {}
         for k, x in v.items():
             if not self.keys.has(k):
-                raise ValueError(f"unexpected key in {_p(path)}: {str(k)[:32]}")
-            self.values.check(x, f"{path}.{k}" if path else str(k))
+                _drop(out, f"{path}.{str(k)[:32]}", f"unexpected key in {_p(path)}: {str(k)[:32]}")
+                continue
+            got = self.values.prune(x, f"{path}.{k}" if path else str(k), out)
+            if got is not DROP:
+                kept[k] = got
+        if self.nonempty and not kept:
+            return _drop(out, path, f"{_p(path)} is empty")
+        return kept
 
     def child(self, key: Any) -> Kind | None:
         return self.values if self.keys.has(key) else None
@@ -261,23 +307,23 @@ class Map(Kind):
         return "map of " + self.keys.describe()
 
 
-class ListOf(Kind):
+class ListOf(_Parts):
     """A list of values of one kind."""
 
     def __init__(self, item: Kind, *, max_len: int | None = None, unique: bool = False, nonempty: bool = False) -> None:
         self.item, self.max_len, self.unique, self.nonempty = item, max_len, unique, nonempty
 
-    def check(self, v: Any, path: str) -> None:
+    def prune(self, v: Any, path: str, out: list[tuple[str, str]]) -> Any:
         if not isinstance(v, list):
-            raise ValueError(f"{_p(path)} is not a list")
-        if self.nonempty and not v:
-            raise ValueError(f"{_p(path)} is empty")
+            return _drop(out, path, f"{_p(path)} is not a list")
         if self.max_len is not None and len(v) > self.max_len:
-            raise ValueError(f"{_p(path)} is too long")
-        for i, x in enumerate(v):
-            self.item.check(x, f"{path}[{i}]")
-        if self.unique and len({repr(x) for x in v}) != len(v):
-            raise ValueError(f"{_p(path)} repeats a value")
+            return _drop(out, path, f"{_p(path)} is too long")
+        kept = [got for i, x in enumerate(v) if (got := self.item.prune(x, f"{path}[{i}]", out)) is not DROP]
+        if self.nonempty and not kept:
+            return _drop(out, path, f"{_p(path)} is empty")
+        if self.unique and len({repr(x) for x in kept}) != len(kept):
+            return _drop(out, path, f"{_p(path)} repeats a value")
+        return kept
 
     def child(self, key: Any) -> Kind | None:
         return self.item if isinstance(key, int) and not isinstance(key, bool) else None
@@ -291,23 +337,25 @@ class ListOf(Kind):
         return "list"
 
 
-class Rule(Kind):
-    """A kind, and a rule between its parts (a minute count no longer than its window). The rule can only refuse."""
+class Rule(_Parts):
+    """A kind, and a rule between its parts (a minute count no longer than its window), read on what the kind kept.
+    The rule can only leave out more: the whole value, when it is broken."""
 
     def __init__(self, kind: Kind, test: Callable[[Any], Any], why: str) -> None:
         self.kind, self.test, self.why = kind, test, why
 
-    def check(self, v: Any, path: str) -> None:
-        self.kind.check(v, path)
+    def prune(self, v: Any, path: str, out: list[tuple[str, str]]) -> Any:
+        got = self.kind.prune(v, path, out)
+        if got is DROP:
+            return DROP
         try:
-            ok = self.test(v)
-        except ValueError:
-            raise
-        except Exception:  # noqa: BLE001 — a rule that can't say: refused, never a failed send
+            ok = self.test(got)
+        except ValueError as err:
+            return _drop(out, path, str(err))
+        except Exception:  # noqa: BLE001 — a rule that can't say: left out, never a failed send
             _quiet_error("report_schema:rule")
             ok = False
-        if ok is False:
-            raise ValueError(f"{_p(path)} {self.why}")
+        return _drop(out, path, f"{_p(path)} {self.why}") if ok is False else got
 
     def child(self, key: Any) -> Kind | None:
         return self.kind.child(key)
@@ -319,7 +367,7 @@ class Rule(Kind):
         return self.kind.describe()
 
 
-class Lazy(Kind):
+class Lazy(_Parts):
     """A kind built on first use (its words live in a module that imports this one)."""
 
     def __init__(self, build: Callable[[], Kind]) -> None:
@@ -331,8 +379,8 @@ class Lazy(Kind):
             self._kind = self._build()
         return self._kind
 
-    def check(self, v: Any, path: str) -> None:
-        self.kind.check(v, path)
+    def prune(self, v: Any, path: str, out: list[tuple[str, str]]) -> Any:
+        return self.kind.prune(v, path, out)
 
     def child(self, key: Any) -> Kind | None:
         return self.kind.child(key)
@@ -363,11 +411,14 @@ TOP_KEYS: tuple[str, ...] = (
 
 
 def _log_words() -> Words:
-    """errors' keys: "LEVEL:module", a warning level and one of PadSpan's own module names (ws_common._RingLogHandler
-    counts the package's loggers only, by their first part; "" is the package's own logger)."""
+    """errors' keys: "LEVEL:module", as ws_common._RingLogHandler counts them: a level from WARNING up, and the first
+    part of the logger's name below the package, which is one of PadSpan's own module names (every module logs as
+    getLogger(__name__)), or ws_common.PACKAGE_LOGGER for the package's own logger (__init__.py)."""
+    import logging  # noqa: PLC0415
     import pkgutil  # noqa: PLC0415
-    mods = frozenset({"", *(m.name[:32] for m in pkgutil.iter_modules([str(Path(__file__).parent)]))})
-    levels = ("WARNING", "ERROR", "CRITICAL")
+    from .ws_common import PACKAGE_LOGGER  # noqa: PLC0415
+    mods = frozenset({PACKAGE_LOGGER, *(m.name[:32] for m in pkgutil.iter_modules([str(Path(__file__).parent)]))})
+    levels = tuple(logging.getLevelName(n) for n in (logging.WARNING, logging.ERROR, logging.CRITICAL))
 
     def ok(w: str) -> bool:
         level, sep, mod = w.partition(":")
@@ -644,8 +695,17 @@ def declaration() -> Fields:
     return Fields(top)
 
 
+def prune(report: Any) -> tuple[dict[str, Any], list[tuple[str, str]]]:
+    """(the report as the declaration takes it, [(path, why)] for each part left out). Each part not declared, or not
+    of its declared kind, is left out: the smallest part, that value or that key. A report that is not a map at all
+    gives {}."""
+    out: list[tuple[str, str]] = []
+    got = declaration().prune(report, "", out)
+    return ({} if got is DROP else got), out
+
+
 def check(report: Any) -> None:
-    """Refuse (ValueError) a report holding anything not declared, or not of its declared kind."""
+    """The strict form: ValueError for the first part `prune` would leave out (the builders' fits, and the tests)."""
     declaration().check(report, "")
 
 

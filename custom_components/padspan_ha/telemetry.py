@@ -468,10 +468,11 @@ Bermuda install, twelve floors, a lighting-only house) get seen at all.
 
 Never: MAC addresses, IRKs or licence keys, device or room or floor NAMES,
 coordinates, entity ids, email addresses, timestamps finer than the day.
-`assert_shareable` refuses the whole report before a send (and in the
-Preview) if anything in it is not on report_schema's list of what the report
-may carry, every key at every level with the kind of value it may hold, so no
-free text can go; then if anything is identifier-shaped. tests/test_telemetry.py
+`make_shareable` leaves out of every report, before a send and in the
+Preview, anything not on report_schema's list of what the report may carry
+(every key at every level with the kind of value it may hold), so no free
+text can go, and anything identifier-shaped; the rest goes, and each part left
+out is noted in Diagnostics. tests/test_telemetry.py
 builds a payload from a house full of names and MACs and proves none of them
 are in it; tests/test_report_schema.py holds every path to the list.
 
@@ -3022,7 +3023,7 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "units_feet": "units_feet",
 }
 # Small enumerations reported by value (each from a fixed vocabulary in
-# ws_settings; anything unexpected is dropped by assert_shareable's length rule).
+# ws_settings; a word off its setter's list is left out, report_schema.fits).
 _FEATURE_ENUMS: tuple[str, ...] = ("data_mode", "cpu_mode", "lights_automorph_style", "theme_palette")
 # Quiet mode's share of objects hidden (env.quiet_hidden, only when it is on).
 QUIET_HIDDEN_BUCKETS: tuple[str, ...] = ("lt25", "25_50", "50_75", "gt75")
@@ -3155,7 +3156,7 @@ _PRESET_SHARE_CAP = 10
 # Load and hardware — 2026-09-29: "Add load numbers and CPU info to
 # opt-in for this type of decision in future", "need to watch the pi installs
 # for max outs". perf_sampler.py measures; this is what of it may leave, and
-# assert_shareable holds env.hw and health.perf to exactly these keys and
+# make_shareable holds env.hw and health.perf to exactly these keys and
 # words (report_schema's declaration) — a closed list, like EVENTS, and nested under
 # keys the receiver already allows (server/telemetry.php refuses any new
 # top-level key, and a receiver not redeployed would drop every report).
@@ -4421,7 +4422,7 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     # lock...) people have actually started using since they shipped, a
     # question "placed_lights" alone could never answer. Counts only:
     # entity_id strings themselves never leave this function
-    # (assert_shareable refuses anything entity-id-shaped).
+    # (make_shareable leaves out anything entity-id-shaped).
     #
     # CORRECTED 2026-09-19 (Phase 2a registry audit): this used to bucket by
     # bare domain prefix alone — binary_sensor.* was ALL counted as
@@ -5191,44 +5192,85 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     return payload
 
 
-def assert_shareable(payload: dict[str, Any]) -> None:
-    """Refuse (ValueError) a report that carries anything not on the report's list.
+# Text in a report that has the shape of an identifier; the most specific first, so the note names the real shape
+# (a UUID's tail is also twelve hex digits).
+_ID_SHAPES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("UUID", _UUID_RE), ("32-hex", _HEX32_RE), ("licence key", _KEY_RE), ("MAC address", _MAC_RE),
+    ("IP address", _IPV4_RE), ("IPv6 address", _IPV6_RE), ("email address", _EMAIL_RE), ("entity id", _ENTITY_RE))
+
+
+def _shape_fault(text: str, path: str) -> str | None:
+    for name, rx in _ID_SHAPES:
+        if rx.search(text):
+            return f"{name} in {path}"
+    return f"string too long in {path}" if len(text) > 64 else None
+
+
+def make_shareable(payload: Any) -> tuple[dict[str, Any], list[tuple[str, str]]]:
+    """(the report as it may be sent, [(path, why)] for each part left out of it).
 
     report_schema declares every key the report may carry, at every level, and the kind of value each may hold (a
-    count, a yes/no, one word of a closed list); report_schema.check refuses anything not declared or not of its kind,
-    so free text never passes, whatever its shape. Before it, a second net walks every key and value for the shapes of
-    an address, an id, a key or an email (and text over 64 characters): it can only refuse more, and its message names
-    the shape. The install id is exempt from the UUID rule by position (it IS a UUID, by design, and nothing else).
-    """
-    if not isinstance(payload, dict):
-        raise ValueError("payload is not a dict")
+    count, a yes/no, one word of a closed list). Anything not declared or not of its kind is left out, the smallest
+    part each time (that value, or that key), and the rest goes (the owner, 2026-12-28: "Drop that field only: send
+    the rest of the report, leave out the undeclared field, and note it in Diagnostics. Nothing undeclared ever leaves
+    the house either way."). Free text never passes, whatever its shape: a value left out is gone, never shortened.
+    First, a second net leaves out any key or text with the shape of an address, an id, a key or an email, or over 64
+    characters: it can only leave out more. The install id and the licence group are the declaration's shapes alone
+    (the install id IS a UUID, by design)."""
+    left: list[tuple[str, str]] = []
 
-    def walk(node: Any, path: str) -> None:
+    def net(node: Any, path: str) -> Any:
         if isinstance(node, dict):
+            kept: dict[Any, Any] = {}
             for k, v in node.items():
-                walk(str(k), path + "." + str(k) + "<key>")
-                walk(v, path + "." + str(k))
-        elif isinstance(node, (list, tuple)):
-            for i, v in enumerate(node):
-                walk(v, f"{path}[{i}]")
-        elif isinstance(node, str):
-            if path in (".install_id", ".licence_group"):
-                return          # their shapes are the declaration's (report_schema), nothing else
-            # Most specific first, so the message names the real shape (a
-            # UUID's tail is also twelve hex digits).
-            for name, rx in (("UUID", _UUID_RE), ("32-hex", _HEX32_RE), ("licence key", _KEY_RE),
-                             ("MAC address", _MAC_RE), ("IP address", _IPV4_RE),
-                             ("IPv6 address", _IPV6_RE), ("email address", _EMAIL_RE),
-                             ("entity id", _ENTITY_RE)):
-                if rx.search(node):
-                    raise ValueError(f"{name} in {path}")
-            if len(node) > 64:
-                raise ValueError(f"string too long in {path}")
+                sub = f"{path}.{k}" if path else str(k)
+                why = _shape_fault(str(k), f"{sub}<key>")
+                if why:
+                    left.append((f"{path}.{str(k)[:32]}" if path else str(k)[:32], why))
+                    continue
+                got = net(v, sub)
+                if got is not _report_schema.DROP:
+                    kept[k] = got
+            return kept
+        if isinstance(node, (list, tuple)):
+            return [got for i, v in enumerate(node) if (got := net(v, f"{path}[{i}]")) is not _report_schema.DROP]
+        if isinstance(node, str) and path not in ("install_id", "licence_group"):
+            why = _shape_fault(node, path)
+            if why:
+                left.append((path, why))
+                return _report_schema.DROP
+        return node
 
-    walk(payload, "")
-    _report_schema.check(payload)
-    if len(json.dumps(payload)) > _MAX_BYTES:
-        raise ValueError("payload too large")
+    if not isinstance(payload, dict):
+        return {}, [("", "payload is not a dict")]
+    kept, out = _report_schema.prune(net(payload, ""))
+    return kept, left + out
+
+
+def size_problem(payload: dict[str, Any]) -> str:
+    """Why a report may not go whole: over the cap the receiver takes ("" when it fits). build_payload trims to fit."""
+    return "payload too large" if len(json.dumps(payload)) > _MAX_BYTES else ""
+
+
+def note_left_out(left: list[tuple[str, str]]) -> None:
+    """Each part a sent report left out, at its own quiet-error site: an administrator sees in Diagnostics which
+    paths (never their values); the report carries the site's count."""
+    if not left:
+        return
+    text = f"{len(left)} part(s) left out of the usage report, not on its list: " + ", ".join(p[:64] for p, _w in left)
+    for _path, _why in left:
+        _quiet_error("telemetry:left_out", ValueError(text))
+
+
+def assert_shareable(payload: dict[str, Any]) -> None:
+    """ValueError naming the first part make_shareable would leave out (or a report over the cap): the strict form,
+    for a report that must go whole (the tests hold every report a house builds to it)."""
+    _kept, left = make_shareable(payload)
+    if left:
+        raise ValueError(left[0][1])
+    problem = size_problem(payload)
+    if problem:
+        raise ValueError(problem)
 
 
 # env.phone_tag_waiting: heldout.count_bucket's bands above 0 (it is sent only above 0).
@@ -5349,12 +5391,13 @@ async def send_now(hass: HomeAssistant, *, force: bool = False) -> dict[str, Any
     await ensure_hw(hass)
     await ensure_plan_ai(hass)
     await ensure_ripple(hass)
-    payload = build_payload(hass, consume=False)
-    try:
-        assert_shareable(payload)
-    except ValueError as err:
-        _LOGGER.error("Telemetry report refused before sending: %s", err)
-        return {"sent": False, "reason": f"refused: {err}", "bytes": 0}
+    # Anything not on the report's list is left out, the rest goes, and each part left out is noted (make_shareable).
+    payload, left = make_shareable(build_payload(hass, consume=False))
+    problem = size_problem(payload)
+    if problem:
+        _LOGGER.error("Telemetry report refused before sending: %s", problem)
+        return {"sent": False, "reason": f"refused: {problem}", "bytes": 0}
+    note_left_out(left)
     body = json.dumps(payload).encode()
     # Nothing awaited since build_payload: these are what the report holds.
     taken = _take_windows(hass)
@@ -5427,7 +5470,8 @@ async def async_send_removed(hass: HomeAssistant) -> bool:
             return False
         payload = {"schema": SCHEMA, "install_id": install_id, "day": time.strftime("%Y-%m-%d", time.gmtime()),
                    "version": BUILD_VERSION, "usage": {"integration_removed": 1}}
-        assert_shareable(payload)
+        payload, left = make_shareable(payload)
+        note_left_out(left)
         from homeassistant.helpers.aiohttp_client import async_get_clientsession  # noqa: PLC0415
         async with async_get_clientsession(hass).post(
                 TELEMETRY_URL, data=json.dumps(payload).encode(),

@@ -423,15 +423,43 @@ def test_preview_keeps_the_counters_and_a_send_consumes_them():
     assert h.data[DOMAIN][T._DATA_COUNTERS] == {}
 
 
-def test_a_report_that_would_leak_is_refused_at_send(monkeypatch):
-    """Belt and braces: even if build_payload were wrong, send_now does not send —
-    and a refused send keeps the day's counters for the next attempt."""
+def test_what_would_leak_is_left_out_at_send_and_the_rest_goes(monkeypatch):
+    """Belt and braces: even if build_payload were wrong, send_now never sends what is
+    not on the report's list (the owner, 2026-12-28: that part is left out, the rest
+    goes, Diagnostics names the path). Before, the whole report was refused and kept
+    its windows, so a house with one bad part sent nothing until a restart."""
+    import sys, types
+    from custom_components.padspan_ha import quiet_errors as Q
     h = _hass()
     T.bump(h, "wall_placed")
-    monkeypatch.setattr(T, "build_payload", lambda hass, consume=False: {"schema": 1, "install_id": "", "env": {"x": _MAC1}})
-    res = _run(T.send_now(h))
-    assert res["sent"] is False and res["reason"].startswith("refused: MAC")
-    assert h.data[DOMAIN][T._DATA_COUNTERS] == {"wall_placed": 1}
+    monkeypatch.setattr(T, "build_payload", lambda hass, consume=False: {
+        "schema": 1, "install_id": "", "env": {"x": _MAC1, "scanners": 2, "store": f"seen {_MAC1}"},
+        "usage": dict(hass.data[DOMAIN].get(T._DATA_COUNTERS) or {})})
+    sent = {}
+
+    class _Resp:
+        status = 200
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def json(self, content_type=None): return {}
+
+    class _Session:
+        def post(self, url, data=None, **k):
+            sent["body"] = data
+            return _Resp()
+    fake = types.ModuleType("homeassistant.helpers.aiohttp_client")
+    fake.async_get_clientsession = lambda hass: _Session()
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers.aiohttp_client", fake)
+    Q.reset()
+    res = _run(T.send_now(h, force=True))
+    assert res["sent"] is True
+    body = json.loads(sent["body"])
+    assert body == {"schema": 1, "install_id": "", "env": {"scanners": 2}, "usage": {"wall_placed": 1}}
+    assert _MAC1 not in sent["body"].decode()
+    assert h.data[DOMAIN][T._DATA_COUNTERS] == {}, "taken as for any sent report: nothing stays stuck"
+    assert Q.COUNTS["telemetry:left_out"] == 2
+    row = next(r for r in Q.listing() if r["site"] == "telemetry:left_out")
+    assert "env.x" in row["text"] and "env.store" in row["text"] and _MAC1 not in row["text"], "paths, never values"
 
 
 def test_one_report_per_day_and_the_windows_close_only_on_acceptance(monkeypatch):

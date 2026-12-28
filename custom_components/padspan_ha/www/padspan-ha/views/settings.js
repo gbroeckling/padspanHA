@@ -1771,9 +1771,11 @@ function _settingsPresence(ctx, el){
       const r = await ctx.actions.wsCall("padspan_ha/telemetry_preview");
       telOut.textContent = JSON.stringify(r.payload, null, 2);
       telOut.style.display = "block";
-      telStatus.textContent = r.problem
+      telStatus.textContent = (r.problem
         ? t("Would be REFUSED before sending: {problem}", { problem: r.problem })
-        : t("{size} bytes → {url}", { size: JSON.stringify(r.payload).length, url: r.url });
+        : t("{size} bytes → {url}", { size: JSON.stringify(r.payload).length, url: r.url }))
+        // Parts not on the report's list: left out of what is shown and sent (telemetry.make_shareable).
+        + (r.left_out ? " " + t("{n} parts left out: they are not on the report's list.", { n: r.left_out }) : "");
       telStatus.style.color = r.problem ? "#f87171" : "";
     } catch(e) { ctx.toast(t("Preview failed: {error}", { error: ctx.helpers.errorText(e) }), true); }
     previewBtn.disabled = false;

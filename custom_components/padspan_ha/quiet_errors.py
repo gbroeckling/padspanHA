@@ -863,6 +863,7 @@ telemetry:take_log_counts
 telemetry:take_perf
 telemetry:take_phones
 telemetry:take_resolvers
+telemetry:left_out
 telemetry:temp_fresh_note
 telemetry:unregistered_word
 tell:bump

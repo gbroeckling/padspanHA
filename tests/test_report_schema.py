@@ -91,13 +91,90 @@ _CASES = {
 
 
 @pytest.mark.parametrize("case", sorted(_CASES), ids=sorted(_CASES))
-def test_a_field_carrying_a_name_or_a_room_is_refused(report, case):
+def test_a_field_carrying_a_name_or_a_room_is_left_out_and_the_rest_goes(report, case):
     T.assert_shareable(report)
+    base = json.loads(json.dumps(report))
     _CASES[case](report)
     with pytest.raises(ValueError):
-        T.assert_shareable(report)
+        T.assert_shareable(report)       # the strict form: this report can't go whole
     with pytest.raises(ValueError):
         RS.check(report)
+    sent, left = T.make_shareable(report)
+    assert left, "each part left out is named"
+    text = json.dumps(sent)
+    for word in FREE_TEXT + ("Alex", "Garage"):
+        assert word not in text, f"{word!r} went: a part left out is gone, never shortened"
+    T.assert_shareable(sent)             # what goes is all on the list
+    # Only that part went: every part of the report the case did not touch goes as it was.
+    for section, part in base.items():
+        if isinstance(part, dict):
+            for k, v in part.items():
+                if report[section].get(k) == v:
+                    assert sent[section][k] == v, f"{section}.{k} went missing"
+        elif report.get(section) == part:
+            assert sent[section] == part, section
+    if case in ("new-section", "new-health-value", "top-level", "usage-word", "log-module"):
+        assert sent == base
+
+
+def test_the_smallest_part_is_left_out():
+    """A value off its kind: that key alone; a map key off its list: that key alone; a map left empty where it may
+    not be, or missing a key it needs, or a rule between its parts broken: that map; a list item: that item."""
+    base = {"env": {"scanners": 2, "rooms": "Alex bedroom", "findmy": {"on_air": {"airtag": 1, "Alex's AirTag": 2}},
+                    "ai": {"task": "Kitchen"}, "mapping": {"plan_age": "lt1d"},
+                    "top_screen": {"min": 9, "window_min": 5, "min_7_23": 1, "window_min_7_23": 1},
+                    "screens": [["Kitchen"], []]},
+            "usage": {"tab:maps": 3, "Alex bedroom": 1}}
+    sent, left = RS.prune(base)
+    assert sent == {"env": {"scanners": 2, "findmy": {"on_air": {"airtag": 1}}, "screens": [[], []]},
+                    "usage": {"tab:maps": 3}}
+    assert sorted(p for p, _w in left) == sorted([
+        "env.rooms", "env.findmy.on_air.Alex's AirTag", "env.ai.task", "env.ai", "env.mapping",
+        "env.top_screen", "env.screens[0][0]", "usage.Alex bedroom"])
+
+
+def test_every_logger_the_package_has_is_counted_under_a_declared_word():
+    """The week review's B1 (2026-12-28): a warning from PadSpan's own package logger (__init__.py) is counted as
+    "WARNING:__init__", which the declaration did not take, so the whole report was refused, and a refused report kept
+    its log counts: that house sent nothing until a restart. Every logger the package has (its own and each module's,
+    getLogger(__name__)), through the real handler, at every level that is counted."""
+    import logging
+    import pkgutil
+    from custom_components.padspan_ha import ws_common
+    pkg = ROOT / "custom_components" / "padspan_ha"
+    names = ["custom_components.padspan_ha"] + [f"custom_components.padspan_ha.{m.name}" for m in pkgutil.iter_modules([str(pkg)])]
+    others = [p.stem for p in pkg.glob("*.py") if "getLogger(" in p.read_text(encoding="utf-8")
+              and "getLogger(__name__)" not in p.read_text(encoding="utf-8")]
+    assert others == ["ws_common"], f"a logger named some other way: declare its word too ({others})"
+    handler = ws_common._RingLogHandler()
+    for name in names:
+        for level in (logging.WARNING, logging.ERROR, logging.CRITICAL):
+            handler.emit(logging.LogRecord(name, level, __file__, 1, "x", None, None))
+    assert "WARNING:__init__" in handler.counts and len(handler.counts) == 3 * len(names)
+    errors = RS.kind_at("errors").kind
+    assert [k for k in handler.counts if not errors.keys.has(k)] == []
+    RS.check({"errors": handler.counts})
+
+
+def test_the_preview_shows_what_goes_and_how_many_parts_are_left_out(monkeypatch):
+    from types import SimpleNamespace
+    from custom_components.padspan_ha import ws_telemetry
+    for name in ("ensure_snapshot", "ensure_hw", "ensure_plan_ai", "ensure_ripple"):
+        async def _nothing(_h):
+            return None
+        monkeypatch.setattr(ws_telemetry, name, _nothing)
+    h = _hass()
+    real = T.build_payload(h)
+    monkeypatch.setattr(ws_telemetry, "build_payload", lambda hass, consume=False: {
+        **real, "env": {**real["env"], "some_new_section": {"room": "Alex bedroom"}, "rooms": "Kitchen speaker"}})
+    got = []
+    import asyncio
+    asyncio.new_event_loop().run_until_complete(
+        ws_telemetry.ws_telemetry_preview(h, SimpleNamespace(send_result=lambda i, r: got.append(r)), {"id": 1}))
+    r = got[0]
+    assert r["left_out"] == 2 and r["problem"] == ""
+    assert "some_new_section" not in r["payload"]["env"] and "rooms" not in r["payload"]["env"]
+    assert "Alex" not in json.dumps(r["payload"]) and r["payload"]["env"]["scanners"] == real["env"]["scanners"]
 
 
 def test_free_text_never_fits_any_declared_place():
