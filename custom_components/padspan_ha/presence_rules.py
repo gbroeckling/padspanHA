@@ -376,12 +376,13 @@ def person_home(hass: Any, st: Any, ctx: dict[str, Any] | None = None) -> bool:
 # A phone in a pocket that goes quiet has left the house; keys in a drawer
 # that go quiet are still in the drawer. An option, off unless a home turns
 # it on (thing_away_timeout_h, default 0): with 0 every labelled device goes
-# away after the away timeout. With hours set, a device a Home Assistant
-# person carries still goes away after the away timeout, and any other
-# labelled device is a thing: it keeps its last room for those hours, never
-# less than the away timeout. Every labelled device no person is linked to
-# counts as a thing, a phone nobody linked and a car's tag included, which is
-# why it is a choice. Read by the entities (sensor.py, device_tracker.py).
+# away after the away timeout. With hours set, a device someone is with
+# (body_of: a Home Assistant person carries it, a guest tag, or a phone, watch
+# or earbuds by its own broadcast, linked or not) still goes away after the
+# away timeout, and any other labelled device is a thing: it keeps its last
+# room for those hours, never less than the away timeout. A car's tag and a
+# key tag nobody linked count as things, which is why it is a choice. Read by
+# the entities (sensor.py, device_tracker.py).
 
 DEFAULT_THING_AWAY_TIMEOUT_H = 0.0   # off: the same as the away timeout
 MAX_THING_AWAY_TIMEOUT_H = 48.0
@@ -540,6 +541,71 @@ def phone_app_beacons(hass: Any) -> set[tuple[str, str, str]]:
     return out
 
 
+def says_worn(obj: dict[str, Any], phone_beacons: Any = ()) -> bool:
+    """Does this device say it is carried on a body: a phone, a watch, earbuds, something worn? By its own broadcast,
+    never the fields the screens are given (the one place positioning reads what a device is, test_device_detail): a
+    phone's or watch's own key (private BLE, but for a Find My tag), anything Apple sends beside a tag's own messages
+    (Nearby Info, Handoff, AirDrop, AirPods' pairing ...), a worn or audio service (_WORN_SERVICES), or an iBeacon a
+    phone's Companion app sends (`phone_beacons`: (uuid without dashes, major, minor) as its BLE Transmitter sensor's
+    attributes say, phone_app_beacons). Then, a safety net only: named as a phone or a worn thing."""
+    from .ble_enrichment import _uuid16, apple_records  # noqa: PLC0415
+    from .device_detail import clean_name  # noqa: PLC0415
+    from .findmy import _payload_bytes  # noqa: PLC0415
+    from .phone_report import kind_from_words  # noqa: PLC0415
+    if obj.get("kind") == "private_ble" and not obj.get("findmy"):
+        return True
+    manuf = obj.get("manufacturer_data") or {}
+    if {r[0] for r in apple_records(_payload_bytes(manuf.get("76", manuf.get(76))) or b"")} - _APPLE_TAG_RECORDS:
+        return True
+    if {_uuid16(str(u)) for u in [*(obj.get("service_uuids") or ()), *(obj.get("service_data") or {})]} & _WORN_SERVICES:
+        return True
+    if _beacon_id(obj.get("ibeacon_uuid"), obj.get("ibeacon_major"), obj.get("ibeacon_minor")) in set(phone_beacons or ()):
+        return True
+    for raw in (obj.get("user_label"), obj.get("private_ble_name"), obj.get("name")):
+        name = clean_name(raw).lower()
+        if name and (kind_from_words(name) or _WORN.search(name)):
+            return True
+    return False
+
+
+def body_of(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None, *, persons: list[Any] | None = None,
+            phone_beacons: Any = None, guests: Any = None, own_entity_id: str | None = None) -> str | None:
+    """Is someone with this device, and who: THE answer to "is this device a person" for every feature that asks (the
+    radar's people, a suggested parked thing, how long a thing keeps its room). None: a thing nobody is with (keys, a
+    collar, a car's tag, a beacon on a shelf). Else who, one id for one body, so one person's phone and watch are one:
+
+    - the Home Assistant person who carries it (carrier_of: People & devices' picks, their trackers, their names);
+    - else a guest tag lent to a visitor (`guests`: the keys Guests marks, guest_tags.tag_keys): "guest:<key>";
+    - else a device that says it is carried on a body (says_worn: a phone, a watch, earbuds), which nobody linked to a
+      person (a child's phone, a housemate's): someone unknown, "worn:<key>".
+
+    `persons`, `phone_beacons` and `guests` are read here when not given (a caller asking for many devices reads them
+    once); a read that fails is none."""
+    if not isinstance(obj, dict):
+        return None
+    who = carrier_of(hass, obj, data, own_entity_id, persons)
+    if who is not None:
+        return who
+    key = str(obj.get("key") or "")
+    if guests is None:
+        try:
+            from .guest_tags import tag_keys  # noqa: PLC0415
+            guests = tag_keys(hass, {key: obj}) or ()       # this one device only: whether it is one of them
+        except Exception:  # noqa: BLE001 - Guests not readable: no guest tag
+            _quiet_error("presence_rules:body_guests")
+            guests = ()
+    if key and key in set(guests):
+        return f"guest:{key}"
+    if phone_beacons is None:
+        phone_beacons = ()
+        if obj.get("kind") == "ibeacon":
+            try:
+                phone_beacons = phone_app_beacons(hass)
+            except Exception:  # noqa: BLE001 - the registry not readable: no phone's beacon known
+                _quiet_error("presence_rules:body_phone_beacons")
+    return f"worn:{key}" if says_worn(obj, phone_beacons) else None
+
+
 def looks_parked(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None, *,
                  phone_beacons: Any = (), guests: Any = (), placed_by_others: Any = (),
                  persons: list[Any] | None = None) -> bool:
@@ -549,41 +615,23 @@ def looks_parked(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = N
     (a) a steady-signal advertiser, by its own broadcast, never its name or
         the fields the screens are given (the one place positioning reads what
         a device is, test_device_detail): what it says it is is one of
-        STEADY_KINDS, and nothing in it says worn or audio (_WORN_SERVICES; no
-        other Apple message beside it: Nearby Info, Handoff, AirDrop, AirPods'
-        pairing ...), not a phone's or watch's own key (private BLE, but for a
-        Find My tag), and not an iBeacon a phone's Companion app sends
-        (`phone_beacons`: (uuid without dashes, major, minor) as its BLE
-        Transmitter sensor's attributes say, phone_app_beacons);
-    (b) carried by nobody: no Home Assistant person or People & devices pick
-        (is_carried, of `persons` when given), and not a guest tag lent to
-        visitors (`guests`: the keys Guests marks, guest_tags.tag_keys);
+        STEADY_KINDS;
+    (b) nobody is with it (body_of is None: no Home Assistant person or People
+        & devices pick, of `persons` when given; not a guest tag lent to
+        visitors, `guests`; and it does not say it is worn, says_worn, of
+        `phone_beacons`);
     (c) placed by nothing else: not a robovac's own beacon tag
         (`placed_by_others`: addresses, upper case, robot_fleet.beacon_tags):
         where it is is the robovac's own map's to say.
-
-    Then, a safety net only: not named as a phone or a worn thing.
     """
-    from .ble_enrichment import _uuid16, apple_records  # noqa: PLC0415
-    from .device_detail import clean_name, what_it_is  # noqa: PLC0415
-    from .findmy import _payload_bytes  # noqa: PLC0415
-    from .phone_report import kind_from_words  # noqa: PLC0415
+    from .device_detail import what_it_is  # noqa: PLC0415
     if not isinstance(obj, dict):
         return False
     # (a) a steady signal
-    if obj.get("kind") == "private_ble" and not obj.get("findmy"):
-        return False
     if what_it_is(obj, True)[0] not in STEADY_KINDS:
         return False
-    manuf = obj.get("manufacturer_data") or {}
-    if {r[0] for r in apple_records(_payload_bytes(manuf.get("76", manuf.get(76))) or b"")} - _APPLE_TAG_RECORDS:
-        return False
-    if {_uuid16(str(u)) for u in [*(obj.get("service_uuids") or ()), *(obj.get("service_data") or {})]} & _WORN_SERVICES:
-        return False
-    if _beacon_id(obj.get("ibeacon_uuid"), obj.get("ibeacon_major"), obj.get("ibeacon_minor")) in set(phone_beacons or ()):
-        return False
-    # (b) carried by nobody
-    if obj.get("key") in set(guests or ()) or is_carried(hass, obj, data, persons=persons):
+    # (b) nobody is with it
+    if body_of(hass, obj, data, persons=persons, phone_beacons=phone_beacons or (), guests=guests or ()) is not None:
         return False
     # (c) placed by nothing else
     mine = {str(obj.get("address") or "").upper(), *(str(a).upper() for a in (obj.get("all_addresses") or ()) if a)}
@@ -591,11 +639,6 @@ def looks_parked(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = N
         mine.add(str(obj["key"])[4:].upper())
     if mine & set(placed_by_others or ()):
         return False
-    # the safety net
-    for raw in (obj.get("user_label"), obj.get("private_ble_name"), obj.get("name")):
-        name = clean_name(raw).lower()
-        if name and (kind_from_words(name) or _WORN.search(name)):
-            return False
     return True
 
 
@@ -603,12 +646,12 @@ def device_away_timeout_s(hass: Any, obj: dict[str, Any], data: dict[str, Any] |
                           own_entity_id: str | None = None) -> float:
     """This device's away timeout: the away timeout for every device while
     the things' time is off (0, the default); with hours set, the away timeout
-    when a person carries it and those hours when nobody does (is_carried).
+    when someone is with it and those hours when nobody is (body_of).
     A thing with no room to keep (not placed since Home Assistant started)
     goes away after the away timeout too: there is nothing to keep it in."""
     person_s = away_timeout_s(hass)
     thing_s = thing_away_timeout_s(hass)
-    if thing_s <= person_s or not room_or_outside(obj) or is_carried(hass, obj, data, own_entity_id):
+    if thing_s <= person_s or not room_or_outside(obj) or body_of(hass, obj, data, own_entity_id=own_entity_id) is not None:
         return person_s
     return thing_s
 

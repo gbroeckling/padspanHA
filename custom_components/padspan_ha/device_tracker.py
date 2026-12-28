@@ -12,8 +12,8 @@ When not seen for longer than the configured away timeout (Settings → Tracking
 Rooms and timing → Home/Away Timeout; default 5 minutes), the state is
 "not_home" explicitly. With
 "Things keep their room" set to a number of hours (off by default), a device
-no Home Assistant person carries (keys, a tag) keeps its last room for those
-hours instead (presence_rules.is_carried).
+nobody is with (keys, a tag: presence_rules.body_of) keeps its last room for
+those hours instead.
 It must be named, not left as None: HA falls through None to latitude/longitude,
 which this tracker does not have, so the state came out "unknown" instead.
 
@@ -215,8 +215,9 @@ class PadSpanDeviceTracker(NamedHere, CoordinatorEntity["PresenceCoordinator"], 
 
     def _away_after_s(self) -> float:
         """The away timeout. With the things' time set (off by default), that
-        is for a device a person carries (this tracker on their list counts);
-        a thing keeps its last room for the hours set."""
+        is for a device someone is with (presence_rules.body_of: this tracker
+        on a person's list counts); a thing keeps its last room for the hours
+        set."""
         return device_away_timeout_s(self.coordinator.hass, self._obj, self.coordinator.data,
                                      getattr(self, "entity_id", None))
 

@@ -514,6 +514,29 @@ def test_the_suggester_a_steady_signal_carried_by_nobody_placed_by_nothing_else(
     assert not looks_parked(hass, None)
 
 
+def test_one_answer_to_is_someone_with_it():
+    """presence_rules.body_of, asked by the radar, by how long a thing keeps its room and here: what the suggester may
+    offer is exactly what nobody is with. A phone's own key, a worn or audio broadcast, a phone's Companion beacon or a
+    worn name is someone's, linked to a person or not; a tag lent to a visitor is the visitor's; a steady tag nobody
+    carries is nobody's."""
+    hass = _hass()
+    svc = "0000{}-0000-1000-8000-00805f9b34fb".format
+    worn = [{"kind": "private_ble", "manufacturer_data": TILE}, {"kind": "ble", "manufacturer_data": NEARBY_INFO},
+            {"kind": "ble", "manufacturer_data": AIRPODS}, {"kind": "ble", "service_data": {svc("fe2c"): _hex(0x00)}},
+            {"kind": "ble", "manufacturer_data": TILE, "service_uuids": [svc("fe2c")]},
+            {"kind": "ibeacon", "user_label": "Galaxy Watch"}]
+    for n, obj in enumerate(worn):
+        obj = {"user_label": "Car", **obj, "key": f"k{n}"}
+        assert PR.body_of(hass, obj, phone_beacons=(), guests=()) == f"worn:k{n}" and not looks_parked(hass, obj), obj
+    tile = {"key": CAR, "kind": "ble", "address": CAR_ADDR, "manufacturer_data": TILE, "user_label": "Keys"}
+    assert PR.body_of(hass, tile, phone_beacons=(), guests=()) is None and looks_parked(hass, tile)
+    assert PR.body_of(hass, tile, phone_beacons=(), guests={CAR}) == f"guest:{CAR}"
+    sam = _hass(persons=[_person("Sam", ["device_tracker.keys"])], states={"device_tracker.keys": _state(user_label="Keys")})
+    assert PR.body_of(sam, tile, phone_beacons=(), guests=()) == "person.sam"
+    beacon = {"key": BEACON, "kind": "ibeacon", "ibeacon_uuid": UUID, "ibeacon_major": 1, "ibeacon_minor": 2, "user_label": "Car"}
+    assert PR.body_of(hass, beacon, phone_beacons={(UUID.replace("-", ""), "1", "2")}, guests=()) == f"worn:{BEACON}"
+
+
 def test_the_outside_area_is_the_generic_one_on_an_outdoor_floor():
     assert outside_area(WITH_OUTSIDE) == "Outside"
     assert outside_area(INDOORS + [_area("garden", "Garden", "outside")]) == "Garden"

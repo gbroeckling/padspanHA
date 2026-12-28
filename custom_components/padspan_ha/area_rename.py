@@ -24,6 +24,7 @@ the last 3 kept), and logs one line saying what was renamed:
     alerts       Follow alerts' watch_rooms
     adaptive     room_fingerprints[<room>], transition_counts[<room>][<room>], lately's bounces and moves (the same)
     location     the daily location checks' counts by room (location_truth.py)
+    subzones     zones[*].room (the room a sub-zone's presence sensor speaks for), radars[*].room (the room a radar is shown in)
 
 Not renamed (history, or a name kept only to show): see the list in
 docs/manual/08-rooms-and-floors.md and the release note. The model's legacy
@@ -47,8 +48,8 @@ from .alert_recipients import watch_rooms as _watch_rooms
 from .calibration_store import LIDAR_LABEL
 from .const import (
     ADAPTIVE_STORE_KEY, ALERTS_STORE_KEY, CALIBRATION_STORE_KEY, DATA_ADAPTIVE, DATA_ALERTS,
-    DATA_CALIBRATION, DATA_FABRIC, DATA_LOCATION_TRUTH, DATA_MAPS, DATA_MODEL, DATA_SETTINGS, DOMAIN, FABRIC_STORE_KEY,
-    LOCATION_TRUTH_STORE_KEY, MAPS_STORE_KEY, MODEL_STORE_KEY, SETTINGS_STORE_KEY,
+    DATA_CALIBRATION, DATA_FABRIC, DATA_LOCATION_TRUTH, DATA_MAPS, DATA_MODEL, DATA_SETTINGS, DATA_SUBZONES, DOMAIN,
+    FABRIC_STORE_KEY, LOCATION_TRUTH_STORE_KEY, MAPS_STORE_KEY, MODEL_STORE_KEY, SETTINGS_STORE_KEY, SUBZONES_STORE_KEY,
 )
 from .quiet_errors import note as _quiet_error
 
@@ -152,6 +153,16 @@ def rename_in_location_truth(data: dict, old: str, new: str) -> int:
     return rename_room(data.get("days") or {}, old, new)
 
 
+def rename_in_subzones(data: dict, old: str, new: str) -> int:
+    n = 0
+    for kind in ("zones", "radars"):
+        for z in (data.get(kind) or {}).values():
+            if isinstance(z, dict) and z.get("room") == old:
+                z["room"] = new
+                n += 1
+    return n
+
+
 def has_room(hass: HomeAssistant, name: str) -> bool:
     """Whether PadSpan already has a room by this name (its shape, its details
     or a plan's bounds)."""
@@ -196,6 +207,7 @@ async def async_rename_room(hass: HomeAssistant, old: str, new: str) -> dict[str
             ("alerts", DATA_ALERTS, ALERTS_STORE_KEY, rename_in_alerts),
             ("adaptive", DATA_ADAPTIVE, ADAPTIVE_STORE_KEY, rename_in_adaptive),
             ("location", DATA_LOCATION_TRUTH, LOCATION_TRUTH_STORE_KEY, rename_in_location_truth),
+            ("subzones", DATA_SUBZONES, SUBZONES_STORE_KEY, rename_in_subzones),
         ]
         stores = [(name, dom.get(key), skey, fn) for name, key, skey, fn in plan
                   if isinstance(getattr(dom.get(key), "data", None), dict)]

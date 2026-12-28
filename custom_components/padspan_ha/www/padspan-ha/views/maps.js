@@ -3583,7 +3583,7 @@ function _edit(ctx, map, allMaps, opts){
       }
       // Radars that measure distance: "Bluetooth says who, the radar says how far".
       right.appendChild(el("div",{class:"muted", style:"margin-top:12px;font-size:12px"},
-        t("Radars that measure distance (an LD2410, for one): Bluetooth says who, the radar says how far. While the radar sees someone and exactly one person (by the phone or tag they carry) is in its room, that person is shown at the distance it measures. Their room never changes. Nothing changes until you link a radar's two sensors.")));
+        t("Radars that measure distance (an LD2410, for one): Bluetooth says who, the radar says how far. While the radar sees someone and exactly one person (by the phone or tag they carry) is in its view, that person is shown at the distance it measures. Its view goes through walls into the rooms next to it, about 60° either side of the way it faces. Their room never changes. Nothing changes until you link a radar's two sensors.")));
       right.appendChild(el("button",{class:"btn tiny"+(ctx.state.maps._rdPlacing ? " primary" : ""), style:"margin-top:6px",
         onclick:()=>{ ctx.state.maps._rdPlacing = !ctx.state.maps._rdPlacing; ctx.state.maps._rdAim = null; renderTools(); }},
         ctx.state.maps._rdPlacing ? t("Click the map where the radar is (click here to cancel)") : t("Place a radar")));
@@ -3591,13 +3591,13 @@ function _edit(ctx, map, allMaps, opts){
       const rdPresence = rdList.length ? _szSensors() : [], rdDistances = rdList.length ? _rdDistances() : [];
       for(const r of rdList){
         const room = r.room || t("no room");
-        const state = !r.room ? t("Place it inside a room, or set the way it faces.")
-          : !(r.presence && r.distance) ? t("Link both sensors to use it.")
-          : r.status === "placed" ? t("Now: showing the one person in {room} at its distance.", { room })
-          : r.status === "crowd" ? t("Now: not used, two or more people in {room}.", { room })
-          : r.status === "robovac" ? t("Now: not used, the robovac is in {room} and the radar sees it too.", { room })
-          : r.status === "nearer" ? t("Now: not used, another radar in {room} is nearer to where they are.", { room })
-          : t("Now: waiting, it sees no one, its reading is old, or nobody is in {room}.", { room });
+        // Who it may place is who is in its view (subzones.in_field), whatever room they are in: its room is only shown.
+        const state = !(r.presence && r.distance) ? t("Link both sensors to use it.")
+          : r.status === "placed" ? t("Now: showing the one person it sees at its distance.")
+          : r.status === "crowd" ? t("Now: not used, two or more people are in its view.")
+          : r.status === "robovac" ? t("Now: not used, the robovac is in its view.")
+          : r.status === "nearer" ? t("Now: not used, another radar is nearer to where they are.")
+          : t("Now: waiting, it sees no one, its reading is old, or nobody is in its view.");
         right.appendChild(el("div",{style:"display:flex;gap:8px;align-items:center;margin-top:6px;font-size:12px"},[
           el("div",{style:"flex:1"}, `${t("Radar")} · ${room}`),
           el("button",{class:"btn tiny", onclick:()=>{ if(confirm(t("Remove this radar from the plan?"))) _rdCall({ type: "padspan_ha/radar_remove", radar_id: r.id }); }}, t("Delete")),
