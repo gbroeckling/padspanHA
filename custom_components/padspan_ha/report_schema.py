@@ -393,7 +393,6 @@ def _env() -> Kind:
     from .vacation_mode import REPORT_WORDS as VACATION_WORDS  # noqa: PLC0415
     from .ws_common import NAME_FROM  # noqa: PLC0415
 
-    modes = ("active", "passive", "auto", "unknown")
     findmy_types = Words(TYPE_KEYS.values())
     walls = Map(Words((*WALL_KINDS, "open")), COUNT)
     plan_keys = Words({*T.PLAN_SOURCES, *(f"{s}_n" for s in T.PLAN_SOURCES)})
@@ -404,8 +403,8 @@ def _env() -> Kind:
         "scanner_names": Map(Words(NAME_FROM), COUNT),
         "scanner_floors": COUNT,
         "scanner_state": _counts("lost", "disabled", "excluded"),
-        "scan_modes": _counts(*modes),
-        "scan_modes_requested": _counts(*modes),
+        "scan_modes": _counts(*T.SCAN_MODES),
+        "scan_modes_requested": _counts(*T.SCAN_MODES),
         "floors": COUNT,
         "rooms": COUNT,
         "placed_lights": COUNT,

@@ -4025,6 +4025,8 @@ LIGHT_OVERRIDE_WORDS: tuple[str, ...] = (*sorted(LIGHT_TYPE_OVERRIDE_KINDS), "?"
 # env.placed_by_domain: placed devices by kind.
 PLACED_DOMAINS: tuple[str, ...] = ("light", "fan", "lock", "motion_sensor", "door_sensor", "flood_sensor", "alarm_sensor",
                                    "temp_sensor", "humidity_sensor", "air_quality_sensor", "other")
+# env.scan_modes / scan_modes_requested: receivers by scan mode, "unknown" one that says none.
+SCAN_MODES: tuple[str, ...] = ("active", "passive", "auto", "unknown")
 # env.integrations: config entries counted, by integration.
 REPORTED_INTEGRATIONS: tuple[str, ...] = ("private_ble_device", "bermuda", "esphome", "mqtt", "bluetooth", "mobile_app",
                                           "ibeacon", "espresense")
@@ -4270,11 +4272,8 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     #
     # Counts only. A scan mode is one of four fixed words and says nothing about
     # the device, the house, or the person.
-    _MODES = ("active", "passive", "auto")
-
     def _mode_counts(field: str) -> dict[str, int]:
-        out = {m: 0 for m in _MODES}
-        out["unknown"] = 0
+        out = dict.fromkeys(SCAN_MODES, 0)
         for r in radios:
             v = r.get(field)
             v = str(v).lower() if v is not None else ""
