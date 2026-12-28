@@ -465,5 +465,6 @@
 "Put the {n} calibration points back": {
 "one": "Remettre le point d’étalonnage en place",
 "other": "Remettre les {n} points d’étalonnage en place"
-}
+},
+"What would move with the rooms couldn't be worked out. Try again.": "Impossible de déterminer ce qui suivrait les pièces. Réessayez."
 }

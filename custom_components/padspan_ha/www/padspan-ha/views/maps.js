@@ -13936,6 +13936,8 @@ ${p.x_m.toFixed(2)}, ${p.y_m.toFixed(2)} m — drag to pin`,
             let seen = null;
             try { seen = await ctx.actions.wsCall("padspan_ha/rooms_adjust", { floor_id: floorId, rooms, keep, dry_run: true }); }
             catch (err) { console.warn("rooms_adjust preview failed", err); }
+            // No answer, no save: what would move is said before every save that moves it (review of 0.38.382, C1).
+            if (!seen || seen.ok === false) { ctx.toast(t("Not saved: {why}", { why: (seen && seen.message) || t("What would move with the rooms couldn't be worked out. Try again.") }), true); ctx.actions.renderRooms(); return; }
             const n = seen && seen.moves ? Object.values(seen.moves).reduce((a, b) => a + (Number(b) || 0), 0) : 0;
             const pts = (seen && seen.moves && Number(seen.moves.points)) || 0;
             if (n && !confirm(tn(n, "1 thing stands in the rooms you changed. It moves with its room, keeping its distance to its nearest walls, so it stays inside.",

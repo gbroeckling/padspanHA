@@ -465,5 +465,6 @@
 "Put the {n} calibration points back": {
 "one": "Den 1 Kalibrierpunkt zurücksetzen",
 "other": "Die {n} Kalibrierpunkte zurücksetzen"
-}
+},
+"What would move with the rooms couldn't be worked out. Try again.": "Was mit den Räumen mitwandern würde, ließ sich nicht ermitteln. Versuche es noch einmal."
 }

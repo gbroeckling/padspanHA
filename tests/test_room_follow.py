@@ -319,6 +319,9 @@ def test_the_room_editors_save_says_what_moves_then_saves_through_the_one_rule()
     save = save[:save.index('t("💾 Save corrections")')]
     first, second = save.index('"padspan_ha/rooms_adjust", { floor_id: floorId, rooms, keep, dry_run: true }'), save.index('"padspan_ha/rooms_adjust", { floor_id: floorId, rooms, keep })')
     asked = save.index("confirm(")
+    assert save.index("if (!seen || seen.ok === false)") < asked, "no answer to the question, no save (review of 0.38.382, C1)"
+    refused = save[save.index("if (!seen || seen.ok === false)"):asked]
+    assert "return; }" in refused and "rooms_adjust" not in refused
     assert first < asked < second and "seen.moves.points" in save and "calibration point" in save[asked:second]
     assert "keep = { receivers: movedScanners, beacons: movedBeacons, walls:" in save
     assert '"padspan_ha/fabric_correct_room"' not in save, "the rooms are saved with what stands in them, not apart"
