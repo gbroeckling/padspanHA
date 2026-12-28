@@ -2332,14 +2332,18 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
     scans = [r for r in scans if r["id"] not in away]
     drawn = {n: g["points"] for n, g in snap["rooms"].items() if g["floor"] == floor} if isinstance(snap.get("rooms"), dict) else None
     doors = (snap.get("doors") or {}).get(floor) or []
-    after = {str(m.get("map_id")): m.get("after") for e in dec.get("replaced") or [] if isinstance(e, dict) and not e.get("undone")
-             for m in e.get("members") or [] if isinstance(m, dict)}       # where each standing re-place left each member, the newest last
+    # Where each standing re-place left each member (the newest last), and whether it moved it as placed by its upload
+    # for certain (a re-place by itself moves no other; a pressed one may move one lined up by hand, which stays the
+    # owner's: review 2026-12-27, round 3, else a later upload re-placed it by itself).
+    after = {str(m.get("map_id")): (m.get("after"), m.get("upload", e.get("how") != "pressed")) for e in dec.get("replaced") or []
+             if isinstance(e, dict) and not e.get("undone") for m in e.get("members") or [] if isinstance(m, dict)}
     rows = []
     for r in scans:
         t = _where_s(snap, r)
         m = snap["maps"].get(r.get("map_id")) or {}
         placed, known = _placed(r, m, t), _upload_known(r, m)
-        if _stands(t, after.get(str(r.get("map_id")))):
+        put = after.get(str(r.get("map_id")))
+        if put is not None and put[1] and _stands(t, put[0]):
             placed, known = "upload", True                 # where PadSpan's re-place put it, as its record says
         rows.append({"id": r["id"], "name": r.get("name"), "at": r.get("at"), "app": r.get("app"), "file": r.get("file"), "day": r.get("day"),
                      "placed": placed, "known": known, "dropped": r["id"] in dropped, "t": t, "map_id": r.get("map_id"),
@@ -2388,8 +2392,9 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
 # clearly better (REPLACE_CLEAR) than any set of other rooms (a place standing half on each of two rooms is neither's),
 # and it is taken only where it covers them clearly better than the place covers the best of those sets where it stands. The
 # fit is one move of the house's metres: the anchor (the scan lying
-# where it stands) takes it, and every lined-up member follows (its own line-up composed with it), so the files and
-# captures of one place always stand together. Only the scans' plans move: calibration points, receivers, room
+# where it stands) takes it, and every member on its floor follows (a lined-up one its own line-up composed with it, one
+# that won't line up the move alone; one the owner left out stays), so the files and captures of one place always
+# stand together. Only the scans' plans move: calibration points, receivers, room
 # outlines, sub-zones and the 3D file's pieces are in the house's metres and stay. Done by itself once after the update
 # (async_replace_after_update: every member placed by its upload for certain, none lined up by hand, none whose upload's
 # placement isn't known (a scan with no record, its plan keeping no pose of it), none to ask about; after a
@@ -2514,9 +2519,12 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
     waits: pressed, it is done), or "fits" (nothing to do); rooms: the drawn rooms it
     covers now; placed_on: the rooms it is placed on (recorded at its last re-place, else its scans' uploads'); pokes:
     the share of its outline outside them (pokes_out); fit (replace_fit's, where worked out); writes [{map_id, before,
-    after}]: every lined-up member's placement now and after; shown (the press's token); ledger [{at, how, rooms_before,
-    rooms_after, undone}]; once: the update's once-only marker}. A place whose last re-place stands and that wants
-    another (a later scan made it cover more) is "auto" or "suggest" with its `undo` still there."""
+    after, upload}]: every member's placement now and after (every scan of the place moves together: a lined-up one by
+    its line-up and the fit, one that won't line up, or whose picture was cut since, by the fit alone, keeping where it
+    stands to the rest; one the owner left out stays), and whether it moves as placed by its upload for certain; shown
+    (the press's token); ledger [{at, how, rooms_before, rooms_after, undone}]; once: the update's once-only marker}. A
+    place whose last re-place stands and that wants another (a later scan made it cover more) is "auto" or "suggest" with
+    its `undo` still there."""
     pid = model["id"]
     led = [e for e in dec.get("replaced") or [] if isinstance(e, dict)]
     placed_on = [str(n) for n in dec["rooms"]] if isinstance(dec.get("rooms"), list) else \
@@ -2545,13 +2553,21 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
         row = rows.get(m["id"]) or {}
         if m["dropped"]:
             continue                                   # left out by the owner: not part of the place, left where it is
-        if m["id"] not in model["moves"] or not fabric_truth.placement_is_readable(m.get("t")):
-            by_upload = False                          # one that won't line up: it waits for the owner
+        sure = m["placed"] == "upload" and bool(m.get("known"))
+        if not fabric_truth.placement_is_readable(m.get("t")):
+            by_upload = False                          # standing nowhere: nothing to move, and the owner's to look at
             continue
-        if m["placed"] != "upload" or not m.get("known") or row.get("ask"):
+        line = model["moves"].get(m["id"])
+        if line is None:
+            # One that won't line up (or whose picture was cut since): it waits for the owner, and moves with the rest by
+            # the fit alone, so "every scan of this place moves together" holds (review 2026-12-27, round 3).
+            by_upload = False
+            writes.append({"map_id": m["map_id"], "before": m["t"], "after": compose(m["t"], *fit["move"]), "upload": sure})
+            continue
+        if not sure or row.get("ask"):
             by_upload = False                          # lined up by hand, its upload's placement not known for certain, or a
                                                        # turn to ask about: the owner's to press
-        writes.append({"map_id": m["map_id"], "before": m["t"], "after": compose(compose(m["t"], *model["moves"][m["id"]]), *fit["move"])})
+        writes.append({"map_id": m["map_id"], "before": m["t"], "after": compose(compose(m["t"], *line), *fit["move"]), "upload": sure})
     if not writes:
         return out
     out.update(writes=writes, state="auto" if by_upload else "suggest")
@@ -3275,8 +3291,8 @@ async def _write_replace(hass: HomeAssistant, hs: Any, pid: str, plan: dict, bac
     member whose write had begun among it (its placement may be in though a later step of it raised). The entry."""
     ms, mdl, _fab = _stores(hass)
     notes = mdl.data.get("plans_moved_from") if isinstance(mdl.data.get("plans_moved_from"), dict) else {}
-    members = [{"map_id": w["map_id"], "before": copy.deepcopy(w["before"]), "after": copy.deepcopy(w["after"]), "note": copy.deepcopy(notes.get(w["map_id"]))}
-               for w in plan["writes"]]
+    members = [{"map_id": w["map_id"], "before": copy.deepcopy(w["before"]), "after": copy.deepcopy(w["after"]), "note": copy.deepcopy(notes.get(w["map_id"])),
+                "upload": bool(w.get("upload", how != "pressed"))} for w in plan["writes"]]
     entry = {"at": _now(), "how": how, "backup_id": backup_id, "rooms_before": list(plan.get("placed_on") or []),
              "rooms_after": list(plan["fit"]["rooms"]), "score_before": plan["fit"]["before"], "score_after": plan["fit"]["score"],
              "members": members}

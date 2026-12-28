@@ -297,6 +297,48 @@ def test_a_failed_re_place_whose_put_back_couldnt_be_saved_is_never_finished_at_
     assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["shown"], "still offered"
 
 
+# ═══ C: a pressed re-place leaves a scan lined up by hand the owner's ═══════════
+
+def test_after_a_pressed_re_place_a_scan_lined_up_by_hand_is_still_the_owners(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)
+    sid = _upload_living(h, conn, room="Living")
+    pid = _as_before_this_version(h, mdl, sid)
+    t = mdl.map_transform(sid)
+    mdl.data["map_transforms"][sid] = {**t, "origin_x_m": t["origin_x_m"] + 0.03}          # the owner's nudge
+    pv = _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)["replace"]
+    assert pv["state"] == "suggest"
+    assert _call(SH.ws_scan_place_replace, h, conn, map_id=sid, shown=pv["shown"])["ok"] is True
+    (m,) = SH._hist(h).data[SH.PLACES][pid]["replaced"][-1]["members"]
+    assert m["upload"] is False
+    (p,) = _run(SH.places_now(h))
+    assert p["members"][0]["placed"] == "hand", "the owner's still: never placed by its upload for a later re-place by itself"
+
+
+# ═══ C: Place it moves every scan of the place ═════════════════════════════════
+
+_T = {"origin_x_m": -1.5, "origin_y_m": -0.4, "rotation_rad": 0.0, "scale_x_m": 10.3, "scale_y_m": 11.0}
+
+
+def test_place_it_moves_every_scan_of_the_place_one_that_wont_line_up_too():
+    """A place of two scans, the second not lined up with the first: the card says every scan of the place moves
+    together, so the second moves with it, by the fit alone (it keeps where it stands to the rest); a suggestion, never
+    by itself. One the owner left out stays."""
+    S = _box(-1.0, 0.1, 8.3, 10.1)
+    t2 = {**_T, "origin_y_m": 3.0}
+    member = lambda i, t, **kw: {"id": f"s{i}", "map_id": f"m{i}", "placed": "upload", "known": True, "dropped": False, "rooms": ["Living"], "t": dict(t), **kw}  # noqa: E731
+    model = {"id": "p", "anchor": "s1", "outlines": [S], "rooms": ["Living"], "walls": [{"line": [S[i - 1], S[i]]} for i in range(4)],
+             "openings": [], "scans": [{"id": "s1"}, {"id": "s2", "left_out": "not_lined_up"}, {"id": "s3"}],
+             "moves": {"s1": (0.0, (0.0, 0.0), (0.0, 0.0))},
+             "members": [member(1, _T), member(2, t2), member(3, _T, dropped=True)]}
+    drawn = {"Living": _box(0, 0, 7.3, 10.2), "Nook": _box(7.3, 0, 9.3, 10.2)}
+    plan = SH.replace_plan(model, drawn, [], {})
+    assert plan["state"] == "suggest" and [w["map_id"] for w in plan["writes"]] == ["m1", "m2"], plan["writes"]
+    w1, w2 = plan["writes"]
+    d1 = fabric_truth.placement_metres(w1["after"], 0.0, 0.0)[0] - fabric_truth.placement_metres(w1["before"], 0.0, 0.0)[0]
+    d2 = fabric_truth.placement_metres(w2["after"], 0.0, 0.0)[0] - fabric_truth.placement_metres(w2["before"], 0.0, 0.0)[0]
+    assert d1 == pytest.approx(1.0, abs=0.06) and d2 == pytest.approx(d1, abs=0.01), "together, by the same move"
+
+
 # ═══ C: a floor's move carries the re-place ledger ═════════════════════════════
 
 def test_a_floors_move_carries_the_re_place_ledger_so_its_undo_works_and_the_place_stays_padspans(monkeypatch, tmp_path, disk):  # noqa: F811
