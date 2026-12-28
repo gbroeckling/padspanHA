@@ -415,7 +415,7 @@ followed_tag_mappings.{object_key tag_id label id_known}
     # (Its Test, notify_test, is an administrator's while the switch is on, as the save: ws_notify.)
     "notify_services_list": shape("{has_send_message waiting}"),
     "telemetry_preview": shape("""
-{url enabled problem}
+{url enabled problem left_out}
 payload.**                  # the usage report itself, which its own check keeps to counts (telemetry.assert_shareable)
 """),
     "telemetry_event": shape("{counted}"),
