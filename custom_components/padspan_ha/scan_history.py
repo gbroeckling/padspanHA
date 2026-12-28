@@ -1275,8 +1275,11 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #             (its stretch the union of all), its foot and top where those agree within AGREE_M (else the lowest foot,
 #             and the highest top with its profile: a scan that looked up saw more); a door's or window's ends, sill
 #             and head, its kind the heaviest's; an object of the same kind (any kind, where one side's kind was only
-#             guessed) whose size agrees within OBJECT_SIZE_AGREE, its middle, size, base, height and turn, its kind the
-#             heaviest's (one whose size doesn't agree: the heaviest's own, the newer of two as heavy); a floor surface
+#             guessed) whose size agrees within OBJECT_SIZE_AGREE and whose middle within OBJECT_AGREE_M (two captures'
+#             pieces further apart are two, the furniture rule below deciding between them: never a mean of two places
+#             it stood, unless one lies inside the other, a capture having seen it in part), its middle, size, base,
+#             height and turn, its kind the heaviest's (one whose size or middle doesn't agree: the heaviest's own,
+#             the newer of two as heavy); a floor surface
 #             the union of all, its height their mean. n captures that agree put a wall about 1/sqrt(n) of one scan's
 #             error from where it is, and each fills what another missed. Every detail says which captures saw it
 #             (seen_by, captures), their weight together and whether it is unsure (seen by one capture, weight
@@ -1341,6 +1344,13 @@ AGREE_M = 0.10              # two captures this near agree, and are averaged: ab
                             # beyond WALL_MOVED_M), and a wall's foot or top further apart takes the lowest or highest
 OBJECT_SIZE_AGREE = 0.25    # two captures' pieces of the same kind agree in size within this share each way (a chair is
                             # a chair seen from two sides; a sofa seen half is not averaged with one seen whole)
+OBJECT_AGREE_M = 0.15       # ...and in place with their middles this near, and only then are they one piece averaged
+                            # (review 2026-12-27: averaged up to OBJECT_SAME_M, a chair moved 0.4 m was drawn halfway,
+                            # where it never stood): the walls' AGREE_M and what a piece's box adds to it (RoomPlan fits a
+                            # box to a shape it saw from some sides only, its middle a few centimetres off between two
+                            # captures), the same line WALL_MOVED_M draws between a wall seen again and a wall moved.
+                            # Further apart, two captures' pieces are two words the owner's furniture rule decides
+                            # between (the newest capture that looks complete there wins, else both stand), never a mean
 COMPLETE_WALLS = 0.85       # a capture looks complete in a room part with its walls along this share of the part's fused
 COMPLETE_FLOOR = 0.85       # walls, and its floor (else its outline) over this share of the part: a scan that saw the room
                             # whole, leaving a corner behind a wardrobe, and never one that saw half of it
@@ -1648,11 +1658,13 @@ def _box_facing(cx: float, cy: float, w: float, d: float, turn: float, face: flo
 
 def _fuse_object(obs: list[dict]) -> dict[str, Any]:
     """Several captures' word on one piece (each {poly, c, b, h, g, _w, _n: the capture's order}): its kind the heaviest's;
-    where every size agrees with the heaviest's within OBJECT_SIZE_AGREE each way, its middle, width, depth and turn their
-    weighted means (each box first turned by quarter turns to lie as the heaviest's: a box turned a quarter is the same
-    box with its sides swapped), facing the way the heaviest faces (_box_facing); else the heaviest's own footprint (the
-    newer of two as heavy). Its base and height from the captures that measured them (2026-12-27: "a guessed DXF height
-    loses to a measured one"): their weighted mean; a guessed height counts only where no capture measured one."""
+    where every size agrees with the heaviest's within OBJECT_SIZE_AGREE each way and every middle lies within
+    OBJECT_AGREE_M of the heaviest's (the scans' error: never a mean of two places it stood), its middle, width, depth
+    and turn their weighted means (each box first turned by quarter turns to lie as the heaviest's: a box turned a
+    quarter is the same box with its sides swapped), facing the way the heaviest faces (_box_facing); else the
+    heaviest's own footprint (the newer of two as heavy). Its base and height from the captures that measured them
+    (2026-12-27: "a guessed DXF height loses to a measured one"): their weighted mean; a guessed height counts only
+    where no capture measured one."""
     ref = max(obs, key=lambda o: (o["_w"], o["_n"]))
     out = {"c": ref.get("c"), "g": all(o.get("g") for o in obs)}
     if len(obs) == 1:
@@ -1667,7 +1679,7 @@ def _fuse_object(obs: list[dict]) -> dict[str, Any]:
         if k % 2:
             w, d = d, w
         boxes.append((x, y, w, d, rt + wrap(t + k * math.pi / 2 - rt), o))
-    if not all(_agree(w, rw) and _agree(d, rd) for _x, _y, w, d, _t, _o in boxes):
+    if not all(_agree(w, rw) and _agree(d, rd) and math.dist((x, y), (rx, ry)) <= OBJECT_AGREE_M + 1e-9 for x, y, w, d, _t, _o in boxes):
         return {**out, "poly": [list(p) for p in ref["poly"]], **heights}
     m = lambda i: sum(b[i] * b[5]["_w"] for b in boxes) / sum(b[5]["_w"] for b in boxes)  # noqa: E731
     return {**out, "poly": _box_facing(m(0), m(1), m(2), m(3), m(4), _facing(ref["poly"])), **heights}
@@ -1735,21 +1747,36 @@ def _kind_meets(x: dict, o: dict) -> bool:
     return x.get("c") == o.get("c") or ((bool(x.get("g")) or bool(o.get("g"))) and "stairs" not in (x.get("c"), o.get("c")))
 
 
+def _nested(P: list, Q: list) -> bool:
+    """Two footprints one inside the other: every corner of the smaller inside the larger or within OBJECT_AGREE_M of
+    its edge (the scans' error on a box's side)."""
+    small, big = (P, Q) if _area(P) <= _area(Q) else (Q, P)
+    return len(big) >= 3 and all(RP._inside(list(p), big) or min(RP._seg_gap(p, big[i - 1], big[i]) for i in range(len(big))) <= OBJECT_AGREE_M  # noqa: SLF001
+                                 for p in small)
+
+
 def _pair_objects(objs: list[dict], known: list[dict], cap: str) -> dict[int, int]:
     """Pure. Which known piece each of a scan's pieces is ({its index: the known one's}), each known piece taken once,
     and each pair the NEAREST it can be (review 2026-12-27: matched to the first piece in the list within reach, two
     chairs listed in another order came out on top of each other halfway between, and a DXF listing three chairs in a
     row backwards gave four boxes): every pair that may be one (_kind_meets, within reach) sorted by how far apart they
     are, the nearest taken first. The other file of the same capture first (`cap` among the known piece's captures, a
-    piece of it within TWIN_SAME_M: one capture says the same pieces again to the centimetre), then every pair left
-    within OBJECT_SAME_M."""
+    piece of it within TWIN_SAME_M: one capture says the same pieces again to the centimetre), then every pair left:
+    within OBJECT_SAME_M for the same capture's other file (one scene: a piece it read a little differently is still
+    that piece) and for a flight of stairs (one moved further is asked about); for another capture's furniture, within
+    OBJECT_AGREE_M, or nested (_nested: one capture saw it whole, the other a part of it, so their middles differ by
+    half what one missed); further apart it stood elsewhere then, and the owner's furniture rule decides between the
+    two (_furniture_rule)."""
     pairs = []
     for n, o in enumerate(objs):
         c = _centre(o["poly"])
         for k, x in enumerate(known):
             gap = math.dist(_centre(x["poly"]), c)
-            if gap <= OBJECT_SAME_M and _kind_meets(x, o):
-                pairs.append((not (cap in (x.get("obs") or {}) and gap <= TWIN_SAME_M), gap, n, k))
+            if gap > OBJECT_SAME_M or not _kind_meets(x, o):
+                continue
+            own = cap in (x.get("obs") or {})
+            if own or o.get("c") == "stairs" or gap <= OBJECT_AGREE_M or _nested(x["poly"], o["poly"]):
+                pairs.append((not (own and gap <= TWIN_SAME_M), gap, n, k))
     out: dict[int, int] = {}
     taken: set[int] = set()
     for _later, _gap, n, k in sorted(pairs):
