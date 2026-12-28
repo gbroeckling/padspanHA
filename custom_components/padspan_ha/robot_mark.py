@@ -26,7 +26,10 @@ keeps it. It ends at the first of:
 - LIMIT_S after the start, whatever it says; and RESTART_S, read first after a restart (what it did while Home
   Assistant was away is not known).
 A robovac that says its job goes on (active True: Dreame's started, Valetudo's while cleaning, paused, returning,
-moving or resumable) keeps the mark through a recharge or a mop wash on its dock, and a stop on the floor. No battery
+moving or resumable) keeps the mark through a recharge or a mop wash on its dock, and a stop on the floor; a switch to
+another clean from its maker's app in the middle, its flag staying on, is not seen. A Roborock through Home Assistant
+has such a word, its binary sensor in_cleaning, not read yet: it must first be seen on a real Roborock to stay on through
+a recharge or a mop wash in the middle of a clean. No battery
 number decides any of it (review of the week of 2026-12-22: two rounds of battery thresholds read the app's clean as
 PadSpan's and PadSpan's own as the app's).
 """
