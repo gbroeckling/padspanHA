@@ -109,6 +109,12 @@ def test_the_second_net_still_hides_an_address_in_a_declared_field():
     assert _MAC not in json.dumps(out) and out["key"].startswith("ble:HIDDEN-")
 
 
+def test_a_members_live_light_view_hears_that_it_ended():
+    """Review C2: wled_live's last update says why the view ended ({"error": ...}, ws_wled); a member's view must
+    hear it too, or it waits on a light that stopped."""
+    assert _view(M.MEMBER_ANSWERS["wled_live"].text, {"error": "Connection lost"}) == {"error": "Connection lost"}
+
+
 def test_a_declaration_is_either_a_map_or_has_fields():
     with pytest.raises(ValueError):
         M.shape("a.{x}\na.*")

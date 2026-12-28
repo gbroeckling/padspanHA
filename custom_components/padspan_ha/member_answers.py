@@ -21,7 +21,8 @@ the value b through; `*` stands for the keys of a map keyed by data (rooms, floo
 net), so `rooms.*.{name floor_id}` is a map of rooms whose values carry name and floor_id, and `heights.*` a map of
 values. `a.**` lets the whole value at a through: only for what the owner draws or sets (plans, rooms, furniture,
 lights' and teams' settings, the product's own constants), never for anything heard by radio, and each with its
-reason. A list goes as its items do, so a path never names one. `~f` inside braces sends field f empty (an empty
+reason. One exception, as before this list: wled_get, a WLED light's own JSON, which carries its own Wi-Fi signal and
+network address (its MAC and BSSID go as stand-ins). A list goes as its items do, so a path never names one. `~f` inside braces sends field f empty (an empty
 list or map), for a screen that walks it. A field declared as a value that holds an object is left out: an object
 goes only as far as its fields are declared.
 
@@ -595,7 +596,7 @@ last.*.{state at}
 data.**                     # the light's own JSON at a path the panel may read (its settings: redact_cfg for a member)
 """),
     "wled_state": shape("data.**      # the light's state as it answers a change"),
-    "wled_live": shape("{w h rgb}"),                # its updates: the light's colours now
+    "wled_live": shape("{w h rgb error}"),          # its updates: the light's colours now, or why the view ended
     "wled_identify": shape("{seconds}"),
     "wled_backups": shape("""
 {backup restored from safety_backup verified rebooting}
