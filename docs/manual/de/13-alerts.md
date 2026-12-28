@@ -135,7 +135,9 @@ Hinweis einmal mit den Zielen, an die er ging:
   Zeile setzen und speichern kannst; solange nichts in Home Assistant dorthin mailen kann, sagt das Formular, dass
   dieses Speichern abgelehnt wird, bis etwas es kann. Wer Hinweise nicht ändern darf (ein Mitglied bei
   eingeschalteter erweiterter Sicherheit), liest stattdessen, dass ein Administrator sie hinzufügen kann, und wird
-  zu keiner Änderung aufgefordert. Hat sich dazwischen geändert, was es speichern würde, speichert
+  zu keiner Änderung aufgefordert: Die Formulare der Hinweise zeigen ihm, wohin jeder Hinweis geht und dass ein
+  Administrator das ändern kann, ohne Speichern, ohne Löschen und ohne etwas zum Bearbeiten. Hat sich dazwischen
+  geändert, was es speichern würde, speichert
   es nichts und zeigt die neue Liste. Für einen Hinweis beendet das Wählen seiner Ziele das
   Warten sofort: Die automatische Wahl bekommt ihn nicht mehr. Für Alarme bekommen die unter
   **Wohin Alarme gehen** hinzugefügten Ziele sie zusätzlich zur automatischen Wahl, nicht statt ihr, bis

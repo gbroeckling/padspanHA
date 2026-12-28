@@ -91,5 +91,8 @@
 "{address} was typed for it, but nothing in your Home Assistant can mail it now. Saved now, it would get neither this alert nor the alarms.": "{address} a été saisie pour elle, mais rien dans votre Home Assistant ne peut l’envoyer maintenant. Enregistrée maintenant, elle ne recevrait ni cette alerte ni les alarmes.",
 "PadSpan picked this when it was updated: {places}. Until Home Assistant is restarted, alarms go there too.": "PadSpan l’a choisi lors de la mise à jour : {places}. Jusqu’au redémarrage de Home Assistant, les alarmes y vont aussi.",
 "PadSpan saved this when an administrator pressed Save now: what it could pick at that moment.": "PadSpan l’a enregistré quand un administrateur a pressé Enregistrer maintenant : ce qu’il pouvait choisir à ce moment.",
-"Nothing in your Home Assistant can mail it now, so that save is refused until something can.": "Rien dans votre Home Assistant ne peut lui écrire pour l’instant, donc cet enregistrement est refusé tant que rien ne le peut."
+"Nothing in your Home Assistant can mail it now, so that save is refused until something can.": "Rien dans votre Home Assistant ne peut lui écrire pour l’instant, donc cet enregistrement est refusé tant que rien ne le peut.",
+"Nobody gets these alerts. An administrator can pick where to send them.": "Personne ne reçoit ces alertes. Un administrateur peut choisir où les envoyer.",
+"An administrator can pick this alert's places: they are used at once.": "Un administrateur peut choisir les destinations de cette alerte : elles s’appliquent tout de suite.",
+"Its room changes were never sent: nobody to tell for them.": "Ses changements de pièce n’ont jamais été envoyés : personne à prévenir pour eux."
 }

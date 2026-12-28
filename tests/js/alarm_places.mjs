@@ -10,7 +10,8 @@
 // usage: alarm_places.mjs <www/padspan-ha dir>; prints one JSON line.
 //        alarm_places.mjs <www/padspan-ha dir> --table <file>: the file is {case: {cfg: an alert as follow_alert_get
 //        answers it, services: notify_services_list's answer, admin (default true), enhanced (Enhanced security on)}};
-//        prints {case: {form: the lines of its places}}, each case drawn in Follow (Basic, Advanced) and Manage.
+//        prints {case: {form: the lines of its places, "form:controls": the controls it draws that can be used}}, each
+//        case drawn in Follow (Basic, Advanced) and Manage.
 
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -138,7 +139,14 @@ async function alertForm(which, cfg, answers, { admin = true, enhanced = false, 
   const text = () => root.textContent;
   const removeButton = () => !!share()?._all().some(n => n.localName === "button" && n.textContent === "Remove");
   const rec = () => root._all().find(n => n.getAttribute && n.getAttribute("data-recipients") !== null);
-  const steps = [{ remove: !!share(), removeButton: removeButton(), lines: linesOf(share()),
+  // The controls a person can use: in the places (a row's select, address and Remove, Add another place, Use), the
+  // form's Save and Delete, and the ticks not disabled.
+  const usable = (n) => ["button", "select", "input"].includes(n.localName) && !n.disabled;
+  const controls = () => ({ places: rec()._all().filter(usable).map((n) => n.localName === "button" ? n.textContent : n.localName),
+                            save: root._all().filter((n) => usable(n) && n.localName === "button" && /^Save/.test(n.textContent)).length,
+                            remove: root._all().filter((n) => usable(n) && n.localName === "button" && n.textContent === "Delete").length,
+                            ticks: root._all().filter((n) => usable(n) && n.getAttribute && n.getAttribute("type") === "checkbox").length });
+  const steps = [{ remove: !!share(), removeButton: removeButton(), lines: linesOf(share()), controls: controls(),
                    alarmsLine: text().includes("through this alert."),
                    // The lines under the places' rows (a row, its select and its Remove, is not a line).
                    recLines: rec()._all().filter(x => x.localName === "div" && !x._all().some(y => y.localName === "div" || y.localName === "select"))
@@ -155,8 +163,12 @@ if (process.argv[3] === "--table") {
   const got = {};
   for (const [name, c] of Object.entries(JSON.parse(readFileSync(process.argv[4], "utf-8")))) {
     got[name] = {};
-    for (const which of FORMS) got[name][which] = (await alertForm(which, c.cfg, [], { services: c.services, admin: c.admin !== false,
-                                                                         enhanced: c.enhanced === true })).steps[0].recLines;
+    for (const which of FORMS) {
+      const first = (await alertForm(which, c.cfg, [], { services: c.services, admin: c.admin !== false,
+                                                         enhanced: c.enhanced === true })).steps[0];
+      got[name][which] = first.recLines;
+      got[name][`${which}:controls`] = first.controls;
+    }
   }
   await new Promise((r) => process.stdout.write(JSON.stringify(got) + "\n", r));
   process.exit(0);
