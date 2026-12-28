@@ -557,13 +557,14 @@ def bodies_in_view(hass: HomeAssistant, radars: dict[str, dict], rooms: dict[str
     (as sub-zones count them), not away or outside and not a beacon pinned to
     its spot, by who is with each (presence_rules.body_of, the one answer for
     every feature: a person's phone and watch are one body, a phone nobody
-    linked is someone unknown, keys and a collar are nobody). One with no
+    linked is someone unknown, keys, a collar, an Apple TV or a sensor are
+    nobody, and so is anything not known to be carried). One with no
     spot of its own may be anywhere in its room: in view when any of that
     room is (_room_in_field), and when it names no drawn room, anywhere on its
     floor. A robovac
     out and about (robovac_spots) in its field is a body too, "robovac:<n>",
     with no row: the radar sees it as it sees a person."""
-    from .presence_rules import body_of, phone_app_beacons  # noqa: PLC0415
+    from .presence_rules import body_of, carry_evidence  # noqa: PLC0415
     cand = [i for i, o in enumerate(rows)
             if _tracked(o) and not o.get("away") and not o.get("outside") and not o.get("_pinned")]
     out: dict[str, dict[str, list[int]]] = {rid: {} for rid in radars}
@@ -575,19 +576,14 @@ def bodies_in_view(hass: HomeAssistant, radars: dict[str, dict], rooms: dict[str
         except Exception:  # noqa: BLE001 - Guests not readable: no guest tag
             _quiet_error("subzones:radar_guests")
             guests = set()
-        beacons: Any = ()
-        if any(rows[i].get("kind") == "ibeacon" for i in cand):
-            try:
-                beacons = phone_app_beacons(hass)
-            except Exception:  # noqa: BLE001 - the registry not readable: no phone's beacon known
-                _quiet_error("subzones:radar_phone_beacons")
+        beacons, app_keys = carry_evidence(hass)
         try:
             persons = list(hass.states.async_all("person"))
         except Exception:  # noqa: BLE001 - no states to read: nobody carries one (presence_rules.carrier_of)
             _quiet_error("subzones:radar_persons")
             persons = []
         for i in cand:
-            who = body_of(hass, rows[i], by_key, persons=persons, phone_beacons=beacons, guests=guests)
+            who = body_of(hass, rows[i], by_key, persons=persons, phone_beacons=beacons, guests=guests, app_keys=app_keys)
             if who is None:
                 continue
             fl, spot, geo = _floor_of(rows[i], rooms), _spot_of(rows[i]), rooms.get(str(rows[i].get("room") or ""))

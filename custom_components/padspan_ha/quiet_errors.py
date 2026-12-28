@@ -508,6 +508,7 @@ presence:yesterday_home
 presence:yesterday_lights
 presence:yesterday_link
 presence:yesterday_tz
+presence_rules:body_app_keys
 presence_rules:body_guests
 presence_rules:body_phone_beacons
 presence_rules:home_context_objects
@@ -787,7 +788,6 @@ shared_beacons:tell_apart
 starter_house:devices
 subzones:radar_guests
 subzones:radar_persons
-subzones:radar_phone_beacons
 subzones:radar_robovac
 tag_integration:emit_room_change
 tag_integration:get_phone_room

@@ -596,18 +596,22 @@ def _people_hass(states=None, carries=None):
 
 def test_bodies_not_tags():
     """Who is in a radar's field, by who is with each device (presence_rules.body_of): one person's phone and watch are
-    one body; a phone nobody linked is someone unknown; keys, a pinned beacon, one away, and a tag nobody carries are
-    nobody. Room names play no part: the Hall's row in the field is in view."""
+    one body; a phone nobody linked (by what it says it is) is someone unknown; keys, a pinned beacon, one away, an
+    Apple TV and a tag nobody carries are nobody. Room names play no part: the Hall's row in the field is in view."""
     rows = [_row(4, 2), _row(4, 2.2, label="Jo's watch"), _row(1, 1, label="Jo"), _row(2, 2, label="Keys", kind="ble"),
             _row(3, 3, label="Sam", _pinned=True), _row(2, 3, label="Sam", away=True), _row(-2, 3, label="Sam", room="Hall"),
             {"key": "ble:x", "kind": "ble", "room": "Den", "floor_id": "main", "x_m": 1, "y_m": 1},
-            _row(3, 1, label="Kid"), _row(5, 3, label="Upstairs", floor_id="up")]
+            _row(3, 1, label="Kid", kind="ble", manufacturer_data=ANDROID), _row(5, 3, label="Upstairs", floor_id="up"),
+            _row(3, 2, label="Apple TV", kind="ble", manufacturer_data={"76": "0x10 0x05 0x01 0x18 0x44 0x00 0x00"})]
     got = SZ.bodies_in_view(_people_hass(), {"rd_1": RADAR}, {"Den": DEN}, rows, [])["rd_1"]
     assert got == {"person.alex": [0], "person.jo": [1, 2], "person.sam": [6], f"worn:{rows[8]['key']}": [8]}
     # Picked for them in People & devices: the keys are the owner's now.
     picked = SZ.bodies_in_view(_people_hass(carries={"person.alex": [rows[3]["key"]]}), {"rd_1": RADAR}, {"Den": DEN},
                                [rows[0], rows[3]], [])["rd_1"]
     assert picked == {"person.alex": [0, 1]}
+
+
+ANDROID = {"6": "0x01 0x08 0x00"}       # Microsoft CDP: "Android device", what the phone itself says it is
 
 
 def _spots(rows, people, reading=3.0, refused=None, robots=(), radars=None, rooms=None):
@@ -1141,7 +1145,8 @@ def test_a_phone_nobody_linked_is_someone(monkeypatch):
     has. It used to count as no one, the opposite of what Parked outside's suggester decided for the same phone. A key
     tag nobody linked is still no one."""
     alex = _row(4, 2.5)
-    rows, status = _overlay(monkeypatch, RADAR, [alex, _row(2, 1, label="Kid")], {"Den": DEN})
+    rows, status = _overlay(monkeypatch, RADAR, [alex, _row(2, 1, label="Kid", kind="ble", manufacturer_data=ANDROID)],
+                            {"Den": DEN})
     assert status == "crowd" and not any("radar_spot" in r for r in rows)
     rows, status = _overlay(monkeypatch, RADAR, [alex, _row(2, 1, label="Keys", kind="ble")], {"Den": DEN})
     assert status == "placed" and rows[0]["radar_spot"] is True

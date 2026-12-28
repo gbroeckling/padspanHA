@@ -469,6 +469,44 @@ def _irk_ids(irk_hex: Any) -> list[str]:
     return ["irk:" + raw.hex(), "irk:" + bytes(reversed(raw)).hex()] if len(raw) == 16 else []
 
 
+def app_key_kinds(hass: Any) -> dict[str, str]:
+    """{canonical id, lower case: app_kind} for each of the resolver's keys that belongs to a Companion app device, by
+    the key's own record, as classify ties them: saved from that phone (settings irk_devices' device_id), supplied by
+    the app's own entry, or by its BLE Transmitter sensor. What the app registered says what the device is (an iPhone,
+    a Watch, an Android phone); never a name. {} with no resolver, no app or no registry."""
+    from homeassistant.helpers import device_registry as dr, entity_registry as er  # noqa: PLC0415
+    from .private_ble_resolver import _resolvers  # noqa: PLC0415
+    from .util import ha_device_config_entries, ha_devices  # noqa: PLC0415
+    res = _resolvers.get(id(hass))
+    if res is None or not res.has_devices():
+        return {}
+    reg = er.async_get(hass)
+    devices = {d.id: d for d in ha_devices(dr.async_get(hass))}
+    apps = _apps(hass, reg, list(devices.values()))
+    if not apps:
+        return {}
+    by_app = {a.device_id: a for a in apps}
+    settings = getattr((hass.data.get(DOMAIN) or {}).get(DATA_SETTINGS), "data", None) or {}
+    ties: dict[str, str] = {}
+    for r in settings.get("irk_devices") or ():
+        if isinstance(r, dict) and r.get("device_id"):
+            for cid in _irk_ids(r.get("irk_hex")):
+                ties.setdefault(cid, str(r["device_id"]))
+    out: dict[str, str] = {}
+    for cid, src, _name, entry_id, entity_id in res.identities():
+        if not cid:
+            continue
+        app = by_app.get(ties.get(cid.lower(), ""))
+        if app is None and src == "mobile_app" and entry_id:
+            hits = [a for a in apps if entry_id in ha_device_config_entries(devices.get(a.device_id))]
+            app = hits[0] if len(hits) == 1 else None
+        if app is None and src == "companion_sensor" and entity_id:
+            app = by_app.get(str(getattr(reg.async_get(entity_id), "device_id", None) or ""))
+        if app is not None:
+            out[cid.lower()] = app.kind
+    return out
+
+
 def classify(hass: Any, objects: Any, is_identified: Callable[[str], bool] | None = None,
              kinds: dict[str, str] | None = None) -> Known:
     """Who is followed and how, from the stores and this poll's objects. Every
