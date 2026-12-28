@@ -515,6 +515,35 @@ def _spot_of(row: dict) -> tuple[float, float] | None:
     return (float(x), float(y)) if ok else None
 
 
+_EDGE_STEP_M = 0.1             # a room's edge is read this finely for _room_in_field: finer than any spot PadSpan places
+
+
+def _room_in_field(radar: dict, geo: Any) -> bool:
+    """Whether any part of a room is in the radar's field: the radar stands in it, or a point of its edge (taken every
+    _EDGE_STEP_M) is in the field. Anything of the room in the field has its edge crossing the field, or holds the
+    radar."""
+    fl = str(radar.get("floor_id") or "")
+    if not isinstance(geo, dict) or str(geo.get("floor_id") or "") != fl:
+        return False
+    try:
+        if depth_m(geo, float(radar["x_m"]), float(radar["y_m"])) >= 0:
+            return True
+        if geo.get("type") == "circle":
+            cx, cy, r = float(geo["cx_m"]), float(geo["cy_m"]), float(geo["r_m"])
+            n = max(8, math.ceil(2 * math.pi * r / _EDGE_STEP_M))
+            edge = [(cx + r * math.cos(2 * math.pi * k / n), cy + r * math.sin(2 * math.pi * k / n)) for k in range(n)]
+        else:
+            pts = geo.get("points_m") or []
+            edge = []
+            for i in range(len(pts)):
+                (ax, ay), (bx, by) = pts[i], pts[(i + 1) % len(pts)]
+                n = max(1, math.ceil(math.hypot(bx - ax, by - ay) / _EDGE_STEP_M))
+                edge += [(ax + (bx - ax) * k / n, ay + (by - ay) * k / n) for k in range(n)]
+    except (KeyError, TypeError, ValueError):
+        return False
+    return any(in_field(radar, fl, x, y) for x, y in edge)
+
+
 def _floor_of(row: dict, rooms: dict[str, dict]) -> str:
     """A row's floor: its own, else its room's."""
     geo = rooms.get(str(row.get("room") or ""))
@@ -528,8 +557,10 @@ def bodies_in_view(hass: HomeAssistant, radars: dict[str, dict], rooms: dict[str
     (as sub-zones count them), not away or outside and not a beacon pinned to
     its spot, by who is with each (presence_rules.body_of, the one answer for
     every feature: a person's phone and watch are one body, a phone nobody
-    linked is someone unknown, keys and a collar are nobody). One on the
-    radar's floor with no spot of its own may be anywhere: in view. A robovac
+    linked is someone unknown, keys and a collar are nobody). One with no
+    spot of its own may be anywhere in its room: in view when any of that
+    room is (_room_in_field), and when it names no drawn room, anywhere on its
+    floor. A robovac
     out and about (robovac_spots) in its field is a body too, "robovac:<n>",
     with no row: the radar sees it as it sees a person."""
     from .presence_rules import body_of, phone_app_beacons  # noqa: PLC0415
@@ -559,9 +590,10 @@ def bodies_in_view(hass: HomeAssistant, radars: dict[str, dict], rooms: dict[str
             who = body_of(hass, rows[i], by_key, persons=persons, phone_beacons=beacons, guests=guests)
             if who is None:
                 continue
-            fl, spot = _floor_of(rows[i], rooms), _spot_of(rows[i])
+            fl, spot, geo = _floor_of(rows[i], rooms), _spot_of(rows[i]), rooms.get(str(rows[i].get("room") or ""))
             for rid, rd in radars.items():
-                if (in_field(rd, fl, *spot) if spot is not None else fl == str(rd.get("floor_id") or "")):
+                if in_field(rd, fl, *spot) if spot is not None else _room_in_field(rd, geo) if isinstance(geo, dict) \
+                        else fl == str(rd.get("floor_id") or ""):
                     out[rid].setdefault(who, []).append(i)
     for n, (fl, x, y) in enumerate(robots):
         for rid, rd in radars.items():

@@ -1120,6 +1120,22 @@ def test_the_field_alone_decides_who_may_be_the_one(monkeypatch, seed):
         assert set(placed) <= set(seen) and (len(seen) == 1 or not placed), (radar, rows, seen, placed)
 
 
+def test_one_with_no_spot_may_be_anywhere_in_its_room():
+    """Bluetooth names Sam's room but gives no spot: he is in view when any of that room is in the field (fail safe),
+    out of it when none is; naming no drawn room, anywhere on the floor."""
+    sam = _row(None, None, label="Sam", room="Kitchen")
+    for facing, seen in ((0.0, True), (180.0, False), (None, True)):
+        got = SZ.bodies_in_view(_people_hass(), {"rd_1": {**FACING_KITCHEN, "facing_deg": facing}}, OPEN_PLAN, [sam], [])
+        assert bool(got["rd_1"]) is seen, facing
+    far = {**FACING_KITCHEN, "x_m": 4.0 - SZ.RADAR_MAX_M - 9.0, "facing_deg": None}      # out of reach of the kitchen
+    assert SZ.bodies_in_view(_people_hass(), {"rd_1": far}, OPEN_PLAN, [sam], [])["rd_1"] == {}
+    nowhere = _row(None, None, label="Sam", room="Attic")
+    assert SZ.bodies_in_view(_people_hass(), {"rd_1": far}, OPEN_PLAN, [nowhere], [])["rd_1"] == {"person.sam": [0]}
+    assert SZ._room_in_field(FACING_KITCHEN, LIVING) and SZ._room_in_field(FACING_KITCHEN, {**LIVING, "floor_id": "up"}) is False
+    assert SZ._room_in_field({**FACING_KITCHEN, "x_m": 30.0, "facing_deg": 180.0},
+                             {"type": "circle", "floor_id": "main", "cx_m": 18.0, "cy_m": 2.0, "r_m": 1.0})
+
+
 def test_a_phone_nobody_linked_is_someone(monkeypatch):
     """A child's phone, labelled in PadSpan and linked to no person, beside Alex: the radar can't say whose distance it
     has. It used to count as no one, the opposite of what Parked outside's suggester decided for the same phone. A key
