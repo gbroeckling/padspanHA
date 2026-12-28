@@ -282,6 +282,10 @@ snapshot.ble.diag.{adv_cache_size callback_active ok errors reseed_interval_s se
  unique_after_cap unique_cached}
 snapshot.ble.shelly_rules.*
 snapshot.objects.summary.{ble cached_objects dedup_absorbed entities ibeacon identified private_ble total unidentified}
+# A big crowd (#91): how many strangers the update leaves out, how many objects_held holds, the oldest one's time, and
+# which joined and left them lately by key (as stand-ins), so a member's lists ask for them (views/held_objects.js).
+snapshot.objects.summary.{held_old held_shown held_since_ts}
+snapshot.objects.summary.held_log.{epoch seq from events}
 snapshot.objects.summary.ingest.{masked_total rules}
 snapshot.objects.summary.ingest.masked_by_reason.*
 snapshot.objects.summary.resolver.{crypto_ok ibeacon_groups irk_devices resolved rpa_count errors}

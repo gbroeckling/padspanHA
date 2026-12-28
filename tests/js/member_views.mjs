@@ -133,4 +133,31 @@ for (const [name, mod, viewName, words] of [
   check(`${name}: a member's draw names what an administrator's does`, named.length > 0 && !missing.length, { missing, named });
 }
 
+// ── a big crowd's held strangers (#91): asked for and listed for a member as for an administrator ──
+// held_objects.js withHeld, as Devices, Follow and the other lists call it (always), on the update and objects_held's
+// answer each as that person gets them.
+const HELD = await view("held_objects.js");
+async function heldListed(who) {
+  const x = A[who].held, asked = [];
+  const ctx = { state: { view: "devices", _viewVisit: 1, objAgeMax: 86400 },
+    actions: { wsCall: async (type) => { asked.push(type); return x.answer; }, renderRooms: () => {} } };
+  try {
+    HELD.withHeld(ctx, x.update, () => {}, { always: true });
+    await flush();
+    const out = HELD.withHeld(ctx, x.update, () => {}, { always: true });
+    return { out: { asked, keys: (out.list || []).map(o => o.key), total: HELD.totalCount(x.update, x.update.list.length) } };
+  } catch (e) {
+    return { error: String(e && e.stack || e) };
+  }
+}
+{
+  const a = await heldListed("admin"), m = await heldListed("member");
+  check("held_listed: runs on a member's answer", !m.error, m.error);
+  if (!a.error && !m.error) {
+    const nm = readBack(m.out);
+    check("held_listed: a member's lists hold the held strangers an administrator's do", same(a.out, nm), { admin: a.out, member: nm });
+    check("held_listed: there are held strangers to list", a.out.keys.length === 3 && a.out.total === 2401, a.out);
+  }
+}
+
 console.log(JSON.stringify({ cases, failures }));

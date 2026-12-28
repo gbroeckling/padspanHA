@@ -54,8 +54,24 @@ def _admins_answers() -> dict:
                       "ts": 1.0}
     settings = dict(DEFAULT_SETTINGS)
     settings["followed_addrs"] = [rows[3].get("address") or rows[3]["key"], rows[4]["key"]]
-    return {"snapshot": snap, "settings": settings,
+    return {"snapshot": snap, "settings": settings, "held": _held_crowd(),
             "model": {"floors": [{"id": "main", "name": "Main"}], "room_meta": {r: {"floor_id": "main"} for r in rooms}}}
+
+
+def _held_crowd() -> dict:
+    """A big crowd's live update (#91, snapshot_builder HOLD_STRANGERS_OVER): the strangers not heard for 15 minutes
+    left out of its list, its summary saying how many and its held log what joined them (snapshot_builder._held_log);
+    and objects_held's answer, the held strangers themselves (review B2, 2026-12-27)."""
+    def row(mac: str, **kw) -> dict:
+        return {"key": f"ble:{mac}", "address": mac, "kind": "ble", "name": mac, "room": "", "away": True,
+                "sources": [{"source": "AA:BB:CC:00:11:22", "rssi": -88}], **kw}
+    old = [row("C4:5A:00:00:00:0B", age_s=4000, held_ts=1.6e9), row("C4:5A:00:00:00:0A", age_s=7000, held_ts=1.5e9)]
+    live = row("C4:00:00:00:00:01", age_s=60, away=False, room="Kitchen")
+    update = {"list": [live], "summary": {"total": 2401, "identified": 0, "unidentified": 2401, "ble": 2401,
+                                          "entities": 0, "held_old": 2400, "held_shown": 2, "held_since_ts": 1e9,
+                                          "held_log": {"epoch": "e1", "seq": 5, "from": 4,
+                                                       "events": [[o["key"], 1] for o in old]}}}
+    return {"update": update, "answer": {"list": old, "log": {"epoch": "e1", "seq": 5}, "now": 1.7e9, "built_s_ago": 0}}
 
 
 def _members_copy(admin: dict) -> tuple[dict, dict]:
@@ -66,7 +82,10 @@ def _members_copy(admin: dict) -> tuple[dict, dict]:
     snap = C.member_view(h, declaration("live_snapshot"), {"snapshot": admin["snapshot"]})["snapshot"]
     settings = C.member_view(h, declaration("settings_get"), {"settings": admin["settings"]})["settings"]
     model = C.member_view(h, declaration("model_get"), admin["model"])
-    return {"snapshot": snap, "settings": settings, "model": model}, dict(h["back"])
+    held = {"update": C.member_view(h, declaration("live_snapshot"),
+                                    {"snapshot": {"objects": admin["held"]["update"]}})["snapshot"]["objects"],
+            "answer": C.member_view(h, declaration("objects_held"), admin["held"]["answer"])}
+    return {"snapshot": snap, "settings": settings, "model": model, "held": held}, dict(h["back"])
 
 
 @pytest.fixture(scope="module")
