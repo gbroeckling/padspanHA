@@ -496,30 +496,36 @@ mostly cover each other), and its scans build on one another, oldest first:</p>
 first lies where it was placed, and the house never moves.</li>
 <li>Each detail is matched by where it is (never by the scanning app's own ids, which change between
 scans): a wall within a scan's own error (5 cm) of a known wall, a door or window within 0.5 m, a
-piece of furniture or a stair of the same kind within 0.6 m, a floor surface at the same height, a
-room label within 1.5 m.</li>
+piece of furniture of the same kind, the nearest within 15 cm (or one inside the other, where a scan
+saw it in part; within 0.6 m for the other file of the same scan), a stair within 0.6 m, a floor
+surface at the same height, a room label within 1.5 m.</li>
 <li>What a later scan adds is kept, and nothing an earlier scan saw is lost because a later one missed
 it. What two scans or more saw is made one, better than either: where they agree within 10 cm (about
-twice a phone scan's own error) a wall, a door or window and a piece of furniture are placed where
-they agree, each scan weighed by how sure it said it was (RoomPlan says high, medium or low for each
+twice a phone scan's own error; 15 cm for a piece of furniture, whose box a scan fits less closely) a
+wall, a door or window and a piece of furniture are placed where they agree, each scan weighed by how sure it said it was (RoomPlan says high, medium or low for each
 wall, door, window and piece). A wall keeps the most any scan saw of it, its longest stretch; a
 measured height always beats one a DXF only guessed.</li>
 <li>Two files exported from one capture (a DXF and the RoomPlan JSON of the same scan) are one scan:
 their walls line up to the centimetre nearly everywhere, which two separate scans never do. Each
 detail takes what the file measured (RoomPlan's sizes, heights and kinds before a DXF's guesses).</li>
-<li>Furniture follows the newest scan that saw a room whole (its walls and its floor): a piece it saw
-stands, and a piece only older scans had in that room is gone. A newer scan that saw only part of a
-room adds its pieces and removes nothing. Furniture is never asked about.</li>
+<li>Furniture follows the newest scan (by when it was made: the day its file says, else when it was
+added) that saw a room whole (its walls and its floor) and has furniture there: a piece it saw
+stands, and a piece only older scans had in that room is gone; a piece moved further than 15 cm
+stands where it saw it, never halfway. A newer scan that saw only part of a room adds its pieces and
+removes nothing, and so does a scan with no furniture there (a DXF exported without its pieces).
+Furniture is never asked about.</li>
 <li>A detail only one scan saw, and that scan was unsure of, is drawn lighter, never left out. So is a
 part of a scan that stands outside every room drawn on the plan (a room not drawn yet), and the card
-says where.</li>
+says where. So is a piece a scan saw through an opening, beyond the room it measured (most of it
+outside that scan's floor): the card says so, and it never decides a room's furniture.</li>
 </ul>
 <p>Everything that reads scans reads the place as one: Live Aboard's and the Atlas's <b>Furniture from
 scans</b>, Furnish's <b>Place the scan's guess</b> and <b>Size to the scan</b>, the rooms' connections, the
 stairs and lofts a scan offers (each once a place, on one scan's row; the other says which), a plan's
 size check (another file of the same scan is no second opinion), the floors' stacking check and the
 usage report. A scan that won't line up with the rest of its place is shown where it stands, on its
-own.</p>
+own. A scan whose picture you cut, turn or extend after adding it is left out of its place: what it saw
+would land in the wrong spot, so it isn't used (its furniture guide goes too, as before).</p>
 <p><b>The place stands over every room it covers.</b> The rooms a place covers are worked out from where it
 stands now: a drawn room 60 % inside it. A scan placed by an older version on fewer rooms than it
 covers (an open living room and kitchen placed on the living room alone pokes into its neighbours) is

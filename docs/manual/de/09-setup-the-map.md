@@ -543,12 +543,14 @@ der älteste zuerst:
   der erste liegt, wo er hingelegt wurde, und das Haus bewegt sich nie.
 - Jedes Detail wird nach seiner Lage zugeordnet (nie nach den IDs der Scan-App, die sich von Scan zu
   Scan ändern): eine Wand innerhalb des eigenen Fehlers eines Scans (5 cm) von einer bekannten Wand,
-  eine Tür oder ein Fenster innerhalb 0,5 m, ein Möbel oder eine Treppe derselben Art innerhalb 0,6 m,
-  eine Bodenfläche in derselben Höhe, ein Raumname innerhalb 1,5 m.
+  eine Tür oder ein Fenster innerhalb 0,5 m, ein Möbel derselben Art, das nächste innerhalb 15 cm (oder
+  eines im anderen, wo ein Scan es nur zum Teil gesehen hat; innerhalb 0,6 m für die andere Datei
+  desselben Scans), eine Treppe innerhalb 0,6 m, eine Bodenfläche in derselben Höhe, ein Raumname
+  innerhalb 1,5 m.
 - Was ein späterer Scan hinzufügt, bleibt, und nichts, was ein früherer Scan gesehen hat, geht
   verloren, weil ein späterer es nicht gesehen hat. Was zwei oder mehr Scans gesehen haben, wird eins,
   besser als jeder allein: Wo sie innerhalb von 10 cm übereinstimmen (etwa dem doppelten eigenen Fehler
-  eines Handyscans), liegen eine Wand, eine Tür oder ein Fenster und ein Möbel dort, wo sie
+  eines Handyscans; 15 cm bei einem Möbel, dessen Umriss ein Scan weniger genau trifft), liegen eine Wand, eine Tür oder ein Fenster und ein Möbel dort, wo sie
   übereinstimmen, jeder Scan danach gewichtet, wie sicher er sich war (RoomPlan sagt hoch, mittel oder
   niedrig für jede Wand, Tür, jedes Fenster und Möbel). Eine Wand behält das Meiste, was ein Scan von
   ihr gesehen hat, ihr längstes Stück; eine gemessene Höhe schlägt immer eine, die ein DXF nur geraten
@@ -557,20 +559,27 @@ der älteste zuerst:
   Ihre Wände liegen fast überall auf den Zentimeter übereinander, was zwei getrennte Scans nie tun.
   Jedes Detail nimmt, was die Datei gemessen hat (Größen, Höhen und Arten von RoomPlan vor den
   Schätzungen eines DXF).
-- Möbel folgen dem neuesten Scan, der einen Raum ganz gesehen hat (seine Wände und seinen Boden): Ein
-  Möbel, das er gesehen hat, bleibt, und eines, das nur ältere Scans in diesem Raum hatten, ist weg. Ein
-  neuerer Scan, der nur einen Teil eines Raums gesehen hat, fügt seine Möbel hinzu und entfernt nichts.
+- Möbel folgen dem neuesten Scan (danach, wann er gemacht wurde: an dem Tag, den seine Datei nennt,
+  sonst als er hinzugefügt wurde), der einen Raum ganz gesehen hat (seine Wände und seinen Boden) und
+  dort Möbel hat: Ein Möbel, das er gesehen hat, bleibt, und eines, das nur ältere Scans in diesem Raum
+  hatten, ist weg; ein Möbel, das mehr als 15 cm verrückt wurde, steht dort, wo er es gesehen hat, nie
+  auf halbem Weg. Ein neuerer Scan, der nur einen Teil eines Raums gesehen hat, fügt seine Möbel hinzu
+  und entfernt nichts, ebenso ein Scan ohne Möbel dort (ein DXF, das ohne seine Möbel exportiert wurde).
   Nach Möbeln wird nie gefragt.
 - Ein Detail, das nur ein Scan gesehen hat und bei dem er unsicher war, wird heller gezeichnet, nie
   weggelassen. Ebenso ein Teil eines Scans, der außerhalb aller auf dem Plan gezeichneten Räume liegt
-  (ein Raum, der noch nicht gezeichnet ist), und die Karte sagt, wo.
+  (ein Raum, der noch nicht gezeichnet ist), und die Karte sagt, wo. Ebenso ein Möbel, das ein Scan
+  durch eine Öffnung gesehen hat, jenseits des Raums, den er gemessen hat (größtenteils außerhalb des
+  Bodens dieses Scans): Die Karte sagt es, und es entscheidet nie über die Möbel eines Raums.
 
 Alles, was Scans liest, liest den Ort als eins: **Möbel aus Scans** in Live Aboard und im Atlas,
 **Vermutung des Scans platzieren** und **An den Scan anpassen** in Furnish, die Verbindungen der Räume, die
 Treppen und Galerien, die ein Scan anbietet (jede einmal je Ort, auf der Zeile eines Scans; die andere
 sagt, welcher), die Größenprüfung eines Grundrisses (eine andere Datei desselben Scans ist keine zweite
 Meinung), die Prüfung der Etagenstapelung und der Nutzungsbericht. Ein Scan, der sich nicht am Rest
-seines Ortes ausrichten lässt, wird für sich gezeigt, wo er steht.
+seines Ortes ausrichten lässt, wird für sich gezeigt, wo er steht. Ein Scan, dessen Bild du nach dem
+Hinzufügen zuschneidest, drehst oder erweiterst, fällt aus seinem Ort heraus: Was er gesehen hat, läge
+an der falschen Stelle, also wird es nicht genutzt (seine Möbelvorlage geht wie bisher auch).
 
 **Der Ort liegt über jedem Raum, den er abdeckt.** Welche Räume ein Ort abdeckt, wird daraus ermittelt,
 wo er jetzt liegt: ein gezeichneter Raum, der zu 60 % darin liegt. Ein Scan, den eine ältere Version auf
