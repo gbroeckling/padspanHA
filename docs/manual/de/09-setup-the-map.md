@@ -1399,6 +1399,22 @@ verlangt einen zweiten Druck.
 
 - **Der Umriss eines Raums**: die Seite **Räume**, **Edit outline**; im Modus Erweitert **Karten →
   Bearbeiten**, das Werkzeug Räume, oder **Karten → Aufteilung** für die Räume in Metern.
+- **Was in einem Raum steht, den du umformst oder verschiebst**: Speicherst du einen geänderten Raum
+  in **Karten → Aufteilung** (**Save corrections**), wandert mit, was in ihm steht: Empfänger, Lampen
+  und Sensoren, feste Beacons, Signalwände, Teilbereiche, Möbel aus Live Aboard und Kalibrierpunkte.
+  Quer und längs behält jedes seinen Abstand zur nächsten Wand, so bleibt eine Lampe an der linken
+  Wand an der linken Wand, und nichts landet außerhalb des Raums. Wird der Raum dafür zu klein,
+  behält jedes stattdessen seinen Anteil am Weg von Wand zu Wand. Vor dem Speichern sagt PadSpan, wie
+  viele Dinge wandern und wie viele davon Kalibrierpunkte sind. Kalibrierpunkte wandern nur nach
+  einer Sicherung der Kalibrierung, und das Verschieben lässt sich rückgängig machen. Punkte aus der
+  eigenen Karte des Saugroboters bleiben, wo er sie gesetzt hat. Was du in derselben Bearbeitung
+  selbst gezogen hast, bleibt, wo du es hingesetzt hast, und nichts in einem anderen Raum oder auf
+  einer anderen Etage bewegt sich.
+- **Was auf einem Grundriss stand, dessen Platz du korrigiert hast**: Seine Zeile in **Karten →
+  Bibliothek** sagt es, und **Review** listet auf, was mitwandern könnte, nichts ist angehakt. Ein
+  auf dem Grundriss nachgezeichneter Raum geht an dieselbe Stelle im Bild. Was in so einem Raum
+  steht, geht mit dem Raum, nach derselben Regel wie oben. Was in keinem Raum steht, geht an
+  dieselbe Stelle im Bild, wenn dieser Grundriss der einzige der Etage an dieser Stelle ist.
 - **Platz oder Höhe eines Empfängers**: Kalibrierung → **Feinabgleich** oder die Seite **Empfänger**
   (**Platzieren** oder **Verschieben**).
 - **Der Maßstab**: Karten → Bearbeiten → 📏 Messen (Erweitert) oder der Schritt Maßstab festlegen

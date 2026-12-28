@@ -1509,7 +1509,7 @@ function word(kind, k) {
       if (a === "plan_carry") return `A moved plan: ${{ offered: "its line shown (things still where it stood)", opened: "the list of what could move opened", moved: "the ticked moved with the plan",
         dismissed: "left where they are", refused: "a move refused (no backup)", moved_rooms: "rooms moved with it", moved_receivers: "receivers moved with it",
         moved_points: "calibration points moved with it", moved_devices: "lights and sensors moved with it",
-        moved_walls: "signal walls moved with it", moved_beacons: "fixed beacons moved with it", moved_zones: "sub-zones moved with it",
+        moved_walls: "signal walls moved with it", moved_beacons: "fixed beacons moved with it", moved_zones: "sub-zones moved with it", moved_furniture: "Live Aboard furniture moved with it",
         held_back_receivers: "a move that held back a receiver another plan of the floor reaches (the 2026-12-20 rule)" }[b] || b}`;
       // A room scan corrects its floor's plan (telemetry.SCAN_CORRECT_EVENTS, 2026-12-20): the panel's words once per check opened,
       // the server's on each correction made and each Undo; bands, never a size.

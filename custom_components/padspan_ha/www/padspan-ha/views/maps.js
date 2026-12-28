@@ -13924,16 +13924,31 @@ ${p.x_m.toFixed(2)}, ${p.y_m.toFixed(2)} m — drag to pin`,
           const btn = e.currentTarget;
           btn.disabled = true; btn.textContent = t("Saving…");
           mapState._roomsCarryNote = null;
-          let ok = 0, fail = 0;
+          let ok = 0, fail = 0, followed = 0;
           const saved = {};
-          for (const room of changedRooms) {
+          if (changedRooms.length) {
+            // What stands in a changed room goes with it (plan_carry.rooms_adjust, the owner's rule of 2026-12-27): on x
+            // and y each keeps its distance to its nearest walls, so none ends up outside its room. Said before the press;
+            // what was dragged by hand in this draft stays where it was put.
+            const rooms = Object.fromEntries(changedRooms.map(r => [r, _geomPayload(draft[r])]));
+            const keep = { receivers: movedScanners, beacons: movedBeacons, walls: movedBarriers.map(i => barDraft[i].id).filter(Boolean) };
+            let seen = null;
+            try { seen = await ctx.actions.wsCall("padspan_ha/rooms_adjust", { floor_id: floorId, rooms, keep, dry_run: true }); }
+            catch (err) { console.warn("rooms_adjust preview failed", err); }
+            const n = seen && seen.moves ? Object.values(seen.moves).reduce((a, b) => a + (Number(b) || 0), 0) : 0;
+            const pts = (seen && seen.moves && Number(seen.moves.points)) || 0;
+            if (n && !confirm(tn(n, "1 thing stands in the rooms you changed. It moves with its room, keeping its distance to its nearest walls, so it stays inside.",
+              "{n} things stand in the rooms you changed. Each moves with its room, keeping its distance to its nearest walls, so none ends up outside.")
+              + (pts ? " " + tn(pts, "This includes 1 calibration point. A backup of calibration is taken first, and the move can be undone.",
+                "This includes {n} calibration points. A backup of calibration is taken first, and the move can be undone.") : "")
+              + " " + t("Save and move them?"))) { ctx.actions.renderRooms(); return; }
             try {
-              await ctx.actions.wsCall("padspan_ha/fabric_correct_room", {
-                floor_id: floorId, room, geometry: _geomPayload(draft[room]),
-              });
-              ok++;
-              saved[room] = draft[room];
-            } catch (err) { fail++; console.warn("fabric_correct_room failed", room, err); }
+              const res = await ctx.actions.wsCall("padspan_ha/rooms_adjust", { floor_id: floorId, rooms, keep });
+              for (const room of (res && res.ok && res.rooms) || []) { ok++; saved[room] = draft[room]; }
+              fail += changedRooms.length - Object.keys(saved).length;
+              followed = res && res.moved ? Object.values(res.moved).reduce((a, b) => a + (Number(b) || 0), 0) : 0;
+              if (res && res.ok === false && res.message) console.warn("rooms_adjust refused", res.code, res.message);
+            } catch (err) { fail += changedRooms.length; console.warn("rooms_adjust failed", err); }
           }
           // Live Aboard's doors and windows on the walls of the rooms just saved go with them (on at Pro: _heightsOn).
           const carried = Object.keys(saved).length && _heightsOn(ctx)
@@ -13973,6 +13988,7 @@ ${p.x_m.toFixed(2)}, ${p.y_m.toFixed(2)} m — drag to pin`,
             } catch (err) { fail++; console.warn("fabric_rf_barrier_set failed", b.name, err); }
           }
           ctx.toast((fail ? t("Saved {ok}, failed {bad}", { ok, bad: fail }) : tn(ok, "✔ 1 layout correction saved", "✔ {n} layout corrections saved"))
+            + (followed ? `. ${tn(followed, "1 thing moved with its room", "{n} things moved with their rooms")}` : "")
             + (carried.text ? `. ${carried.text}` : ""), !!fail || carried.bad);
           mapState._roomsCarryNote = carried.text || null;   // stays under Save until the next Save or another floor
           mapState._roomsDraftFloorId = null;   // re-copy from refreshed model

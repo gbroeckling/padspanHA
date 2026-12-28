@@ -797,7 +797,7 @@ _PLAN_UPLOAD = (tuple(f"plan_upload:{k}" for k in ("picked", "no_file", "ok", "b
                                                     "file_refused_unreadable", "file_refused_empty", "file_room_named",
                                                     "file_sc", "file_sc_failed", "file_spatial_context"))
                 + tuple(f"plan_carry:{k}" for k in ("offered", "opened", "moved", "dismissed", "refused", "moved_rooms", "moved_receivers", "moved_points", "moved_devices", "moved_walls", "moved_beacons", "moved_zones",
-                                                    "held_back_receivers"))
+                                                    "held_back_receivers", "moved_furniture"))
                 + ("fit_suggest:shown", "fit_suggest:none"))
 # "Start with a rough house from your Home Assistant rooms" (telemetry.STARTER_HOUSE_EVENTS, 2026-11-24).
 _STARTER_HOUSE = tuple(f"starter_house:{k}" for k in ("offered", "previewed", "nothing", "made", "no_floor", "reshape", "upload", "replaced",

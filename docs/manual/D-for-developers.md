@@ -233,7 +233,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-380 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+381 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -510,6 +510,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/room_height_set` | `room`, `height_m` (optional), `floor_raise_m` (optional), `surface` (optional), `space` (optional) | with Enhanced security | `websocket.py` | Set one room's own height (room_meta[room].height_m) for Live Aboard: a double-height living room, a hall under a mezzanine, on a floor tha… |
 | `padspan_ha/room_tag_purge_missing` | – | with Enhanced security | `ws_follow.py` | Remove entity_ids from room_tag_map that have no current HA state (phantom/sample entities). |
 | `padspan_ha/room_tags` | – | – | `ws_follow.py` | Return the room→object map used by the UI. |
+| `padspan_ha/rooms_adjust` | `floor_id`, `rooms`, `keep` (optional), `dry_run` (optional) | always | `plan_carry.py` | Save rooms adjusted in Mapping, and move what stands in each with it (rooms_adjust); `dry_run`: say what would. |
 | `padspan_ha/rooms_overlap` | `rooms` | – | `setup_checks.py` | Which rooms are drawn over each other, for Mapping's Edit and Layout. |
 | `padspan_ha/scan_arkit` | `map_id` | always | `lidar_walk.py` | A room scan's arkit as its placement stands now, the block maps_scan_create answers (scan_history.arkit), so the app's AR view reads it aga… |
 | `padspan_ha/scan_correct_apply` | `scan_id`, `map_id`, `room` (optional), `outline` (optional), `across` (optional), `down` (optional), `turn` (optional), `hand` (optional), `accept_warning` (optional), `leave_out` (optional), `leave_plans` (optional) | always | `scan_correct.py` | Correct the plan from the room scan, after a backup; everything on it stays on its spot of the picture. |

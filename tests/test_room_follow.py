@@ -302,3 +302,18 @@ def test_review_b2_the_hall_receiver_stays_in_the_hall(monkeypatch, tmp_path, di
     assert _call(C.ws_plan_carry_apply, h, conn, map_id="n1", kinds=list(C.KINDS))["ok"] is True
     v = mdl.scanner_positions_m()["CC:DD"]
     assert (v["x_m"], v["y_m"]) == (8.0, 6.0) and _within([v["x_m"], v["y_m"]], [list(p[:2]) for p in mdl.room_geometry_m()["Hall"]["points_m"]])
+
+
+def test_the_room_editors_save_says_what_moves_then_saves_through_the_one_rule():
+    """Mapping → Layout's Save corrections asks the server what would move (the same rooms_change as the save), says how
+    many and how many are calibration points before the press, and saves the rooms and what stands in them in one call;
+    what was dragged by hand in the same draft is kept."""
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "maps.js").read_text(encoding="utf-8")
+    save = src[src.index('const saveBtn = el("button", {'):]
+    save = save[:save.index('t("💾 Save corrections")')]
+    first, second = save.index('"padspan_ha/rooms_adjust", { floor_id: floorId, rooms, keep, dry_run: true }'), save.index('"padspan_ha/rooms_adjust", { floor_id: floorId, rooms, keep })')
+    asked = save.index("confirm(")
+    assert first < asked < second and "seen.moves.points" in save and "calibration point" in save[asked:second]
+    assert "keep = { receivers: movedScanners, beacons: movedBeacons, walls:" in save
+    assert '"padspan_ha/fabric_correct_room"' not in save, "the rooms are saved with what stands in them, not apart"

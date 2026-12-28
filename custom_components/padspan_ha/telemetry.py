@@ -1790,9 +1790,11 @@ ROUGH_PLAN_FILE: tuple[str, ...] = ("file", "file_made", "file_easy_floorplan", 
 # Carry-along (views/plan_carry.js, plan_carry.py; 2026-11-16): a moved plan's line shown, its list opened, what was
 # ticked moved (and which kinds), left where it was, or a move refused (no backup). Words only.
 # 2026-12-20, the server's (plan_carry.carry_apply): a move made while a receiver pinned on the plan was held back, standing
-# in no room traced on it where another plan of the floor reaches it (held_back_receivers), once a move.
+# in no room traced on it where another plan of the floor reaches it (held_back_receivers), once a move. Since
+# 2026-12-27: held back = given in a room or on a plan of its own (plan_carry.frame_of); Live Aboard's furniture is
+# offered too (moved_furniture).
 PLAN_CARRY_WORDS: tuple[str, ...] = ("offered", "opened", "moved", "dismissed", "refused", "moved_rooms", "moved_receivers", "moved_points", "moved_devices", "moved_walls", "moved_beacons", "moved_zones",
-                                     "held_back_receivers")
+                                     "held_back_receivers", "moved_furniture")
 PLAN_CARRY_EVENTS: frozenset[str] = frozenset(f"plan_carry:{k}" for k in PLAN_CARRY_WORDS)
 # A room scan corrects its floor's plan (scan_correct.py; views/scan_correct.js, scan_lineup.js, scan_rooms.js; owner,
 # 2026-12-20: "Make sure opt in has info on these new features to track there use and success"). Words and bands only:

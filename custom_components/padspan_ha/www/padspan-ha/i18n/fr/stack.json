@@ -446,5 +446,18 @@
 "{n} layout-only rooms stay untouched.": {
 "one": "1 pièce propre à la disposition reste intacte.",
 "other": "{n} pièces propres à la disposition restent intactes."
+},
+"{n} things stand in the rooms you changed. Each moves with its room, keeping its distance to its nearest walls, so none ends up outside.": {
+"one": "1 élément se trouve dans les pièces modifiées. Il suit sa pièce en gardant sa distance aux murs les plus proches, et reste donc à l’intérieur.",
+"other": "{n} éléments se trouvent dans les pièces modifiées. Chacun suit sa pièce en gardant sa distance aux murs les plus proches, et aucun ne se retrouve dehors."
+},
+"This includes {n} calibration points. A backup of calibration is taken first, and the move can be undone.": {
+"one": "Cela comprend 1 point d’étalonnage. Une sauvegarde de l’étalonnage est faite d’abord, et le déplacement peut être annulé.",
+"other": "Cela comprend {n} points d’étalonnage. Une sauvegarde de l’étalonnage est faite d’abord, et le déplacement peut être annulé."
+},
+"Save and move them?": "Enregistrer et les déplacer ?",
+"{n} things moved with their rooms": {
+"one": "1 élément a suivi sa pièce",
+"other": "{n} éléments ont suivi leurs pièces"
 }
 }
