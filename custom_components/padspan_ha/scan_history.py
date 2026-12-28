@@ -427,8 +427,7 @@ async def async_arkit_now(hass: HomeAssistant, map_id: str) -> dict[str, Any] | 
     sc = m.get("scan") if isinstance(m.get("scan"), dict) else {}
     tops = [w["top"] for w in (rec.get("s3") or {}).get("walls") or () if _num(w.get("top")) is not None]
     return {**got, "map_id": map_id, "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID),
-            "placed": _placed(rec, {"fit": bool((sc.get("placed") or {}).get("fit")), "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID)}, t),
-            "top_m": max(tops) if tops else None,
+            "placed": _placed(rec, {"fit": bool((sc.get("placed") or {}).get("fit"))}, t), "top_m": max(tops) if tops else None,
             "rooms": [str(r) for r in rec.get("rooms") or () if r], "outlines_m": _outlines_m(rec, t)}
 
 
@@ -2305,18 +2304,17 @@ def _gone_scans(rec: dict, every: list[dict], plans: Any) -> list[dict]:
 
 def _placed(rec: dict, m: dict, t: Any) -> str | bool:
     """How a scan stands: "hand" (its placement is no longer the one it came with, by more than HAND_SAME_M: lined up
-    since, by the owner, whatever its upload did; or its plan is no longer on the floor its record says it was added
-    to, _floor_moved: the owner moved it there), else "upload" (its upload placed it on what the house knew; a scan
-    read from its plan counts so too), or False. Asked in that order: a scan its upload fitted and the owner then
-    nudged is the owner's, so only refined near where it stands, never carried or turned round. Whether "upload" is
-    known for certain is _upload_known's."""
+    since, by the owner, whatever its upload did), else "upload" (its upload placed it on what the house knew; a scan
+    read from its plan counts so too), or False (nobody fitted or lined it up: the LiDAR walk's gate, lidar_walk.py).
+    Asked in that order: a scan its upload fitted and the owner then nudged is the owner's, so only refined near where
+    it stands, never carried or turned round. Whether "upload" is known for certain is _upload_known's (a plan moved
+    to another floor since its upload is not: _floor_moved; review 2026-12-28, round 5, never a False made "hand" by
+    it, which opened the walk's gate to a placement nobody fitted)."""
     was = rec.get("placement")
     if fabric_truth.placement_is_readable(t):
         gap = fabric_truth.placement_disagreement_m(t, was) if fabric_truth.placement_is_readable(was) else None
         if gap is None or gap > HAND_SAME_M:
             return "hand"
-    if _floor_moved(rec, m):
-        return "hand"
     if m.get("fit") or rec.get("backfilled"):
         return "upload"
     return False
@@ -2325,7 +2323,9 @@ def _placed(rec: dict, m: dict, t: Any) -> str | bool:
 def _floor_moved(rec: dict, m: dict) -> bool:
     """Whether a scan's plan is on another floor than the one its record says it was added to (review 2026-12-28,
     round 4: a plan moved upstairs still counted as where its upload put it, and was re-placed by itself over the
-    rooms there). A scan read from its plan (backfilled) knows no floor of its own: never moved by this."""
+    rooms there): its upload's placement is then not known for certain (_upload_known), so its place gets the
+    suggestion, never a move by itself. A scan read from its plan (backfilled) knows no floor of its own: never moved
+    by this."""
     return not rec.get("backfilled") and m.get("floor_id") is not None and bool(rec.get("floor_id")) \
         and str(m["floor_id"]) != str(rec["floor_id"])
 
@@ -2335,7 +2335,11 @@ def _upload_known(rec: dict, m: dict) -> bool:
     "upload placement" from where it stands now, so one lined up by hand passed as placed by its upload): a record kept
     at its upload holds it; a scan read from its plan alone (added before records were kept, or its record trimmed past
     RECORDS_MAX) only where the plan kept its upload's pose and its upload fitted it (_backfilled). Only a place whose
-    every member's is known is re-placed by itself (replace_plan's "auto"); any other gets the suggestion."""
+    every member's is known is re-placed by itself (replace_plan's "auto"); any other gets the suggestion. A plan
+    moved to another floor since its upload is never known so (_floor_moved): its upload fitted it to another floor's
+    rooms."""
+    if _floor_moved(rec, m):
+        return False
     if not rec.get("backfilled"):
         return True
     return bool(rec.get("placement_known")) and bool(m.get("fit"))

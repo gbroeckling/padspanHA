@@ -2,8 +2,9 @@
 backup with Undo, a scan lined up by hand never moved, a restored backup never re-placing by itself; "If they look
 complete the new one wins"). Each held here over made-up scans only (no real house's data):
   - B-A  a place's floor is the floor its scans were added to while a plan of it is still there, never its oldest
-         file's; a scan whose plan was moved to another floor is no longer where its upload put it: its place gets the
-         suggestion, never a move by itself
+         file's; a scan whose plan was moved to another floor is no longer where its upload put it for certain: its
+         place gets the suggestion, never a move by itself (round 5: never made "hand" by it either, see
+         tests/test_scan_places_round5.py)
   - B-B  a DXF's box whose kind was only guessed is a piece of another kind only where their sizes agree (a guessed
          chair's box never takes a table)
   - C-A  an Undo pressed again after one stopped part way keeps the first one's list of what it puts back
@@ -44,7 +45,7 @@ def test_the_older_file_of_a_capture_moved_upstairs_never_takes_the_place_or_its
     passes = SH._update_plans(snap)[0]
     assert [(pid, [w["map_id"] for w in p.get("writes") or []]) for pid, p in passes] == [("imp_1", ["s2"])], "never the plan upstairs"
     up = SH._place_of(snap, every, "s1")[1]
-    assert up["floor_id"] == "upper" and up["replace"] is None and [m["placed"] for m in up["members"]] == ["hand"]
+    assert up["floor_id"] == "upper" and up["replace"] is None and [(m["placed"], m["known"]) for m in up["members"]] == [("upload", False)]
     assert SH._place_of(snap, every, "s2")[1]["replace"]["state"] == "auto"
 
 
@@ -54,7 +55,7 @@ def test_a_scan_whose_plan_was_moved_to_another_floor_gets_the_suggestion_never_
     snap = _snap([_rec(1, 0.0, 0.1, 9.3, 10.0)], _ROOMS, floors={"s1": "upper"})
     every = SH._records_of(snap)
     model = SH.place_model(snap, every[0], every)
-    assert model["floor_id"] == "upper" and model["members"][0]["placed"] == "hand"
+    assert model["floor_id"] == "upper" and model["members"][0]["known"] is False
     assert model["replace"]["state"] == "suggest" and model["replace"]["fit"]["rooms"] == ["Loft", "Den"], model["replace"]
     assert [p.get("state") for _pid, p in SH._update_plans(snap)[0]] == ["suggest"]
     # Its plan back on the floor it was added to: placed by its upload again, as before.
