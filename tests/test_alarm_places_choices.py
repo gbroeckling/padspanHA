@@ -790,6 +790,10 @@ async def test_2_after_the_save_each_line_of_the_form_is_true_for_every_way_and_
                                       {**configs["typed"], "recipients": [*configs["typed"]["recipients"], ["", ME]]})
             assert err == "no_mail_service"
         cases.update({f"{now}/{kind}": {"cfg": configs[kind], "services": services} for kind in TABLE_ALERTS})
+    # Once something can mail it, the add the line tells of is taken, and the line goes with the mark.
+    _a, err = await _try_save(h, h.hass.data[DOMAIN][DATA_ALERTS], "typed",
+                              {**configs["typed"], "recipients": [*configs["typed"]["recipients"], ["", ME]]})
+    assert err is None and "address_not_used" not in h.hass.data[DOMAIN][DATA_ALERTS].data["typed"]
     table = tmp_path / "table.json"
     table.write_text(json.dumps(cases), encoding="utf-8")
     r = subprocess.run([_NODE, str(Path(__file__).parent / "js" / "alarm_places.mjs"), str(_WWW), "--table", str(table)],
