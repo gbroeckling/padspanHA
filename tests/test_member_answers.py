@@ -261,6 +261,43 @@ async def test_no_declaration_touches_an_administrator_or_a_house_with_it_off(on
     assert admin or not (hung or silent), (hung, silent)
 
 
+@pytest.mark.parametrize("on", [False, True], ids=["switch off", "switch on"])
+async def test_the_guard_keeps_nothing_once_a_call_is_answered(on):
+    """Review B1 (2026-12-27): the guard of a member's connection kept one entry per command their page sent, until the
+    page closed (with the switch off too: a wall tablet's poll, about 5 MB a day). It keeps a call only until its
+    answer (a result, a refusal, an exception's), and a subscription only while it is open, so many calls leave
+    nothing behind, switch off or on. A subscription opened with the switch off still has its updates shaped once
+    the switch goes on (the review's (f))."""
+    from custom_components.padspan_ha.const import DATA_SETTINGS
+    from tests.test_phone_keys_admin_only import FakeConnection
+    hass = _house(on)
+    h = await C._hidden_ready(hass)
+    conn = FakeConnection(admin=False)
+    guard = C._guard_for(hass, conn, h)
+    for i in range(1000, 1500):
+        guard.called({"id": i, "type": "padspan_ha/live_snapshot"})
+        guard.send_result(i, {"snapshot": {}})
+    guard.called({"id": 5, "type": "padspan_ha/version"})
+    guard.send_error(5, "not_found", "Gone.")
+    guard.called({"id": 6, "type": "padspan_ha/version"})
+    guard.async_handle_exception({"id": 6, "type": "padspan_ha/version"}, RuntimeError())
+    assert guard._calls == {} and guard._subs == {}, (len(guard._calls), len(guard._subs))
+    # A subscription: kept while it is open, its updates shaped once the switch is on, and let go once it is closed.
+    guard.called({"id": 7, "type": "padspan_ha/motion_reconnects"})
+    conn.subscriptions[7] = lambda: None
+    guard.send_result(7)
+    st = hass.data[DOMAIN][DATA_SETTINGS]
+    st.data = {**st.data, "enhanced_security": True}
+    n = len(conn.sent)
+    guard.send_message({"id": 7, "type": "event", "event": {"sensor.hall": {"at": 1.0, "rssi": -50}}})
+    assert len(conn.sent) == n + 1 and "rssi" not in json.loads(conn.sent[-1])["event"]["sensor.hall"]
+    assert list(guard._subs) == [7] and guard._calls == {}
+    conn.subscriptions.pop(7)()                    # as Home Assistant's unsubscribe_events does
+    guard.called({"id": 8, "type": "padspan_ha/version"})
+    guard.send_result(8, {"version": "1"})
+    assert guard._calls == {} and guard._subs == {}
+
+
 async def test_a_member_still_gets_names_rooms_and_their_followed_devices(monkeypatch):
     """What a member's screens draw from: the snapshot's devices with their names and rooms, the followed list as
     stand-ins the screen can send back, and no reading."""

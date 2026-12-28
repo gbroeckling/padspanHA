@@ -1484,7 +1484,11 @@ class _KeyGuard:
     def __init__(self, connection, h: dict, stats: dict | None = None, hass: HomeAssistant | None = None) -> None:
         self._conn, self._h, self._hass = connection, h, hass
         self._stats = stats if stats is not None else {"keys_hidden_member": 0}
-        self._calls: dict = {}          # message id -> its command ("padspan_ha/…"), while it may still answer
+        # What the guard keeps of a call: its command ("padspan_ha/…") by message id until its answer goes, whatever
+        # the switch (_done); a subscription's, under the same id, only while it is open (_subs), so its updates go by
+        # its declaration if the switch is turned on meanwhile. Nothing else outlives an answer.
+        self._calls: dict = {}
+        self._subs: dict = {}
         self._build: tuple | None = None
         self._shaped = False            # a message made from an answer member_view already gave
 
@@ -1493,6 +1497,9 @@ class _KeyGuard:
 
     def called(self, msg: dict) -> None:
         """A command is run for this caller: its answers and updates, under this message's id, go by its declaration."""
+        open_ = getattr(self._conn, "subscriptions", None) or {}
+        for gone in [i for i in self._subs if i not in open_]:      # closed since (Home Assistant's unsubscribe)
+            del self._subs[gone]
         self._calls[msg.get("id")] = msg.get("type")
 
     def _trimmed(self) -> bool:
@@ -1501,15 +1508,17 @@ class _KeyGuard:
     def _for_member(self, msg_id, payload) -> tuple[bool, Any]:
         """(it may go, as it may go) for a trimmed caller: by its command's declaration, or not at all."""
         from .member_answers import declaration  # noqa: PLC0415
-        decl = declaration(self._calls.get(msg_id))
+        decl = declaration(self._calls.get(msg_id) or self._subs.get(msg_id))
         if decl is None:
             return False, None
         return True, member_view(self._h, decl, payload)
 
     def _done(self, msg_id) -> None:
-        # An answer ends a command's call unless it is a subscription, whose updates follow under the same id.
-        if msg_id not in (getattr(self._conn, "subscriptions", None) or {}):
-            self._calls.pop(msg_id, None)
+        # An answer ends a command's call, switch on or off; a subscription's updates follow under the same id while
+        # it is open.
+        command = self._calls.pop(msg_id, None)
+        if command is not None and msg_id in (getattr(self._conn, "subscriptions", None) or {}):
+            self._subs[msg_id] = command
 
     def trim_same_build(self, build: Any, *variant: Any) -> None:
         """The answer about to be sent is made from this snapshot build: every trimmed screen polling the same build
@@ -1568,6 +1577,7 @@ class _KeyGuard:
     def send_result(self, msg_id, result=None) -> None:
         build, self._build = self._build, None
         if not self._trimmed():
+            self._done(msg_id)
             self._sent_through_me("send_result", msg_id, result)
             return
         from .telemetry import bump  # noqa: PLC0415
@@ -1600,8 +1610,8 @@ class _KeyGuard:
 
     def send_error(self, msg_id, code, message, *args, **kwargs) -> None:
         """A refusal's words can name a device (an exception's text): for a trimmed caller, through the second net."""
+        self._done(msg_id)
         if self._trimmed():
-            self._done(msg_id)
             if isinstance(kwargs.get("translation_placeholders"), dict):
                 kwargs["translation_placeholders"] = _trim(self._h, kwargs["translation_placeholders"])
             if isinstance(message, str):
@@ -1613,9 +1623,9 @@ class _KeyGuard:
     def async_handle_exception(self, msg, err) -> None:
         """Home Assistant answers an exception that escapes a handler with its text: for a trimmed caller, hidden
         first, as a refusal's words are."""
+        if isinstance(msg, dict):
+            self._done(msg.get("id"))
         if self._trimmed():
-            if isinstance(msg, dict):
-                self._done(msg.get("id"))
             self._shaped_send("async_handle_exception", msg, _hidden_exception(self._h, err))
             return
         self._sent_through_me("async_handle_exception", msg, err)
