@@ -91,6 +91,15 @@ function preview(p, o, h) {
         { map_id: "b1", plan: "Bare plan", rooms: ["Dining"], used: !out.has("b1"), now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.95,
           ...(o.floorTurned ? { turned: true } : {}) }] };
     }
+    // A whole floor corrected "each" whose two plans' own rooms could each lie either way round (review 2026-12-22 B3):
+    // each plan's ways on its own row, its answer its own (`turns`).
+    if (o.floorEach) {
+      const turns = p.turns || {}, ask = { n1: SQUARE, b1: SQUARE };
+      pv.floor = { mode: "each", why: null, plans: ["n1", "b1"].map(mid => ({ map_id: mid, plan: mid === "n1" ? "Main plan" : "Bare plan", rooms: [mid === "n1" ? "Kitchen" : "Dining"],
+        used: true, now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.96, ways: ask[mid], turn: mid in turns ? turns[mid] : null })) };
+      pv.which_way = !("n1" in turns && "b1" in turns);
+      pv.turns = turns;
+    }
     return withRooms(pv, p, o);
   }
   return pv;
@@ -609,6 +618,30 @@ for (const [name, o, said] of [["not on this plan", { pick: "not_here" }, "Kitch
   const r = q(root, '[data-scanfix="outline-rectangle"]'); r.checked = true; r.dispatchEvent(new Event("change")); await settle(); root = await render(h2);
   q(root, '[data-scanfix="apply"]').click(); await settle();
   check("Whole floor: the way picked is sent with the correction", sent(h2, "padspan_ha/scan_correct_apply").pop().turn === true, h2.calls);
+}
+
+// ── A whole floor corrected "each" (review 2026-12-22 B3): each plan that could lie either way asked on its own row,
+//    drawn on its own picture, its answer sent as its own; the correction waits until every one is said ──
+{
+  const h = house({ floorEach: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click(); await settle(); root = await render(h);
+  const a = q(root, '[data-scanfix="ways-n1"]'), b = q(root, '[data-scanfix="ways-b1"]');
+  check("Each plan's way: both plans asked on their own rows, each drawn both ways, none picked, apply waits", !!a && !!b && !q(root, '[data-scanfix="ways"]')
+    && a.textContent.startsWith("Main plan: its rooms are nearly square") && b.textContent.startsWith("Bare plan: its rooms are nearly square")
+    && all(a, '[data-scanfix="drawing"]').length === 2 && all(b, '[data-scanfix="drawing"]').length === 2
+    && all(root, '[data-scanfix^="way-"]').every(r => r.tagName !== "INPUT" || !r.checked) && q(root, '[data-scanfix="apply"]').disabled === true, [a && a.textContent, b && b.textContent]);
+  const n0 = q(root, '[data-scanfix="way-n1-0"]'); n0.checked = true; n0.dispatchEvent(new Event("change")); await settle(); root = await render(h);
+  let last = sent(h, "padspan_ha/scan_correct_preview").pop();
+  check("Each plan's way: one plan's answer is its own, the other still asked", JSON.stringify(last.turns) === JSON.stringify({ n1: false }) && last.turn === undefined
+    && q(root, '[data-scanfix="way-n1-0"]').checked && !q(root, '[data-scanfix="way-b1-0"]').checked && !q(root, '[data-scanfix="way-b1-1"]').checked
+    && q(root, '[data-scanfix="apply"]').disabled === true, last);
+  const b1 = q(root, '[data-scanfix="way-b1-1"]'); b1.checked = true; b1.dispatchEvent(new Event("change")); await settle(); root = await render(h);
+  last = sent(h, "padspan_ha/scan_correct_preview").pop();
+  check("Each plan's way: the other plan answered the other way, both kept", JSON.stringify(last.turns) === JSON.stringify({ n1: false, b1: true }), last);
+  const r = q(root, '[data-scanfix="outline-rectangle"]'); if (r) { r.checked = true; r.dispatchEvent(new Event("change")); await settle(); root = await render(h); }
+  q(root, '[data-scanfix="apply"]').click(); await settle();
+  check("Each plan's way: the correction sends each plan's own answer", JSON.stringify(sent(h, "padspan_ha/scan_correct_apply").pop().turns) === JSON.stringify({ n1: false, b1: true }), h.calls);
 }
 
 // ── The usage report (telemetry.SCAN_CORRECT_JS): words only, once per check opened; a correction and an Undo the server's ──
