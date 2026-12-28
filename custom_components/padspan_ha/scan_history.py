@@ -2196,9 +2196,14 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
 # it, and rooms that touch taken together: roomplan_import._unions), by roomplan_import's own several-room placing
 # (_place_picked(several=True): its walls along the rooms' edges, its middle on theirs), never turned past PLACE_TURN
 # (a place is never turned round by this), then settled on the rooms' drawn edges by the place's own line-up (fit_lines,
-# its fused walls, the house's drawn doors and the place's own as tie points where both have them). The set it covers
-# best (area in both over area in either) is its fit, and it is taken only where it covers them clearly better
-# (REPLACE_CLEAR) than where the place stands. The fit is one move of the house's metres: the anchor (the scan lying
+# its fused walls, the house's drawn doors and the place's own as tie points where both have them). A re-place settles a
+# place where it stands, never carries it to another room (review 2026-12-27: a room scanned with a closet poking out was
+# laid on the identical room next door): a set is looked at only where it holds every room the place covers now and
+# each of its rooms is one the place stands on now, and a fit is taken only where the place keeps REPLACE_KEEP of
+# itself on where it stood. The set it covers best (area in both over area in either) is its fit, where it covers them
+# clearly better (REPLACE_CLEAR) than any set of other rooms (a place standing half on each of two rooms is neither's),
+# and it is taken only where it covers them clearly better than the place covers the best of those sets where it stands. The
+# fit is one move of the house's metres: the anchor (the scan lying
 # where it stands) takes it, and every lined-up member follows (its own line-up composed with it), so the files and
 # captures of one place always stand together. Only the scans' plans move: calibration points, receivers, room
 # outlines, sub-zones and the 3D file's pieces are in the house's metres and stay. Done by itself once after the update
@@ -2210,6 +2215,9 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
 REPLACE_CLEAR = RP.PLACE_CLEAR   # a re-place covers its rooms by this much more than where the place stands: the margin
                                  # autoplace calls one place clearly better than another
 REPLACE_NEAR_M = REG_LOCAL[1]    # drawn rooms this near the place (their boxes) are rooms it may be laid over
+REPLACE_KEEP = 0.5               # a re-place keeps this share of the place on where it stood: a scan placed centred on one
+                                 # of the two rooms it covers moves by a quarter of its width; one moved off itself is
+                                 # carried to another room, never settled where it stands
 REPLACE_LEDGER_MAX = 12          # re-places a place's ledger keeps, the newest
 
 
@@ -2245,9 +2253,12 @@ def pokes_out(laid: list, rooms: dict[str, list]) -> float:
 def replace_fit(laid: list, walls: list, marks: list, drawn: dict[str, list], doors: list) -> dict[str, Any] | None:
     """Pure. Where a place fits best over the drawn rooms it could be (the section's words): `laid` its scans' outlines
     on its model, `walls` its fused walls, `marks` its doors' ends ([[a, b], ...]), `drawn` its floor's rooms, `doors` the
-    house's drawn doors and windows there. {rooms: the set it fits, move: (turn, about, shift) of the house's metres,
-    score: its cover of them moved (area in both over area in either), before: the same where it stands, turn_deg,
-    shift_m, doors (the place's doors landing on the house's)}, or None where it fits no set at all."""
+    house's drawn doors and windows there. Only sets holding every room the place covers where it stands, of rooms it
+    stands on, are looked at, and a fit keeping less than REPLACE_KEEP of the place on where it stood is none (the
+    section's words: a re-place never carries a place to another room). {rooms: the set it fits, move: (turn, about,
+    shift) of the house's metres, score: its cover of them moved (area in both over area in either), before: the best
+    cover of those sets where it stands, turn_deg, shift_m, doors (the place's doors landing on the house's)}, or None
+    where it fits no set at all."""
     U = RP.union_outline(laid, largest=True) if len(laid) > 1 else (laid[0] if laid else None)
     if not U or len(U) < 3 or not drawn:
         return None
@@ -2256,13 +2267,20 @@ def replace_fit(laid: list, walls: list, marks: list, drawn: dict[str, list], do
     e = REPLACE_NEAR_M
     near = {n: [tuple(p) for p in P] for n, P in drawn.items()
             if min(p[0] for p in P) <= x1 + e and max(p[0] for p in P) >= x0 - e and min(p[1] for p in P) <= y1 + e and max(p[1] for p in P) >= y0 - e}
-    if not near:
+    cells_u = _cells_of([U])
+    here = {n for n, P in near.items() if cells_u & _cells_of([P])}           # the rooms it stands on now
+    covered = set(RP.rooms_covered(laid, {n: near[n] for n in here}))          # ...and those it covers there
+    if not here:
         return None
     sets: dict[tuple, list] = {(n,): [P] for n, P in near.items()}
     sets.update(RP._unions(near, [tuple(p) for p in U]))  # noqa: SLF001
+    sets = {names: Ps for names, Ps in sets.items() if covered <= set(names) <= here}
+    if not sets:
+        return None
     frame = {"openings": [{"a_m": m[0], "b_m": m[1]} for m in marks]}
     fixed_marks = [_mid(q) for q in doors]
-    cells_u = _cells_of([U])
+    keeps = lambda mv: len(cells_u & _cells_of([[moved(p, *mv) for p in U]])) >= REPLACE_KEEP * len(cells_u)  # noqa: E731
+    before = max(_iou(cells_u, _cells_of(Ps)) for Ps in sets.values())
     found = []
     for names, Ps in sets.items():
         several = len(Ps) > 1
@@ -2281,11 +2299,14 @@ def replace_fit(laid: list, walls: list, marks: list, drawn: dict[str, list], do
             s1 = score(fine)
             if s1 >= s0 - RP.PLACE_TIE:                # walls and doors settle it, unless that slid it off the rooms
                 best, s0, ndoors = fine, s1, fit["doors"]
-        found.append((s0, -len(names), -abs(best[0]) - math.hypot(*best[2]) / 100, names, best, ndoors, rooms_cells))
-    if not found:
+        found.append((s0, -len(names), -abs(best[0]) - math.hypot(*best[2]) / 100, names, best, ndoors, keeps(best)))
+    ok = [f for f in found if f[6]]                    # one carried off where it stands is another room's, not a settling
+    if not ok:
         return None
-    s0, _n, _m, names, move, ndoors, rooms_cells = max(found, key=lambda f: f[:3])
-    return {"rooms": list(names), "move": move, "score": round(s0, 3), "before": round(_iou(cells_u, rooms_cells), 3),
+    s0, _n, _m, names, move, ndoors, _k = max(ok, key=lambda f: f[:3])
+    if any(f[0] > s0 - REPLACE_CLEAR for f in found if not set(f[3]) & set(names)):
+        return None                                    # as good over rooms it doesn't share: which it is isn't settled here
+    return {"rooms": list(names), "move": move, "score": round(s0, 3), "before": round(before, 3),
             "turn_deg": round(math.degrees(move[0]), 1), "shift_m": round(max(math.dist(p, moved(p, *move)) for p in U), 2), "doors": ndoors}
 
 
