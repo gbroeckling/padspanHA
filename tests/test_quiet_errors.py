@@ -399,4 +399,5 @@ def test_the_readme_lists_the_section():
     if readme.startswith("# PadSpan Bright"):
         pytest.skip("the Bright derivation has its own README")
     assert "also in `health`, `quiet_errors`:" in readme and "Never the error's text" in readme
-    assert "`hw` / `perf` / `runs` / `quiet_errors` that is not on their fixed lists" in readme
+    # The section's site names are on the report's one list of what it may carry (report_schema), as every key is.
+    assert "Every key the report may carry, at every level, is declared once in `report_schema.py`" in readme
