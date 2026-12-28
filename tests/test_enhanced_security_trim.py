@@ -500,16 +500,16 @@ def _notify_link(monkeypatch, h, conn, key):
 
 
 def test_follow_test_link_never_carries_the_address_for_a_trimmed_screen(monkeypatch):
+    """A trimmed screen sends no Test since 2026-12-28: its alert form is read only, and notify_test is an
+    administrator's while the switch is on (the owner's choice), so nothing is sent and no link is made. An
+    administrator's link is as before."""
     from urllib.parse import unquote
     h, conn = _house(True), _conn(False)
-    shown = _tf(h, conn, f"ble:{_MAC1}")
-    link = unquote(_notify_link(monkeypatch, h, conn, shown))
-    assert _MAC1 not in link.upper() and shown in link
-    # A device with an ID worked out from its key: the ID's stand-in, never the ID.
-    ids = _registry(h, keys_ephemeral=[f"ble:{_MAC2}"])
-    from custom_components.padspan_ha.device_registry import DeviceRegistry  # noqa: F401
-    link = unquote(_notify_link(monkeypatch, h, conn, _tf(h, conn, f"ble:{_MAC2}")))
-    assert _MAC2 not in link.upper() and ids[f"ble:{_MAC2}"] not in link and re.search(r"follow=ps_[0-9a-f]{12}", link)
+    _registry(h, keys_ephemeral=[f"ble:{_MAC2}"])
+    for key in (_tf(h, conn, f"ble:{_MAC1}"), _tf(h, conn, f"ble:{_MAC2}")):
+        with pytest.raises(KeyError):                       # _notify_link reads the link sent: none was
+            _notify_link(monkeypatch, h, conn, key)
+        assert conn.send_error.call_args.args[1] == C.ENHANCED_SECURITY_CODE
     # An administrator's link is as before.
     link = unquote(_notify_link(monkeypatch, h, _conn(True), f"ble:{_MAC1}"))
     assert f"ble:{_MAC1}" in link
@@ -1075,7 +1075,8 @@ def test_everything_a_trimmed_caller_was_sent_goes_back_through():
 
 def test_follows_test_refuses_a_guess(monkeypatch):
     """A raw key or a stand-in this house never gave out: refused, and nothing is sent (the link would name the
-    device it hits)."""
+    device it hits). Since 2026-12-28 a member's Test is refused whatever it sends while the switch is on (a read-only
+    alert form has none)."""
     h, member = _house(True), _conn(False)
     _registry(h, keys_saved=[f"ble:{_MAC2}"])
     for guess in (f"ble:{_MAC2}", _MAC2.lower(), "ble:HIDDEN-0123456789AB", f"ble:{_MAC2.replace(':', '-')}"):
@@ -1084,7 +1085,7 @@ def test_follows_test_refuses_a_guess(monkeypatch):
             sent = True
         except KeyError:                                    # _notify_link reads the link sent: none was
             sent = False
-        assert not sent and member.send_error.call_args.args[1:] == ("not_found", C.STALE_STAND_IN_MESSAGE), guess
+        assert not sent and member.send_error.call_args.args[1] == C.ENHANCED_SECURITY_CODE, guess
         member.reset_mock()
 
 
