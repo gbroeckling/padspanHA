@@ -96,8 +96,9 @@ def _as_shown(hass: HomeAssistant, key: str, c: Any) -> Any:
     cannot show costs only its own words, never the read: a stored value that is not an alert (a damaged or
     hand-edited file) is returned as it is, as every other reader of the store skips it, so Manage can still list and
     delete it; a word that cannot be worked out is left unsaid (places_now, alarms_read). An address the update found
-    nothing to mail (address_not_used) carries, whatever kind of alert it is (decided, waiting, set back to nobody),
-    what its form's line is worked out from: _unused_one_address, the address as one mailbox (alert_recipients.told_as;
+    nothing to mail (address_not_used) carries, on an alert decided or set back to nobody, what its form's line is
+    worked out from (not while it waits: it goes by the automatic pick its form shows, and the update's save writes
+    its marks afresh, so an old mark says nothing true until then): _unused_one_address, the address as one mailbox (alert_recipients.told_as;
     "" when the text is not one email address: two with a comma, a word), for the true reason; _unused_mailboxes,
     the mailboxes its rows must reach (alert_recipients.unused_mailboxes), and _unused_reached_by, the targets that
     reach each by their own list (alert_recipients.reached_by), so the form hides the line by the one rule by which a
@@ -121,7 +122,7 @@ def _as_shown(hass: HomeAssistant, key: str, c: Any) -> Any:
     now = places_now(hass, c)
     if now is not None and not read:
         now = {**now, "alarms": []}
-    return {**c, "_places_state": "waiting", **({"_places_now": now} if now is not None else {}), **unused}
+    return {**c, "_places_state": "waiting", **({"_places_now": now} if now is not None else {})}
 
 
 @websocket_api.websocket_command(

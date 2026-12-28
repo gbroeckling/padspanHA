@@ -895,6 +895,33 @@ async def test_b_1_the_left_out_line_and_its_mark_go_exactly_when_a_row_reaches_
             assert any("was typed here before" in line for line in forms[form]) is not reached, (name, form, forms[form])
 
 
+@pytest.mark.parametrize("mails", [True, False], ids=["something mails it", "nothing mails it"])
+async def test_c_2_a_waiting_alert_with_an_old_mark_has_no_left_out_line_until_it_is_saved(monkeypatch, tmp_path, mails):
+    """The re-check of 7e07a810d, C-2: an alert set back to Auto-detect by an older PadSpan (which keeps the mark it does
+    not know), with the settings from before the update, waits again. Its form shows the automatic pick it goes by
+    (which may mail the address), and the update's save will write its marks afresh (C-3): the old mark says nothing
+    true while it waits, so the read gives no left-out fields and the form no line. Once saved, the line is there
+    exactly when that save left the address out."""
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    services = {"smtp_home": mail(ALEX), "pushover": OTHER} if mails else {"pushover": OTHER}
+    h, store = await _saved_house(monkeypatch, {"services": services},
+                                  {"typed": {"on_arrive": True, "email": ME, "address_not_used": ME}})
+    page = await _page_of(h, "typed")
+    assert page["_places_state"] == "waiting" and not any(k.startswith("_unused") for k in page), page
+    svc = await _services(h)
+    await _settle(monkeypatch, h)
+    assert ("address_not_used" in store.data["typed"]) is not mails, store.data["typed"]
+    got = _drawn(tmp_path, {"waiting": {"cfg": page, "services": svc},
+                            "saved": {"cfg": await _page_of(h, "typed"), "services": await _services(h)}})
+    for form in FORMS:
+        waiting = got["waiting"][form]
+        assert waiting[0] == ("PadSpan will save jordan@example.com by mail; notify.smtp_home as its places: the automatic pick."
+                              if mails else "PadSpan will save notify.pushover as its places: the automatic pick."), waiting
+        assert not any("was typed here before" in line for line in waiting), waiting
+        assert any("was typed here before" in line for line in got["saved"][form]) is not mails, got["saved"][form]
+
+
 # What happens to an alert after Save now saved it, and whether its places are still the ones that press wrote.
 AFTER_PRESS = {"the automatic save": False, "the owner picks other places": False, "the owner saves the same places": True,
                "a save with no rows from a form drawn waiting": True, "remove its share of the alarms": True}
