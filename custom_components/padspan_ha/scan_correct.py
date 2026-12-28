@@ -2383,28 +2383,9 @@ def _led_head(ledger: dict, map_id: str) -> tuple[str, Any]:
 
 def _moves(hass: HomeAssistant, map_id: str, t: dict, fit: dict, room: str, outline: str | None) -> dict[str, Any] | None:
     """Everything on the plan and where it goes (plan_carry.moves_between, at the millimetre), the room taking the
-    scan's outline when the owner chose one."""
-    plan = PC.moves_between(hass, map_id, t, fit["transform"], loose=True, more=True, min_shift_m=0.0005)
-    if outline in ("rectangle", "scanned"):
-        mdl = _stores(hass)["model"]
-        g = (mdl.room_geometry_m() or {}).get(room)
-        if isinstance(g, dict) and str(g.get("floor_id") or DEFAULT_FLOOR_ID) == str((_stores(hass)["maps"].get_map(map_id) or {}).get("floor_id") or DEFAULT_FLOOR_ID):
-            if plan is None:
-                m = _stores(hass)["maps"].get_map(map_id)
-                plan = {"map_id": map_id, "name": str(m.get("name") or ""), "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID), "at": None,
-                        **{k: {} for k in (*PC.KINDS, *PC.MORE_KINDS)}, "points_hand": 0, "shift_m": 0.0}
-            new = fit["shapes_m"][outline]
-            was = [[float(q[0]), float(q[1])] for q in g.get("points_m") or []]
-            # How far the outline changes: the furthest corner of either from the other's edges (whatever their order).
-            d = max([PC._edge_dist(x, y, was) for x, y in new] + [PC._edge_dist(x, y, new) for x, y in was]) if len(was) >= 3 else math.inf  # noqa: SLF001
-            if d >= 0.0005:
-                plan["rooms"][room] = new
-                plan["shift_m"] = round(max(plan.get("shift_m", 0.0), d), 2)
-            else:                                    # the room already has that outline: it stays as it is
-                plan["rooms"].pop(room, None)
-                if not any(plan.get(k) for k in (*PC.KINDS, *PC.MORE_KINDS)):
-                    return None
-    return plan
+    scan's outline when the owner chose one: what stands in it follows that outline as in any room's change."""
+    return PC.moves_between(hass, map_id, t, fit["transform"], more=True, min_shift_m=0.0005,
+                            rooms_to={room: fit["shapes_m"][outline]} if outline in ("rectangle", "scanned") and room else None)
 
 
 def _undo_info(mdl: Any, ms: Any, scan_id: str, hass: HomeAssistant | None = None) -> dict[str, Any] | None:
@@ -2518,6 +2499,8 @@ def _paths(plan: dict | None, map_id: str, scan_id: str, points: list) -> list[t
     out += [("house3d", ["pieces", p]) for p in plan.get("furniture") or {}]
     out += [("house3d", ["openings", o]) for o in plan.get("openings") or {}]
     out += [("cal", ["points", {"id": p}, f]) for p in points for f in ("x_m", "y_m", "x_frac", "y_frac")]
+    # What plan_carry.write_moves keeps beside the places: each thing's frame, and the calibration change's own Undo.
+    out += [("model", [PC.FRAMES_KEY])] + ([("cal", ["undo"])] if plan.get("points") else [])
     return out
 
 

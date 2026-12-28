@@ -491,6 +491,13 @@ def _follow(hass: HomeAssistant, floor: str, rooms: dict[str, list], changed: di
     return moves, frames, shift
 
 
+def _count_hand(cal: Any, out: dict[str, Any]) -> None:
+    """How many of the points that would move the owner placed by hand (the list says it beside the count)."""
+    for p in ((getattr(cal, "data", None) or {}).get("points") or []) if cal is not None else []:
+        if isinstance(p, dict) and str(p.get("id")) in out["points"]:
+            out["points_hand"] += 1 if is_owner_point(p.get("label")) else 0
+
+
 def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, note: dict | None = None, more: bool = False,
                   min_shift_m: float = MIN_SHIFT_M, rooms_to: dict[str, list] | None = None) -> dict[str, Any] | None:
     """What is placed on this plan and where each would go when its placement goes from `was` to `now` (carry_plan's
@@ -567,8 +574,7 @@ def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, not
     shift = max(shift, d)
     for k, v in moves.items():
         out[k] = v
-    out["points_hand"] = sum(1 for p in ((getattr(cal, "data", None) or {}).get("points") or []) if cal is not None
-                             and isinstance(p, dict) and str(p.get("id")) in out["points"] and is_owner_point(p.get("label")))
+    _count_hand(cal, out)
     # A receiver pinned on this plan that stays: given in a room or on a plan of its own (carry_apply counts a move that
     # held one back, for the usage report).
     pinned = note["receivers"] if isinstance((note or {}).get("receivers"), list) else [r.get("source") for r in m.get("receivers") or [] if isinstance(r, dict)]
@@ -613,9 +619,7 @@ def rooms_change(hass: HomeAssistant, floor: str, rooms: dict[str, Any], keep: d
             changed[str(name)] = (was, new)
     moves, frames, shift = _follow(hass, floor, now_rooms, changed, reach=_reach(hass, floor), keep=keep)
     out.update(moves)
-    cal = _stores(hass)[2]
-    out["points_hand"] = sum(1 for p in ((getattr(cal, "data", None) or {}).get("points") or []) if cal is not None
-                             and isinstance(p, dict) and str(p.get("id")) in out["points"] and is_owner_point(p.get("label")))
+    _count_hand(_stores(hass)[2], out)
     out["frames"] = frames
     out["shift_m"] = round(shift, 2)
     return out
