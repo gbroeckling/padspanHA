@@ -11,6 +11,7 @@ Held here, each over made-up scans only (no real house's data):
   - a place is on its plan's floor now: a plan moved to another floor takes its place, pieces and links with it
   - a place re-placed once is offered again when a later scan makes it cover more, its earlier Undo kept (the card:
     tests/js/scan_next.mjs)
+  - never turned more than 15 degrees all told (the placing's turn and the walls' settling together)
 """
 from __future__ import annotations
 
@@ -183,3 +184,18 @@ def test_a_place_re_placed_once_is_re_placed_again_when_it_covers_more_and_keeps
     # Standing over both already, placed on both: nothing more to cover; it stands re-placed, with its Undo, as before.
     done = _poking_place({"rooms": ["Living", "Nook"], "replaced": [{**live, "rooms_after": ["Living", "Nook"]}]}, _box(0.0, 0.1, 9.3, 10.1))
     assert done["state"] == "replaced" and done["writes"] == [] and done["undo"]["shown"]
+
+
+# ═══ C: never turned more than 15 degrees, all told ════════════════════════════
+
+def test_a_re_place_never_turns_a_place_more_than_15_degrees_all_told(monkeypatch):
+    """The several-room placing turns it 14 degrees (within its 15) and the walls' settling 3 more: 17 in all, past what a
+    re-place may ever turn. The settling's extra turn is not taken; the placing's own is."""
+    import math
+    A = _box(0, 0, 4, 4)
+    S = [SH.moved(p, math.radians(-17), (0.0, 0.0), (0.0, 0.0)) for p in A]
+    walls = [[S[i - 1], S[i]] for i in range(4)]
+    monkeypatch.setattr(SH.RP, "_place_picked", lambda *a, **k: {"origin_x_m": 0.0, "origin_y_m": 0.0, "rotation_rad": math.radians(14)})
+    monkeypatch.setattr(SH, "fit_lines", lambda *a, **k: {"turn": math.radians(3), "about": [0.0, 0.0], "shift": [0.0, 0.0], "doors": 0})
+    fit = SH.replace_fit([S], walls, [], {"A": A}, [])
+    assert fit is not None and abs(fit["turn_deg"]) <= math.degrees(SH.RP.PLACE_TURN) + 1e-6, fit

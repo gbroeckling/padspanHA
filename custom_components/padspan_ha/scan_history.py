@@ -2227,7 +2227,7 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
 # of its outline, its re-place is worked out: its outline laid over each set of drawn rooms it could be (each room near
 # it, and rooms that touch taken together: roomplan_import._unions), by roomplan_import's own several-room placing
 # (_place_picked(several=True): its walls along the rooms' edges, its middle on theirs), never turned past PLACE_TURN
-# (a place is never turned round by this), then settled on the rooms' drawn edges by the place's own line-up (fit_lines,
+# all told (a place is never turned round by this: the placing's turn and the settling's together), then settled on the rooms' drawn edges by the place's own line-up (fit_lines,
 # its fused walls, the house's drawn doors and the place's own as tie points where both have them). A re-place settles a
 # place where it stands, never carries it to another room (review 2026-12-27: a room scanned with a closet poking out was
 # laid on the identical room next door): a set is looked at only where it holds every room the place covers now and
@@ -2330,8 +2330,9 @@ def replace_fit(laid: list, walls: list, marks: list, drawn: dict[str, list], do
         if fit is not None:
             fine = _then(move, (fit["turn"], tuple(fit["about"]), tuple(fit["shift"])))
             s1 = score(fine)
-            if s1 >= s0 - RP.PLACE_TIE:                # walls and doors settle it, unless that slid it off the rooms
-                best, s0, ndoors = fine, s1, fit["doors"]
+            if s1 >= s0 - RP.PLACE_TIE and abs(fine[0]) <= RP.PLACE_TURN:
+                best, s0, ndoors = fine, s1, fit["doors"]   # walls and doors settle it, unless that slid it off the rooms or
+                                                            # turned it past PLACE_TURN all told (the placing's turn and theirs)
         found.append((s0, -len(names), -abs(best[0]) - math.hypot(*best[2]) / 100, names, best, ndoors, keeps(best)))
     ok = [f for f in found if f[6]]                    # one carried off where it stands is another room's, not a settling
     if not ok:
