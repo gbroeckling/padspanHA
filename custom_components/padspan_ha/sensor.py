@@ -248,8 +248,8 @@ class PadSpanAreaSensor(NamedHere, CoordinatorEntity[PresenceCoordinator], Senso
 
     def _away_after_s(self) -> float:
         """The away timeout. With the things' time set (off by default), that
-        is for a device someone is with; a thing (nobody is with it,
-        presence_rules.body_of) keeps its last room for the hours set."""
+        is for a device a person carries; a thing (nobody carries it) keeps
+        its last room for the hours set (presence_rules)."""
         return device_away_timeout_s(self.coordinator.hass, self._obj, self.coordinator.data)
 
     # ── HA entity identity ────────────────────────────────────────────────────

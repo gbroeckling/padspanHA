@@ -555,8 +555,8 @@ def bodies_in_view(hass: HomeAssistant, radars: dict[str, dict], rooms: dict[str
     """Once per snapshot: for each radar, who is in its field (in_field),
     {body: [row index]}. The rows that may be someone are the labelled tags
     (as sub-zones count them), not away or outside and not a beacon pinned to
-    its spot, by who is with each (presence_rules.body_of, the one answer for
-    every feature: a person's phone and watch are one body, a phone nobody
+    its spot, by who is with each (presence_rules.body_of, asked by the radar
+    only: a person's phone and watch are one body, a phone nobody
     linked is someone unknown, keys, a collar, an Apple TV or a sensor are
     nobody, and so is anything not known to be carried). One with no
     spot of its own may be anywhere in its room: in view when any of that

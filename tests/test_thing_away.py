@@ -10,12 +10,9 @@ device a Home Assistant person carries still goes away after the away
 timeout, and any other labelled device is a thing: its area sensor and
 tracker keep its last room for those hours and only then read not_home.
 
-The option is off (0) unless a home turns it on: every labelled device nobody
-is with would count as a thing, a car's tag and a key tag nobody linked
-included. Who is with a device is presence_rules.body_of, the one answer every
-feature asks: a phone, watch or earbuds by what the device itself says it is
-is someone's, linked or not; anything unknown is a thing. Off,
-every device goes away after the away timeout, as before.
+The option is off (0) unless a home turns it on: every labelled device no
+person is linked to would count as a thing, a phone nobody linked and a car's
+tag included. Off, every device goes away after the away timeout, as before.
 `last_room` is there either way, and the entities never go unavailable.
 """
 
@@ -241,20 +238,6 @@ def test_carried_uses_the_away_timeout_and_a_thing_the_longer_time():
     assert device_away_timeout_s(_hass(ON), _keys(10)) == 6 * HOUR
     assert device_away_timeout_s(_hass(ON, persons=[_person("Keys")]), _keys(10)) == 300.0
     assert device_away_timeout_s(_hass(), _keys(10)) == 300.0                  # the option off
-
-
-def test_a_phone_nobody_linked_is_someone_s_not_a_thing():
-    """The one answer to "is someone with it" (presence_rules.body_of), as the radar asks it, on evidence of what the
-    device is: a phone by what its own broadcast says, AirPods by their pairing record, go away after the away timeout
-    like any carried device though no person is linked; a key tag, or a key named like a phone or a watch, is a thing
-    and keeps its room for the hours (tests/test_is_someone_with_it.py has every kind)."""
-    phone = _keys(10, user_label="Kid", manufacturer_data={"6": "0x01 0x08 0x00"})
-    pods = _keys(10, user_label="Blue", manufacturer_data={"76": "0x07 0x19 " + " ".join(["0x00"] * 25)})
-    for obj in (phone, pods):
-        assert device_away_timeout_s(_hass(ON), obj) == 300.0, obj["user_label"]
-    for obj in (_keys(10), _keys(10, user_label="Kid's watch"),
-                {"key": "irk:kid", "kind": "private_ble", "user_label": "Kid's phone", "room": "Kitchen", "age_s": 10}):
-        assert device_away_timeout_s(_hass(ON), obj) == 6 * HOUR, obj["user_label"]
 
 
 def test_a_thing_with_no_room_to_keep_goes_away_after_the_away_timeout():

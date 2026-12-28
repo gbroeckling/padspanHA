@@ -3,7 +3,8 @@
 # Licensed under the GNU General Public License v3.0
 """One answer to "is someone with this device" (presence_rules.body_of), on evidence of what the device IS.
 
-The radar, "Things keep their room" and the parked-things suggester ask it. Someone is with a device only when a Home
+The radar asks it, and nothing else does ("Things keep their room" and the parked-things suggester keep 0.38.381's own
+rules, the owner's choice of Dec 28). Someone is with a device only when a Home
 Assistant person carries it, it is a tag lent in Guests, or its own evidence says phone, watch or earbuds (Apple's
 pairing record, Microsoft CDP's device type, a phone app's iBeacon, or a key that belongs to a Companion app device by
 the model the app registered). Never a name or a label, and anything unknown is a thing: an Apple TV, a HomePod,
@@ -86,11 +87,16 @@ def test_what_it_is_decides_never_its_name(name, dev, kind):
 
 
 @pytest.mark.parametrize("name,dev,kind", DEVICES, ids=IDS)
-def test_things_keep_their_room_for_each(monkeypatch, name, dev, kind):
-    """With "Things keep their room" set: a phone, watch or earbuds goes away after the away timeout like any carried
-    device; everything else keeps its room for the hours."""
-    monkeypatch.setattr(PR, "carry_evidence", lambda hass: (SENT, APP_KEYS), raising=False)
-    assert PR.device_away_timeout_s(_hass({"thing_away_timeout_h": 6}), _obj(name, dev)) == (300.0 if kind else 6 * HOUR)
+def test_things_keep_their_room_as_before_for_each(monkeypatch, name, dev, kind):
+    """"Things keep their room" does not ask body_of (the owner's choice, Dec 28): as in 0.38.381, a device no Home
+    Assistant person carries keeps its room for the hours, a phone, watch or earbuds nobody linked included."""
+    def asked(*_a, **_k):
+        raise AssertionError("Things keep their room asked body_of")
+    monkeypatch.setattr(PR, "body_of", asked)
+    monkeypatch.setattr(PR, "carry_evidence", asked)
+    assert PR.device_away_timeout_s(_hass({"thing_away_timeout_h": 6}), _obj(name, dev)) == 6 * HOUR
+    carried = _hass({"thing_away_timeout_h": 6, "atlas_3d_carries": {"person.alex": [_obj(name, dev)["key"]]}})
+    assert PR.device_away_timeout_s(carried, _obj(name, dev)) == 300.0
 
 
 RADAR = {"id": "rd_1", "floor_id": "main", "room": "Den", "x_m": 0.0, "y_m": 2.0, "facing_deg": None,
@@ -118,7 +124,8 @@ def test_the_radar_for_each(monkeypatch, name, dev, kind):
 @pytest.mark.parametrize("name,dev,kind", DEVICES, ids=IDS)
 def test_the_suggester_still_refuses_on_doubt(name, dev, kind):
     """The parked-things suggester asks a different question, "may this be parked?", and refuses on doubt (not a steady
-    tag's kind, or maybe_worn): nothing it suggests is something someone is with, and its answers are what they were."""
+    tag's kind, or anything that might be worn): nothing it suggests is something someone is with, and it is 0.38.381's
+    check, unchanged."""
     obj = _obj(name, dev)
     if kind:
         assert not PR.looks_parked(_hass(), obj, phone_beacons=SENT)
