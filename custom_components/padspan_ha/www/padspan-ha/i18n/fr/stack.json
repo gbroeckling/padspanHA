@@ -459,5 +459,11 @@
 "{n} things moved with their rooms": {
 "one": "1 élément a suivi sa pièce",
 "other": "{n} éléments ont suivi leurs pièces"
+},
+"The calibration points are back where they were.": "Les points d’étalonnage sont revenus à leur place.",
+"Not undone: {why}": "Non annulé : {why}",
+"Put the {n} calibration points back": {
+"one": "Remettre le point d’étalonnage en place",
+"other": "Remettre les {n} points d’étalonnage en place"
 }
 }

@@ -761,6 +761,7 @@ async def write_moves(hass: HomeAssistant, plan: dict[str, Any], kinds: list[str
         res = await cal.async_change_points("Calibration points moved with " + what, by=by,
                                             moves={pid: (x, y) for pid, (x, y) in plan["points"].items()})
         moved["points"] = int(res.get("moved") or 0)
+        plan["points_change"] = res.get("change_id")         # its Undo (calibration_change_undo), for the press to offer
         written["points"] = {pid: [[x, y]] for pid, (x, y) in plan["points"].items()}
     if "rooms" in kinds and fab is not None:
         for name, pts in plan["rooms"].items():
@@ -837,7 +838,8 @@ async def rooms_adjust(hass: HomeAssistant, floor: str, rooms: dict[str, Any], k
     with it (rooms_change: on x and y the same distance to its nearest walls as before). `dry_run`: only what would move,
     for the panel to say before the press (counts, and how many of them are calibration points). Else a backup of the
     stores the things are in first when anything but the rooms moves (refused without one), calibration points by the
-    store's own way (their backup and Undo). {ok, rooms, moved: {kind: n}, backup_id} or {ok: False, code, message}."""
+    store's own way (their backup and Undo). {ok, rooms, moved: {kind: n}, backup_id, points_change: the points' change
+    whose Undo the panel offers (calibration_change_undo), or None} or {ok: False, code, message}."""
     from .calibration_store import PointsChangeRefused  # noqa: PLC0415
     from .fabric_store import _norm_geometry  # noqa: PLC0415
     from .ws_backup import _auto_backup  # noqa: PLC0415
@@ -869,7 +871,8 @@ async def rooms_adjust(hass: HomeAssistant, floor: str, rooms: dict[str, Any], k
         res = await fab.async_correct_room(floor, name, g)
         if res.get("ok"):
             saved.append(name)
-    return {"ok": True, "rooms": saved, "moved": {k: moved.get(k, 0) for k in THINGS}, "backup_id": backup_id}
+    return {"ok": True, "rooms": saved, "moved": {k: moved.get(k, 0) for k in THINGS}, "backup_id": backup_id,
+            "points_change": plan.get("points_change")}
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/plan_carry_list"})

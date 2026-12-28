@@ -1234,8 +1234,8 @@ Basic mode has no Line up floors tab: switch the mode button to Advanced to line
   down, each keeps its distance to the wall nearest it, so a lamp by the left wall stays by the left
   wall and nothing ends up outside the room. If the room gets too small for that, each keeps its share
   of the way across instead. Before saving, PadSpan says how many things move and how many of them
-  are calibration points. Calibration points move only after a backup of calibration, and the move
-  can be undone. Points from the robovac's own map stay where it put them. What you dragged yourself
+  are calibration points. Calibration points move only after a backup of calibration, and a button
+  under **Save corrections** puts them back. Points from the robovac's own map stay where it put them. What you dragged yourself
   in the same edit stays where you put it, and nothing in another room or on another floor moves.
 - **What was on a plan whose place you corrected**: its row in **Mapping → Library** says so, and
   **Review** lists what could move, nothing ticked. A room traced on the plan goes to the same spot on

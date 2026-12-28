@@ -459,5 +459,11 @@
 "{n} things moved with their rooms": {
 "one": "1 Gegenstand ist mit seinem Raum gewandert",
 "other": "{n} Gegenstände sind mit ihren Räumen gewandert"
+},
+"The calibration points are back where they were.": "Die Kalibrierpunkte sind wieder, wo sie waren.",
+"Not undone: {why}": "Nicht rückgängig gemacht: {why}",
+"Put the {n} calibration points back": {
+"one": "Den 1 Kalibrierpunkt zurücksetzen",
+"other": "Die {n} Kalibrierpunkte zurücksetzen"
 }
 }

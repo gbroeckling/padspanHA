@@ -211,9 +211,10 @@ def test_points_moved_with_a_room_go_the_stores_one_way_and_undo_puts_them_back(
     from custom_components.padspan_ha.calibration_store import BACKUP_SLOT
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     pts0 = {p["id"]: [p["x_m"], p["y_m"]] for p in cal.data["points"]}
-    assert _call(C.ws_rooms_adjust, h, conn, floor_id="main", rooms={"Kitchen": _NEW})["ok"] is True
+    out = _call(C.ws_rooms_adjust, h, conn, floor_id="main", rooms={"Kitchen": _NEW})
     ch = cal.changes()
     assert len(ch) == 1 and ch[0]["by"] == "rooms_adjust" and sorted(ch[0]["moved"]) == ["cp_a", "cp_b"] and not ch[0]["done"]
+    assert out["ok"] is True and out["points_change"] == ch[0]["id"], "the panel offers this change's Undo under Save"
     kept = next(c for c in cal.data["undo"] if c["id"] == ch[0]["id"])
     bk = {b["id"]: b for b in _backups(tmp_path)}
     assert kept["backup_id"] in bk and bk[kept["backup_id"]].get("slot") == BACKUP_SLOT, "calibration's own backup, taken first"
@@ -319,6 +320,9 @@ def test_the_room_editors_save_says_what_moves_then_saves_through_the_one_rule()
     assert first < asked < second and "seen.moves.points" in save and "calibration point" in save[asked:second]
     assert "keep = { receivers: movedScanners, beacons: movedBeacons, walls:" in save
     assert '"padspan_ha/fabric_correct_room"' not in save, "the rooms are saved with what stands in them, not apart"
+    assert "mapState._roomsPointsUndo = { id: res.points_change" in save
+    undo = src[src.index("const pu = mapState._roomsPointsUndo;"):]
+    assert '"padspan_ha/calibration_change_undo", { change_id: pu.id }' in undo[:undo.index("Put the {n} calibration points back")]
 
 
 @pytest.mark.parametrize("start", range(4), ids=[f"corner{i}" for i in range(4)])

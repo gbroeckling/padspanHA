@@ -96,7 +96,7 @@ export function line(ctx, map) {
     rooms: c.rooms.length ? [`${many(c.rooms.length, "room", "rooms")}: ${c.rooms.join(", ")}`, "The outline you drew moves with the plan. Its shape is kept."] : null,
     receivers: c.receivers ? [many(c.receivers, "receiver", "receivers"), "Each stays in its room, or on its spot on the picture if it is in no room. Receivers' places are what positions are worked out from."] : null,
     points: c.points ? [`${many(c.points, "calibration point", "calibration points")}${c.points_hand ? ` (${c.points_hand} placed by hand)` : ""}`,
-      "Each stays in its room as the room moves. Their readings are not touched, and the move can be undone."] : null,
+      "Each stays in its room as the room moves. Their readings are not touched, and a backup of calibration is taken first."] : null,
     devices: c.devices ? [many(c.devices, "light or sensor", "lights and sensors"), "The ones standing in those rooms, so they stay in their room."] : null,
     walls: c.walls ? [many(c.walls, "signal wall", "signal walls"), "The walls drawn in and along those rooms, so they stay on the rooms' edges."] : null,
     beacons: c.beacons ? [many(c.beacons, "fixed beacon", "fixed beacons"), "The ones standing in those rooms."] : null,

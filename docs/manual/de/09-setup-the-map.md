@@ -1406,7 +1406,7 @@ verlangt einen zweiten Druck.
   Wand an der linken Wand, und nichts landet außerhalb des Raums. Wird der Raum dafür zu klein,
   behält jedes stattdessen seinen Anteil am Weg von Wand zu Wand. Vor dem Speichern sagt PadSpan, wie
   viele Dinge wandern und wie viele davon Kalibrierpunkte sind. Kalibrierpunkte wandern nur nach
-  einer Sicherung der Kalibrierung, und das Verschieben lässt sich rückgängig machen. Punkte aus der
+  einer Sicherung der Kalibrierung, und ein Knopf unter **Save corrections** setzt sie zurück. Punkte aus der
   eigenen Karte des Saugroboters bleiben, wo er sie gesetzt hat. Was du in derselben Bearbeitung
   selbst gezogen hast, bleibt, wo du es hingesetzt hast, und nichts in einem anderen Raum oder auf
   einer anderen Etage bewegt sich.

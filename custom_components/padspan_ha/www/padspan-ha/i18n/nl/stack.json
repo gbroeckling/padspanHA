@@ -459,5 +459,11 @@
 "{n} things moved with their rooms": {
 "one": "1 ding is meegegaan met zijn ruimte",
 "other": "{n} dingen zijn meegegaan met hun ruimtes"
+},
+"The calibration points are back where they were.": "De kalibratiepunten staan weer waar ze stonden.",
+"Not undone: {why}": "Niet ongedaan gemaakt: {why}",
+"Put the {n} calibration points back": {
+"one": "Het kalibratiepunt terugzetten",
+"other": "De {n} kalibratiepunten terugzetten"
 }
 }
