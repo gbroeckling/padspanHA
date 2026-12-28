@@ -29,7 +29,7 @@ const STAMP = ((b) => (b ? `?b=${b}` : ""))(new URL(import.meta.url).searchParam
 const _FIRST_OPEN = [
   "views/i18n.js", "views/light_codes.js", "views/lights_map.js", "views/editions.js", "views/alarm_panel.js",
   "views/room_controls.js", "views/energy_map.js", "views/robovac_atlas.js", "views/ripple_links.js", "views/atlas_visitors.js",
-  "views/dialog_keys.js", "views/push_subscription.js", "views/screens_client.js", "views/wall_scale.js",
+  "views/dialog_keys.js", "views/push_subscription.js", "views/house_live.js", "views/screens_client.js", "views/wall_scale.js",
   "ha_sidebar.js", "views/tips.js", "views/trial_offer.js", "views/ui_error.js", "views/wall_mode.js",
   "views/iso_lights.js", "views/atlas_weather.js", "views/atlas_screen.js", "views/atlas_fit.js",
   "views/iso_motion.js", "views/pan_zoom.js", "views/power_team_card.js", "views/zigbee_twins.js", "views/scene_row.js", "views/robovac_beacon_line.js",
@@ -104,6 +104,8 @@ const KEYS = await import(`./views/dialog_keys.js${STAMP}`)
   .catch(err => { console.warn("PadSpan: dialog_keys failed to load", err); return null; });
 const { keepSubscribed, sharedSubscription } =
   await import(`./views/push_subscription.js${STAMP}`);
+// The house read again when any device saves it (views/house_live.js).
+const HOUSE_LIVE = await import(`./views/house_live.js${STAMP}`);
 // This page as an open screen (screens.py, off by default). Optional: if it
 // fails to load, the page simply isn't listed.
 const SCREENS = await import(`./views/screens_client.js${STAMP}`)
@@ -331,6 +333,10 @@ class PadSpanLightsApp extends HTMLElement {
       if(this._reportsStop) this._reportsStop();
       this._reportsStop = sharedSubscription(hass.connection, { type:"padspan_ha/sensor_reports" },
         m => { this.state._sensorReports = m || {}; });
+      // The house's revision (house_rev.py): once another device has saved the house, the model is read again
+      // (_houseChanged) and the 3D file's readers read theirs. One subscription a page, as above.
+      if(this._houseStop) this._houseStop();
+      this._houseStop = sharedSubscription(hass.connection, { type:"padspan_ha/house_rev" }, HOUSE_LIVE.sawPush);
     }
     this._screenSync();
   }
@@ -493,6 +499,15 @@ class PadSpanLightsApp extends HTMLElement {
     // building the areaMap before areas load would mark every light
     // unassigned and then cache that for 60s.
     this.state._modelLoaded = true;
+  }
+
+  /** Another device saved the house (views/house_live.js): the model read again, and the page drawn through the
+   *  poll (its guards: never under a held control) only if it changed. The 3D file's readers read theirs themselves. */
+  async _houseChanged(){
+    if(!this._hass || !this._booted) return;
+    const was = JSON.stringify(this.state.model || null);
+    await this._loadModel();
+    if(JSON.stringify(this.state.model || null) !== was) await this._poll();
   }
 
   // applyView=false on the periodic refresh: the sliders are live UI state
@@ -2303,6 +2318,11 @@ class PadSpanLightsApp extends HTMLElement {
   connectedCallback(){
     if(!this.shadowRoot) this.attachShadow({mode:"open"});
     this._shownAt = Date.now();
+    // Another device saved the house (views/house_live.js): the model read again, drawn if it changed.
+    if(!this._houseHeard){
+      this._houseHeard = ()=>{ this._houseChanged(); };
+      window.addEventListener(HOUSE_LIVE.HOUSE_CHANGED, this._houseHeard);
+    }
     // The gathered presses (_ctl) go when the page is put away, as a closed page may never reach its minute.
     if(!this._ctlHide){
       this._ctlHide = ()=>{ if(document.visibilityState === "hidden") this._ctlFlush(); };
@@ -2522,7 +2542,9 @@ class PadSpanLightsApp extends HTMLElement {
     }
     if(this._reconnectsStop) this._reconnectsStop();
     if(this._reportsStop) this._reportsStop();
-    this._reconnectsStop = null; this._reportsStop = null; this._reconnectsConn = null;
+    if(this._houseStop) this._houseStop();
+    this._reconnectsStop = null; this._reportsStop = null; this._houseStop = null; this._reconnectsConn = null;
+    if(this._houseHeard){ window.removeEventListener(HOUSE_LIVE.HOUSE_CHANGED, this._houseHeard); this._houseHeard = null; }
     if(this._screen) this._screen.leave();
     if(this._emergCard) this._emergCard.close();
     closeVacationOptions();                        // its keys go with the page (lights_map.js)

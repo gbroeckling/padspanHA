@@ -233,7 +233,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-380 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+381 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -374,6 +374,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/house3d_stairs_plans` | – | with Enhanced security | `ws_house3d_stairs.py` | The placed floor plans there are to read: [{map_id, name, floor_id}], and whether the AI Task runs on this home's own computer (local: True… |
 | `padspan_ha/house3d_stairs_read` | `map_id` | with Enhanced security | `ws_house3d_stairs.py` | One floor plan's stairs, read by the chosen AI Task. |
 | `padspan_ha/house3d_terms_accept` | `version` | with Enhanced security | `ws_house3d_library.py` | Accept the library's terms (the version the screen showed). |
+| `padspan_ha/house_rev` | – | – | `house_rev.py` | Subscription: the house's revision now, then after every save of the house. |
 | `padspan_ha/insights_get` | `days` (optional) | – | `websocket.py` | Aggregate TracebackStore frames into time-in-room / entries / occupancy. |
 | `padspan_ha/install_base` | `fresh` (optional) | always | `ws_telemetry.py` | The install-base dashboard: what every opted-in report adds up to, plus the update-check ping count for the installs that did not opt in. |
 | `padspan_ha/integration_reload` | – | always | `websocket.py` | Reload the PadSpan HA config entry. |

@@ -1090,6 +1090,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "busy_times", "calibration_matrix", "editions", "evidence_diagram", "house_activity",
     "insights", "iso_lights", "iso_motion", "light_codes", "lights_map", "locate", "location_health",
     "pan_zoom", "path_loss", "plan_viewer", "push_subscription", "radio_map",
+    "house_live",                                   # every open screen reads the house again when another device saves it
     "room_color", "setup_status", "stack_transform", "tune_save_plan", "ui_error",
     "wall_geom", "whatif_placement", "wled_advanced", "wled_model", "wled_tab_backup",
     "wled_tab_leds", "wled_tab_look", "wled_tab_presets", "wled_tab_settings",

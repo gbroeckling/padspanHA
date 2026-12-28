@@ -623,8 +623,11 @@ class ScanHistoryStore:
 
     def __init__(self, hass: HomeAssistant) -> None:
         from homeassistant.helpers.storage import Store  # noqa: PLC0415
+        from .safe_store import wrap_store  # noqa: PLC0415
         self.hass = hass
-        self.store = Store(hass, 1, SCAN_HISTORY_STORE_KEY)
+        # Through SafeStore, as the other stores the screens draw the house from: a save is a save only when it is on
+        # the disk, and then every open screen reads the house again (house_rev.py).
+        self.store = wrap_store(Store(hass, 1, SCAN_HISTORY_STORE_KEY), hass, "scan_history", house=True)
         self._data: dict[str, Any] = empty()
 
     @property

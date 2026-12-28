@@ -170,7 +170,7 @@ class MapsStore:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self._raw_store = Store(hass, 1, MAPS_STORE_KEY)
-        self.store = wrap_store(self._raw_store, hass, "maps")
+        self.store = wrap_store(self._raw_store, hass, "maps", house=True)
         self.maps_dir = maps_dir_for(hass)
         self.data = {"maps": []}
         # What this start's move out of www/ did — for the opt-in report

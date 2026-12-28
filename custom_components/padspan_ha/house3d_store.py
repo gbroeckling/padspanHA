@@ -150,7 +150,7 @@ class House3dStore:
         from homeassistant.helpers.storage import Store  # noqa: PLC0415
         self.hass = hass
         self._raw_store = Store(hass, 1, HOUSE3D_STORE_KEY)
-        self.store = wrap_store(self._raw_store, hass, "house3d")
+        self.store = wrap_store(self._raw_store, hass, "house3d", house=True)
         self._data: dict[str, Any] = empty()
         # Held by every write (an edit's apply-and-save, a clear and its
         # backup): one Save never rolls back another, and none lands between

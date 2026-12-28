@@ -340,6 +340,7 @@ guest_tags:notify
 guest_tags:refresh
 heldout:room_of
 house3d_heights:move_heights
+house_rev:send
 licence_homes:machine_id
 lidar_walk:answer
 lidar_walk:pair

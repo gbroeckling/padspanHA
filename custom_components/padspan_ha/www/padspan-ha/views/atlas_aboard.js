@@ -130,8 +130,11 @@ export function fileOf(slot, load, shownAt, arrived){
     const mine = f.p = Promise.resolve().then(() => load()).then((r) => {
       if (f.p !== mine) return;
       f.p = null;
-      f.data = r && r.data && typeof r.data === "object" ? r.data : {};
-      f.scan = r && r.scan_pieces && typeof r.scan_pieces === "object" ? r.scan_pieces : null;     // a scanned plan's furniture, beside the file
+      const data = r && r.data && typeof r.data === "object" ? r.data : {};
+      const scan = r && r.scan_pieces && typeof r.scan_pieces === "object" ? r.scan_pieces : null;     // a scanned plan's furniture, beside the file
+      // Read again and nothing changed (views/house_live.js: something else in the house was saved): not drawn again.
+      if (f.data !== null && JSON.stringify([data, scan]) === JSON.stringify([f.data, f.scan || null])) return;
+      f.data = data; f.scan = scan;
       if (typeof arrived === "function") arrived();
     }, () => { if (f.p === mine) { f.p = null; f.stale = true; } });   // failed: the next card asks again
   }

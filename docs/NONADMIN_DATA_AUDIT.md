@@ -248,6 +248,7 @@ Counts, names, rooms, lights, entity ids or the caller's own input only.
 | `telemetry_preview`, `telemetry_event` | ws_telemetry | the usage report (shared-safe by its own check) |
 | `screens_join`, `screens_update` | screens | a subscription: reload and announce commands only |
 | `motion_reconnects` | motion_reconnects | a subscription: motion sensors' entity ids |
+| `house_rev` | house_rev | a subscription: the house's revision only (a start id and a count of saves), never what was saved |
 | `radio_area_set` | ws_radios | the Assign button: stays open to everyone, by the owner's rule; a receiver's stand-in source from a trimmed screen is turned back (`unhidden_for`), so Assign still works; a stale one, or hex bytes typed beside it, gets "reload the page", and a trimmed caller's area is checked first |
 
 ### Refused while the switch is on

@@ -53,6 +53,11 @@ HACS) oder den Kiosk-Browser des Tablets.
 neu, damit er nie alten Code ausführt. Jeder andere Browser zeigt stattdessen eine Leiste mit einem
 Knopf **Neu laden**.
 
+**Wenn sich das Haus ändert**, zeichnet jeder offene Bildschirm (eine Wand, ein Telefon, ein PC) es
+in wenigen Sekunden neu, egal auf welchem Gerät es gespeichert wurde: ein Raumscan und seine Möbel,
+ein Plan, der Umriss eines Raums, was in Live Aboard gespeichert wurde. Nichts wird neu geladen, und
+eine offene Bearbeitung behält, was noch nicht gespeichert ist.
+
 ## Die Übersicht als Wand: `/padspan-ha?kiosk=1`
 
 Öffne die Übersicht mit `?kiosk=1`, und sie wird zu einem Wandbildschirm, wie der Atlas:

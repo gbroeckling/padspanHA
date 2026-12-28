@@ -98,10 +98,13 @@ def _file_digest(path: str) -> bytes:
 class SafeStore:
     """Drop-in replacement for direct Store usage with safety guarantees."""
 
-    def __init__(self, store: Store, hass: HomeAssistant, name: str = ""):
+    def __init__(self, store: Store, hass: HomeAssistant, name: str = "", house: bool = False):
         self._store = store
         self._hass = hass
         self._name = name or store.key
+        # A store the screens draw the house from (house_rev.py): each save that reaches the disk moves the house's
+        # revision, and every open screen reads the house again.
+        self._house = house
         # One save at a time: what a write leaves here is that save's own.
         self._lock = asyncio.Lock()
         # For the save under way: did Home Assistant's write of it return
@@ -181,8 +184,17 @@ class SafeStore:
         """Save data, then check that the file holds what was written.
 
         Returns True if it does, False if it does not (the caller's data is
-        unchanged either way, and so is the file a failed write left).
+        unchanged either way, and so is the file a failed write left). A
+        house store's good save moves the house's revision (house_rev.py);
+        a failed one does not.
         """
+        saved = await self._save(data)
+        if saved and self._house:
+            from .house_rev import bump  # noqa: PLC0415
+            bump(self._hass)
+        return saved
+
+    async def _save(self, data: Any) -> bool:
         async with self._lock:
             self._written, self._wrote = False, None
             try:
@@ -284,9 +296,9 @@ class SafeStore:
             raise
 
 
-def wrap_store(store: Store, hass: HomeAssistant, name: str = "") -> SafeStore:
-    """Wrap a homeassistant Store with safety guarantees."""
-    return SafeStore(store, hass, name)
+def wrap_store(store: Store, hass: HomeAssistant, name: str = "", house: bool = False) -> SafeStore:
+    """Wrap a homeassistant Store with safety guarantees (`house`: one the screens draw the house from, house_rev.py)."""
+    return SafeStore(store, hass, name, house)
 
 
 async def async_load_readable(store: Store | SafeStore, readable: Callable[[Any], bool]) -> Any:
