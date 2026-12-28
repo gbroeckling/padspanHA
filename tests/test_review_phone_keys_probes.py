@@ -65,7 +65,7 @@ async def test_probe_a_member_notify_test_link_carries_no_key(monkeypatch):
     # The sender as it is since the alerts' places (fix/auto-detect-frozen): each (target, address) pair, one answer
     # each. The Test's other way, an alert still on v0.38.374's rule (alert_recipients.async_send_alert), is handed
     # the same link: ws_notify builds it once, below.
-    async def _alert(_hass, pairs, title, message, context=None, *, link=""):
+    async def _alert(_hass, pairs, title, message, context=None, *, link="", repeats=None):
         sent["link"] = link
         return [(t, a, t, None) for t, a in pairs]
     monkeypatch.setattr(PC, "async_send_follow_alert", _alert)

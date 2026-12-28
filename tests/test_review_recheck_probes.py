@@ -45,7 +45,7 @@ async def test_probe_notify_test_with_espresense_spelling_carries_no_key(monkeyp
     from custom_components.padspan_ha import presence_coordinator as PC
 
     # The sender as it is since the alerts' places (fix/auto-detect-frozen): each (target, address) pair, one answer each.
-    async def _alert(_hass, pairs, title, message, context=None, *, link=""):
+    async def _alert(_hass, pairs, title, message, context=None, *, link="", repeats=None):
         sent["link"] = link
         return [(t, a, t, None) for t, a in pairs]
     monkeypatch.setattr(PC, "async_send_follow_alert", _alert)
