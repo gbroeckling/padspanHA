@@ -543,10 +543,8 @@ der älteste zuerst:
   der erste liegt, wo er hingelegt wurde, und das Haus bewegt sich nie.
 - Jedes Detail wird nach seiner Lage zugeordnet (nie nach den IDs der Scan-App, die sich von Scan zu
   Scan ändern): eine Wand innerhalb des eigenen Fehlers eines Scans (5 cm) von einer bekannten Wand,
-  eine Tür oder ein Fenster innerhalb 0,5 m, ein Möbel derselben Art, das nächste innerhalb 15 cm (oder
-  eines im anderen, wo ein Scan es nur zum Teil gesehen hat; innerhalb 0,6 m für die andere Datei
-  desselben Scans), eine Treppe innerhalb 0,6 m, eine Bodenfläche in derselben Höhe, ein Raumname
-  innerhalb 1,5 m.
+  eine Tür oder ein Fenster innerhalb 0,5 m, ein Möbel oder eine Treppe derselben Art innerhalb 0,6 m
+  (das nächste zuerst, jedes einmal), eine Bodenfläche in derselben Höhe, ein Raumname innerhalb 1,5 m.
 - Was ein späterer Scan hinzufügt, bleibt, und nichts, was ein früherer Scan gesehen hat, geht
   verloren, weil ein späterer es nicht gesehen hat. Was zwei oder mehr Scans gesehen haben, wird eins,
   besser als jeder allein: Wo sie innerhalb von 10 cm übereinstimmen (etwa dem doppelten eigenen Fehler
@@ -562,10 +560,11 @@ der älteste zuerst:
 - Möbel folgen dem neuesten Scan (danach, wann er gemacht wurde: an dem Tag, den seine Datei nennt,
   sonst als er hinzugefügt wurde), der einen Raum ganz gesehen hat (seine Wände und seinen Boden) und
   dort Möbel hat: Ein Möbel, das er gesehen hat, bleibt, und eines, das nur ältere Scans in diesem Raum
-  hatten, ist weg; ein Möbel, das mehr als 15 cm verrückt wurde, steht dort, wo er es gesehen hat, nie
-  auf halbem Weg. Ein neuerer Scan, der nur einen Teil eines Raums gesehen hat, fügt seine Möbel hinzu
-  und entfernt nichts, ebenso ein Scan ohne Möbel dort (ein DXF, das ohne seine Möbel exportiert wurde).
-  Nach Möbeln wird nie gefragt.
+  hatten, ist weg. Ein Möbel, das zwei Scans mehr als 15 cm auseinander gesehen haben (verrückt, oder
+  der Umriss eines Scans etwas daneben), steht dort, wo der neueste von ihnen es gesehen hat: einmal
+  gezeichnet, nie doppelt und nie auf halbem Weg. Ein neuerer Scan, der nur einen Teil eines Raums
+  gesehen hat, fügt seine Möbel hinzu und entfernt nichts, ebenso ein Scan ohne Möbel dort (ein DXF, das
+  ohne seine Möbel exportiert wurde). Nach Möbeln wird nie gefragt.
 - Ein Detail, das nur ein Scan gesehen hat und bei dem er unsicher war, wird heller gezeichnet, nie
   weggelassen. Ebenso ein Teil eines Scans, der außerhalb aller auf dem Plan gezeichneten Räume liegt
   (ein Raum, der noch nicht gezeichnet ist), und die Karte sagt, wo. Ebenso ein Möbel, das ein Scan
@@ -577,7 +576,9 @@ Alles, was Scans liest, liest den Ort als eins: **Möbel aus Scans** in Live Abo
 Treppen und Galerien, die ein Scan anbietet (jede einmal je Ort, auf der Zeile eines Scans; die andere
 sagt, welcher), die Größenprüfung eines Grundrisses (eine andere Datei desselben Scans ist keine zweite
 Meinung), die Prüfung der Etagenstapelung und der Nutzungsbericht. Ein Scan, der sich nicht am Rest
-seines Ortes ausrichten lässt, wird für sich gezeigt, wo er steht. Ein Scan, dessen Bild du nach dem
+seines Ortes ausrichten lässt, wird für sich gezeigt, wo er steht, ebenso einer, dessen Grundriss du
+auf ein anderes Stockwerk verschoben hast, auf jenem Stockwerk (er wird nie auf die Räume dieses
+Stockwerks gelegt). Ein Scan, dessen Bild du nach dem
 Hinzufügen zuschneidest, drehst oder erweiterst, fällt aus seinem Ort heraus: Was er gesehen hat, läge
 an der falschen Stelle, also wird es nicht genutzt (seine Möbelvorlage geht wie bisher auch).
 
@@ -592,11 +593,14 @@ dort zurechtgerückt, wo er liegt, nie in einen anderen Raum getragen und nie me
 Seine Zeile sagt **Neu über … platziert**, und seine Karte hat **Rückgängig** (solange ihn seitdem
 nichts bewegt hat). Ein neuer Scan, durch den sein Ort mehr Räume abdeckt, platziert ihn genauso neu,
 auch einen schon einmal neu platzierten (außer du hast ein Neu-Platzieren von ihm rückgängig gemacht);
-das frühere Rückgängig bleibt. Ein Scan, den du von Hand ausgerichtet hast, oder einer, bei dem PadSpan
+das frühere Rückgängig bleibt. Ein neuer Scan, der keinen Raum hinzufügt, bewegt nichts von selbst (die
+Karte bietet es weiter an). Ein Scan, den du von Hand ausgerichtet hast, oder einer, bei dem PadSpan
 sein Hochladen nicht sicher kennt (hinzugefügt, bevor Scans Einträge hatten, ohne Notiz, wohin sein
 Hochladen ihn gelegt hat), wird nie von selbst bewegt: Seine Karte fragt **Dieser Scan deckt … ab.
-Über beide platzieren?**, und **Platzieren** tut dasselbe, mit Sicherung und Rückgängig. Eine
-wiederhergestellte PadSpan-Sicherung platziert nie etwas von selbst neu, wann immer sie gemacht wurde.
+Über beide platzieren?**, und **Platzieren** tut dasselbe, mit Sicherung und Rückgängig, alle Scans
+des Ortes zusammen (auch einer, der sich nicht am Rest ausrichten lässt, um dieselbe Verschiebung;
+danach bleibt er deiner: Ein späterer Scan platziert ihn nie von selbst neu). Eine wiederhergestellte
+PadSpan-Sicherung platziert nie etwas von selbst neu, wann immer sie gemacht wurde.
 Kalibrierpunkte, Empfänger und Raumumrisse bewegen sich nie mit einem Scan; der Umriss eines Raums
 ändert sich nur, wenn du **Neuen Umriss übernehmen** drückst.
 
@@ -618,9 +622,11 @@ unter **Galerien ansehen** angeboten.
 
 Vor jeder Antwort wird eine Sicherung angelegt. Ein Ort, der mehrere Räume abdeckt (ein offener
 Grundriss), bietet jedem Raum seinen eigenen Teil des Umrisses der Scans an, mit eigenem **Neuen Umriss
-übernehmen** und **Rückgängig**: was in diesem Raum liegt, und jenseits seiner gezeichneten Wände, wo
-die Scans weiter gesehen haben, nie auf dem Boden eines anderen gezeichneten Raums; die Linie zwischen
-zwei Räumen, die er abdeckt, bleibt, wo sie gezeichnet aneinanderstoßen. Übernehmen ändert nur diesen
+übernehmen** und **Rückgängig**: was in diesem Raum liegt, und bis zu 0,6 m jenseits seiner
+gezeichneten Wände, wo die Scans weiter gesehen haben (weiter ist ein noch nicht gezeichneter Raum,
+niemandes), nie auf dem Boden eines anderen gezeichneten Raums; die Linie zwischen zwei Räumen, die er
+abdeckt, bleibt, wo sie gezeichnet aneinanderstoßen. Ein Raum, von dem die Scans weniger als 60 %
+gesehen haben, wird nicht angeboten (sein Umriss würde ihn verkleinern). Übernehmen ändert nur diesen
 Raum.
 
 ### Die Karte des Saugroboters auf einer Etage mit Räumen

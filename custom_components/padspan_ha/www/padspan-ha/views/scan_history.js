@@ -19,10 +19,11 @@
 // Since December 27, 2026 the place's scans are one model (scan_history.places_now): the card says how many captures (scanning
 // sessions) its files come from, the details two scans or more saw and those one scan was unsure of (drawn lighter), a
 // part standing outside every drawn room, and the place over the rooms it covers: "Re-placed over …" with Undo (done
-// by itself once after the update, or at an upload, only where every scan of it stands where its upload put it for
-// certain), or, for a place with a scan lined up by hand or one whose upload PadSpan can't tell, the suggestion and its
-// press (and both, where a later scan makes a place re-placed before cover more); each sends back the token the card
-// was shown (`shown`), as Take does. A place over several rooms offers each room its own part of the outline to Take.
+// by itself once after the update, or at an upload that makes it cover more rooms, only where every scan of it stands
+// where its upload put it for certain), or, for a place with a scan lined up by hand or one whose upload PadSpan can't
+// tell, the suggestion and its press, every scan of the place moving together (and both, where a later scan makes a
+// place re-placed before cover more); each sends back the token the card was shown (`shown`), as Take does. A place
+// over several rooms offers each room its own part of the outline to Take (never a room its scans saw too little of).
 // A scan's row opens the card for that too, a place of one scan included.
 
 const V = new URL(import.meta.url).search;

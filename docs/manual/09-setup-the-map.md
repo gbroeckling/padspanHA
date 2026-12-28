@@ -484,9 +484,8 @@ mostly cover each other), and its scans build on one another, oldest first:
   first lies where it was placed, and the house never moves.
 - Each detail is matched by where it is (never by the scanning app's own ids, which change between
   scans): a wall within a scan's own error (5 cm) of a known wall, a door or window within 0.5 m, a
-  piece of furniture of the same kind, the nearest within 15 cm (or one inside the other, where a scan
-  saw it in part; within 0.6 m for the other file of the same scan), a stair within 0.6 m, a floor
-  surface at the same height, a room label within 1.5 m.
+  piece of furniture or a stair of the same kind within 0.6 m (the nearest first, each piece once), a
+  floor surface at the same height, a room label within 1.5 m.
 - What a later scan adds is kept, and nothing an earlier scan saw is lost because a later one missed
   it. What two scans or more saw is made one, better than either: where they agree within 10 cm (about
   twice a phone scan's own error; 15 cm for a piece of furniture, whose box a scan fits less closely) a
@@ -498,8 +497,9 @@ mostly cover each other), and its scans build on one another, oldest first:
   detail takes what the file measured (RoomPlan's sizes, heights and kinds before a DXF's guesses).
 - Furniture follows the newest scan (by when it was made: the day its file says, else when it was
   added) that saw a room whole (its walls and its floor) and has furniture there: a piece it saw
-  stands, and a piece only older scans had in that room is gone; a piece moved further than 15 cm
-  stands where it saw it, never halfway. A newer scan that saw only part of a room adds its pieces and
+  stands, and a piece only older scans had in that room is gone. A piece two scans saw further apart
+  than 15 cm (moved, or one scan's box a little off) stands where the newest of them saw it: drawn
+  once, never twice and never halfway. A newer scan that saw only part of a room adds its pieces and
   removes nothing, and so does a scan with no furniture there (a DXF exported without its pieces).
   Furniture is never asked about.
 - A detail only one scan saw, and that scan was unsure of, is drawn lighter, never left out. So is a
@@ -512,7 +512,8 @@ scans**, Furnish's **Place the scan's guess** and **Size to the scan**, the room
 stairs and lofts a scan offers (each once a place, on one scan's row; the other says which), a plan's
 size check (another file of the same scan is no second opinion), the floors' stacking check and the
 usage report. A scan that won't line up with the rest of its place is shown where it stands, on its
-own. A scan whose picture you cut, turn or extend after adding it is left out of its place: what it saw
+own, and so is one whose plan you moved to another floor, on that floor (it is never laid on this
+floor's rooms). A scan whose picture you cut, turn or extend after adding it is left out of its place: what it saw
 would land in the wrong spot, so it isn't used (its furniture guide goes too, as before).
 
 **The place stands over every room it covers.** The rooms a place covers are worked out from where it
@@ -524,11 +525,13 @@ certain: after a PadSpan backup, over every room it covers, every file and scan 
 It is settled where it stands, never carried to another room and never turned more than 15°. Its row
 says **Re-placed over …**, and its card has **Undo** (while nothing moved it since). A new scan that
 makes its place cover more rooms re-places it the same way, even one re-placed before (unless you
-undid a re-place of it); the earlier Undo stays. A scan you lined up by hand, or one whose upload
+undid a re-place of it); the earlier Undo stays. A new scan that adds no room moves nothing by itself
+(the card still offers it). A scan you lined up by hand, or one whose upload
 PadSpan can't tell (added before scans had records, with no note of where its upload put it), is never
 moved by itself: its card asks **This scan covers … Place it over both?**, and **Place it** does the
-same, with a backup and Undo. A PadSpan backup restored never re-places anything by itself, whenever it
-was made. Calibration points, receivers and room outlines never move with a scan; a room's outline
+same, with a backup and Undo, every scan of the place together (one that won't line up with the rest
+too, by the same move; it stays yours afterwards: a later scan never re-places it by itself). A PadSpan
+backup restored never re-places anything by itself, whenever it was made. Calibration points, receivers and room outlines never move with a scan; a room's outline
 changes only when you press **Take the new outline**.
 
 The scan's row says **A new scan of …**, and **See the place** draws what the scans know together
@@ -548,8 +551,10 @@ under **Review the lofts**.
 
 A backup comes before every answer. A place that covers several rooms (an open plan) offers each room
 its own part of the scans' outline, with its own **Take the new outline** and **Undo**: what lies in
-that room, and beyond its drawn walls where the scans saw further, never another drawn room's ground;
-the line between two rooms it covers stays where they are drawn to meet. Take changes that room alone.
+that room, and up to 0.6 m beyond its drawn walls where the scans saw further (further on is a room
+not drawn yet, nobody's), never another drawn room's ground; the line between two rooms it covers stays
+where they are drawn to meet. A room the scans saw less than 60 % of is not offered (its outline would
+shrink it). Take changes that room alone.
 
 ### The robovac's map on a floor with rooms
 
