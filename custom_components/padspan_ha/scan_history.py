@@ -2819,9 +2819,10 @@ def _inside_share(A: list, B: list) -> float:
     return sum(1 for p in pts if RP._inside(list(p), B)) / len(pts) if pts else 0.0  # noqa: SLF001
 
 
-PART_REACH_M = 3.0          # a place's outline outside every drawn room goes to the room it covers nearest, this far at most
-                            # (along the outline: a scan saw a room's wall further out than it is drawn; a room further on
-                            # is one not drawn, and nobody's)
+PART_REACH_M = WALL_FAR_M   # a place's outline outside every drawn room goes to the room it covers nearest, this far at most
+                            # (along the outline: a scan saw a room's wall further out than it is drawn, by up to what
+                            # makes it one wall seen apart; further on is a room not drawn, a hall, and nobody's: review
+                            # 2026-12-27, round 3, at 3 m an undrawn hall joined the room beside it)
 
 
 def room_parts(U: list, rooms: dict[str, list], others: list[list]) -> dict[str, list]:
@@ -2830,11 +2831,11 @@ def room_parts(U: list, rooms: dict[str, list], others: list[list]) -> dict[str,
     (2026-12-27, the owner's pick for room shapes, "Offer it; you press Take", for a place covering several rooms): what
     lies inside a room is that room's; what lies inside another drawn room (`others`: one the place doesn't cover) is
     nobody's; what lies outside every drawn room (the scans saw a room's wall further out than it is drawn) is the room's
-    it is nearest along the outline, within PART_REACH_M. So each room's outer walls are where the scans have them, and
-    the line between two rooms the place covers stays where they are drawn to meet. Laid along the walls' main direction
-    (as plan_geom.merge_outline lays a merge), and each corner put back on the corner it stands for (the outline's, a
-    room's, or where the outline crosses a room's side) within UNION_SNAP_M. {room: outline}; a room with no part is
-    left out."""
+    it is nearest along the outline, within PART_REACH_M (further is a room not drawn: nobody's). So each room's outer
+    walls are where the scans have them, and the line between two rooms the place covers stays where they are drawn to
+    meet. Laid along the walls' main direction (as plan_geom.merge_outline lays a merge), and each corner put back on
+    the corner it stands for (the outline's, a room's, or where the outline crosses a room's side) within UNION_SNAP_M.
+    {room: outline}; a room with no part is left out."""
     from PIL import ImageChops, ImageFilter  # noqa: PLC0415
     from . import plan_geom as G  # noqa: PLC0415
     U = [[float(p[0]), float(p[1])] for p in U]
@@ -2858,7 +2859,7 @@ def room_parts(U: list, rooms: dict[str, list], others: list[list]) -> dict[str,
         claimed = ImageChops.lighter(claimed, z) if claimed is not None else z
     left = ImageChops.subtract(mu, drawn) if drawn is not None else mu
     grow = ImageFilter.MaxFilter(3)
-    for _step in range(int(PART_REACH_M / G.GRID_M)):  # outside them all: the nearest room's, a cell a step along the outline
+    for _step in range(round(PART_REACH_M / G.GRID_M)):  # outside them all: the nearest room's, a cell a step along the outline
         if not left.getbbox():
             break
         moved_any = False
@@ -2931,11 +2932,13 @@ def _work(snap: dict, map_id: str) -> dict[str, Any]:
                     else ((model.get("outlines") or [None])[0])
                 cover = {n: drawn[n] for n in dict.fromkeys([*(model.get("rooms") or []), *(n for n in rec.get("rooms") or [] if n in drawn)])}
                 parts = room_parts([list(p) for p in U], cover, [P for n, P in drawn.items() if n not in cover]) if U and len(U) >= 3 else {}
-            if name in parts and _covers(parts[name], D) >= SAME_ROOM:
+            # Offered only where its part holds the drawn room as the place covering it does (ROOM_COVERED of it inside:
+            # review 2026-12-27, round 3): a room the scans saw half of is never offered a shrunken outline.
+            if name in parts and _inside_share(D, parts[name]) >= RP.ROOM_COVERED:
                 U = parts[name]
                 r.update(area_new=round(_area(U), 2), gap_m=round(_edge_gap(U, D), 2), outline_m=U, scans=len(model["moves"]))
             else:
-                r["why"] = "several"
+                r["why"] = "part"
         else:
             # The same room as the other scans saw it (most of each inside the other): together, what one scan missed
             # (an alcove behind a door it never went through) is kept.

@@ -260,7 +260,7 @@ function roomBlock(ctx, r) {
   if (r.can_take) {
     box.appendChild(P(ctx, t("Drawn {a} m², the scans together {b} m²; their outlines are up to {d} apart.", { a: r.area_drawn, b: r.area_new, d: L(ctx, r.gap_m) })));
   } else {
-    box.appendChild(MUTED(ctx, r.why === "several" ? t("The new scan's outline here covers several rooms, so it can't be taken for one.")
+    box.appendChild(MUTED(ctx, r.why === "part" ? t("The scans saw too little of this room to offer its outline.")
       : r.why === "not_lined_up" ? t("This scan couldn't be lined up on the walls already known, so its outline isn't taken.")
       : t("The new scan has no outline of this room alone.")));
   }

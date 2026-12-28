@@ -339,6 +339,28 @@ def test_place_it_moves_every_scan_of_the_place_one_that_wont_line_up_too():
     assert d1 == pytest.approx(1.0, abs=0.06) and d2 == pytest.approx(d1, abs=0.01), "together, by the same move"
 
 
+# ═══ C: a room the scans saw half of; an undrawn hall ══════════════════════════
+
+def test_a_room_the_scans_saw_less_than_60_percent_of_is_never_offered_a_shrunken_outline():
+    """A 9 x 4 m scan over room A (5 m, all of it) and room B (7 m, 4 m of it: 57 %): A is offered its part, B is not
+    (its part would be a shrunken room)."""
+    rec = _rec(1, 0.0, 0.0, 9.0, 4.0, rooms=("A", "B"))
+    snap = _snap([rec], {"A": ("main", _box(0.0, 0.0, 5.0, 4.0)), "B": ("main", _box(5.0, 0.0, 12.0, 4.0))})
+    rows = {r["room"]: r for r in SH._work(snap, "s1")["rooms"]}
+    assert "outline_m" in rows["A"] and SH._area(rows["A"]["outline_m"]) == pytest.approx(20.0, abs=0.3)
+    assert "outline_m" not in rows["B"] and rows["B"]["why"] == "part", rows["B"]
+
+
+def test_no_undrawn_hall_joins_a_room_beside_it():
+    """Pure: the place covers rooms A and B, and runs 3 m on beyond B's drawn wall down a hall nobody drew. B's part
+    reaches its scanned wall, a wall's error past where it is drawn, never down the hall."""
+    U = [[0.0, 0.0], [8.7, 0.0], [8.7, 1.0], [11.7, 1.0], [11.7, 2.4], [8.7, 2.4], [8.7, 4.0], [0.0, 4.0]]
+    rooms = {"A": _box(0.0, 0.0, 5.0, 4.0), "B": _box(5.0, 0.0, 8.4, 4.0)}
+    parts = SH.room_parts(U, rooms, [])
+    assert max(p[0] for p in parts["B"]) <= 8.4 + SH.WALL_FAR_M + 0.06, parts["B"]
+    assert SH._area(parts["B"]) == pytest.approx(3.7 * 4.0 + 0.3 * 1.4, abs=0.35), "its scanned wall, 30 cm past the drawn one; the hall nobody's"
+
+
 # ═══ C: a floor's move carries the re-place ledger ═════════════════════════════
 
 def test_a_floors_move_carries_the_re_place_ledger_so_its_undo_works_and_the_place_stays_padspans(monkeypatch, tmp_path, disk):  # noqa: F811

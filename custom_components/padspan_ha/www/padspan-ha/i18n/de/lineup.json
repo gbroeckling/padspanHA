@@ -215,7 +215,7 @@
 "This scan isn't a new scan of a room scanned before.": "Dieser Scan ist kein neuer Scan eines schon gescannten Raums.",
 "Measure or line up the scan first, so it can be compared with the older one.": "Vermiss den Scan zuerst oder richte ihn aus, damit er sich mit dem älteren vergleichen lässt.",
 "There is nothing to undo for this room.": "Bei diesem Raum gibt es nichts rückgängig zu machen.",
-"The new scan's outline here covers several rooms, so it can't be taken for one.": "Der Umriss des neuen Scans umfasst hier mehrere Räume, also lässt er sich nicht für einen übernehmen.",
+"The scans saw too little of this room to offer its outline.": "Die Scans haben zu wenig von diesem Raum gesehen, um seinen Umriss anzubieten.",
 "The new scan has no outline of this room alone.": "Der neue Scan hat keinen Umriss nur dieses Raums.",
 "Kept as drawn.": "Wie gezeichnet gelassen.",
 "Take the new outline": "Neuen Umriss übernehmen",

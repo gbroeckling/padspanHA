@@ -215,7 +215,7 @@
 "This scan isn't a new scan of a room scanned before.": "Deze scan is geen nieuwe scan van een eerder gescande kamer.",
 "Measure or line up the scan first, so it can be compared with the older one.": "Meet of lijn de scan eerst uit, zodat hij met de oudere kan worden vergeleken.",
 "There is nothing to undo for this room.": "Er is niets ongedaan te maken voor deze kamer.",
-"The new scan's outline here covers several rooms, so it can't be taken for one.": "De omtrek van de nieuwe scan beslaat hier meerdere kamers, dus hij kan niet voor één kamer worden overgenomen.",
+"The scans saw too little of this room to offer its outline.": "De scans hebben te weinig van deze kamer gezien om de omtrek aan te bieden.",
 "The new scan has no outline of this room alone.": "De nieuwe scan heeft geen omtrek van alleen deze kamer.",
 "Kept as drawn.": "Behouden zoals getekend.",
 "Take the new outline": "Nieuwe omtrek overnemen",
