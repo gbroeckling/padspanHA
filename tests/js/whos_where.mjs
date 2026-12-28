@@ -118,8 +118,11 @@ const el = (tag, attrs = {}, kids = []) => {
 const calls = [];
 const followed = new Set();
 const toasts = [];
+const SET_UP = { config: { components: ["http", "padspan_ha"] } };
 const mkCtx = (mode, snap) => ({
-  helpers: { el, isAway: (o, t) => (o.age_s || 0) > t, awayTimeoutS: () => 300, isScanner: opts.isScanner, errorText },
+  // refusedRead as panel.js hands it to every view (ctx.helpers, its one copy of ui_error.js), with a PadSpan set up.
+  helpers: { el, isAway: (o, t) => (o.age_s || 0) > t, awayTimeoutS: () => 300, isScanner: opts.isScanner, errorText,
+             refusedRead: (e) => refusedRead(e, SET_UP) },
   state: { dataMode: mode, live: { snapshot: snap }, settings: {}, maps: { list: [] } },
   actions: {
     followedHas: (a) => followed.has(String(a).toUpperCase()),
@@ -323,6 +326,24 @@ check("guess: from the display name too, accents aside", RR.guessArea({ name: "e
   check("refusedRead: no answer, or not_ready, is not read yet, read again in 5 s",
     [LOST, 3, { code: "not_ready", message: MSG }].every(e => R(e) === JSON.stringify({ failed: null, againMs: 5000 })),
     [LOST, 3].map(R));
+  // Home Assistant answers before PadSpan has registered its commands, in the first seconds after a restart: not
+  // read yet, never "could not be read". And a browser's own error with a number code is not a lost connection.
+  // unknown_command: not read yet only while PadSpan is not set up (padspan_ha not yet in hass.config.components:
+  // its commands are not registered yet after a restart). Once it is set up and the command is still unknown, the
+  // page and the PadSpan running don't match: failing, in words that say what to do, and no read every 5 s for ever.
+  const UNKNOWN = { code: "unknown_command", message: "Unknown command." };
+  const STARTING = { config: { components: ["http", "websocket_api"] } };
+  check("refusedRead: unknown_command while PadSpan is not set up yet is not read yet, read again in 5 s",
+    [undefined, null, {}, STARTING].every(h => JSON.stringify(refusedRead(UNKNOWN, h)) === JSON.stringify({ failed: null, againMs: 5000 })),
+    JSON.stringify(refusedRead(UNKNOWN, STARTING)));
+  const known = refusedRead(UNKNOWN, SET_UP);
+  check("refusedRead: unknown_command once PadSpan is set up is failing: refresh the page, then restart; every minute",
+    known.failed && known.failed.code === "unknown_command" && known.failed.restart === false && known.againMs === 60000
+    && /Refresh the page/.test(known.failed.why) && /restart Home Assistant/.test(known.failed.why), JSON.stringify(known));
+  const abort = Object.assign(new Error("The operation was aborted."), { name: "AbortError" });
+  Object.defineProperty(abort, "code", { value: 20 });
+  check("refusedRead: an error of the page's own with a number code is failing, not not read yet",
+    refusedRead(abort).failed !== null && refusedRead(abort).againMs === 60000, R(abort));
   check("refusedRead: not_loaded, or any other error, is failing in the server's words, read again every minute",
     R({ code: "not_loaded", message: FAILED }) === JSON.stringify({ failed: { code: "not_loaded", why: errorText({ message: FAILED }), restart: true }, againMs: 60000 })
     && refusedRead({ code: "unknown_error" }).failed.restart === false
@@ -371,6 +392,29 @@ check("guess: from the display name too, accents aside", RR.guessArea({ name: "e
   await tick();
   const set = sent.filter(c => c[0] === "padspan_ha/object_label_set");
   check("a Track then names only the phone it was pressed for", set.length === 1 && set[0][1].address === "irk:cc", set);
+  {
+    // A read asked for while one is on its way is not lost: the redraw after that Track reads the names again (held
+    // here), and a Track answered meanwhile asks once more (as track() does: again over reading). The answer on its
+    // way may be from before that Track, so the names are read again once it lands.
+    let release = null;
+    const held = new Promise(r => { release = r; });
+    const cw = mkCtx("live", snapOf(radios, objects));
+    cw.state._whosWherePhones = cr.state._whosWherePhones;
+    let reads = 0;
+    cw.actions.wsCall = async (type, data) => {
+      if (type === "padspan_ha/object_label_list") { reads++; if (reads === 1) await held; }
+      return cr.actions.wsCall(type, data);
+    };
+    const cardW = WW.whosWhereCard(cw);
+    document.body.appendChild(cardW);
+    await tick();
+    check("the redraw after a Track reads the names again", reads === 1 && cw.state._whosWherePhones.reading === true, reads);
+    cw.state._whosWherePhones = { ...cw.state._whosWherePhones, again: true };   // a Track answered meanwhile
+    release();
+    await tick(); await tick(); await tick();
+    check("a Track answered while the names were on their way reads them once more", reads === 2, reads);
+    cardW.remove();
+  }
 
   // Another error: the server's words and the minute, and no read again before it.
   followed.clear();

@@ -14,7 +14,6 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from .const import (
-    NOT_LOADED_MESSAGE,
     DOMAIN,
     DATA_SETTINGS,
     DATA_OBJECTS,
@@ -22,7 +21,7 @@ from .const import (
     DATA_FORENSICS,
 )
 from .device_detail import describe as _describe
-from .ws_common import _get_settings, _invalidate_snapshot_cache, _pro_expiry_state
+from .ws_common import _get_settings, _invalidate_snapshot_cache, _pro_expiry_state, store_refusal
 from .telemetry import bump as _bump
 
 _LOGGER = logging.getLogger(__name__)
@@ -255,7 +254,7 @@ async def ws_forensics_license_activate(hass: HomeAssistant, connection, msg) ->
         return
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if not st:
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        connection.send_error(msg["id"], *store_refusal(hass, DATA_SETTINGS))
         return
     # The usage report's add-on funnel (telemetry ADDON_EVENTS, counted only while it is on): a key entered, and below
     # how it went.
@@ -415,7 +414,7 @@ async def ws_trial_start(hass: HomeAssistant, connection, msg) -> None:
         return
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if not st:
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        connection.send_error(msg["id"], *store_refusal(hass, DATA_SETTINGS))
         return
     # One trial per home: none again on a home that had one (an add-on key's home after its trial too; the panel
     # doesn't offer it either, settings trial_had). Another home with the same email is the licence server's to refuse.

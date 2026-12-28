@@ -87,8 +87,8 @@ from . import fabric_truth
 from . import plan_carry as PC
 from . import roomplan_import as RP
 from . import scan_history as SH
-from .const import (CALIBRATION_STORE_KEY, DATA_SCAN_HISTORY, DEFAULT_FLOOR_ID, DOMAIN, FABRIC_STORE_KEY, HOUSE3D_STORE_KEY, MAPS_STORE_KEY,
-                    MODEL_STORE_KEY, NOT_LOADED_MESSAGE, SCAN_HISTORY_STORE_KEY, SUBZONES_STORE_KEY)
+from .const import (CALIBRATION_STORE_KEY, DATA_MAPS, DATA_MODEL, DATA_SCAN_HISTORY, DEFAULT_FLOOR_ID, DOMAIN, FABRIC_STORE_KEY, HOUSE3D_STORE_KEY, MAPS_STORE_KEY,
+                    MODEL_STORE_KEY, SCAN_HISTORY_STORE_KEY, SUBZONES_STORE_KEY)
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -429,7 +429,8 @@ async def check(hass: HomeAssistant) -> dict[str, Any]:
     {floor_id: [{at, lower, lower_name, moves_m, robovac, shown (Undo's token)}] oldest first}}."""
     st = _stores(hass)
     if st["model"] is None or st["maps"] is None:
-        raise Refused("not_loaded", NOT_LOADED_MESSAGE)
+        from .ws_common import store_refusal  # noqa: PLC0415
+        raise Refused(*store_refusal(hass, DATA_MODEL, DATA_MAPS))
     pairs = await hass.async_add_executor_job(_check_all, await _input(hass))
     led = st["model"].data.get(LEDGER) if isinstance(st["model"].data.get(LEDGER), dict) else {}
     moved = {k: [_said(e) for e in _moves(st["model"], k)] for k in led}

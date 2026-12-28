@@ -42,7 +42,7 @@ from homeassistant.helpers.storage import Store
 from .capture_store import MAX_PAGE_BYTES, CaptureStore, build_header
 from .const import DOMAIN, VERSION
 from .quiet_errors import note as _quiet_error
-from .safe_store import async_load_readable
+from .safe_store import async_load_once, async_load_readable
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -55,7 +55,6 @@ MAX_MONTHS = 24
 MAX_LINE = MAX_PAGE_BYTES              # a longer line could never be exported a page at a time
 KINDS = ("pause", "dock", "still", "outing", "answer")
 COUNTED = {"pause": "pauses", "dock": "docks", "still": "stills"}
-_LOAD_LOCK = "_robot_beacon_store_lock"
 _MONTH_RE = re.compile(r"^\d{4}-\d{2}$")
 
 
@@ -265,17 +264,11 @@ class BeaconStore:
 
 async def store_for(hass: HomeAssistant) -> BeaconStore:
     """The BeaconStore in hass.data, loaded on first use. Loading only reads."""
-    dom = hass.data.setdefault(DOMAIN, {})
-    st = dom.get(DATA_STORE)
-    if isinstance(st, BeaconStore):
+    async def make() -> BeaconStore:
+        st = BeaconStore(hass)
+        await st.async_load()
         return st
-    async with dom.setdefault(_LOAD_LOCK, asyncio.Lock()):
-        st = dom.get(DATA_STORE)
-        if not isinstance(st, BeaconStore):
-            st = BeaconStore(hass)
-            await st.async_load()
-            dom[DATA_STORE] = st
-    return st
+    return await async_load_once(hass, DATA_STORE, make, kind=BeaconStore)
 
 
 def new_id(prefix: str) -> str:

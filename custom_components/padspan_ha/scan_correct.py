@@ -760,7 +760,9 @@ WORDS: dict[str, str] = {
                                "Rooms), or line the scan up by hand.",
     "plan_rooms_too_different": "The scan and the rooms on {plan} are too different to be the same rooms. Untick that plan, or line "
                                 "the scan up by hand.",
-    "not_loaded": "PadSpan hasn't finished loading. Try again in a moment.",
+    "not_ready": "PadSpan hasn't finished loading. Try again in a moment.",
+    "not_loaded": "PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look "
+                  "for PadSpan in its log.",
     "measured_map": "{plan} can't be resized from a scan: it's a measured map (the robovac's own or another scan), or a plan with "
                     "no picture. Line the scan up with it by hand instead.",
     "picked_room_not_traced": "{room}, the room picked for this scan, isn't traced on {plan}, so the plan can't be checked from it. "
@@ -2110,7 +2112,9 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
     st = _stores(hass)
     mdl, ms = st["model"], st["maps"]
     if mdl is None or ms is None:
-        raise Refused("not_loaded", "not_loaded")
+        from .ws_common import store_refusal  # noqa: PLC0415
+        _code, _words = store_refusal(hass, DATA_MODEL, DATA_MAPS)    # its sentence is WORDS[code], as each Refused's
+        raise Refused(_code, "not_loaded" if _code == "not_loaded" else "not_ready")
     try:
         sm, srooms, big = _scan_rooms(ms, mdl, scan_id)
     except Refused as err:

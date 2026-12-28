@@ -15,13 +15,13 @@ import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
-from .const import DOMAIN, DATA_SETTINGS, NOT_LOADED_MESSAGE, refusal
+from .const import DOMAIN, DATA_SETTINGS, refusal
 from .bluetooth_live import get_bluetooth_live
 from .private_ble_resolver import get_resolver as _get_ble_resolver
 from .ws_common import SETTINGS_LIST_MAX
 from .telemetry import bump as _bump
 from .quiet_errors import note as _quiet_error
-from .ws_common import id_text, trim_if_enhanced_security
+from .ws_common import id_text, store_refusal, trim_if_enhanced_security
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -278,7 +278,7 @@ async def add_key(hass: HomeAssistant, name: str, irk_raw: str, *, force: bool =
 
     # Store in settings
     if not st:
-        raise KeyRefused("not_ready", NOT_LOADED_MESSAGE)
+        raise KeyRefused(*store_refusal(hass, DATA_SETTINGS))
 
     irk_list = list(st.data.get("irk_devices") or [])
     # Check for duplicates: the same key in either byte order, as the resolver tracks it once.
@@ -696,7 +696,7 @@ async def ws_irk_remove(hass: HomeAssistant, connection, msg) -> None:
     irk_bytes = _parse_irk(str(msg["irk_hex"]).strip())
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if not st:
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        connection.send_error(msg["id"], *store_refusal(hass, DATA_SETTINGS))
         return
 
     irk_list = list(st.data.get("irk_devices") or [])

@@ -30,7 +30,9 @@ A RECIPIENT is a place the owner can name, kept as a pair (notify target, addres
                              a house whose Follow alerts give no place, the one saved at the update (notice_fallback).
                              Vacation Mode never had that stand-in, and has none. Before the house is saved:
                              v0.38.374's own loop, and the places an administrator added, at once. Never one place
-                             twice for the same person (distinct).
+                             twice for the same person (distinct). While PadSpan's alerts are still loading where it
+                             goes is NOT_KNOWN: held, said once they are in. Once their load has FAILED at this start
+                             (alerts_failed): the places saved in Settings (backup_places), once.
   async_freeze(hass)         saves the house, once, when it has settled: Home Assistant started, PadSpan's stores
                              loaded, every config entry of an integration that may give a notify target loaded (in any
                              other state of Home Assistant's own list it waits: still setting up, retrying, failed with
@@ -81,8 +83,8 @@ class _NotKnown:
     be read. Never "nobody", never an empty list: it has no truth value, so `x or []` on it raises instead of passing
     it off as "no Follow place" (which sent an alarm to the stand-in in a saved house: R-14). Test it with
     `is NOT_KNOWN`. A notice then goes to nobody, shows in Home Assistant's own notification, and is said once to all
-    its places when the alerts have loaded (async_alerts_loaded). If they never load, it stays only shown: an alarm
-    is said again at the next start by its latch."""
+    its places when the alerts have loaded (async_alerts_loaded). Once their load has failed at this start, it is not
+    this: the notice goes to the places saved in Settings (backup_places), and one held meanwhile is said there."""
 
     def __bool__(self) -> bool:
         raise TypeError("NOT_KNOWN is not nobody: test it with `is NOT_KNOWN`")
@@ -146,6 +148,15 @@ def recipients(cfg: Any) -> list[tuple[str, str]]:
     return [old] if old[0] else []
 
 
+def watch_rooms(cfg: Any) -> list[Any]:
+    """The rooms a Follow alert's room changes are told for; [] for every room. Read through its type, as every stored
+    field here: a value that is not a list (a hand-edited file) is every room, which is what the forms show for it
+    (views/alert_recipients.js alertOf) and what their Save writes. As a string it was read letter by letter ("Hall"
+    told a move into "Hal" too), and as a number it raised, and that alert's room changes were skipped."""
+    rooms = cfg.get("watch_rooms") if isinstance(cfg, dict) else None
+    return rooms if isinstance(rooms, list) else []
+
+
 def waiting(cfg: Any) -> bool:
     """On Auto-detect and not saved with its places yet: it goes by v0.38.374's rule until it is."""
     return isinstance(cfg, dict) and not decided(cfg) and not _old_fields(cfg)[0]
@@ -160,7 +171,13 @@ def unseen(cfg: Any) -> bool:
     return waiting(cfg) and "recipients_of" not in cfg
 
 
-_UPDATE_MARKS = ("picked_at_update", "notice_places")   # what the update's save wrote: true while the rows are its rows
+# What the update's save wrote, the server's, never the page's; the update's save writes all of them each time it saves
+# an alert (_apply_alerts), so none is left from an earlier save. True while the rows are its rows: the places it
+# picked, the alarms' share, and that an administrator's Save now wrote those places (saved_now, which the form's
+# words for the pick go by).
+_UPDATE_MARKS = ("picked_at_update", "notice_places", "saved_now")
+# True of the alert whatever its rows: the address nothing could mail then (until a row of the owner's tells it).
+_SAVE_MARKS = ("address_not_used",)
 
 
 def _without_pick(hass: Any, pairs: list[tuple[str, str]]) -> tuple[str, str] | None:
@@ -187,13 +204,13 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
         written in them would join the alarms there, the second review's B-3);
       - other places: the first an older PadSpan sends to with nothing picked (_without_pick);
         none such: as they were, so it sends where it sent before this save; no place at all (nothing ticked): none.
-    What the update's save wrote (picked_at_update, notice_places, address_not_used) is the server's, never the page's:
-    kept from the stored alert while the places are its places, and picked_at_update and notice_places dropped once the
-    owner changes them (they are his then, and the house's alarms take his rows); address_not_used stays true of the
+    What the update's save wrote (_UPDATE_MARKS, _SAVE_MARKS) is the server's, never the page's: kept from the stored
+    alert while the places are its places, and picked_at_update, notice_places and saved_now dropped once the owner
+    changes them (they are his then, and the house's alarms take his rows); address_not_used stays true of the
     address until one of his rows is told it, and goes then. Changes and returns `cfg`."""
     if left_as_stored(hass, before, pairs, cfg.get("_places_state")):
         # The owner said nothing about its places: as the server has them now, whatever the page sent for them.
-        for key in ("recipients", "recipients_of", *_UPDATE_MARKS, "address_not_used"):
+        for key in ("recipients", "recipients_of", *_UPDATE_MARKS, *_SAVE_MARKS):
             cfg.pop(key, None)
             if key in before:
                 cfg[key] = before[key]
@@ -205,12 +222,12 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
     first = None if same or not pairs else _without_pick(hass, list(pairs))
     cfg["notify_service"], cfg["email"] = first or (_old_fields(was) if pairs or same else ("", ""))
     cfg["recipients_of"] = list(_old_fields(cfg))
-    for key in (*_UPDATE_MARKS, "address_not_used"):
+    for key in (*_UPDATE_MARKS, *_SAVE_MARKS):
         cfg.pop(key, None)
         if key in was and (same or key not in _UPDATE_MARKS):
             cfg[key] = was[key]
-    if unused_told(pairs, cfg.get("address_not_used")):
-        cfg.pop("address_not_used")         # his own rows tell it now: "it never got these" would contradict them
+    if unused_told(pairs, cfg.get("address_not_used"), hass):
+        cfg.pop("address_not_used")         # his own rows tell it now: "not among this alert's places" would contradict them
     return cfg
 
 
@@ -238,16 +255,57 @@ def unused_mailboxes(address: Any) -> list[str]:
     return out
 
 
-def unused_told(pairs: list[tuple[str, str]], address: Any) -> bool:
+def unused_told(pairs: list[tuple[str, str]], address: Any, hass: Any = None) -> bool:
     """Whether the owner's rows have answered the address nothing could mail at the update: he has rows, and every
-    mailbox found in it (unused_mailboxes) is told by one of them. Then the mark goes (with_recipients) and the form's
-    line "typed here before ... never got these" with it; until then both stay. The one rule: follow_alert_get gives
-    the form the mailboxes (_unused_mailboxes), which the form checks its rows against the same way."""
-    from .presence_coordinator import _typed_address  # noqa: PLC0415
+    mailbox found in it (unused_mailboxes) is reached by one of them (row_reaches). Then the mark goes (with_recipients)
+    and the form's line "typed here before ... not among this alert's places" with it; until then both stay.
+    follow_alert_get gives the form what the rule reads (_unused_mailboxes, _unused_reached_by), so the form hides the
+    line by it as the rows are edited."""
     if not (isinstance(address, str) and address.strip()):
         return False                        # no such address: nothing to answer
-    told = {_typed_address(a) for _t, a in pairs if a}
-    return bool(pairs) and all(box in told for box in unused_mailboxes(address))
+    return bool(pairs) and all(any(row_reaches(hass, p, box) for p in pairs) for box in unused_mailboxes(address))
+
+
+def row_reaches(hass: Any, pair: tuple[str, str], box: str) -> bool:
+    """The one rule for whether a row of an alert's places reaches a mailbox: the row names it (its address, read as
+    every send reads one: presence_coordinator._typed_address); or, with no address beside it, its target mails that
+    mailbox by its own list (by_own_list). A target told another address mails that one instead."""
+    from .presence_coordinator import _typed_address  # noqa: PLC0415
+    target, address = pair
+    if address:
+        return _typed_address(address) == box
+    return bool(target) and hass is not None and box in by_own_list(hass, target)
+
+
+def by_own_list(hass: Any, target: str) -> set[str]:
+    """The mailboxes a target, as a row names it, mails when it is told no address: an SMTP service's own list, an
+    SMTP entity's own mailbox (also while it is down: it is still that place), a group's members' (the chosen path's
+    label for it, presence_coordinator._mailboxes, which the notices read too). Empty: none, or not known."""
+    from .presence_coordinator import _mailboxes  # noqa: PLC0415
+    try:
+        label = _chosen_label(hass, target, True)
+        return _mailboxes(hass, label, True) if label else set()
+    except Exception:  # noqa: BLE001 — not known: reaches none, so the line stays and the mark with it
+        _quiet_error("alert_recipients:by_own_list")
+        return set()
+
+
+def reached_by(hass: Any, address: Any) -> dict[str, list[str]]:
+    """For each mailbox of an address nothing could mail at the update (unused_mailboxes): the targets the house has
+    that mail it by their own list (by_own_list), named as a row names them. What follow_alert_get gives the form
+    (_unused_reached_by), so its line follows row_reaches as the rows are edited."""
+    boxes = unused_mailboxes(address)
+    if not boxes:
+        return {}
+    from .presence_coordinator import _registered_notify_entities  # noqa: PLC0415
+    try:
+        names = {f"notify.{s}" for s in hass.services.async_services().get("notify", {}) if s != "send_message"}
+        names |= {st.entity_id for st in hass.states.async_all("notify")} | set(_registered_notify_entities(hass))
+    except Exception:  # noqa: BLE001 — not known: none reaches it, as row_reaches finds then
+        _quiet_error("alert_recipients:reached_by")
+        names = set()
+    lists = {t: by_own_list(hass, t) for t in sorted(names)}
+    return {box: [t for t, own in lists.items() if box in own] for box in boxes}
 
 
 def left_as_stored(hass: Any, before: Any, pairs: list[tuple[str, str]], shown: Any) -> bool:
@@ -338,20 +396,24 @@ async def async_send_alert(hass: Any, cfg: Any, title: str, message: str, *, lin
 
 async def async_send_notice(hass: Any, title: str, message: str, what: str, link: str, kind: str) -> Any:
     """A notice of the house (see the module's words): True a place took it, False none did, NOT_KNOWN the alerts are
-    not loaded, so where it goes cannot be known: then it is sent to nobody, not even to the places an administrator
-    added (a notice counted as sent would never reach the Follow alerts' places)."""
+    not loaded yet, so where it goes cannot be known: then it is sent to nobody, not even to the places an administrator
+    added (a notice counted as sent would never reach the Follow alerts' places). Once their load has FAILED at this
+    start, the wait would never end: then it goes to the Settings places (backup_places), now, once."""
     from .presence_coordinator import async_send_to  # noqa: PLC0415
     data = _settings(hass)
     added = clean(data.get("notice_targets")) or []
-    sent = False
-    if house_saved(hass):
+    sent = backup = False
+    saved = house_saved(hass)
+    if saved:
         places = notice_places(hass, kind)
+    else:
+        places = NOT_KNOWN if _configs(hass) is None else added
+    if places is NOT_KNOWN:
+        places = backup_places(hass, kind)          # NOT_KNOWN still, unless the alerts' load has failed
         if places is NOT_KNOWN:
             return NOT_KNOWN
-    else:
-        if _configs(hass) is None:
-            return NOT_KNOWN
-        places = added
+        backup = True
+    elif not saved:
         from . import alert_rule_374  # noqa: PLC0415
         from .alert_store import follow_alert_targets  # noqa: PLC0415
         targets = follow_alert_targets(hass, FOLLOW_TARGETS_MAX) or ([] if kind == "vacation" else [("", "")])
@@ -366,7 +428,37 @@ async def async_send_notice(hass: Any, title: str, message: str, what: str, link
             sent = True
         except Exception as err:  # noqa: BLE001 — FollowNotifyNotSent or the call's own
             _LOGGER.warning("%s not sent via %s: %s", what, place[0] or "an address", err)
+    if backup and sent:
+        from .telemetry import bump  # noqa: PLC0415
+        bump(hass, "alert_places:backup_sent")      # a count, never the notice: bump never raises
     return sent
+
+
+def alerts_failed(hass: Any) -> bool:
+    """PadSpan's alerts failed to load at this start (ws_common.store_state "failed": the start marked their load as
+    raised): the places the Follow alerts give cannot be read in this run, and no wait for them ends before Home
+    Assistant is restarted. Missing and not marked (not got to yet, or taken out since) is not this: not known yet,
+    held."""
+    from .ws_common import store_state  # noqa: PLC0415
+    return _configs(hass) is None and store_state(hass, DATA_ALERTS) == "failed"
+
+
+def backup_places(hass: Any, kind: str = "alarm") -> Any:
+    """Where a notice of the house goes while PadSpan's alerts failed to load (alerts_failed; the owner's choice of
+    2026-12-27, "Settings places"): the places saved in Settings → Where alarms go, each exactly as the settings hold
+    it, each person once (_notice_list): the one PadSpan kept at the update (notice_fallback: none in a house not saved
+    yet, and never for Vacation Mode, which never had it) and the ones an administrator added (notice_targets). The
+    Follow alerts' own places cannot be read then. NOT_KNOWN in every other state: the alerts loaded (notice_places and
+    v0.38.374's loop decide), still loading (held, said once they are in), or the settings not loaded either (nothing
+    is known)."""
+    from .ws_common import store_state  # noqa: PLC0415
+    if not alerts_failed(hass) or store_state(hass, DATA_SETTINGS) != "loaded":
+        return NOT_KNOWN
+    try:
+        return _notice_list(hass, [], clean(_settings(hass).get("notice_fallback")) or [], kind)
+    except Exception:  # noqa: BLE001 — not known: held, as while they load
+        _quiet_error("alert_recipients:backup_places")
+        return NOT_KNOWN
 
 
 def hold_notice(hass: Any, notice: dict[str, Any]) -> None:
@@ -480,21 +572,104 @@ def alarms_read(hass: Any, key: str) -> bool:
         return False
 
 
+def alarm_share(hass: Any, key: str) -> dict[str, Any] | None:
+    """What the house's alarms take through this alert beyond its own places, which its form says ("Alarms go to ...
+    through this alert") and its Remove takes away (the owner's choice of 2026-12-27, "Add Remove"): {"stops": those
+    places, "keep": what its notice_places keeps (its own places among them), "after": where the house's alarms would
+    go once they are removed (_notice_list, on the alerts as they would be), and what the press changes for the
+    house's alarms, each as sent (_as_sent), by comparing "after" with where they go now (notice_places): "gone", no
+    longer told of alarms at all; "still_kept" / "still_other", places among the stops still told afterwards, as the
+    place kept at the update standing in (no Follow alert gives one then) or another way (another alert, a place added
+    in Settings); "new_kept" / "new_other", told afterwards and not now, the same two ways. The alert's own
+    notice_places only shrinks, but the house's alarms can gain someone: they read the first FOLLOW_TARGETS_MAX alerts
+    whose places differ, so an alert that gives nothing any more lets the next one in, and with no Follow place left the
+    kept one stands in. The confirm names both. None when there is nothing to remove: the house not saved yet
+    (v0.38.374's loop reads the alert's old fields then, and picking its places ends that); an alert still waiting, or
+    not saved at the update, or changed since (its alarms are its own places then); one whose places the house's
+    alarms do not read (alarms_read); or one whose notice_places holds nothing beyond them."""
+    try:
+        configs = _configs(hass)
+        cfg = configs.get(key) if configs is not None else None
+        if (not isinstance(cfg, dict) or not house_saved(hass) or waiting(cfg) or not decided(cfg)
+                or not isinstance(cfg.get("picked_at_update"), list)):
+            return None
+        rows = clean(cfg.get("recipients")) or []
+        if rows != (clean(cfg["picked_at_update"]) or []) or not alarms_read(hass, key):
+            return None
+        held = clean(cfg.get("notice_places")) or []
+        stops = [p for p in held if p not in rows]
+        if not stops:
+            return None
+        keep = [p for p in held if p in rows]
+        now = notice_places(hass, "alarm")
+        if now is NOT_KNOWN:
+            return None
+        follow = _once(_follow_read(hass, {**configs, key: {**cfg, "notice_places": [list(p) for p in keep]}})[0])
+        fallback = clean(_settings(hass).get("notice_fallback")) or []
+        after = _as_sent(hass, _notice_list(hass, follow, fallback, "alarm"))
+        now = _as_sent(hass, now)
+        # The kept place stands in only while no Follow alert gives a place; one also added in Settings is that.
+        added = _as_sent(hass, clean(_settings(hass).get("notice_targets")) or [])
+        kept = [] if follow else [p for p in _as_sent(hass, fallback) if p not in added]
+        still = [p for p in _as_sent(hass, stops) if p in after]
+        new = [p for p in after if p not in now]
+        return {"stops": [list(p) for p in stops], "keep": [list(p) for p in keep], "after": after,
+                "gone": [p for p in now if p not in after],
+                "still_kept": [p for p in still if p in kept], "still_other": [p for p in still if p not in kept],
+                "new_kept": [p for p in new if p in kept], "new_other": [p for p in new if p not in kept]}
+    except Exception:  # noqa: BLE001 — nothing offered to remove
+        _quiet_error("alert_recipients:alarm_share")
+        return None
+
+
+async def async_remove_alarm_share(hass: Any, key: str, stops: Any) -> dict[str, Any]:
+    """Remove this alert's share of the house's alarms (alarm_share), the places its confirm named (`stops`), and only
+    if they are still what it would remove: its notice_places keeps what it held among its own places, and nothing else
+    about the alert changes (its places, ticks and rooms stay). {"removed": True}; {"removed": False, "share": the share
+    now, "changed": True} when the confirm named other places; {"removed": False, "share": None} when there is nothing
+    to remove now; "failed" when the alerts could not be stored (nothing changed)."""
+    share = alarm_share(hass, key)
+    if share is None:
+        return {"removed": False, "share": None}
+    if clean(stops) != [tuple(p) for p in share["stops"]]:
+        return {"removed": False, "changed": True, "share": share}
+    dom = hass.data[DOMAIN]
+    cfg = dom[DATA_ALERTS].data[key]
+    was = cfg.get("notice_places")
+    cfg["notice_places"] = share["keep"]
+    try:
+        await dom[DATA_ALERTS].store.async_save(dom[DATA_ALERTS].data)
+    except Exception as err:  # noqa: BLE001 — as it was: the page says nothing changed
+        cfg["notice_places"] = was
+        _LOGGER.warning("PadSpan could not save the alerts (%s)", type(err).__name__)
+        return {"removed": False, "failed": True, "share": share}
+    from .telemetry import bump  # noqa: PLC0415
+    bump(hass, "alert_places:share_removed")        # a count, never the places: bump never raises
+    return {"removed": True}
+
+
 def notice_places(hass: Any, kind: str = "alarm") -> Any:
     """Where a notice of the saved house goes now (see the module's words), each person once (distinct); NOT_KNOWN
     while the alerts are not loaded (the stand-in is for a house whose Follow alerts give no place, which is not known
     then), or when it can't be worked out."""
-    data = _settings(hass)
     try:
         places = follow_places(hass)
         if places is NOT_KNOWN:
             return NOT_KNOWN
-        if not places and kind != "vacation":
-            places = clean(data.get("notice_fallback")) or []
-        return distinct(hass, places + (clean(data.get("notice_targets")) or []))
+        return _notice_list(hass, places, clean(_settings(hass).get("notice_fallback")) or [], kind)
     except Exception:  # noqa: BLE001 — not known: nobody now, said once it is
         _quiet_error("alert_recipients:notice_places")
         return NOT_KNOWN
+
+
+def _notice_list(hass: Any, follow: list[tuple[str, str]], fallback: list[tuple[str, str]], kind: str) -> list[tuple[str, str]]:
+    """The one rule for a notice of a saved house, from the places the Follow alerts give (`follow`) and the one kept
+    at the update (`fallback`): those places, or, for an alarm when they give none, the one kept; then the ones an
+    administrator added (notice_targets); each person once (distinct). Vacation Mode never had the kept one. Used for a
+    notice now (notice_places), while the alerts failed to load (backup_places: no Follow place can be read), and for
+    what a change would make of it (save_now_preview, alarm_share)."""
+    places = follow if follow or kind == "vacation" else fallback
+    return distinct(hass, list(places) + (clean(_settings(hass).get("notice_targets")) or []))
 
 
 # ── v0.38.374's rule, worked out (not sent: alert_rule_374 sends) ──────────
@@ -729,21 +904,27 @@ def work_out(hass: Any) -> dict[str, Any]:
     return out
 
 
-def _apply_alerts(hass: Any, worked: dict[str, Any]) -> bool:
+def _apply_alerts(hass: Any, worked: dict[str, Any], configs: dict[str, Any] | None = None, by_press: bool = False) -> bool:
     """Write the alerts of what work_out gave, in memory, with no wait: an alert the owner gave places meanwhile is
-    his. Whether any was written. The house is not marked saved here (async_freeze does, once they are stored)."""
-    configs = _configs(hass) or {}
+    his. Whether any was written. The house is not marked saved here (_async_save_house does, once they are stored).
+    `configs`: a copy to write into instead (save_now_preview: what the house's alarms would be after it). `by_press`:
+    the save is an administrator's Save now, marked on each alert it writes (saved_now)."""
+    configs = (_configs(hass) or {}) if configs is None else configs
     wrote = False
     for key, (places, notices, unused) in worked["alerts"].items():
         cfg = configs.get(key)
         if not _due(hass, cfg):
             continue
+        for mark in (*_UPDATE_MARKS, *_SAVE_MARKS):
+            cfg.pop(mark, None)             # this save's marks only: an alert saved again keeps none from before
         cfg["recipients"] = places
         cfg["recipients_of"] = list(_old_fields(cfg))
         cfg["picked_at_update"] = places
         cfg["notice_places"] = notices
         if unused:
             cfg["address_not_used"] = unused
+        if by_press:
+            cfg["saved_now"] = True
         wrote = True
     return wrote
 
@@ -763,12 +944,9 @@ def _targets_in(worked: dict[str, Any]) -> set[str]:
 
 async def async_freeze(hass: Any) -> None:
     """Look at the house: settled, and the same answer as at the last look (CHECK_EVERY_S / 2 before at least), then
-    save it: the alerts first; only once they are stored is notice_fallback, the mark that the house is saved, put in
-    the settings and the settings saved, so no settings write can carry the mark over alerts not written (an alerts
-    save that fails leaves the house unsaved, looked at again). Alerts from before the update that arrive after the
-    house is saved (unseen: a restore, an older PadSpan's save) are saved the same way, whenever they come. Then the
-    alarms that only Home Assistant's own notification showed meanwhile are said to their places
-    (flood_latch._say_first_notices). Looked at again until nothing is left to save."""
+    save it (_async_save_house). Alerts from before the update that arrive after the house is saved (unseen: a
+    restore, an older PadSpan's save) are saved the same way, whenever they come. Looked at again until nothing is left
+    to save."""
     dom = hass.data.setdefault(DOMAIN, {})
     if dom.get(_DATA_STOPPED):
         return
@@ -793,10 +971,40 @@ async def async_freeze(hass: Any) -> None:
                 dom[_DATA_SEEN] = (seen, now)
             _keep_checking(hass)
             return
-        wrote = _apply_alerts(hass, worked)
     except Exception:  # noqa: BLE001 — nothing was written: looked at again
         _quiet_error("alert_recipients:freeze")
         return
+    await _async_save_house(hass, worked)
+
+
+async def _async_save_house(hass: Any, worked: dict[str, Any], by_press: bool = False) -> bool | str:
+    """The update's save of what work_out gave, the one function both ways to it run: async_freeze once the house has
+    settled, and async_save_now on the owner's press (the owner's choice of 2026-12-27). The alerts first; only once
+    they are stored is notice_fallback, the mark that the house is saved, put in the settings and the settings saved,
+    so no settings write can carry the mark over alerts not written (an alerts save that fails leaves the house
+    unsaved, looked at again). Then the alarms that only Home Assistant's own notification showed meanwhile are said
+    to their places (flood_latch._say_first_notices). Whether it was stored; "already" when the house was saved
+    meanwhile (two presses at once, or a press beside the settle: one save at a time, the second finds it done and
+    writes nothing)."""
+    import asyncio  # noqa: PLC0415
+    dom = hass.data.setdefault(DOMAIN, {})
+    async with dom.setdefault(_DATA_SAVE_LOCK, asyncio.Lock()):
+        if worked["fallback"] is not None and house_saved(hass):
+            return "already"
+        return await _async_save_house_now(hass, worked, by_press)
+
+
+_DATA_SAVE_LOCK = "_alert_recipients_save_lock"
+
+
+async def _async_save_house_now(hass: Any, worked: dict[str, Any], by_press: bool) -> bool:
+    """_async_save_house's work, under its lock."""
+    dom = hass.data.setdefault(DOMAIN, {})
+    try:
+        wrote = _apply_alerts(hass, worked, by_press=by_press)
+    except Exception:  # noqa: BLE001 — nothing was written: looked at again
+        _quiet_error("alert_recipients:freeze_apply")
+        return False
     dom.pop(_DATA_SEEN, None)
     dom.pop(_DATA_CHANGING, None)
     try:
@@ -806,7 +1014,7 @@ async def async_freeze(hass: Any) -> None:
         _quiet_error("alert_recipients:freeze_save")
         _LOGGER.warning("PadSpan could not save the alerts' places (%s); it tries again", type(err).__name__)
         _keep_checking(hass)
-        return
+        return False
     # Only now that the alerts are stored is the house marked saved: a settings write later in this run can never
     # carry the mark over alerts that were not written.
     if worked["fallback"] is not None:
@@ -823,6 +1031,92 @@ async def async_freeze(hass: Any) -> None:
         _say_first_notices(hass, only_shown=True)
     except Exception:  # noqa: BLE001 — said at the next start
         _quiet_error("alert_recipients:say_shown")
+    return True
+
+
+def _fingerprint(worked: dict[str, Any]) -> str:
+    """What a save of `worked` would write, as one short text: the page sends back the one it was shown, and the save
+    runs only while it is still what would be written."""
+    import hashlib  # noqa: PLC0415
+    return hashlib.sha256(json.dumps(worked, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _alert_name(hass: Any, key: str, cfg: Any) -> str:
+    """An alert by the name its device has in PadSpan, or in Home Assistant for an entity; else its key. For an
+    administrator's page only (a key can be a device's address)."""
+    name = None
+    try:
+        from .const import DATA_DEVICE_REGISTRY  # noqa: PLC0415
+        reg = (hass.data.get(DOMAIN) or {}).get(DATA_DEVICE_REGISTRY)
+        name = reg.get_label_by_key(key) if reg is not None else None
+        if not name and "." in key:
+            st = hass.states.get(key)
+            name = (getattr(st, "attributes", None) or {}).get("friendly_name") if st is not None else None
+    except Exception:  # noqa: BLE001 — its key
+        _quiet_error("alert_recipients:alert_name")
+    label = cfg.get("_label") if isinstance(cfg, dict) else None
+    return str(name or (label if isinstance(label, str) and label else "") or key)
+
+
+def save_now_preview(hass: Any, worked: dict[str, Any]) -> dict[str, Any]:
+    """What the update's save of `worked` would write, by name, for Settings' Save now (shown before it is pressed
+    again), everything it changes for good: "alarms", where the house's alarms would go after it (the one rule,
+    _notice_list, on the alerts as they would be); "fallback", the place kept for alarms while no Follow alert gives
+    one; "alerts", each alert it saves [{"name", "places", "alarms": what the house's alarms would take from it beyond
+    its places, "unused": the address typed for it that nothing here can mail now, which the save marks so
+    (address_not_used): it would get neither the alert nor the alarms}], with no place saying so by none; "waiting",
+    what the house still waits for (an integration not loaded, a mailbox down, a pick that keeps changing): what
+    saving now leaves out, by name, as the waiting line names it; "seen", what the press must send back."""
+    configs = _configs(hass) or {}
+    after = {k: (dict(c) if isinstance(c, dict) else c) for k, c in configs.items()}
+    _apply_alerts(hass, worked, after)
+    follow, counted = _follow_read(hass, after)
+    alerts = []
+    for key, (places, notices, unused) in worked["alerts"].items():
+        read = _from_follow(hass, after[key])[1] in counted
+        alerts.append({"name": _alert_name(hass, key, configs.get(key)), "places": [list(p) for p in places],
+                       "alarms": [list(p) for p in notices if read and list(p) not in [list(q) for q in places]],
+                       "unused": unused})
+    return {"alarms": _as_sent(hass, _notice_list(hass, _once(follow), clean(worked["fallback"]) or [], "alarm")),
+            "fallback": worked["fallback"], "alerts": sorted(alerts, key=lambda a: a["name"].lower()),
+            "waiting": [list(w) for w in waiting_for(hass)], "labels": target_labels(hass),
+            "mail_targets": mail_targets(hass), "seen": _fingerprint(worked)}
+
+
+def save_now_refusal(hass: Any) -> str | None:
+    """Why Save now is not offered now: "starting" while Home Assistant itself is still starting, or PadSpan's
+    settings or alerts are not in (waiting_for says "starting" or "loading"). In the first minutes of a start every
+    integration is still loading, so a press would save a pick made before they are in, and the waiting line could not
+    yet name what is missing. None once the house waits only for something that stays: an integration that does not
+    load, a mailbox that is down, a pick that keeps changing, the houses Save now is for. The one rule: Settings offers
+    it (notices_view) and the press is refused (async_save_now) by it."""
+    return "starting" if any(w[0] in ("starting", "loading") for w in waiting_for(hass)) else None
+
+
+async def async_save_now(hass: Any, seen: Any = None) -> dict[str, Any]:
+    """Settings' Save now while the house waits (the owner's choice of 2026-12-27, "Add the button"): the update's own
+    save (_async_save_house), with his press in place of the settle check. Without `seen`: what it would write now
+    (save_now_preview), nothing written. With the `seen` of what he was shown: saved only if that is still what it
+    would write; else nothing is written and he is shown the new list ("changed"). A house saved meanwhile is left as
+    it is ("already"). While save_now_refusal gives a reason, nothing is worked out or written ("starting")."""
+    if house_saved(hass):
+        return {"saved": True, "already": True}
+    if save_now_refusal(hass):
+        return {"saved": False, "starting": True}
+    worked = work_out(hass)
+    preview = save_now_preview(hass, worked)
+    if not seen:
+        return {"saved": False, "preview": preview}
+    if seen != preview["seen"]:
+        return {"saved": False, "changed": True, "preview": preview}
+    got = await _async_save_house(hass, worked, by_press=True)
+    if got == "already":
+        return {"saved": True, "already": True}
+    if not got:
+        return {"saved": False, "failed": True, "preview": preview}
+    from .telemetry import bump  # noqa: PLC0415
+    bump(hass, "alert_places:saved_now")            # a count, never the places: bump never raises
+    return {"saved": True}
 
 
 async def async_alerts_loaded(hass: Any) -> None:
@@ -997,7 +1291,10 @@ def notices_view(hass: Any) -> dict[str, Any]:
     """Settings' "Where alarms go": {"follow": where the Follow alerts send them now (None: not known, the alerts
     not loaded), "fallback": the one saved for a
     house whose Follow alerts give no place (None: the house is not saved yet), "added": an administrator's,
-    "waiting": [[WAIT_WORDS word, what]] while it is not saved}."""
+    "waiting": [[WAIT_WORDS word, what]] while it is not saved, "failed": the alerts failed to load at this start,
+    "backup": then, where alarms go until Home Assistant is restarted (backup_places; None: not known either),
+    "can_save_now": the house waits, its alerts and settings are loaded, and Home Assistant has started
+    (save_now_refusal), so Save now is offered (async_save_now)}."""
     data = _settings(hass)
     fb = data.get("notice_fallback")
     if _configs(hass) is None:
@@ -1008,12 +1305,22 @@ def notices_view(hass: Any) -> dict[str, Any]:
         follow = [list(p) for p in todays_notice_pick(hass, targets) or []] if targets else []
     else:
         follow = [list(p) for p in follow_places(hass)]
-    if follow is not None:
-        # What is really used: a target that takes no address (a phone) is shown alone, as it is sent.
-        follow = [[t, a if not (t and a) or can_take_address(hass, t, a) else ""] for t, a in follow]
-    return {"follow": follow, "fallback": None if fb is None else [list(p) for p in clean(fb) or []], "labels": target_labels(hass),
+    failed = alerts_failed(hass)
+    backup = backup_places(hass) if failed else NOT_KNOWN
+    from .ws_common import store_state  # noqa: PLC0415
+    loaded = all(store_state(hass, k) == "loaded" for k in (DATA_ALERTS, DATA_SETTINGS))
+    return {"follow": None if follow is None else _as_sent(hass, follow),
+            "fallback": None if fb is None else [list(p) for p in clean(fb) or []], "labels": target_labels(hass),
             "added": [list(p) for p in clean(data.get("notice_targets")) or []],
-            "waiting": [list(w) for w in waiting_for(hass)]}
+            "waiting": [list(w) for w in waiting_for(hass)],
+            "failed": failed, "backup": None if backup is NOT_KNOWN else _as_sent(hass, backup),
+            "can_save_now": fb is None and loaded and _configs(hass) is not None and save_now_refusal(hass) is None}
+
+
+def _as_sent(hass: Any, pairs: Any) -> list[list[str]]:
+    """Places as they are really used, for a page: a target that takes no address (a phone) shown alone, as it is
+    sent."""
+    return [[t, a if not (t and a) or can_take_address(hass, t, a) else ""] for t, a in pairs]
 
 
 def target_labels(hass: Any, admin: bool = True) -> dict[str, str]:

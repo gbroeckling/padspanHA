@@ -181,14 +181,15 @@ function _check(ctx) {
 function _restart(ctx) {
   if (!confirm(t("Restart Home Assistant now? Everything in Home Assistant stops for a minute or two while it starts again."))) return;
   _busy = "restart"; _rerender(ctx);
-  // The connection drops while Home Assistant stops (home-assistant-js-websocket's ERR_CONNECTION_LOST, 3): that
-  // is the restart going ahead. Any other refusal (an invalid configuration stops it) is said.
+  // The connection drops while Home Assistant stops (ui_error.js connectionLost, the panel's one rule for it, read
+  // through ctx.helpers): that is the restart going ahead. Any other refusal (an invalid configuration stops it) is
+  // said; without the rule, a lost connection is said in its own words, as any other.
   const going = () => { _note = { ok: true, text: t("Home Assistant is restarting.") }; _rerender(ctx); };
   Promise.resolve()
     .then(() => ctx.hass.callService("homeassistant", "restart", {}))
     .then(going)
     .catch((e) => {
-      if (e === 3 || (e && e.code === 3)) return going();
+      if (ctx.helpers && ctx.helpers.connectionLost && ctx.helpers.connectionLost(e)) return going();
       _busy = ""; _note = { ok: false, text: errorWords(e) }; _rerender(ctx);
     });
 }

@@ -178,7 +178,11 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         mail), given places by the owner or none, still waiting, from before
         the update not saved yet, and whether the house is saved
         (env.alert_counts); which way each alert was sent: by the old rule,
-        to its places, or to nobody (ALERT_SENT_EVENTS); never an alert, a
+        to its places, or to nobody (ALERT_SENT_EVENTS); how many of the
+        house's notices went to the places saved in Settings because the
+        alerts failed to load, and whether the update's save of the alerts
+        was run by an administrator's Save now, and how many alerts' shares
+        of the alarms were removed (ALERT_PLACES_EVENTS); never an alert, a
         target or an address
     old phone tags: how many PadSpan's update took out of Home Assistant's
         tag list, at the start that did it (PHONE_TAGS_EVENTS), and, only
@@ -1801,7 +1805,7 @@ PLAN_CARRY_EVENTS: frozenset[str] = frozenset(f"plan_carry:{k}" for k in PLAN_CA
 # 2026-12-21: refused for a scan with no room outline (no_outline: lined up by hand instead); a plan unticked in a whole
 # floor's correction (plan_unticked).
 SCAN_CORRECT_WARNINGS: tuple[str, ...] = ("poor_match", "stretch", "not_this_room")
-SCAN_CORRECT_REFUSALS: tuple[str, ...] = ("not_loaded", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size",
+SCAN_CORRECT_REFUSALS: tuple[str, ...] = ("not_loaded", "not_ready", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size",
                                           "hand", "hand_size", "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already",
                                           "pick_outline", "backup_failed", "failed", "no_outline")
 SCAN_CORRECT_JS: tuple[str, ...] = ("previewed", "way_asked", "way_as_is", "way_turned", *(f"warning_{c}" for c in SCAN_CORRECT_WARNINGS),
@@ -2273,6 +2277,13 @@ PARKED_OUTSIDE_EVENTS: frozenset[str] = frozenset(f"parked_outside:{w}" for w in
 # the alerts when the report is built. Counts only, never an alert, a target or an address.
 ALERT_SENT_WORDS: tuple[str, ...] = ("old_rule", "places", "nobody")
 ALERT_SENT_EVENTS: frozenset[str] = frozenset(f"alert_sent:{w}" for w in ALERT_SENT_WORDS)
+# The owner's choices about where alarms go (alert_recipients, 2026-12-27), each counted where it happens: a notice of
+# the house sent to the Settings places because PadSpan's alerts failed to load at this start (backup_sent, one per
+# notice a place took); the update's save of where alerts go run by an administrator's Save now while the house waited
+# (saved_now); an alert's share of the alarms taken off by its Remove (share_removed). Counts only, never a notice, a
+# target or an address.
+ALERT_PLACES_WORDS: tuple[str, ...] = ("backup_sent", "saved_now", "share_removed")
+ALERT_PLACES_EVENTS: frozenset[str] = frozenset(f"alert_places:{w}" for w in ALERT_PLACES_WORDS)
 # Held readings count in all of positioning (presence_coordinator._held_after, positioning_held_readings, 2026-12-25),
 # only while it is on, of the house's own devices, a poll each: a held reading decided the floor (floor) or, on the same
 # floor, the room (room): without it this poll's answer would have been another; and how the hold of the receiver a
@@ -3034,12 +3045,17 @@ QUIET_HIDDEN_BUCKETS: tuple[str, ...] = ("lt25", "25_50", "50_75", "gt75")
 # Points PadSpan takes by itself from pinned beacons (beacon_auto_calibrate): its ON/OFF alone said nothing, as it was
 # on for every house until December 2026 whether anybody had looked or not (on in 76 of 84 reports). So the word is who
 # said so (settings_store.auto_points_stamp): "kept" = on because it always was, nobody's choice; "on" / "off" =
-# somebody pressed it. A house that never had such points and never pressed it sends nothing.
-AUTO_POINTS_WORDS: tuple[str, ...] = ("kept", "on", "off")
+# somebody pressed it; "waiting" = the switch on but the house's choice not made, so PadSpan takes none until somebody
+# chooses (settings_store.auto_points_state: a calibration file set aside before the choice could be made). A house
+# that never had such points and never pressed it sends nothing.
+AUTO_POINTS_WORDS: tuple[str, ...] = ("kept", "on", "off", "waiting")
 
 
 def auto_points_word(settings: dict[str, Any]) -> str | None:
+    from .settings_store import auto_points_state  # noqa: PLC0415
     by, on = settings.get("beacon_auto_by"), settings.get("beacon_auto_calibrate") is True
+    if auto_points_state(settings) == "waiting":
+        return "waiting"
     return ("on" if on else "off") if by == "chosen" else "kept" if by == "kept" and on else None
 
 
@@ -3388,6 +3404,7 @@ def event_allowed(name: str) -> bool:
             or name in RADAR_DISTANCE_EVENTS
             or name in PARKED_OUTSIDE_EVENTS
             or name in ALERT_SENT_EVENTS
+            or name in ALERT_PLACES_EVENTS
             or name in HELD_READINGS_EVENTS
             or name in LOCATION_EVENTS
             or name in ROBOT_TIGHTEN_EVENTS

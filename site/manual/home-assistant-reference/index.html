@@ -149,7 +149,7 @@ for the receiver as PadSpan names it, and <code>&lt;sub-zone&gt;</code> for the 
   <tr><td><code>sources</code></td><td>The receivers hearing it now. Empty while away.</td><td>no</td><td>no</td></tr>
   <tr><td><code>home</code></td><td><code>true</code> while it has been heard within the away timeout.</td><td>yes</td><td>yes</td></tr>
   <tr><td><code>last_room</code></td><td>The last room it was placed in. It stays once the state is <code>not_home</code>.</td><td>yes</td><td>yes</td></tr>
-  <tr><td><code>room_confidence</code></td><td>0 to 1: how much of the recent room vote agrees on this room.</td><td>no</td><td>yes</td></tr>
+  <tr><td><code>room_confidence</code></td><td>0 to 1: how much of the recent room vote is for the room it is in now (the state). While a move is pending, the votes for the next room do not count here, so it reads low then.</td><td>no</td><td>yes</td></tr>
   <tr><td><code>rssi_margin_confidence</code></td><td>0 to 1: how far the winning room's signal is ahead of the next room's.</td><td>no</td><td>yes</td></tr>
   <tr><td><code>room_unsure</code></td><td>Only with <b>Mark a room as unsure when the signal is thin</b> on, and only while unsure: <code>few_scanners</code> (fewer than 3 receivers hear it) or <code>far_fingerprint</code> (no calibration point matches it well). The room is the one it had.</td><td>no</td><td>yes</td></tr>
   <tr><td><code>floor_unsure</code></td><td><code>true</code> only while its floor is unsure (the screens' <b>Floor unsure</b>): the calibration points put it on another floor than the receivers do, or, with the signal map on, most of its room lies under or over rooms of the next floor that the map never measured and the receivers on that floor have heard it as well as those on its own at every poll for 45 seconds (until the first poll without that a minute or more after the last poll with it; never a robovac's beacon on the floor its robovac is linked to). The room is the one it has.</td><td>no</td><td>yes</td></tr>
@@ -519,7 +519,7 @@ lists:
 <li>"&lt;name&gt; is probably in the &lt;room&gt;."</li>
 <li>"&lt;name&gt; is in the &lt;room&gt;."</li>
 </ul>
-<p>"probably" when the room's <code>room_confidence</code> is under 0.5.</p>
+<p>"probably" when the room's <code>room_confidence</code> is under 0.5: when too few of the recent room votes are for the room it is in, as while a move is about to happen.</p>
 <p>The name is the device's PadSpan name ("Alex"). It also matches a name that starts with it ("Alex's
 Phone", "Alex Watch"); with several, it picks the one heard most recently. You don't need to expose
 anything to Assist. The intent only reads PadSpan's current room and changes nothing. The answers are

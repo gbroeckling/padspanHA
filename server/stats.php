@@ -343,7 +343,7 @@ foreach ($latest as $id => $r) {
         // Points PadSpan takes by itself from pinned beacons were on for every house until December 2026, so an
         // older version's plain on is nobody's choice; a newer one says whose it is (telemetry.py AUTO_POINTS_WORDS).
         if ($k === 'beacon_auto_calibrate') { incr($features, $v === true ? 'auto_points:was_default' : 'auto_points:off'); }
-        elseif ($k === 'auto_points') { if (in_array($v, array('kept', 'on', 'off'), true)) { incr($features, "auto_points:$v"); } }
+        elseif ($k === 'auto_points') { if (in_array($v, array('kept', 'on', 'off', 'waiting'), true)) { incr($features, "auto_points:$v"); } }
         elseif ($v === true) { incr($features, $k); }
         elseif (is_array($v) && strpos($k, 'ov_') === 0) { foreach ($v as $w) { if (is_string($w)) { incr($overview, "$k:$w"); } } }
     }

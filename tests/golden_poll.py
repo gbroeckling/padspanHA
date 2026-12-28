@@ -110,7 +110,7 @@ STATE_LEFT_OUT = {
     "_shape": "house shape, off", "_shape_of": "house shape, off", "_shape_abs_z": "house shape, off",
     "_shape_did": "the opt-in report's counts, replaced after each poll",
     "_move_held": "which rule held each device's move back at its last vote, made again at each vote and read in it: "
-                  "what it does shows in the confidence and in what is learned, both recorded",
+                  "what it does shows in what is learned, recorded",
     "vote_floor": "each device's room vote this poll, kept for the Beacon program's records; made again each poll and "
                   "read by nothing positions use",
     "_floor_heard": "each device's loudest two per floor this poll, made again each poll from _ema_rssi; read only "

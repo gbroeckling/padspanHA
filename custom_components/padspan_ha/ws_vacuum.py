@@ -49,7 +49,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from .const import DATA_CALIBRATION, DATA_FABRIC, DATA_MAPS, DATA_MODEL, DEFAULT_FLOOR_ID, DOMAIN, NOT_LOADED_MESSAGE
+from .const import DATA_CALIBRATION, DATA_FABRIC, DATA_MAPS, DATA_MODEL, DEFAULT_FLOOR_ID, DOMAIN
 from . import robot_fleet as rf
 from . import robot_presets as rp
 from . import vacuum_import as vi
@@ -59,7 +59,7 @@ from .quiet_errors import note as _quiet_error
 from .robot_fleet import ROBOT, robot_known
 from .util import AddressRefused
 from .vacuum_import import tag_address
-from .ws_common import _text_up_to, finite_float, id_text
+from .ws_common import _text_up_to, finite_float, id_text, store_refusal
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -333,7 +333,7 @@ async def commit_candidate(hass: HomeAssistant, vs: vi.VacuumStore, cand: dict, 
     dom = hass.data.get(DOMAIN, {})
     ms, mdl, fab = dom.get(DATA_MAPS), dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
     if not ms or not mdl:
-        raise vr.RunRefused("not_ready", NOT_LOADED_MESSAGE)
+        raise vr.RunRefused(*store_refusal(hass, DATA_MAPS, DATA_MODEL))
     floor_id = (floor_id or DEFAULT_FLOOR_ID).strip() or DEFAULT_FLOOR_ID
     fit = None
     if keep:
@@ -520,9 +520,10 @@ async def ws_vacuum_cal_pending_accept(hass: HomeAssistant, connection, msg) -> 
     if _refused(hass, connection, msg):
         return
     vs = await _store(hass, msg)
+    await _load_calibration(hass)
     cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
     if not cal:
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        connection.send_error(msg["id"], *store_refusal(hass, DATA_CALIBRATION))
         return
     p = next((x for x in vs.pending_list() if x.get("id") == msg["point_id"]), None)
     if not p:
@@ -1245,9 +1246,10 @@ async def ws_vacuum_findings(hass: HomeAssistant, connection, msg) -> None:
     the rooms change: a big house after many runs is seconds of arithmetic."""
     if _refused(hass, connection, msg):
         return
+    await _load_calibration(hass)
     dom = hass.data.get(DOMAIN, {})
     if not dom.get(DATA_CALIBRATION) or not dom.get(DATA_MODEL):
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        connection.send_error(msg["id"], *store_refusal(hass, DATA_CALIBRATION, DATA_MODEL))
         return
     vs = await _store(hass, msg)
     out = await _found_now(hass, vs)
@@ -1255,6 +1257,20 @@ async def ws_vacuum_findings(hass: HomeAssistant, connection, msg) -> None:
     if found and msg.get("card"):
         _count_shown(hass, {f["group"] for f in found})
     connection.send_result(msg["id"], out)
+
+
+async def _load_calibration(hass: HomeAssistant) -> None:
+    """Calibration, when no load has put it in hass.data yet, loaded now by the one loader (calibration_store
+    .async_get_store; one in the start's first seconds is waited for): after the start's own load failed, one more
+    load may read it, so a command refuses only once that fails too, and then says to restart Home Assistant
+    (store_refusal). Calibration is only loaded here: nothing in it is changed, and the robovac is not asked."""
+    if hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION) is not None:
+        return
+    from .calibration_store import async_get_store  # noqa: PLC0415
+    try:
+        await async_get_store(hass)
+    except Exception:  # noqa: BLE001 - the refusal that follows says it (store_refusal)
+        _quiet_error("ws_vacuum:calibration_load")
 
 
 def found_on(vs: vi.VacuumStore) -> bool:
@@ -1388,6 +1404,7 @@ async def ws_vacuum_found_act(hass: HomeAssistant, connection, msg) -> None:
     from . import vacuum_findings as vf  # noqa: PLC0415
     from .const import FABRIC_STORE_KEY  # noqa: PLC0415
     from .ws_backup import _auto_backup  # noqa: PLC0415
+    await _load_calibration(hass)
     dom = hass.data.get(DOMAIN, {})
     mdl, fab = dom.get(DATA_MODEL), dom.get(DATA_FABRIC)
     vs = await _store(hass, msg)
@@ -1395,7 +1412,7 @@ async def ws_vacuum_found_act(hass: HomeAssistant, connection, msg) -> None:
     fid, action = msg["finding_id"], msg["action"]
     try:
         if not mdl or not dom.get(DATA_CALIBRATION):
-            raise vr.RunRefused("not_ready", NOT_LOADED_MESSAGE)
+            raise vr.RunRefused(*store_refusal(hass, DATA_MODEL, DATA_CALIBRATION))
         if action == "undo":
             rec = st["done"].get(fid)
             if not isinstance(rec, dict):

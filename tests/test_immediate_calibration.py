@@ -29,7 +29,7 @@ def _coord():
     model = MagicMock()
     model.beacon_positions_m.return_value = {"ble:B1": {"x_m": 2.0, "y_m": 3.0, "room": "Kitchen"}}
     hass.data = {DOMAIN: {DATA_CALIBRATION: cal, DATA_MODEL: model,
-                          DATA_SETTINGS: SimpleNamespace(data={"beacon_auto_calibrate": True})}}   # off: test_auto_points_ease.py
+                          DATA_SETTINGS: SimpleNamespace(data={"beacon_auto_calibrate": True, "beacon_auto_by": "chosen"})}}   # off: test_auto_points_ease.py
     coord = PresenceCoordinator(hass)
     return coord, cal
 
@@ -100,7 +100,7 @@ async def test_the_report_counts_a_pin_room_kept_off_an_auto_point():
     for pin_room, want in (("Car Keys", 2), ("Kitchen", None), ("", None)):
         coord, cal = _coord()
         dom = coord.hass.data[DOMAIN]
-        dom[DATA_SETTINGS] = SimpleNamespace(data={"telemetry_enabled": True, "beacon_auto_calibrate": True})
+        dom[DATA_SETTINGS] = SimpleNamespace(data={"telemetry_enabled": True, "beacon_auto_calibrate": True, "beacon_auto_by": "chosen"})
         coord.data = {"ble:B1": {"room": "Kitchen", "address": "B1"}}
         coord._beacon_autocal_buf = {"ble:B1": {k: list(v) for k, v in buf.items()}}
         pinned = {"ble:B1": {"room": pin_room, "x_m": 1.0, "y_m": 2.0, "floor_id": "f1"}}

@@ -35,12 +35,12 @@ Seite, um die es geht:
 | Ein Wasser-, Rauch-, Gas- oder CO-Alarm, und wenn er endet | Den **Atlas**, mit dem Alarm und seinem **Zurücksetzen** |
 | Der Beacon des Saugroboters ist abgefallen | Die Karte dieses Saugroboters auf dem Atlas, mit **Er ist wieder drauf** |
 | Der Urlaubsmodus ist zu Ende oder wurde ausgeschaltet | Den **Atlas** |
-| Ein Hinweis zu einem Gast | **Gäste** |
+| Eine Meldung zu einem Gast | **Gäste** |
 | Gestern zu Hause | **Traceback** an diesem Tag |
 
 Das geht auch, während PadSpan schon offen ist. **Test senden** in Folgen trägt denselben Link, so
 kannst du das Antippen ausprobieren. Ist die eigene Seite des Atlas ausgeschaltet, öffnen die
-Atlas-Hinweise stattdessen die **Übersicht**, und dort öffnet sich keine Karte des Saugroboters (außer
+Benachrichtigungen, die den Atlas öffnen, stattdessen die **Übersicht**, und dort öffnet sich keine Karte des Saugroboters (außer
 deine Übersicht ist der Atlas: **Den Atlas als Übersicht zeigen**).
 
 - **E-Mail** (SMTP oder Gmail von Home Assistant): Die Adresse steht in der letzten Zeile der
@@ -121,7 +121,22 @@ Hinweis einmal mit den Zielen, an die er ging:
   Folgen nennen es: eine Integration, eine SMTP-Entität oder die Ziele, die zwischen zwei Messungen kamen
   und gingen. Das Warten endet, wenn diese Integration behoben ist, oder deaktiviert, wenn du sie nicht
   nutzt. Ein Eintrag einer Integration, die nicht mehr installiert ist, oder einer, den du deaktiviert
-  oder ignoriert hast, lässt es nie warten. Für einen Hinweis beendet das Wählen seiner Ziele das
+  oder ignoriert hast, lässt es nie warten. Bleibt etwas für immer kaputt, kann ein Administrator unter
+  **Wohin Alarme gehen** auf **Jetzt speichern** drücken. Das gibt es, sobald Home Assistant fertig
+  gestartet ist, nicht in den ersten Minuten, in denen jede Integration noch lädt. Es zeigt zuerst mit
+  Namen, was PadSpan in diesem Moment speichern und behalten würde: wohin Alarme gehen würden, die Ziele
+  jedes noch wartenden Hinweises (und welche kein Ziel bekämen), jede zu einem Hinweis eingetippte
+  Adresse, die gerade nichts mailen kann (jetzt gespeichert, bekommt sie weder den Hinweis noch die
+  Alarme), und was nicht geladen ist und deshalb fehlt, so benannt, wie Home Assistant es nennt. Warten,
+  bis es geladen ist, kann andere Ziele geben. **Diese Ziele speichern** speichert dann genau das, so wie
+  wenn das Haus zur Ruhe kommt. Danach sagt das Formular jedes Hinweises, dass ein Administrator auf
+  Jetzt speichern gedrückt hat und seine Ziele das sind, was PadSpan in dem Moment wählen konnte, und eine
+  ausgelassene Adresse sagt, dass sie nicht unter den Zielen dieses Hinweises ist und dass du sie in eine eigene
+  Zeile setzen und speichern kannst; solange nichts in Home Assistant dorthin mailen kann, sagt das Formular, dass
+  dieses Speichern abgelehnt wird, bis etwas es kann. Wer Hinweise nicht ändern darf (ein Mitglied bei
+  eingeschalteter erweiterter Sicherheit), liest stattdessen, dass ein Administrator sie hinzufügen kann, und wird
+  zu keiner Änderung aufgefordert. Hat sich dazwischen geändert, was es speichern würde, speichert
+  es nichts und zeigt die neue Liste. Für einen Hinweis beendet das Wählen seiner Ziele das
   Warten sofort: Die automatische Wahl bekommt ihn nicht mehr. Für Alarme bekommen die unter
   **Wohin Alarme gehen** hinzugefügten Ziele sie zusätzlich zur automatischen Wahl, nicht statt ihr, bis
   das Haus gespeichert ist; gibst du deinen Follow-Hinweisen ihre Ziele, ändert das sofort, wohin Alarme
@@ -132,7 +147,13 @@ Hinweis einmal mit den Zielen, an die er ging:
   was du sonst geändert hast; nach dem Speichern zeigt das Formular, was gespeichert ist.
   In den Sekunden, bevor PadSpans Hinweise beim Start geladen sind (in jedem Haus, gespeichert oder nicht),
   ist nicht bekannt, wohin eine Meldung des Hauses geht: Sie geht an niemanden, erscheint nur in den
-  Benachrichtigungen von Home Assistant und geht einmal an alle ihre Ziele, sobald die Hinweise geladen sind. Zwei Dinge sieht
+  Benachrichtigungen von Home Assistant und geht einmal an alle ihre Ziele, sobald die Hinweise geladen sind.
+  Scheitert das Laden (die Datei lässt sich gar nicht lesen, etwa bei einem Fehler der Festplatte),
+  würde dieses Warten nie enden: Bis Home Assistant
+  neu gestartet ist, geht eine solche Meldung sofort an die Ziele in den Einstellungen (**Wohin Alarme
+  gehen**: die hinzugefügten und das eine, das PadSpan beim Update behielt, die Meldung des Urlaubsmodus
+  aber nie an dieses), einmal, und die Einstellungen sagen das. Ist dort kein Ziel, erscheint sie nur in
+  den Benachrichtigungen von Home Assistant und im roten Banner. Zwei Dinge sieht
   es nicht: eine in YAML eingerichtete Mail-Plattform, die beim Start einmal scheiterte und es nie erneut
   versucht, und eine eigene Integration, die ihre notify-Dienste lange nach dem Start anmeldet.
 - **Dann für immer.** Nach dem Speichern sendet die alte Wahl nur noch für einen Hinweis von vor dem Update,
@@ -141,7 +162,15 @@ Hinweis einmal mit den Zielen, an die er ging:
   ein neuer Hinweis braucht immer ein Ziel. Das Formular zeigt die Ziele mit **PadSpan hat das beim Update gewählt: Dorthin
   gingen sie bis dahin. Du kannst es ändern.** Niemand Neues bekommt ihn, und niemand verliert ihn.
   Ein Hinweis, der ohne eigenes Ziel gespeichert ist und dessen Adresse noch die Alarme bekommt,
-  sagt das: **Alarme gehen über diesen Hinweis an ….**
+  sagt das: **Alarme gehen über diesen Hinweis an ….** **Entfernen** daneben nimmt diese Ziele aus den
+  Alarmen des Hauses. Es sagt zuerst, wer über diesen Hinweis nichts mehr erfährt, wer dann gar keine
+  Alarme mehr bekommt, wer sie auf anderem Weg weiter bekommt und wer sie neu bekommt: Alarme lesen die
+  Ziele der ersten fünf Hinweise mit verschiedenen Zielen, bei mehr als fünf rückt also das Ziel des
+  nächsten Hinweises nach, und ohne ein Ziel aus den Follow-Hinweisen springt das Ziel ein, das PadSpan
+  beim Update behielt. Dann sagt es, wohin Alarme danach gehen (an die Ziele deiner anderen Follow-Hinweise, an die Ziele in den Einstellungen, oder in Rot: an
+  niemanden, dann erscheinen sie nur in den eigenen Benachrichtigungen von Home Assistant), und fragt noch
+  einmal. Sonst ändert sich nichts am Hinweis. Solange ein Hinweis noch wartet, beschreibt seine Zeile die
+  automatische Wahl und hat kein Entfernen: Das Wählen seiner Ziele beendet das.
   Eine dazu eingetippte Adresse, an die beim Update nichts im Haus mailen konnte, bekam nie etwas, und das
   Formular sagt das, bis du sie in eine Zeile setzt. Ein Haus ganz
   ohne notify-Ziel wird auf niemanden gespeichert: Seine Hinweise senden wie zuvor nichts, und ein
@@ -166,7 +195,9 @@ Hinweis einmal mit den Zielen, an die er ging:
     eine Adresse; diese Version liest alle Ziele der ersten fünf Hinweise mit verschiedenen Zielen;
   - ein Hinweis, den PadSpan mit der automatischen Wahl gespeichert hat, steht dort wieder auf
     Automatisch und wählt bei jedem Senden neu, wie vor dem Update;
-  - ein Hinweis, der noch auf das Speichern des Updates wartet, geht dort wie vor dem Update.
+  - ein Hinweis, der noch auf das Speichern des Updates wartet, geht dort wie vor dem Update;
+  - **Entfernen** neben **Alarme gehen über diesen Hinweis an …** kennt es nicht: Die entfernten Ziele
+    bekommen die Alarme dort wieder.
 - **Ein Hinweis von vor dem Update, der später zurückkommt** (eine wiederhergestellte Sicherung deiner
   Hinweise, einer, der nach dem Zurückgehen in einem älteren PadSpan angelegt wurde), wird genauso mit
   seiner alten Wahl gespeichert und geht bis dahin dorthin, wohin 0.38.374 ihn schickte. Einer, der
@@ -180,8 +211,9 @@ Ziel oder ohne gespeichert hat, wie viele Ziele haben, die du gewählt hast, ode
 warten, wie viele nur ein Ziel haben, das außerhalb des Formulars dieser Version gewählt wurde (vor dem
 Update oder später in einem älteren PadSpan), und wie viele ein älteres PadSpan wieder auf
 Automatisch gestellt hat (zusammen alle deine Hinweise); und wie viele Hinweise, ohne Tests, nach der alten
-Regel, an ihre Ziele oder an niemanden gingen. Nie einen Namen, ein Ziel
-oder eine Adresse. Wer kein Administrator ist, sieht unter **Wohin Alarme gehen**
+Regel, an ihre Ziele oder an niemanden gingen; wie viele Alarme an die Ziele in den Einstellungen gingen,
+weil die Hinweise nicht geladen werden konnten; ob das Haus mit **Jetzt speichern** gespeichert wurde; und wie oft der Anteil eines Hinweises an den Alarmen entfernt wurde.
+Nie einen Namen, ein Ziel oder eine Adresse. Wer kein Administrator ist, sieht unter **Wohin Alarme gehen**
 nur, dass ein Administrator wählt, wohin Alarme gehen, und worauf PadSpan wartet, ohne Namen.
 
 Ein paar Regeln:
@@ -291,6 +323,16 @@ in den eigenen Benachrichtigungen von Home Assistant, die nur dein Haushalt sieh
 Einstellungen bitten dich zu wählen. Ein Alarm, der so gezeigt wurde, während PadSpans Dateien noch
 luden, geht an seine Ziele, sobald sie gespeichert sind. Nichts anderes springt ein.
 
+**Wenn PadSpans Hinweise nicht geladen werden können** (die Datei lässt sich gar nicht lesen, etwa bei
+einem Fehler der Festplatte; nicht nur die ersten Sekunden nach dem Start), sind die Ziele der Follow-Hinweise nicht lesbar. Bis Home Assistant neu
+gestartet ist, gehen Alarme dann an die Ziele unter **Wohin Alarme gehen**: die hinzugefügten und das
+eine, das PadSpan beim Update behielt (die Meldung des Urlaubsmodus nur an die hinzugefügten). Jede
+Meldung geht einmal. **Wohin Alarme gehen** sagt das und nennt sie, und du kannst dort ein Ziel hinzufügen. Ist
+keines da, erscheinen Alarme nur in den eigenen Benachrichtigungen von Home Assistant und im roten
+Banner. Eine beschädigte Datei ist nicht das: PadSpan legt sie beiseite und startet ohne Hinweise, also
+gehen Alarme nach der üblichen Regel an das Ziel, das PadSpan beim Update behielt, und an die
+hinzugefügten Ziele.
+
 Die Benachrichtigung läuft über PadSpan. Für einen Alarm, der dich auch erreichen muss, wenn PadSpan
 nicht läuft, nimm zusätzlich eine Home-Assistant-Automation direkt auf dem Sensor.
 
@@ -364,7 +406,7 @@ Auf einem Wandbildschirm (`?kiosk=1`) nennt ein Banner oben den schlimmsten Alar
 ist. Die Reihenfolge, der schlimmste zuerst: Rauch, Gas, CO, ein Leck, eine Öffnung im Regen, eine
 offen gelassene Tür.
 
-## Hinweise des Urlaubsmodus
+## Meldungen des Urlaubsmodus
 
 Der Urlaubsmodus (PadSpan Pro oder das Add-on Urlaubsmodus & Voreinstellungen) steuert deine Lichter, während du weg bist
 ([Atlas-Anleitung](../../ATLAS_GUIDE.md)). Er sagt dir, wenn er aufhört:
@@ -376,20 +418,20 @@ Der Urlaubsmodus (PadSpan Pro oder das Add-on Urlaubsmodus & Voreinstellungen) s
   carries on with the routine it was using.“ Ein Zurücksetzen auf Werkseinstellungen sagt das
   ebenfalls.
 
-Der Hinweis ist eine Home-Assistant-Benachrichtigung und geht außerdem dorthin, wohin deine
+Die Meldung ist eine Home-Assistant-Benachrichtigung und geht außerdem dorthin, wohin deine
 Follow-Hinweise gehen, und an die Ziele, die unter **Einstellungen → Atlas → Atlas — Mapped Light
 Control → Wohin Alarme gehen** hinzugefügt sind.
 
 `binary_sensor.padspan_vacation_mode` und das Ereignis `padspan_ha_vacation_mode` gibt es für deine
 eigenen Automationen.
 
-## Hinweise zu Gästen
+## Meldungen zu Gästen
 
 Wenn du einen Gast-Tag verleihst (**Gäste → Lend to a guest**; Gast-Tags werden unter
 **Einstellungen → Ortung → Handys und Gast-Tags** eingeschaltet), hat der Aufenthalt eigene
-Hinweise:
+Meldungen:
 
-| Hinweis | Wann |
+| Meldung | Wann |
 |---|---|
 | **PadSpan: Sam arrived** | Der Tag wird im Haus gehört, wenn **Tell me when they arrive** angehakt ist. |
 | **PadSpan: Sam left** | Der Tag wird nicht mehr gehört, wenn **Tell me when they leave** angehakt ist. Eine schwache Batterie kann genauso aussehen wie Gehen. |
@@ -401,10 +443,10 @@ Hinweise:
   **A Home Assistant notification**. Ein neuer Aufenthalt beginnt mit dem Ziel des letzten
   Aufenthalts, solange es noch in der Liste steht. Gab es keinen davor, oder werden beendete
   Aufenthalte gar nicht aufbewahrt, beginnt er mit **A Home Assistant notification**.
-- **Quiet hours**: dann keine Hinweise zu Ankunft oder Abschied. Hinweise zu gesperrten Räumen
+- **Quiet hours**: dann keine Meldungen zu Ankunft oder Abschied. Meldungen zu gesperrten Räumen
   kommen trotzdem.
 
-Jeder dieser Hinweise löst auch das Ereignis `padspan_ha_guest` aus. Die
+Jede dieser Meldungen löst auch das Ereignis `padspan_ha_guest` aus. Die
 [Anleitung zu Gast-Tags](../../GUEST_TAGS_GUIDE.md) hat den Rest.
 
 ## Gestern zu Hause

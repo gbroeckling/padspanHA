@@ -236,5 +236,6 @@
 "{n} samples": {
 "one": "1 meting",
 "other": "{n} metingen"
-}
+},
+"Waiting for your choice: PadSpan takes no points by itself until you turn Auto-Cal on.": "Wacht op je keuze: PadSpan neemt zelf geen punten tot je Auto-kal. aanzet."
 }

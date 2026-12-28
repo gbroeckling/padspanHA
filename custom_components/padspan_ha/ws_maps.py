@@ -15,7 +15,7 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
-from .ws_common import admin_if_enhanced_security, trim_if_enhanced_security, finite_float, id_text, note_text, shallow, PINS_MAX, ROOMS_MAX
+from .ws_common import admin_if_enhanced_security, store_refusal, trim_if_enhanced_security, finite_float, id_text, note_text, shallow, PINS_MAX, ROOMS_MAX
 from .const import (
     NOT_LOADED_MESSAGE,
     DOMAIN,
@@ -292,7 +292,7 @@ async def ws_maps_starter_house(hass: HomeAssistant, connection, msg) -> None:
     from .maps_store import BLANK_MAX_M  # noqa: PLC0415
     dom = hass.data.get(DOMAIN, {})
     if not dom.get(DATA_MAPS) or not dom.get(DATA_MODEL) or not dom.get(DATA_FABRIC):
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        connection.send_error(msg["id"], *store_refusal(hass, DATA_MAPS, DATA_MODEL, DATA_FABRIC))
         return
     f = S.facts(hass)
     got = S.plan(f["floors"], f["areas"], f["devices"], f["taken"], f["drawn"], only=msg.get("floor_id"),

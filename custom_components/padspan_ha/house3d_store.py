@@ -38,7 +38,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from .const import DATA_HOUSE3D, DATA_SETTINGS, DOMAIN, HOUSE3D_STORE_KEY
-from .safe_store import async_load_readable, wrap_store
+from .safe_store import async_load_once, async_load_readable, wrap_store
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,7 +50,6 @@ SECTIONS: tuple[str, ...] = ("pieces", "lights", "openings", "devices", "figures
 # The floor and wall finish sections are optional: absent means empty, and they are written only once an edit sets
 # one, so a file from before them keeps its bytes through a save that sets nothing (a plan AI undo promises it).
 OPTIONAL_SECTIONS: frozenset[str] = frozenset(("rooms", "floors"))
-_LOAD_LOCK = "house3d_load_lock"   # hass.data[DOMAIN]: one first load at a time
 NEWER_MESSAGE = ("Live Aboard's file was saved by a newer PadSpan. This version shows it but does not "
                  "change it: update PadSpan to edit it.")
 
@@ -973,14 +972,8 @@ async def async_get_store(hass: HomeAssistant) -> House3dStore:
     file; it never writes it. One first load at a time: two at once made two
     stores, and a Save through the one replaced was lost to the next. A read
     that fails (ReadFailed) keeps nothing, so the next use reads again."""
-    dom = hass.data.setdefault(DOMAIN, {})
-    store = dom.get(DATA_HOUSE3D)
-    if isinstance(store, House3dStore):
+    async def make() -> House3dStore:
+        store = House3dStore(hass)
+        await store.async_load()
         return store
-    async with dom.setdefault(_LOAD_LOCK, asyncio.Lock()):
-        store = dom.get(DATA_HOUSE3D)
-        if not isinstance(store, House3dStore):
-            store = House3dStore(hass)
-            await store.async_load()
-            dom[DATA_HOUSE3D] = store
-    return store
+    return await async_load_once(hass, DATA_HOUSE3D, make, kind=House3dStore)

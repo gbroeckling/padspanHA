@@ -119,12 +119,15 @@ async def test_calibration_that_could_not_be_read_decides_nothing(tmp_path):
     await store.async_auto_points_once([])
     assert store.data == {"beacon_auto_calibrate": False, "beacon_auto_by": "start"}
     init = (_CC / "__init__.py").read_text(encoding="utf-8")
-    # The start's load goes through calibration's one loader (calibration_store.async_get_store), which asks it with
-    # the points as read, whoever loads first.
+    # The start's load goes through calibration's one loader (calibration_store.async_get_store); whichever load makes
+    # the store asks it with the points as read, before the store is in hass.data (its own mark makes it once).
     at = init.index("async def _init_calibration")
     assert "await _cal_store(hass)" in init[at:init.index("return (DATA_CALIBRATION", at)]
     cal_src = (_CC / "calibration_store.py").read_text(encoding="utf-8")
-    assert "async_auto_points_once(cal_store.data" in cal_src[cal_src.index("async def async_get_store"):]
+    steps = cal_src[cal_src.index("async def _async_once_steps"):cal_src.index("async def async_get_store")]
+    assert "async_auto_points_once(cal_store.data" in steps
+    getter = cal_src[cal_src.index("async def async_get_store"):]
+    assert "await cal_store.async_setup_fast()\n        await _async_once_steps(hass, cal_store)" in getter
 
 
 # ── a restore, a Bright import ───────────────────────────────────────────────
@@ -202,8 +205,11 @@ BUF = {"s1": [-60.0] * 3, "s2": [-70.0] * 3}
 
 
 @pytest.mark.parametrize("settings, taken", [
-    ({"beacon_auto_calibrate": True}, 1),
-    ({"beacon_auto_calibrate": True, "adaptive_learning_enabled": True}, 1),
+    ({"beacon_auto_calibrate": True, "beacon_auto_by": "kept"}, 1),
+    ({"beacon_auto_calibrate": True, "beacon_auto_by": "chosen", "adaptive_learning_enabled": True}, 1),
+    # The house's choice not made yet (settings from before 0.38.353, points not looked at): none, switch on or not.
+    ({"beacon_auto_calibrate": True, "beacon_auto_by": ""}, 0),
+    ({"beacon_auto_calibrate": True}, 0),
     ({"beacon_auto_calibrate": False}, 0),
     ({"beacon_auto_calibrate": False, "adaptive_learning_enabled": True}, 0),
     ({"adaptive_learning_enabled": True}, 0),
@@ -252,12 +258,83 @@ def test_a_press_is_remembered_as_a_choice():
     ({"beacon_auto_calibrate": True, "beacon_auto_by": "kept"}, "kept"),          # on, and nobody's choice
     ({"beacon_auto_calibrate": True, "beacon_auto_by": "chosen"}, "on"),
     ({"beacon_auto_calibrate": False, "beacon_auto_by": "chosen"}, "off"),
-    ({"beacon_auto_calibrate": True, "beacon_auto_by": ""}, None),                # not looked at yet
+    ({"beacon_auto_calibrate": True, "beacon_auto_by": ""}, "waiting"),           # on, the choice not made: none taken
+    ({"beacon_auto_calibrate": False, "beacon_auto_by": ""}, None),
     ({}, None),
 ])
 def test_the_report_says_whether_anybody_chose_it(settings, word):
     assert T.auto_points_word(settings) == word
     assert "beacon_auto_calibrate" not in T._FEATURE_FLAGS                        # on for nobody's reason is no feature in use
+
+
+def test_the_report_s_words_are_one_closed_list_everywhere():
+    """Every word auto_points_word can send is in AUTO_POINTS_WORDS, the server's stats count exactly those, and the
+    Install Base names each."""
+    root = Path(__file__).resolve().parents[1]
+    sent = {T.auto_points_word({"beacon_auto_calibrate": on, "beacon_auto_by": by})
+            for on in (True, False, None) for by in ("", "start", "kept", "chosen", None)} - {None}
+    assert sent == set(T.AUTO_POINTS_WORDS), sent
+    php = (root / "server" / "stats.php").read_text(encoding="utf-8")
+    listed = re.search(r"\$k === 'auto_points'\) \{ if \(in_array\(\$v, array\(([^)]*)\)", php).group(1)
+    assert set(re.findall(r"'(\w+)'", listed)) == set(T.AUTO_POINTS_WORDS)
+    ib = (_CC / "www" / "padspan-ha" / "views" / "installbase.js").read_text(encoding="utf-8")
+    assert all(f'"auto_points:{w}":' in ib for w in T.AUTO_POINTS_WORDS)
+
+
+# The kinds of house the re-check used -> (settings, the one rule's answer, points taken by the poll, the switch's
+# label, what a press sends). "undecided": from before 0.38.353, Auto-Cal never turned off, a calibration file set
+# aside, so the choice stays open: none taken, and the switch never reads ON.
+KINDS = {
+    "decided on": ({"beacon_auto_calibrate": True, "beacon_auto_by": "chosen"}, "on", 1, "ON", False),
+    "decided off": ({"beacon_auto_calibrate": False, "beacon_auto_by": "chosen"}, "off", 0, "OFF", True),
+    "kept": ({"beacon_auto_calibrate": True, "beacon_auto_by": "kept"}, "on", 1, "ON", False),
+    "new house": ({"beacon_auto_calibrate": False, "beacon_auto_by": "start"}, "off", 0, "OFF", True),
+    "undecided": ({"beacon_auto_calibrate": True, "beacon_auto_by": ""}, "waiting", 0, "OFF", True),
+}
+
+
+@pytest.mark.parametrize("kind", sorted(KINDS))
+async def test_the_switch_shows_what_the_poll_does_in_every_kind_of_house(kind):
+    """One rule (settings_store.auto_points_state) for the poll and the switch: the switch reads ON exactly when the
+    poll takes points; the settings the panel gets carry it; nothing about the points changes."""
+    from custom_components.padspan_ha.ws_common import _get_settings
+    settings, state, taken, _label, _press = KINDS[kind]
+    assert ss.auto_points_state(settings) == state
+    coord, cal = _coord(**settings)
+    assert coord._auto_points_on() is (taken == 1)
+    coord._beacon_autocal_buf = {"ble:B1": copy.deepcopy(BUF)}
+    pin = {"room": "Kitchen", "x_m": 1.0, "y_m": 2.0, "floor_id": "f1"}
+    await coord._inject_beacon_calibration(time.monotonic() + 1e6, {"ble:B1": pin}, {"ble:B1": {"room": "Kitchen", "address": "B1"}}, {}, {})
+    assert cal.async_add_point.await_count == taken
+    hass = MagicMock()
+    hass.data = {DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={**ss.DEFAULT_SETTINGS, **settings})}}
+    sent = _get_settings(hass)
+    assert sent["_auto_points"] == state and (sent["_auto_points"] == "on") is (taken == 1)
+
+
+def test_one_press_on_the_undecided_switch_turns_it_on_as_a_choice():
+    """The press sends the opposite of what the switch reads: in the undecided house it reads OFF, so one press turns it
+    on, as somebody's choice, and the poll takes points from then on. A decided house's press is unchanged."""
+    from tests.test_enhanced_security import _set
+    for kind, (settings, _state, _taken, _label, press) in KINDS.items():
+        data, _conn = _set(False, True, beacon_auto_calibrate=press)
+        assert data["beacon_auto_by"] == "chosen" and data["beacon_auto_calibrate"] is press, kind
+        assert ss.auto_points_state(data) == ("on" if press else "off"), kind
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_beacon_tune_s_switch_reads_the_server_s_answer_and_says_when_it_waits():
+    r = subprocess.run([shutil.which("node"), str(Path(__file__).parent / "js" / "auto_cal_switch.mjs"), str(_CC / "www" / "padspan-ha"),
+                        json.dumps({k: {**v[0], "_auto_points": v[1]} for k, v in KINDS.items()})],
+                       capture_output=True, text=True, encoding="utf-8", timeout=120)
+    assert r.returncode == 0, r.stdout + r.stderr
+    got = json.loads(r.stdout.strip().splitlines()[-1])
+    for kind, (_s, state, _taken, label, press) in KINDS.items():
+        assert got[kind]["label"] == label and got[kind]["press"] == {"beacon_auto_calibrate": press}, (kind, got[kind])
+        waits = "Waiting for your choice: PadSpan takes no points by itself until you turn Auto-Cal on."
+        assert (got[kind]["note"] == waits) is (state == "waiting"), (kind, got[kind])
+    # An answer from before _auto_points: the switch alone, as before.
+    assert got["_old"]["label"] == "ON" and got["_old"]["press"] == {"beacon_auto_calibrate": False}
 
 
 def test_the_summaries_never_count_the_old_default_as_a_choice():

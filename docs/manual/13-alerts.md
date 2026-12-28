@@ -112,7 +112,19 @@ was going to, once:
 - **It always says why it waits.** Settings (**Where alarms go**) and the Follow form name what it waits
   for: an integration, an SMTP entity, or the targets that came and went between two readings. The wait
   ends when that integration is fixed, or disabled if you don't use it. An entry left by an integration
-  that is no longer installed, or one you disabled or ignored, never makes it wait. For an alert, picking
+  that is no longer installed, or one you disabled or ignored, never makes it wait. If something stays
+  broken for good, an administrator can press **Save now** under **Where alarms go**. It is there once
+  Home Assistant has finished starting, not in its first minutes, when every integration is still
+  loading. It first shows, by name, what PadSpan would save at that moment and keep: where alarms would
+  go, the places of each alert still waiting (and which would get no place), each address typed with an
+  alert that nothing can mail now (saved now, it gets neither that alert nor the alarms), and what is not
+  loaded and so left out, named as Home Assistant names it. Waiting until that loads may give other
+  places. **Save these places** then saves exactly that, the same way as when the house settles. If what
+  it would save changed in between, it saves nothing and shows the new list. Afterwards each alert's form
+  says an administrator pressed Save now and its places are what PadSpan could pick at that moment,
+  and an address left out says it is not among that alert's places and to add it on a row of its own and
+  save; while nothing in Home Assistant can mail it, the form says that save is refused until something can. Someone who may not change alerts (a member while
+  Enhanced security is on) is told instead that an administrator can add it, and is not told to change anything. For an alert, picking
   its places ends the wait for it at once: the automatic pick no longer gets it. For alarms, places you
   add under **Where alarms go** are told as well as the automatic pick, not instead of it, until the
   house is saved; giving your Follow alerts their places changes where alarms go at once. **Send Test**
@@ -123,7 +135,11 @@ was going to, once:
   saved. In the seconds before PadSpan's
   alerts have loaded at a start (in any house, saved or not), where a notice goes cannot be known: an
   alarm, the robovac's beacon notice or Vacation Mode's goes to nobody and only shows in Home Assistant's
-  own notifications, and is sent once to all its places as soon as they have loaded. Two things it cannot see: a mail platform set up in YAML that
+  own notifications, and is sent once to all its places as soon as they have loaded. If they fail to load
+  (the file can't be read at all, a disk fault for example), that wait would never end: until Home Assistant is restarted, such a notice goes
+  at once to the places saved in Settings (**Where alarms go**: the ones you added, and the one PadSpan
+  kept at the update, but never Vacation Mode's notice to that one), once, and Settings says so. With no
+  place there it shows only in Home Assistant's own notifications and on the red banner. Two things it cannot see: a mail platform set up in YAML that
   failed once at the start and never retries, and a custom integration that registers its notify
   services long after the start.
 - **Then for good.** After the save the old pick sends only for an alert from before the update that
@@ -132,7 +148,14 @@ was going to, once:
   needs a place. The form shows the places with **PadSpan picked this when it was updated: it is
   where these went until then. You can change it.** Nobody new is told and nobody stops being told. An
   alert saved with no place of its own whose address still gets your alarms says so: **Alarms go to …
-  through this alert.** An address typed with it that nothing in the house could mail at the update was never told, and the form says
+  through this alert.** **Remove** beside that line takes those places off the house's alarms. It first
+  says who stops being told through this alert, who is then no longer told of alarms at all, who is still
+  told another way, and who is newly told: alarms read the places of the first five alerts whose places
+  differ, so with more than five the next alert's place joins them, and with no Follow place left the
+  place PadSpan kept at the update stands in. Then it says where alarms go afterwards (your other Follow alerts'
+  places, the places in Settings, or in red: nobody, so they show only in Home Assistant's own
+  notifications), and asks once more. Nothing else about the alert changes. While an alert still waits,
+  its line describes the automatic pick and has no Remove: picking its places ends that. An address typed with it that nothing in the house could mail at the update was never told, and the form says
   so until you put it on a row. A house with no notify target
   at all is saved to nobody: alerts send nothing, as before, and a target added later is never picked
   for them. You pick.
@@ -154,7 +177,9 @@ was going to, once:
     them; this version reads all the places of the first five alerts whose places differ;
   - an alert PadSpan saved with the automatic pick is on Auto-detect there again, so it is picked anew at
     each send, as before the update;
-  - an alert still waiting for the update's save goes there as it went before the update.
+  - an alert still waiting for the update's save goes there as it went before the update;
+  - **Remove** beside **Alarms go to … through this alert** is not known there: the places it took off
+    the alarms get them again.
 - **An alert from before the update that comes back later** (a backup of your alerts restored, one made
   in an older PadSpan after going back to it) is saved with its old pick in the same way, and goes where
   0.38.374 sent it until then. One that was saved and then set to Auto-detect in an older PadSpan tells
@@ -167,7 +192,8 @@ saved with a place or with none, how many have places you picked or none, how ma
 many have only a target chosen outside this version's form (before the update, or later in an older
 PadSpan), and how many an older PadSpan set back to
 Auto-detect (these add up to all your alerts); and how many alerts, not counting tests, went by the old
-rule, to their places or to nobody. Never a name, a target or an address. Someone who is not an administrator sees in **Where
+rule, to their places or to nobody; how many alarms went to the places saved in Settings because the
+alerts failed to load; whether the house was saved with **Save now**; and how many alerts' shares of the alarms were removed. Never a name, a target or an address. Someone who is not an administrator sees in **Where
 alarms go** only that an administrator chooses where alarms go, and what PadSpan waits for without names.
 
 Some rules:
@@ -278,6 +304,13 @@ off**. It saves as soon as you tick or untick it.
   Home Assistant's own notifications, which only your household sees, and Settings asks you to pick.
   An alarm shown that way while PadSpan's files were still loading is sent to its places once they
   are saved. Nothing else ever stands in.
+- **If PadSpan's alerts fail to load** at a start (the file can't be read at all, a disk fault for
+  example; not just the first seconds), the Follow alerts' places can't be read. Until Home Assistant is restarted, alarms go to the places saved
+  in **Where alarms go**: the ones you added, and the one PadSpan kept at the update (Vacation Mode's
+  notice only to the ones you added). Each is sent once. **Where alarms go** says so and names them,
+  and you can add a place there. With none, alarms show only in Home Assistant's own notifications and
+  on the red banner. A damaged file is not this: PadSpan sets it aside and starts with no alerts, so
+  alarms go by the usual rule, to the place PadSpan kept at the update and the places you added.
 - An alarm that latched before this notification existed, or while it was off, sends nothing when
   it clears.
 

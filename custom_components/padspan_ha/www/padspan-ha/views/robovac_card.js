@@ -144,6 +144,7 @@ const REFUSED = {
   // 2026-11-29: what was typed holds no Bluetooth address, so the tag would never be heard (ws_vacuum.tag_address).
   bad_tag: () => t("That is not the tag's Bluetooth address. Enter it as six pairs, such as AA:BB:CC:DD:EE:FF, or paste PadSpan's own name for it (ble:… or ibeacon:…, ending in its address)."),
   not_ready: () => t("PadSpan is still loading. Try again in a moment."),
+  not_loaded: () => t("PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log."),
   no_spots: () => t("No room on the robovac's map has a spot clear of its walls."),
   backup_failed: () => t("Calibration could not be backed up, so the run did not start."),
   auth: () => t("The robovac asked for its Valetudo user name and password (HTTP 401). Enter the ones set in Valetudo."),

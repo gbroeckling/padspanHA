@@ -729,9 +729,10 @@ async def _refusals(h):
 
 async def test_c_j_the_server_says_whether_its_alerts_are_still_loading_or_failed_to_load(monkeypatch):
     """C-j: the panel guessed (300 s) how long the server's load may take. The server knows: not_ready while its start
-    is still loading the alerts, not_loaded once their load ended without them (it raised, or the start's loading is
-    over), each in the server's words, for the read, Save, Delete and Send Test alike (ws_common.loaded_or_refuse, the
-    one rule for every store that loads late); and nothing is sent or deleted."""
+    is still loading the alerts, not_loaded once the start marked their load as raised, each in the server's words, for
+    the read, Save, Delete and Send Test alike (ws_common.loaded_or_refuse, the one rule for every store that loads
+    late); and nothing is sent or deleted. Missing and not marked once the start's loading is over (taken out since)
+    is not known to have failed: not_ready still."""
     from custom_components.padspan_ha.const import LOAD_FAILED_MESSAGE, NOT_LOADED_MESSAGE
     from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER, STORES_NOT_LOADED
     h = house(monkeypatch, {"mobile_app_pixel": PHONE})
@@ -741,21 +742,26 @@ async def test_c_j_the_server_says_whether_its_alerts_are_still_loading_or_faile
     assert await _refusals(h) == [("not_ready", NOT_LOADED_MESSAGE)] * 4
     h.hass.data[DOMAIN][STORES_NOT_LOADED] = {DATA_ALERTS}
     assert await _refusals(h) == [("not_loaded", LOAD_FAILED_MESSAGE)] * 4
-    h.hass.data[DOMAIN][STORES_NOT_LOADED] = set()
     h.hass.data[DOMAIN][STORE_LOADING_OVER] = True
     assert await _refusals(h) == [("not_loaded", LOAD_FAILED_MESSAGE)] * 4
+    h.hass.data[DOMAIN][STORES_NOT_LOADED] = set()
+    assert await _refusals(h) == [("not_ready", NOT_LOADED_MESSAGE)] * 4
     assert h.calls == []
 
 
 @pytest.mark.parametrize("loads", [True, False], ids=["the alerts load", "their load fails"])
 def test_c_j_the_start_marks_alerts_that_did_not_load_and_only_those(monkeypatch, loads):
     """The start marks the alerts' load as it ends (__init__._ensure_stores): alerts that did not load are failed from
-    then on (ws_common.store_state). Alerts that loaded are never marked; and nothing is marked while it is loading."""
+    then on (ws_common.store_state), seen from inside a slower store's load, before the start's loading is over: the
+    mark is the only thing that makes them failed. Alerts that loaded are never marked; and nothing is marked while it
+    is loading."""
     import asyncio
     import custom_components.padspan_ha as pkg
     from custom_components.padspan_ha import const as C
-    from custom_components.padspan_ha.ws_common import store_state
-    seen = []
+    from custom_components.padspan_ha import traceback_store
+    from custom_components.padspan_ha.ws_common import STORE_LOADING_OVER, store_state
+    seen, later = [], []
+    ended: list = []
 
     class Alerts:
         def __init__(self, hass):
@@ -763,19 +769,39 @@ def test_c_j_the_start_marks_alerts_that_did_not_load_and_only_those(monkeypatch
 
         async def async_load(self):
             seen.append(store_state(hass, C.DATA_ALERTS))    # while loading
-            if not loads:
-                raise OSError("could not read .storage/padspan_ha.alerts")
+            try:
+                if not loads:
+                    raise OSError("could not read .storage/padspan_ha.alerts")
+            finally:
+                ended[0].set()
 
         def all(self):
             return {}
+
+    class SlowTraceback:                                   # another deferred store, still loading after the alerts
+        frames: list = []
+
+        def __init__(self, hass):
+            pass
+
+        async def async_load(self):
+            await ended[0].wait()
+            await asyncio.sleep(0)
+            later.append((store_state(hass, C.DATA_ALERTS), hass.data[DOMAIN].get(STORE_LOADING_OVER)))
     monkeypatch.setattr(pkg, "AlertStore", Alerts)
+    monkeypatch.setattr(traceback_store, "TracebackStore", SlowTraceback)
     hass = MagicMock()
     hass.data = {DOMAIN: {k: MagicMock() for k in (
         C.DATA_SETTINGS, C.DATA_MAPS, C.DATA_MODEL, C.DATA_OBJECTS, C.DATA_DEVICE_REGISTRY, C.DATA_MOVEMENT,
-        C.DATA_LOST_AND_FOUND, C.DATA_FORENSICS, C.DATA_CAPTURE, C.DATA_ADAPTIVE, C.DATA_CALIBRATION, C.DATA_TRACEBACK,
+        C.DATA_LOST_AND_FOUND, C.DATA_FORENSICS, C.DATA_CAPTURE, C.DATA_ADAPTIVE, C.DATA_CALIBRATION,
         C.DATA_TAG_INTEGRATION, C.DATA_WLED_LOOKS, "vacuum_import")}}
-    asyncio.run(pkg._ensure_deferred_stores(hass))
+
+    async def go():
+        ended.append(asyncio.Event())
+        await pkg._ensure_deferred_stores(hass)
+    asyncio.run(go())
     assert seen == ["loading"]
+    assert later == [("loaded" if loads else "failed", None)], later
     assert (C.DATA_ALERTS in hass.data[DOMAIN]) is loads
     assert store_state(hass, C.DATA_ALERTS) == ("loaded" if loads else "failed")
 
@@ -2111,8 +2137,9 @@ def test_the_form_shows_the_places_by_name_and_says_padspan_picked_them(run, for
     assert got["frozen"]["places"] == "Goes to: jordan@example.com by mail; notify.pushover."
     assert PICKED in got["frozen"]["lines"] and "Auto-detect" not in got["frozen"]["options"]
     assert PICKED not in got["changed"]["lines"], "only while they are what PadSpan picked"
-    assert got["unused"]["lines"][-1] == ("jordan@exmaple.con was typed here before, but nothing in your Home Assistant could mail "
-                                          "it, so it never got these.")
+    assert got["unused"]["lines"][-1] == ("jordan@exmaple.con was typed here before. It is not among this alert's places. To send "
+                                          "these to it, add it on a row of its own and save."), \
+        "an answer that does not say whether something can mail it now: nothing is said of that"
     assert got["waiting"]["lines"] == ["Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it "
                                        "goes where Auto-detect sent it. It waits for Google Mail to load in Home Assistant "
                                        "(Settings → Devices & services): fix it there, or disable it there if you don't use it. "
@@ -2150,9 +2177,9 @@ def test_c5_a_saved_alert_with_no_place_says_the_alarms_it_still_gives(run, form
     lines = run[form]["alarmsOnly"]["lines"]
     assert "Nobody gets these alerts until you pick where to send them." in lines
     assert "Alarms go to notify.smtp_home; jordan@example.com by mail through this alert." in lines, lines
-    assert not any("could mail it" in l for l in lines), "B-1: its address is mailed, never said to be unused"
+    assert not any("typed here before" in l for l in lines), "B-1: its address is mailed, never said to be unused"
     named = run[form]["unusedNamed"]["lines"]
-    assert "Goes to: jordan@example.com by mail." in named and not any("could mail it" in l for l in named), named
+    assert "Goes to: jordan@example.com by mail." in named and not any("typed here before" in l for l in named), named
     assert not any(l.startswith("Alarms go to") for l in run[form]["frozen"]["lines"]), "nothing beyond its own places: not said"
 
 
@@ -2164,11 +2191,12 @@ def test_c_e_text_that_is_not_one_address_is_said_so_and_never_under_its_own_row
     assert f"Goes to: {ME.upper()} by mail." in named and not any("typed here before" in l for l in named), named
 
 
-@pytest.mark.parametrize("typed,row", [(f"{ME}, {ALEX}", ME), (f"{ME} {ALEX}", ALEX), (ME, f" {ME.upper()} "), (TYPO, ME),
-                                       ("not an address", ME)],
+# has_box: whether the text holds a mailbox a row could tell, written out per case (not taken from the parsing tested).
+@pytest.mark.parametrize("typed,row,has_box", [(f"{ME}, {ALEX}", ME, True), (f"{ME} {ALEX}", ALEX, True),
+                                               (ME, f" {ME.upper()} ", True), (TYPO, ME, True), ("not an address", ME, False)],
                          ids=["one of two with a comma", "one of two with a space", "the one, in capitals",
                               "another address", "a word"])
-async def test_c_o_a_row_tells_the_address_by_one_rule_the_form_reads_from_the_server(monkeypatch, run, typed, row):
+async def test_c_o_a_row_tells_the_address_by_one_rule_the_form_reads_from_the_server(monkeypatch, run, typed, row, has_box):
     """Whether a row tells an address nothing could mail (address_not_used) is decided once (alert_recipients.told_as):
     a Save with that row drops the mark exactly when the form, given follow_alert_get's _unused_one_address, hides its
     line. The form split the text on commas and spaces and the server did not, so a row with one of two addresses typed
@@ -2186,8 +2214,7 @@ async def test_c_o_a_row_tells_the_address_by_one_rule_the_form_reads_from_the_s
     assert err is None
     kept = "address_not_used" in store.data[TAG]
     # A word has no mailbox a row could tell: its line stays until this Save of rows, which drops it (C-10).
-    from custom_components.padspan_ha.alert_recipients import unused_mailboxes
-    assert any("typed here before" in l for l in shown) is (kept or not unused_mailboxes(typed)), (typed, row, shown, store.data[TAG])
+    assert any("typed here before" in l for l in shown) is (kept or not has_box), (typed, row, shown, store.data[TAG])
 
 
 # Every kind of alert an address nothing could mail can be on: decided at the update (its rows the update's pick),
@@ -2198,22 +2225,27 @@ _SET_BACK = {"on_arrive": True, "email": ME, "notify_service": "", "recipients":
              "recipients_of": ["notify.mobile_app_pixel", ""]}
 
 
-@pytest.mark.parametrize("kind,typed,rows", [
-    ("nobody", ME, []), ("nobody", ME, [ME]), ("nobody", f"{ME}, {ALEX}", [ALEX]),
-    ("decided", f"{ME}, {ALEX}", [ME]), ("decided", f"{ME}, {ALEX}", [ALEX, ME.upper()]), ("decided", f"{ME}; {ALEX}", [ME, ALEX]),
-    ("decided", "not an address", []), ("decided", "not an address", [ME]), ("decided", TYPO, [ME])],
+# want: (the one address the text is, or ""; the mailboxes found in it; whether a Save of these rows keeps the mark),
+# written out per case, so a mailbox the server's parsing missed fails here instead of being missed by both sides.
+@pytest.mark.parametrize("kind,typed,rows,want", [
+    ("nobody", ME, [], (ME, [ME], None)), ("nobody", ME, [ME], (ME, [ME], False)),
+    ("nobody", f"{ME}, {ALEX}", [ALEX], ("", [ME, ALEX], True)),
+    ("decided", f"{ME}, {ALEX}", [ME], ("", [ME, ALEX], True)),
+    ("decided", f"{ME}, {ALEX}", [ALEX, ME.upper()], ("", [ME, ALEX], False)),
+    ("decided", f"{ME}; {ALEX}", [ME, ALEX], ("", [ME, ALEX], False)),
+    ("decided", "not an address", [], ("", [], None)), ("decided", "not an address", [ME], ("", [], False)),
+    ("decided", TYPO, [ME], (TYPO, [TYPO], True))],
     ids=["nobody-one-no-row", "nobody-one-on-a-row", "nobody-two-one-on-a-row", "decided-two-one-on-a-row",
          "decided-two-both-on-rows", "decided-two-semicolon-both", "decided-word-no-row", "decided-word-a-row",
          "decided-another-address"])
-async def test_c_9_c_10_the_typed_before_line_is_true_for_every_kind_of_alert(monkeypatch, run, kind, typed, rows):
+async def test_c_9_c_10_the_typed_before_line_is_true_for_every_kind_of_alert(monkeypatch, run, kind, typed, rows, want):
     """The line "<text> was typed here before ... never got these" is worked out from one answer of the server's
     (follow_alert_get's _unused_one_address and _unused_mailboxes), right for every kind of alert: its reason is the
     true one (one address nothing here could mail, or text that is not one email address), also for an alert set back
     to "nobody" (C-9: it said "not one email address" of one address); and it goes exactly when a Save drops the mark:
     once the owner has rows and every mailbox found in the text is told by one (C-10: two addresses typed together
     kept it for good, both on rows or not)."""
-    from custom_components.padspan_ha import alert_recipients as AR
-    one = AR.told_as(typed)
+    one, boxes, kept_want = want
     h, store = await _saved_house(monkeypatch, {"services": {"smtp_home": mail(ALEX), "mobile_app_pixel": PHONE}},
                                   {TAG: {**(_SET_BACK if kind == "nobody" else _DECIDED), "address_not_used": typed}},
                                   {"notice_fallback": []} if kind == "nobody" else None)
@@ -2221,12 +2253,12 @@ async def test_c_9_c_10_the_typed_before_line_is_true_for_every_kind_of_alert(mo
         await _settle(monkeypatch, h)
     page = await _page(h, TAG)
     assert page.get("_places_state") == ("nobody" if kind == "nobody" else None), page
-    assert page["_unused_one_address"] == one and page["_unused_mailboxes"] == AR.unused_mailboxes(typed), page
+    assert page["_unused_one_address"] == one and sorted(page["_unused_mailboxes"]) == sorted(boxes), page
     pairs = [["", a] for a in rows]
     if not rows:
         lines = _form_lines(run, page)
         said = [l for l in lines if "typed here before" in l]
-        reason = "nothing in your Home Assistant could mail it" if one else "it is not one email address"
+        reason = "It is not among this alert's places." if one else "it is not one email address"
         assert len(said) == 1 and reason in said[0], (lines, page)
         return
     shown = _form_lines(run, {**{k: v for k, v in page.items() if not k.startswith("_places")}, "recipients": pairs,
@@ -2234,14 +2266,13 @@ async def test_c_9_c_10_the_typed_before_line_is_true_for_every_kind_of_alert(mo
     _a, err = await _try_save(h, store, TAG, {**page, "recipients": pairs})
     assert err is None, err
     kept = "address_not_used" in store.data[TAG]
-    boxes = AR.unused_mailboxes(typed)
-    assert kept is not all(any(a.strip().lower() == box for a in rows) for box in boxes), store.data[TAG]
+    assert kept is kept_want, store.data[TAG]
     said = [l for l in shown if "typed here before" in l]
     # The line goes with the mark; text with no mailbox in it (a word), which no row can tell, keeps its line until
     # the Save of the owner's rows, which drops it.
     assert bool(said) is (kept or not boxes), (shown, store.data[TAG])
     if said:
-        assert ("could mail it" in said[0]) is bool(one), said
+        assert ("It is not among this alert's places." in said[0]) is bool(one), said
     after = _form_lines(run, await _page(h, TAG))
     assert any("typed here before" in l for l in after) is kept, after
 
@@ -2289,3 +2320,25 @@ def test_b4_a_house_that_waits_is_said_without_names_to_anyone_but_an_administra
     member, admin = run["waitWords"]["member"], run["waitWords"]["admin"]
     assert member.startswith("It waits for something in Home Assistant an administrator can fix; Settings names it for them.")
     assert "{names}" not in member and "for  " not in member and "Google Mail" in admin and "administrator" not in admin
+
+
+@pytest.mark.parametrize("stored,told", [("Hall", []), (3, []), ({"Hall": 1}, []), (None, []), ([], []),
+                                         (["Hall"], ["Hall"]), (["Hall", "Kitchen"], ["Hall", "Kitchen"])],
+                         ids=["a-string", "a-number", "a-dict", "none", "empty", "one-room", "two-rooms"])
+def test_watch_rooms_is_read_through_its_type_as_the_forms_show_it(stored, told):
+    """An alert's rooms (watch_rooms) mean on the server what Follow and Manage show for them: a list filters, anything
+    else (a hand-edited file) is every room, as the forms draw it (no room ticked; alertOf leaves the odd field out)
+    and their Save writes. The coordinator read a string letter by letter ("Hall" told a move into "Hal") and raised on
+    a number, skipping that alert's room changes; the rename of a room read them the same way."""
+    from custom_components.padspan_ha import alert_recipients as AR
+    from custom_components.padspan_ha import area_rename
+    cfg = {"email": "a@example.com", "on_room_change": True, "watch_rooms": stored}
+    assert AR.watch_rooms(cfg) == told
+    data = {"k": dict(cfg)}
+    area_rename.rename_in_alerts(data, "Hall", "Great room")
+    assert data["k"]["watch_rooms"] == ([("Great room" if r == "Hall" else r) for r in told] if told else stored)
+    # Every reader goes through it: the room-change filter and the rename's "is this room used".
+    pkg = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
+    for name in ("presence_coordinator.py", "area_rename.py"):
+        assert 'get("watch_rooms")' not in (pkg / name).read_text(encoding="utf-8"), name
+    assert "watch = _watch_rooms(cfg)" in (pkg / "presence_coordinator.py").read_text(encoding="utf-8")

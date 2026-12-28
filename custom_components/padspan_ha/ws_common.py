@@ -231,6 +231,10 @@ def _get_settings(hass: HomeAssistant, connection=None) -> dict:
     # A free licence holding the usage report on: its end, never the key's hash.
     from .settings_store import report_locked_until as _rlu, trial_had as _trial_had  # noqa: PLC0415
     out["report_locked"] = _rlu(st.data if st else {})
+    # Whether PadSpan takes points by itself from pinned beacons, as the poll decides it (on / off / waiting for the
+    # house's choice): Beacon Tune's switch shows this, never the bare switch (settings_store.auto_points_state).
+    from .settings_store import auto_points_state as _auto_points_state  # noqa: PLC0415
+    out["_auto_points"] = _auto_points_state(st.data)
     out.pop("report_locked_key", None)
     out.pop("license_refused_keys", None)       # hashes of keys: backend-only (ws_backup)
     # Whether a trial ran here: the trial is one per home, so the panel offers none again (views/trial_offer.js).
@@ -348,21 +352,34 @@ ENHANCED_SECURITY_CODE = "admin_only"
 ENHANCED_SECURITY_MESSAGE = "Only an admin can change this while Enhanced security is on"
 
 
-# What the start knows of each store's load, in hass.data[DOMAIN] (store_state reads it; __init__._ensure_stores and
-# _ensure_deferred_stores write it, nothing else): the stores whose load at this start ended without them (it
-# raised), and whether the start's loading is over (whatever is missing then did not load, however that came about).
+# What the start knows of each store's load, in hass.data[DOMAIN]: the stores whose load at this start ended without
+# them (__init__._ensure_stores marks each as its load raises, and __init__._start_loading_over each still missing when
+# the start's loading ends; store_state reads it, and nothing else writes it), and whether the start's loading is over
+# (mark_store_loading_over; calibration's training reads it). The second is no mark of any one store: a store taken out
+# of hass.data after the start (a reload, a test) is not known to have failed, and only a store marked failed is read
+# as failed.
 STORES_NOT_LOADED = "stores_not_loaded"
 STORE_LOADING_OVER = "store_loading_over"
 
 
+def mark_store_loading_over(hass: HomeAssistant) -> None:
+    """The one writer of STORE_LOADING_OVER: the start's loading is over. Called only by __init__._start_loading_over,
+    which asks for calibration's training right after it, with nothing awaited between (tests/test_one_loader.py)."""
+    hass.data.setdefault(DOMAIN, {})[STORE_LOADING_OVER] = True
+
+
 def store_state(hass: HomeAssistant, key: str) -> str:
-    """"loaded" (the store is in hass.data), "failed" (its load at this start ended without it: this start will not
-    have it, and the log says why) or "loading" (PadSpan has not got to it yet: the first seconds of a start). The one
-    rule, for any store the start loads (__init__._ensure_stores)."""
+    """"loaded" (the store is in hass.data), "failed" (missing, and __init__._ensure_stores marked its load at this
+    start as raised: this start will not have it, and the log says why) or "loading" (missing and not marked failed:
+    not known yet. PadSpan has not got to it, is loading it, or it was taken out of hass.data since; whether the start's
+    loading is over says nothing of one store). The one rule, for any store the start loads. "failed" is never
+    guessed: an alarm goes to the Settings places only while the alerts are failed (alert_recipients.alerts_failed),
+    and one sent there while the alerts were only not known yet would go to someone the Follow alerts do not name, and
+    then again to their places once they are in."""
     dom = hass.data.get(DOMAIN, {})
     if dom.get(key) is not None:
         return "loaded"
-    if key in dom.get(STORES_NOT_LOADED, ()) or dom.get(STORE_LOADING_OVER):
+    if key in dom.get(STORES_NOT_LOADED, ()):
         return "failed"
     return "loading"
 
@@ -377,10 +394,20 @@ def loaded_or_refuse(hass: HomeAssistant, connection, msg, key: str) -> Any:
     holds that each read of a store that loads late uses it, or is one that only shows."""
     store = hass.data.get(DOMAIN, {}).get(key)
     if store is None:
-        failed = store_state(hass, key) == "failed"
-        connection.send_error(msg["id"], "not_loaded" if failed else "not_ready",
-                              LOAD_FAILED_MESSAGE if failed else NOT_LOADED_MESSAGE)
+        connection.send_error(msg["id"], *store_refusal(hass, key))
     return store
+
+
+def store_refusal(hass: HomeAssistant, *keys: str) -> tuple[str, str]:
+    """The code and the words of a refusal because a store is missing, by what the server knows of it (store_state):
+    ("not_loaded", LOAD_FAILED_MESSAGE) when one of `keys` missing failed to load at this start (restart Home
+    Assistant: the panel's ui_error.refusedRead draws it as failing), else ("not_ready", NOT_LOADED_MESSAGE) while
+    PadSpan is still loading it. The one meaning of each code: every refusal for a missing store takes both from here
+    (loaded_or_refuse, and the scan and stair cards' Refused, which have no connection)."""
+    missing = [k for k in keys if store_state(hass, k) != "loaded"]
+    if any(store_state(hass, k) == "failed" for k in missing):
+        return "not_loaded", LOAD_FAILED_MESSAGE
+    return "not_ready", NOT_LOADED_MESSAGE
 
 
 def enhanced_security_on(hass: HomeAssistant) -> bool:
