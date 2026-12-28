@@ -13,7 +13,10 @@ They send an alert on Auto-detect, and the house's notices, only until the house
                       the start's deferral and Home Assistant's own notification are its caller's, as they were; it
                       answers whether a target took it.
 Its helpers (_auto_targets, now _suggested_targets; address_targets, _mailboxes, _members, _told_by, _typed_address,
-_async_notify) are presence_coordinator's, unchanged but for a `has` that defaults to v0.38.374's reading.
+_async_notify) are presence_coordinator's, unchanged but for a `has` that defaults to v0.38.374's reading, and one
+thing since 0.38.382: within one alert or notice _async_notify tells each device once (presence_coordinator.one_send),
+so where this loop called one phone by both its names, or made the same call twice, that device is told once; whom it
+tells does not change.
 """
 from __future__ import annotations
 
