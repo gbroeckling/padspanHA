@@ -596,15 +596,16 @@ def _people_hass(states=None, carries=None):
 
 def test_bodies_not_tags():
     """Who is in a radar's field, by who is with each device (presence_rules.body_of): one person's phone and watch are
-    one body; a phone nobody linked (by what it says it is) is someone unknown; keys, a pinned beacon, one away, an
-    Apple TV and a tag nobody carries are nobody. Room names play no part: the Hall's row in the field is in view."""
+    one body; a phone nobody linked (by what it says it is) is someone unknown; an Apple TV may be someone (counted,
+    never moved); keys, a pinned beacon, one away and a tag nobody carries are nobody. Room names play no part: the Hall's row in the field is in view."""
     rows = [_row(4, 2), _row(4, 2.2, label="Jo's watch"), _row(1, 1, label="Jo"), _row(2, 2, label="Keys", kind="ble"),
             _row(3, 3, label="Sam", _pinned=True), _row(2, 3, label="Sam", away=True), _row(-2, 3, label="Sam", room="Hall"),
             {"key": "ble:x", "kind": "ble", "room": "Den", "floor_id": "main", "x_m": 1, "y_m": 1},
             _row(3, 1, label="Kid", kind="ble", manufacturer_data=ANDROID), _row(5, 3, label="Upstairs", floor_id="up"),
             _row(3, 2, label="Apple TV", kind="ble", manufacturer_data={"76": "0x10 0x05 0x01 0x18 0x44 0x00 0x00"})]
     got = SZ.bodies_in_view(_people_hass(), {"rd_1": RADAR}, {"Den": DEN}, rows, [])["rd_1"]
-    assert got == {"person.alex": [0], "person.jo": [1, 2], "person.sam": [6], f"worn:{rows[8]['key']}": [8]}
+    assert got == {"person.alex": [0], "person.jo": [1, 2], "person.sam": [6], f"worn:{rows[8]['key']}": [8],
+                   f"maybe:{rows[10]['key']}": [10]}
     # Picked for them in People & devices: the keys are the owner's now.
     picked = SZ.bodies_in_view(_people_hass(carries={"person.alex": [rows[3]["key"]]}), {"rd_1": RADAR}, {"Den": DEN},
                                [rows[0], rows[3]], [])["rd_1"]
@@ -1150,6 +1151,25 @@ def test_a_phone_nobody_linked_is_someone(monkeypatch):
     assert status == "crowd" and not any("radar_spot" in r for r in rows)
     rows, status = _overlay(monkeypatch, RADAR, [alex, _row(2, 1, label="Keys", kind="ble")], {"Den": DEN})
     assert status == "placed" and rows[0]["radar_spot"] is True
+
+
+def test_one_who_may_be_carried_holds_the_radar_back(monkeypatch):
+    """The owner's choice, Dec 28: Alex (linked) beside a phone tracked by its key that no Companion app ties to a model
+    (the week review's case B): the reading may be the phone's, so nobody is moved. The same beside an Apple TV (the cost
+    he accepted) and beside a tag lent in Guests. Alone, Alex is placed; alone, none of the three is ever moved."""
+    from custom_components.padspan_ha import guest_tags as GT
+    alex = _row(4, 2.5)
+    key_phone = _row(2, 1, label="Phone", key="irk:0011", room="Den")
+    tv = _row(2, 1, label="TV", kind="ble", manufacturer_data={"76": "0x10 0x05 0x01 0x18 0x44 0x00 0x00"})
+    lent = _row(2, 1, label="Lent", kind="ble", key="ble:lent")
+    monkeypatch.setattr(GT, "tag_keys", lambda hass, objs: {"ble:lent"} & set(objs))
+    rows, status = _overlay(monkeypatch, RADAR, [alex], {"Den": DEN})
+    assert status == "placed" and rows[0]["radar_spot"] is True
+    for other in (key_phone, tv, lent):
+        rows, status = _overlay(monkeypatch, RADAR, [alex, other], {"Den": DEN})
+        assert status == "crowd" and not any("radar_spot" in r for r in rows), other["user_label"]
+        rows, status = _overlay(monkeypatch, RADAR, [other], {"Den": DEN})
+        assert status == "waiting" and "radar_spot" not in rows[0], other["user_label"]
 
 
 def test_a_room_renamed_or_none_never_leaves_the_radar_waiting(monkeypatch):

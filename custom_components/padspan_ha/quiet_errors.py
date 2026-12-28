@@ -509,7 +509,6 @@ presence:yesterday_lights
 presence:yesterday_link
 presence:yesterday_tz
 presence_rules:body_app_keys
-presence_rules:body_guests
 presence_rules:body_phone_beacons
 presence_rules:home_context_objects
 presence_rules:home_context_zones
