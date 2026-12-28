@@ -130,6 +130,28 @@ def _phone_service(hass: Any, entity_id: str) -> str | None:
     return next((svc for svc, hook in phone_services(hass).items() if webhook and hook == webhook), None)
 
 
+def device_of(hass: Any, svc: str, target: str, payload: dict[str, Any]) -> str:
+    """Who one notify call reaches, as Home Assistant's registries say: a phone is its Companion App registration (its
+    webhook), whether it is called as its notify entity (the entity registry's entry, and the mobile_app login it
+    belongs to: _phone_service's way) or as the service the app registered for it (phone_services), so its two names
+    are one phone. Anything else is the call itself: that target, told that address. "" when it can't be told: then it
+    is nobody's yet (presence_coordinator._async_notify sends it). A group is the group: who is in it is Home
+    Assistant's."""
+    try:
+        hook = None
+        if target.startswith("notify."):
+            entry = notify_entry(hass, target)
+            if getattr(entry, "platform", None) == "mobile_app":
+                login = hass.config_entries.async_get_entry(entry.config_entry_id)
+                hook = login.data.get("webhook_id") if login is not None else None
+        else:
+            hook = phone_services(hass).get(target)
+        return f"phone:{hook}" if hook else f"call:{svc}|{target}|{payload.get('target')}"
+    except Exception:  # noqa: BLE001
+        _quiet_error("alert_link:device_of")
+        return ""
+
+
 async def _shut_out(hass: Any, svc: str) -> bool:
     """Whether this phone can't open PadSpan: only administrators may (panels_admin_only) and whoever signed in on it is
     none. Not known: False, and the link stays."""

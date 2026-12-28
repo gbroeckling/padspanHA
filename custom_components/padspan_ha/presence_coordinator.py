@@ -93,6 +93,8 @@ extra_state_attributes of sensor.{device}_area.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import logging
 import math
 import os
@@ -819,6 +821,26 @@ def follow_target_allowed(target: str) -> bool:
     return dom == "notify" or (svc == "send_message" and dom != "script")
 
 
+# The devices told so far in one alert, or one notice of the house (one_send); None outside one.
+_TOLD_IN_SEND: contextvars.ContextVar[set[str] | None] = contextvars.ContextVar("padspan_told_in_send", default=None)
+
+
+@contextlib.contextmanager
+def one_send():
+    """One alert, or one notice of the house, being sent: within it each device is told once (_async_notify), whatever
+    names its places give it. Opened by the senders of one (async_send_follow_alert, alert_recipients.async_send_alert,
+    async_send_follow_notice); inside another, it is that one. Outside any (a guest's alert, Tell a person, Yesterday at
+    home: one target each) every call goes as asked."""
+    if _TOLD_IN_SEND.get() is not None:
+        yield
+        return
+    token = _TOLD_IN_SEND.set(set())
+    try:
+        yield
+    finally:
+        _TOLD_IN_SEND.reset(token)
+
+
 async def _async_notify(hass: HomeAssistant, svc: str, target: str, payload: dict[str, Any], link: str, **call: Any) -> None:
     """One call to a notify service, with `link` where its target can carry
     one (alert_link.carry). target: the service's name, or the entity's id.
@@ -826,10 +848,25 @@ async def _async_notify(hass: HomeAssistant, svc: str, target: str, payload: dic
     whether the target can take it (alert_link.is_up): Home Assistant skips
     an unavailable entity without a word, so a send to one went nowhere and
     was counted as sent. One that can't is not sent to, and raises
-    FollowNotifyNotSent("unavailable"): nobody has it."""
-    from .alert_link import _bump, carry, is_up  # noqa: PLC0415
+    FollowNotifyNotSent("unavailable"): nobody has it.
+    Within one alert or notice (one_send), a device already told is not told again (alert_link.device_of: a phone
+    named as its notify entity and as its Companion App service is one phone): it has it, so this returns as sent.
+    Only a call that went counts: one that raised leaves the device to the next of its names."""
+    from .alert_link import device_of, is_up  # noqa: PLC0415
     if not is_up(hass, target):
         raise FollowNotifyNotSent("unavailable", f"{target} is unavailable in Home Assistant", target)
+    told = _TOLD_IN_SEND.get()
+    device = device_of(hass, svc, target, payload) if told is not None else ""
+    if device and device in told:
+        return
+    await _async_notify_call(hass, svc, target, payload, link, **call)
+    if device:
+        told.add(device)
+
+
+async def _async_notify_call(hass: HomeAssistant, svc: str, target: str, payload: dict[str, Any], link: str, **call: Any) -> None:
+    """_async_notify's call, the target up: through its phone's own service when it carries the link that way."""
+    from .alert_link import _bump, carry  # noqa: PLC0415
     linked = await carry(hass, svc, target, payload, link)
     if linked and linked[0] != svc:
         # A phone picked as its entity, sent to through its own service. That
@@ -1023,16 +1060,18 @@ async def async_send_follow_alert(
     context: Any = None, *, link: str = "",
 ) -> list[tuple[str, str, str, FollowNotifyNotSent | None]]:
     """A Follow alert's places, and Follow's Test: to each (alert_recipients.async_send_alert), through async_send_to,
-    and to nobody else. The answer, one for each: (target, address, what it went through or "", why not or None)."""
+    and to nobody else, each device once (one_send). The answer, one for each: (target, address, what it went through
+    or "", why not or None)."""
     out: list[tuple[str, str, str, FollowNotifyNotSent | None]] = []
-    for target, address in pairs:
-        try:
-            label = await async_send_to(hass, (target, address), title, message, context, link=link)
-            out.append((target, address, label, None))
-        except FollowNotifyNotSent as err:
-            out.append((target, address, "", err))
-        except Exception as err:  # noqa: BLE001 — the call's own: the others still go
-            out.append((target, address, "", FollowNotifyNotSent("send_failed", f"{target or 'an address'}: {err}", target)))
+    with one_send():
+        for target, address in pairs:
+            try:
+                label = await async_send_to(hass, (target, address), title, message, context, link=link)
+                out.append((target, address, label, None))
+            except FollowNotifyNotSent as err:
+                out.append((target, address, "", err))
+            except Exception as err:  # noqa: BLE001 — the call's own: the others still go
+                out.append((target, address, "", FollowNotifyNotSent("send_failed", f"{target or 'an address'}: {err}", target)))
     return out
 
 
@@ -1096,7 +1135,8 @@ async def async_send_follow_notice(
         return _notice_counted(hass, kind, what, "later", again)
     from .alert_recipients import NOT_KNOWN, async_send_notice, hold_notice  # noqa: PLC0415
     try:
-        sent = await async_send_notice(hass, title, message, what, link, kind)
+        with one_send():                        # each device once, whichever of its names its places give
+            sent = await async_send_notice(hass, title, message, what, link, kind)
     except Exception:  # noqa: BLE001 — where it goes not known: shown now, said once it is
         _quiet_error("presence:notice_send")
         sent = NOT_KNOWN

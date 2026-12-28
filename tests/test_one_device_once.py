@@ -1,0 +1,139 @@
+# PadSpan HA — BLE Room-Presence Tracking for Home Assistant
+# Copyright (C) 2026 Garry Broeckling
+# Licensed under the GNU General Public License v3.0
+"""One device is told once per alert or alarm (presence_coordinator._async_notify within one_send).
+
+A phone has two names in Home Assistant: its notify entity (notify.<x>) and the service the Companion App registered
+for it (notify.mobile_app_<x>). With both among an alert's or the alarms' places, the phone was told twice: seen while
+a house waits (v0.38.374's loop tells the pick, notify.<x>, beside a Follow target notify.mobile_app_<x>) and after a
+Save now that kept both. Which names are one phone is asked of Home Assistant's registries (alert_link.device_of: the
+entity's mobile_app login and the service's webhook), never read from the names. It tells nobody new and stops
+nobody: a name that could not take it leaves the phone to its other name.
+"""
+from __future__ import annotations
+
+from collections import Counter
+
+import pytest
+
+from custom_components.padspan_ha import alert_recipients as AR
+from custom_components.padspan_ha import flood_latch as FL
+from custom_components.padspan_ha import presence_coordinator as PC
+from custom_components.padspan_ha import ws_occupancy as WO
+from tests.test_alert_links import PIXEL, House
+
+GALAXY = ("galaxy", "Galaxy", True)
+SERVICES = {"mobile_app_pixel": ("mobile_app", None), "mobile_app_galaxy": ("mobile_app", None),
+            "family": ("group", ["mobile_app_pixel"]), "pushover": ("pushover", None)}
+ENTITIES = {"notify.pixel": ("mobile_app", "pixel"), "notify.galaxy": ("mobile_app", "galaxy")}
+# Who each call reaches, as the test's house has them: a group is the group (Home Assistant hands it to its members).
+DEVICE = {"mobile_app_pixel": "pixel", "notify.pixel": "pixel", "mobile_app_galaxy": "galaxy", "notify.galaxy": "galaxy",
+          "family": "family", "pushover": "pushover"}
+LINK = "/padspan-ha?view=guests"
+
+# places -> calls per device
+CASES = {
+    "entity_only": ([("notify.pixel", "")], {"pixel": 1}),
+    "service_only": ([("notify.mobile_app_pixel", "")], {"pixel": 1}),
+    "both": ([("notify.pixel", ""), ("notify.mobile_app_pixel", "")], {"pixel": 1}),
+    "both_service_first": ([("notify.mobile_app_pixel", ""), ("notify.pixel", "")], {"pixel": 1}),
+    "two_phones": ([("notify.pixel", ""), ("notify.mobile_app_galaxy", ""), ("notify.galaxy", "")], {"pixel": 1, "galaxy": 1}),
+    "group_and_phone": ([("notify.family", ""), ("notify.pixel", "")], {"family": 1, "pixel": 1}),
+    "phone_both_and_another": ([("notify.pixel", ""), ("notify.pushover", ""), ("notify.mobile_app_pixel", "")],
+                               {"pixel": 1, "pushover": 1}),
+}
+
+
+@pytest.fixture(autouse=True)
+def _kitchen(monkeypatch):
+    monkeypatch.setattr(WO, "_entity_area_name", lambda _h, _e: "Kitchen")
+    monkeypatch.setattr(AR, "_keep_checking", lambda _h: None)
+    monkeypatch.setattr(AR, "_stop_checks", lambda _h: None)
+
+
+def _house(monkeypatch, **kw):
+    return House(monkeypatch, services=SERVICES, entities=ENTITIES, phones=[PIXEL, GALAXY], **kw)
+
+
+def _per_device(h) -> dict[str, int]:
+    return dict(Counter(DEVICE[data.get("entity_id") or svc] for _d, svc, data in h.calls))
+
+
+def _leak(h):
+    return FL._async_say(h.hass, "binary_sensor.sink", "latched", 1_791_938_025.0, {"device_class": "moisture"})
+
+
+@pytest.mark.parametrize("name", list(CASES))
+async def test_a_follow_alert_tells_each_device_once(monkeypatch, name):
+    places, want = CASES[name]
+    h = _house(monkeypatch)
+    cfg = {"notify_service": "", "email": "", "recipients": [list(p) for p in places], "recipients_of": ["", ""]}
+    got = await AR.async_send_alert(h.hass, cfg, "PadSpan", "Sam arrived", link=LINK)
+    assert _per_device(h) == want
+    assert [err for *_x, err in got] == [None] * len(places), "every place has it: told, or told through its other name"
+
+
+@pytest.mark.parametrize("name", list(CASES))
+async def test_the_test_button_tells_each_device_once(monkeypatch, name):
+    places, want = CASES[name]
+    h = _house(monkeypatch)
+    await PC.async_send_follow_alert(h.hass, places, "PadSpan", "Sam arrived", link=LINK)
+    assert _per_device(h) == want
+
+
+@pytest.mark.parametrize("name", list(CASES))
+async def test_an_alarm_tells_each_device_once_in_a_saved_house(monkeypatch, name):
+    """The places of a saved house as a Save now can leave them: both names of one phone among them."""
+    places, want = CASES[name]
+    h = _house(monkeypatch)
+    h.notices_to(*places)
+    assert await _leak(h)
+    assert _per_device(h) == want
+
+
+async def test_an_alarm_tells_the_phone_once_while_the_house_waits(monkeypatch):
+    """The reviewer's case: a house not saved yet, v0.38.374's loop. One Follow alert on the phone's service, one with an
+    address typed beside Auto-detect, so the loop tells the old pick too: the phone's notify entity. Once, not twice."""
+    h = House(monkeypatch, services={"mobile_app_pixel": ("mobile_app", None)}, entities={"notify.pixel": ("mobile_app", "pixel")},
+              phones=[PIXEL])
+    h.alerts_to(("", "jordan@exmaple.con"), ("notify.mobile_app_pixel", ""))
+    assert not AR.house_saved(h.hass)
+    await _leak(h)
+    assert _per_device(h) == {"pixel": 1}
+
+
+async def test_a_name_that_could_not_take_it_leaves_the_phone_to_its_other_name(monkeypatch):
+    """Stops nobody: only a call that went counts. The entity away, or the phone's service refusing the call: the
+    other name still tells it, once."""
+    both = [("notify.pixel", ""), ("notify.mobile_app_pixel", "")]
+    h = _house(monkeypatch, down=("notify.pixel",))
+    await PC.async_send_follow_alert(h.hass, both, "PadSpan", "Sam arrived", link=LINK)
+    assert [c[1] for c in h.calls] == ["mobile_app_pixel"]
+    h = _house(monkeypatch, refuses=lambda svc, _d: svc == "mobile_app_pixel")
+    await PC.async_send_follow_alert(h.hass, list(reversed(both)), "PadSpan", "Sam arrived", link=LINK)
+    assert [(c[1], c[2].get("entity_id")) for c in h.calls] == [("send_message", "notify.pixel")]
+
+
+async def test_each_alert_is_its_own_and_a_lone_send_is_as_it_was(monkeypatch):
+    """Two alerts each tell the phone; a send outside any alert (a guest's, Tell a person) goes as asked."""
+    h = _house(monkeypatch)
+    both = [("notify.pixel", ""), ("notify.mobile_app_pixel", "")]
+    for _ in range(2):
+        await PC.async_send_follow_alert(h.hass, both, "PadSpan", "Sam arrived", link=LINK)
+    assert _per_device(h) == {"pixel": 2}
+    h.calls.clear()
+    await PC.async_send_follow_notify(h.hass, "notify.pixel", "", "PadSpan", "Sam arrived", link=LINK)
+    await PC.async_send_follow_notify(h.hass, "notify.mobile_app_pixel", "", "PadSpan", "Sam arrived", link=LINK)
+    assert _per_device(h) == {"pixel": 2}
+    assert PC._TOLD_IN_SEND.get() is None
+
+
+def test_the_same_phone_is_read_from_home_assistants_registries_not_its_names(monkeypatch):
+    """A notify entity named like nothing (notify.kitchen_screen) on the Pixel's login is the Pixel; a service named
+    mobile_app_<x> that is not the Companion App's (a group) is not a phone."""
+    from custom_components.padspan_ha import alert_link as AL
+    h = House(monkeypatch, services={"mobile_app_pixel": ("mobile_app", None), "mobile_app_everyone": ("group", ["mobile_app_pixel"])},
+              entities={"notify.kitchen_screen": ("mobile_app", "pixel")}, phones=[PIXEL])
+    phone = AL.device_of(h.hass, "send_message", "notify.kitchen_screen", {})
+    assert phone == AL.device_of(h.hass, "mobile_app_pixel", "mobile_app_pixel", {}) and phone.startswith("phone:")
+    assert AL.device_of(h.hass, "mobile_app_everyone", "mobile_app_everyone", {}) != phone
