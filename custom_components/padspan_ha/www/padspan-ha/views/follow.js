@@ -581,8 +581,9 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
   // deletes it).
   const cfg = REC.alertOf(ctx.state.followAlertConfig[addr]) || {};
   const name = deviceName(chosen, addr || t("tag"));
-  // Active: saved with somewhere to send it and something ticked (views/alert_recipients.js).
-  const saved = !!((REC.alertRecipients(cfg).length || REC.waiting(cfg)) && (cfg.on_room_change || cfg.on_arrive || cfg.on_depart));
+  // Active: saved with somewhere to send it and something ticked (views/alert_recipients.js; placesN: how many places,
+  // also for someone who is sent only the count).
+  const saved = !!((REC.placesN(cfg) || REC.waiting(cfg)) && (cfg.on_room_change || cfg.on_arrive || cfg.on_depart));
 
   const card = el("div", { class: "card" });
   card.appendChild(el("div", { class: "card-head" }, [
@@ -596,12 +597,13 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
   ));
 
   // Whether this person may save the alert (REC.mayChange, the save's own permission): anyone else reads it, with no
-  // control they can't use (no Save, the ticks shown as they are).
+  // control they can't use (no Save, the ticks shown as they are), and how many places it goes to, never which (the
+  // owner's choice, 2026-12-28): so no Send Test either, which tests the places the form shows.
   const may = REC.mayChange(ctx);
   // Where it goes: the places chosen, one row each (a mail service and the address it mails, a phone); nothing is
   // picked for an alert when it is sent (presence_coordinator.py async_send_follow_alert, alert_recipients.py).
   const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
-    rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, savedNow: cfg.saved_now === true, unused: cfg.address_not_used, unusedAs: cfg._unused_one_address, unusedBoxes: cfg._unused_mailboxes, unusedCanMail: cfg._unused_can_mail, reachedBy: cfg._unused_reached_by, mayChange: may, waiting: REC.waiting(cfg), now: cfg._places_now,
+    rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, savedNow: cfg.saved_now === true, unused: cfg.address_not_used, unusedAs: cfg._unused_one_address, unusedBoxes: cfg._unused_mailboxes, unusedCanMail: cfg._unused_can_mail, reachedBy: cfg._unused_reached_by, mayChange: may, count: REC.placesN(cfg), waiting: REC.waiting(cfg), now: cfg._places_now,
     alarms: cfg._alarms_read === false ? [] : cfg.notice_places,   // only what the alarms read (alarms_read)
     // Remove beside that line: the server's answer is the alert as stored, and the form is drawn again from it.
     removeAlarms: may ? (stops) => ctx.actions.wsCall("padspan_ha/follow_alert_alarms_remove", { addr, ...(stops ? { stops } : {}) }) : null,
@@ -731,7 +733,7 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
     ].filter(Boolean)));
   }
 
-  card.appendChild(el("div",{style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px"},[may ? saveBtn : null, testBtn, saveStatus].filter(Boolean)));
+  card.appendChild(el("div",{style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px"},[may ? saveBtn : null, may ? testBtn : null, saveStatus].filter(Boolean)));
   return card;
 }
 

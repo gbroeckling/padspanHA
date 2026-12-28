@@ -10,9 +10,6 @@
 "PadSpan picked this when it was updated: it is where these went until then. You can change it.": "PadSpan heeft dit bij de update gekozen: hier gingen ze tot dan heen. Je kunt het wijzigen.",
 "{address} was typed here before. It is not among this alert's places.": "{address} is hier eerder getypt. Het staat niet bij de bestemmingen van deze melding.",
 "To send these to it, add it on a row of its own and save.": "Om het deze te sturen, zet het op een eigen regel en sla op.",
-"An administrator can add it on a row of its own.": "Een beheerder kan het op een eigen regel zetten.",
-"Nothing in your Home Assistant can mail it now, so it can't be added on a row of its own until something can.": "Niets in je Home Assistant kan er nu naar mailen, dus het kan niet op een eigen regel worden gezet tot iets het kan.",
-"PadSpan picked this when it was updated: it is where these went until then.": "PadSpan heeft dit bij de update gekozen: hier gingen ze tot dan heen.",
 "{address} was typed here before, but it is not one email address, so it never got these.": "{address} is hier eerder getypt, maar is niet één e-mailadres, dus het heeft ze nooit gekregen.",
 "Where alarms go": "Waar alarmen heen gaan",
 "Nobody is chosen, so they show only in Home Assistant's own notifications. Pick where to send them.": "Er is niemand gekozen, dus ze verschijnen alleen in de eigen meldingen van Home Assistant. Kies waar ze heen gaan.",
@@ -92,8 +89,11 @@
 "PadSpan picked this when it was updated: {places}. Until Home Assistant is restarted, alarms go there too.": "PadSpan heeft dit bij de update gekozen: {places}. Tot Home Assistant opnieuw is gestart, gaan alarmen daar ook heen.",
 "PadSpan saved this when an administrator pressed Save now: what it could pick at that moment.": "PadSpan heeft dit opgeslagen toen een beheerder op Nu opslaan drukte: wat het op dat moment kon kiezen.",
 "Nothing in your Home Assistant can mail it now, so that save is refused until something can.": "Niets in je Home Assistant kan er nu naar mailen, dus dat opslaan wordt geweigerd tot iets het kan.",
-"Nobody gets these alerts. An administrator can pick where to send them.": "Niemand krijgt deze meldingen. Een beheerder kan kiezen waar ze heen gaan.",
 "An administrator can pick this alert's places: they are used at once.": "Een beheerder kan de bestemmingen van deze melding kiezen: ze gelden meteen.",
-"Its room changes were never sent: nobody to tell for them.": "Zijn kamerwissels zijn nooit verstuurd: niemand om ze aan te melden.",
-"{place} is the same as {other}, so it got the test once.": "{place} is hetzelfde als {other}, dus kreeg het de test één keer."
+"{place} is the same as {other}, so it got the test once.": "{place} is hetzelfde als {other}, dus kreeg het de test één keer.",
+"Goes to {n} places. An administrator sets where it goes.": {
+"one": "Gaat naar {n} bestemming. Een beheerder kiest waar hij heen gaat.",
+"other": "Gaat naar {n} bestemmingen. Een beheerder kiest waar hij heen gaat."
+},
+"An administrator has not picked where it goes yet.": "Een beheerder heeft nog niet gekozen waar hij heen gaat."
 }

@@ -134,9 +134,10 @@ Hinweis einmal mit den Zielen, an die er ging:
   ausgelassene Adresse sagt, dass sie nicht unter den Zielen dieses Hinweises ist und dass du sie in eine eigene
   Zeile setzen und speichern kannst; solange nichts in Home Assistant dorthin mailen kann, sagt das Formular, dass
   dieses Speichern abgelehnt wird, bis etwas es kann. Wer Hinweise nicht ändern darf (ein Mitglied bei
-  eingeschalteter erweiterter Sicherheit), liest stattdessen, dass ein Administrator sie hinzufügen kann, und wird
-  zu keiner Änderung aufgefordert: Die Formulare der Hinweise zeigen ihm, wohin jeder Hinweis geht und dass ein
-  Administrator das ändern kann, ohne Speichern, ohne Löschen und ohne etwas zum Bearbeiten. Hat sich dazwischen
+  eingeschalteter erweiterter Sicherheit), liest bei jedem Hinweis seine Ereignisse und Räume und an wie viele
+  Ziele er geht, mit „Ein Administrator legt fest, wohin er geht“ (oder dass noch keines gewählt ist): nie eine
+  Adresse oder ein Benachrichtigungsziel, und ohne Speichern, ohne Löschen, ohne Test senden und ohne etwas zum
+  Bearbeiten. Hat sich dazwischen
   geändert, was es speichern würde, speichert
   es nichts und zeigt die neue Liste. Für einen Hinweis beendet das Wählen seiner Ziele das
   Warten sofort: Die automatische Wahl bekommt ihn nicht mehr. Für Alarme bekommen die unter

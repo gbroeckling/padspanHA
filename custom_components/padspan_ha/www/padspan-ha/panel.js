@@ -6892,7 +6892,7 @@ class PadSpanHaApp extends HTMLElement {
   }
 
   /** Enhanced security on and a viewer who is not an administrator: the backend sends them no signal
-   *  readings or device addresses (ws_common.trim_if_enhanced_security). The line a screen of raw radio
+   *  readings or device addresses (member_answers.py, by the guard ws_common._KeyGuard). The line a screen of raw radio
    *  data shows where its readings would be; null for everyone else. */
   _radioDataNote(){
     if (!(this.state.settings?.enhanced_security === true && this._hass?.user?.is_admin === false)) return null;
