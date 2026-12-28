@@ -698,7 +698,11 @@ async def ws_calibration_compute_model(hass: HomeAssistant, connection, msg) -> 
     maps_data = maps_store.list_maps() if maps_store else None
     try:
         # Asked for: with the Random Forest setting, its accuracy is reported
-        # once the training under way has the latest points.
+        # once the forest has the latest points. The press asks for that
+        # training itself (a no-op when one is under way or the forest is up
+        # to date): a load in the start's first seconds is not trained by the
+        # start until its loading is over, and the press would not wait.
+        cal.rf_train_if_used()
         await cal.async_rf_settled()
         await cal.async_prepare_model()      # its leave-one-out in the executor
         model = cal.compute_model(maps_data=maps_data)

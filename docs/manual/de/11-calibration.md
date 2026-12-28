@@ -174,7 +174,9 @@ Live-Ortung.
 Bei **Auto-Kal.** geht es um die Punkte, die PadSpan selbst nimmt. Solange es an ist, fügt PadSpan von
 jedem gepinnten Beacon einen Punkt hinzu, höchstens einmal alle 10 Minuten und 50 Punkte pro Beacon, an
 der Stelle, an der der Beacon gepinnt ist. Ob der Beacon dort ist, prüft PadSpan nicht. Im Reiter Modell
-sind diese Punkte mit [auto] markiert.
+sind diese Punkte mit [auto] markiert. In einem Haus von vor 0.38.353, dessen Wahl über diese Punkte noch
+nicht getroffen werden konnte (seine Kalibrierungsdatei war beschädigt und wurde beiseitegelegt), nimmt
+PadSpan keine: Auto-Kal. zeigt **AUS** und sagt, dass es auf deine Wahl wartet, und ein Druck schaltet es ein.
 
 PadSpan rückt von ihnen ab: Ein Kalibrierpunkt sollte eine Stelle sein, an der jemand mit einem Beacon
 gestanden hat. Eine neue Installation beginnt mit Auto-Kal. aus. **In einem Haus, das solche Punkte schon

@@ -90,7 +90,7 @@ Fahrzeuge aus, damit Schlüssel zu Hause ein leeres Haus nicht bewohnt aussehen 
 **Was es nicht kann**: einen Tag klingeln lassen oder seine Batterie auslesen. Ein Tag mit leerer
 Batterie sieht genauso aus wie einer, der das Haus verlassen hat.
 
-**Folgen** hat auch für einen Tag **Bewegungsalarme** ([Kapitel 13](13-alerts.md)), und
+**Folgen** hat auch für einen Tag **Bewegungshinweise** ([Kapitel 13](13-alerts.md)), und
 **Traceback** behält seinen Verlauf.
 
 ## Eine erste Automation: Schlüssel vergessen

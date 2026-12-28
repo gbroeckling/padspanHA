@@ -23,21 +23,19 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
 from .const import (
     refusal,
-    NOT_LOADED_MESSAGE,
     DOMAIN,
     DATA_SETTINGS,
     DATA_OBJECTS,
     DATA_CALIBRATION,
     DATA_ESPRESENSE_MQTT,
     LIGHT_TYPE_OVERRIDE_KINDS,
-    NOT_LOADED_MESSAGE,
 )
 from .bluetooth_live import get_bluetooth_live
 from .ws_common import require_admin_if_enhanced, _LIGHT_SHAPE_KINDS, _OBJECT_HISTORY_DAYS_DEFAULT, _OBJECT_HISTORY_DAY_CHOICES, _get_settings, _invalidate_snapshot_cache
 from .quiet_errors import note as _quiet_error
 from .util import address_refusal
 from .ws_common import id_text, name_text, shallow, trim_if_enhanced_security, trims_for, SETTINGS_LIST_MAX
-from .ws_common import admin_if_enhanced_security, entities_hidden
+from .ws_common import admin_if_enhanced_security, entities_hidden, store_refusal
 
 # A setting's list or map of ids, addresses or rules: far longer than a home's
 # (its longest holds 14), never nested past ws_common.DEPTH_MAX.
@@ -357,7 +355,7 @@ async def ws_atlas_carries_add(hass: HomeAssistant, connection, msg) -> None:
         return
     nxt = await add_carried(hass, msg["person"], msg["key"])
     if nxt is None:
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        connection.send_error(msg["id"], *store_refusal(hass, DATA_SETTINGS))
         return
     connection.send_result(msg["id"], {"carried": msg["key"] in (nxt.get(msg["person"]) or []),
                                        "atlas_3d_carries": nxt})
@@ -653,7 +651,7 @@ async def ws_preset_save(hass: HomeAssistant, connection, msg) -> None:
     """Saves one Whole house preset or one look by name into the list as it is stored now."""
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if st is None:
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        connection.send_error(msg["id"], *store_refusal(hass, DATA_SETTINGS))
         return
     key, cap, clean = _PRESET_KINDS[msg["kind"]]
     name = str(msg["name"]).strip()[:60]
@@ -697,7 +695,7 @@ async def ws_preset_delete(hass: HomeAssistant, connection, msg) -> None:
     """Deletes one Whole house preset or one look by name from the list as it is stored now."""
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if st is None:
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        connection.send_error(msg["id"], *store_refusal(hass, DATA_SETTINGS))
         return
     key = _PRESET_KINDS[msg["kind"]][0]
     name = str(msg["name"]).strip()[:60]

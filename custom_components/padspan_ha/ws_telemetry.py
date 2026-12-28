@@ -22,7 +22,7 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from .const import DATA_SETTINGS, DOMAIN, NOT_LOADED_MESSAGE
+from .const import DATA_SETTINGS, DOMAIN
 from .telemetry import (
     ATLAS_CTL_BATCH_MAX, ATLAS_CTL_EVENTS, ATLAS_CTL_N_MAX, STATS_URL, TELEMETRY_URL, assert_shareable, build_payload, bump, enabled,
     ensure_hw, ensure_plan_ai, ensure_ripple, ensure_snapshot, send_now,
@@ -177,7 +177,8 @@ async def ws_install_base(hass: HomeAssistant, connection, msg) -> None:
 async def ws_telemetry_reset_id(hass: HomeAssistant, connection, msg) -> None:
     st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if not st:
-        connection.send_error(msg["id"], "not_ready", NOT_LOADED_MESSAGE)
+        from .ws_common import store_refusal  # noqa: PLC0415
+        connection.send_error(msg["id"], *store_refusal(hass, DATA_SETTINGS))
         return
     new = str(uuid.uuid4())
     await st.async_set(telemetry_install_id=new)

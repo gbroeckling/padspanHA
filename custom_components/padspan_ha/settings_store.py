@@ -872,6 +872,19 @@ def auto_points_stamp(data: dict, points: Any) -> bool:
     return True
 
 
+def auto_points_state(data: Any) -> str:
+    """The one rule for whether PadSpan takes points by itself from pinned beacons, as the switch shows it and the
+    poll obeys it: "on", the switch on and the house's choice made (beacon_auto_by set); "waiting", the switch on but
+    the choice not made yet (settings from before 0.38.353 whose points could not be looked at, a calibration file
+    set aside, or the first seconds of a start before calibration loads): no point is taken, as one taken would make
+    the choice "kept" for good, so the switch must not read ON; "off" otherwise, and for settings that can't be read.
+    presence_coordinator._auto_points_on, the settings sent to the panel (ws_common._get_settings: _auto_points) and
+    the usage report (telemetry.auto_points_word) all ask this."""
+    if not isinstance(data, dict) or data.get("beacon_auto_calibrate") is not True:
+        return "off"
+    return "on" if data.get("beacon_auto_by") else "waiting"
+
+
 def auto_points_restored(live: dict, data: dict) -> dict:
     """Settings being restored (`data`) over this install's (`live`): a press of the switch made here stays, so an
     older backup never starts those points again, and neither does the card about them come back once answered. A

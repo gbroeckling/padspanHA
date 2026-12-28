@@ -313,5 +313,8 @@
 "Nothing in your Home Assistant can mail {address}. Set up a mail service such as SMTP first, or pick where to send.": "Niets in je Home Assistant kan naar {address} mailen. Stel eerst een maildienst zoals SMTP in, of kies waarheen.",
 "{target} can't mail an address. Put {address} on a row of its own: your mail service sends it.": "{target} kan niet naar een adres mailen. Zet {address} op een eigen regel: je maildienst stuurt het.",
 "The place PadSpan saved at the update can only be removed.": "De bestemming die PadSpan bij de update opsloeg, kan alleen worden verwijderd.",
-"Pick where to send this alert. Nobody gets it until you do. Auto-detect would pick {target} now.": "Kies waar deze melding heen gaat. Tot dan krijgt niemand hem. Automatisch zou nu {target} kiezen."
+"Pick where to send this alert. Nobody gets it until you do. Auto-detect would pick {target} now.": "Kies waar deze melding heen gaat. Tot dan krijgt niemand hem. Automatisch zou nu {target} kiezen.",
+"PadSpan could not save the alert. Nothing changed. Try again.": "PadSpan kon de melding niet opslaan. Er is niets veranderd. Probeer het opnieuw.",
+"PadSpan could not save the places. Nothing changed. Try again.": "PadSpan kon de bestemmingen niet opslaan. Er is niets veranderd. Probeer het opnieuw.",
+"Home Assistant is still starting. Save now can be used once it has started.": "Home Assistant start nog op. Nu opslaan kan zodra het is gestart."
 }

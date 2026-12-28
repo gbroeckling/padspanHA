@@ -236,5 +236,6 @@
 "{n} samples": {
 "one": "1 échantillon",
 "other": "{n} échantillons"
-}
+},
+"Waiting for your choice: PadSpan takes no points by itself until you turn Auto-Cal on.": "En attente de votre choix : PadSpan ne prend aucun point de lui-même tant que vous n’activez pas l’étalonnage auto."
 }

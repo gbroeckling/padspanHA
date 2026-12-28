@@ -97,8 +97,10 @@ from .ws_common import (  # noqa: F401  (re-exported: registration, tests, calle
     _room_from_bounds,
 )
 from .ws_follow import (  # noqa: F401  (re-exported: registration, tests, callers)
+    ws_alert_places_save_now,
     ws_area_delete,
     ws_entity_delete,
+    ws_follow_alert_alarms_remove,
     ws_follow_alert_delete,
     ws_follow_alert_get,
     ws_follow_alert_save,
@@ -390,6 +392,8 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_follow_alert_get)
     websocket_api.async_register_command(hass, ws_follow_alert_save)
     websocket_api.async_register_command(hass, ws_follow_alert_delete)
+    websocket_api.async_register_command(hass, ws_alert_places_save_now)
+    websocket_api.async_register_command(hass, ws_follow_alert_alarms_remove)
     websocket_api.async_register_command(hass, ws_area_delete)
     websocket_api.async_register_command(hass, ws_entity_delete)
     websocket_api.async_register_command(hass, ws_room_tag_purge_missing)

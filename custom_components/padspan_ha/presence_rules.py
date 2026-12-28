@@ -696,21 +696,33 @@ def vote_size(delay_s: float, poll_s: float) -> tuple[int, int]:
     return window, window // 2 + 1
 
 
-def room_confidence(counts: dict[str, int], window: int, shown: str | None = None, top: str | None = None, *,
-                    still_on: bool = False, door_held: bool = False) -> float:
+def room_confidence(counts: dict[str, int], window: int, shown: str | None = None) -> float:
     """A device's room confidence, the one place it is worked out (presence_coordinator._smooth_room asks nothing
-    else): the vote's top room's share of the window (counts: votes per room; window: its size, not how full it is,
-    so a single poll after a reset never reads 1.0). Where the room shown is not the vote's top room (top: the room
-    the vote is for this poll), the shown room's share instead where Still things stay is on for the device
-    (still_on) or a shut door holds the move (door_held). So 6 of 8 votes for the Pantry with the Kitchen shown
-    reads 0.75 on the other paths (the vote's own gate, the stairs, the room connections) and 0.25 on these two."""
+    else), with one meaning on every path: the share of the vote window for the room shown (counts: votes per room;
+    window: its size, not how full it is, so a single poll after a reset never reads 1.0). While a move is pending
+    or held back, whatever holds it, that is the room shown's share, not the share of the room the votes are for: 6
+    of 8 votes for the Pantry with the Kitchen shown reads 0.25. With no room shown yet, the vote's top room's share.
+    It is never above the top room's share. What every display, record, voice answer, tracker attribute and MQTT
+    value reads; the learning gates read learning_vote_share. The owner's decision of Dec 27, 2026 ("One meaning");
+    until then the shown room's share was given only with Still things stay on or a shut door holding, the top
+    room's elsewhere."""
     if not counts:
         return 0.0
-    # Two meanings, as they have always been. One meaning (the shown room's share wherever the room shown is not the
-    # vote's top room) is the owner's decision, since it changes a number every house sees (the voice answer's "is in"
-    # or "is probably in", the device tracker's accuracy, the records): it would be this one line, with the test
-    # `shown and top != shown` alone, and the goldens and a release note with it.
-    if shown and top != shown and (still_on or door_held):
+    return round((counts.get(shown, 0) if shown else max(counts.values())) / window, 2)
+
+
+def learning_vote_share(counts: dict[str, int], window: int, shown: str | None = None, top: str | None = None, *,
+                        still_on: bool = False) -> float:
+    """The number the learning gates read (presence_coordinator._smooth_room: the receivers' reliability at 0.9,
+    adaptive learning at 0.7), kept exactly as 0.38.380 had it; nothing shown reads it (that is room_confidence).
+    The vote's top room's share of the window; the room shown's share instead where Still things stay is on for the
+    device (still_on) and the room shown is not the vote's top room (top: the room the vote is for this poll). A shut
+    door that holds a move needs no case of its own: it is a held move, and nothing learns then (_learns_here).
+    Giving this one meaning too (the top room's share always) is the owner's decision, not made here: it would start
+    learning pinned beacons as their pinned room in houses with Still things stay on, while their votes say another."""
+    if not counts:
+        return 0.0
+    if still_on and shown and top != shown:
         return round(counts.get(shown, 0) / window, 2)
     return round(max(counts.values()) / window, 2)
 

@@ -446,12 +446,15 @@ async def test_the_one_time_default_is_saved_once_calibration_loads():
     await st.async_room_walk_default_once([])
     assert len(saved) == 1 and saved[0]["calibration_room_walk"] is True and saved[0]["room_walk_default_v1_applied"]
     init = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "__init__.py").read_text(encoding="utf-8")
-    # The start's load goes through calibration's one loader (calibration_store.async_get_store), which asks it with
-    # the points as read, whoever loads first.
+    # The start's load goes through calibration's one loader (calibration_store.async_get_store); whichever load makes
+    # the store asks it with the points as read, before the store is in hass.data (its own mark makes it once).
     at = init.index("async def _init_calibration")
     assert "await _cal_store(hass)" in init[at:init.index("return (DATA_CALIBRATION", at)]
     cal_src = (Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "calibration_store.py").read_text(encoding="utf-8")
-    assert "async_room_walk_default_once(cal_store.data" in cal_src[cal_src.index("async def async_get_store"):]
+    steps = cal_src[cal_src.index("async def _async_once_steps"):cal_src.index("async def async_get_store")]
+    assert "async_room_walk_default_once(cal_store.data" in steps
+    getter = cal_src[cal_src.index("async def async_get_store"):]
+    assert "await cal_store.async_setup_fast()\n        await _async_once_steps(hass, cal_store)" in getter
 
 
 def test_restore_and_bright_import_keep_the_stamp():

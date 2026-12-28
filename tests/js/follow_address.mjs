@@ -36,10 +36,13 @@ const SERVICES = { services: ["notify.mobile_app_pixel", "notify.pushover", "not
 const TESTED = { ok: true, results: [{ target: "", address: ME, sent: true, code: "" },
                                      { target: "notify.pushover", address: "", sent: false, code: "unavailable" }] };
 
-/** What a places editor shows: its lines (not its rows), the options of its first select. */
+/** What a places editor shows: its lines (not its rows), the options of its first select. The alarms line with its
+ *  Remove (data-alarm-share) is a box of lines: each of its own lines, the button beside it not counted as words. */
 function shown(root) {
   const rec = root._all().find(n => n.getAttribute && n.getAttribute("data-recipients") !== null);
-  const lines = rec.children.filter(c => c.localName === "div" && !c._all().some(x => x.localName === "select")).map(c => c.textContent);
+  const own = (c) => c._all().filter(x => x !== c && x.localName === "div" && !x._all().some(y => y !== x && y.localName === "div"));
+  const lines = rec.children.filter(c => c.localName === "div" && !c._all().some(x => x.localName === "select"))
+    .flatMap(c => (c.getAttribute("data-alarm-share") !== null ? own(c).map(x => x.textContent) : [c.textContent]));
   const sel = rec._all().find(n => n.localName === "select");
   return { rec, lines, places: lines.find(l => l.startsWith("Goes to:")) || "", options: sel.children.map(o => o.textContent) };
 }

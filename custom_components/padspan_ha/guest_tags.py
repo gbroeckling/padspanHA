@@ -40,7 +40,7 @@ from homeassistant.helpers.storage import Store
 
 from .const import DATA_SETTINGS, DOMAIN
 from .quiet_errors import note as _quiet_error
-from .safe_store import async_load_readable
+from .safe_store import async_load_once, async_load_readable
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -238,12 +238,14 @@ def clean_opts(o: dict | None) -> dict:
 
 
 async def async_get_store(hass: HomeAssistant) -> GuestStore:
-    dom = hass.data.setdefault(DOMAIN, {})
-    st = dom.get(DATA_GUESTS)
-    if st is None:
-        st = dom[DATA_GUESTS] = GuestStore(hass)
-    await st.async_load()
-    return st
+    """The store, loaded once by whoever asks first (safe_store.async_load_once), and in hass.data only once
+    loaded: two first askers at once each read the file into the one instance, and the second read put back over a
+    change made between them what the file held before it."""
+    async def make() -> GuestStore:
+        st = GuestStore(hass)
+        await st.async_load()
+        return st
+    return await async_load_once(hass, DATA_GUESTS, make)
 
 
 def store_if_loaded(hass: HomeAssistant) -> GuestStore | None:

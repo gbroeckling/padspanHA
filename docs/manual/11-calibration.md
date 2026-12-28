@@ -162,6 +162,9 @@ ticked. Every beacon you place gets the one capture, then goes back to live trac
 **Auto-Cal** is about the points PadSpan takes by itself. While it is on, PadSpan adds a point from
 every pinned beacon, at most once every 10 minutes and 50 points a beacon, at the spot where the beacon
 is pinned. It doesn't check that the beacon is there. These points are marked [auto] on the Model tab.
+In a house from before 0.38.353 whose choice about these points could not be made yet (its calibration
+file was damaged and set aside), PadSpan takes none: Auto-Cal reads **OFF** and says it is waiting for
+your choice, and one press turns it on.
 
 PadSpan is moving away from them: a calibration point should be a spot where somebody stood with a
 beacon. A new installation starts with Auto-Cal off. **In a house that already has such points nothing

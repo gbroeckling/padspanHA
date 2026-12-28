@@ -96,17 +96,23 @@ def _as_shown(hass: HomeAssistant, key: str, c: Any) -> Any:
     cannot show costs only its own words, never the read: a stored value that is not an alert (a damaged or
     hand-edited file) is returned as it is, as every other reader of the store skips it, so Manage can still list and
     delete it; a word that cannot be worked out is left unsaid (places_now, alarms_read). An address the update found
-    nothing to mail (address_not_used) carries, whatever kind of alert it is (decided, waiting, set back to nobody),
-    what its form's line is worked out from: _unused_one_address, the address as one mailbox (alert_recipients.told_as;
-    "" when the text is not one email address: two with a comma, a word), for the true reason; and _unused_mailboxes,
-    the mailboxes its rows must tell (alert_recipients.unused_mailboxes), so the form hides the line exactly when a
-    Save drops the mark (alert_recipients.unused_told)."""
+    nothing to mail (address_not_used) carries, on an alert decided or set back to nobody, what its form's line is
+    worked out from (not while it waits: it goes by the automatic pick its form shows, and the update's save writes
+    its marks afresh, so an old mark says nothing true until then): _unused_one_address, the address as one mailbox (alert_recipients.told_as;
+    "" when the text is not one email address: two with a comma, a word), for the true reason; _unused_mailboxes,
+    the mailboxes its rows must reach (alert_recipients.unused_mailboxes), and _unused_reached_by, the targets that
+    reach each by their own list (alert_recipients.reached_by), so the form hides the line by the one rule by which a
+    Save drops the mark (alert_recipients.row_reaches); and, for one address, _unused_can_mail: whether something here
+    can mail it now (alert_recipients.can_mail, the rule by which a save refuses it on a row of its own), so the form
+    says that save is refused only while it is."""
     if not isinstance(c, dict):
         return c
     from .alert_recipients import (  # noqa: PLC0415
-        alarms_read, house_saved, places_now, told_as, unseen, unused_mailboxes, waiting)
+        alarms_read, can_mail, house_saved, places_now, reached_by, told_as, unseen, unused_mailboxes, waiting)
     typed = c.get("address_not_used")
-    unused = ({"_unused_one_address": told_as(typed), "_unused_mailboxes": unused_mailboxes(typed)}
+    one = told_as(typed) if isinstance(typed, str) and typed.strip() else ""
+    unused = ({"_unused_one_address": one, "_unused_mailboxes": unused_mailboxes(typed),
+               "_unused_reached_by": reached_by(hass, typed), **({"_unused_can_mail": can_mail(hass, one)} if one else {})}
               if isinstance(typed, str) and typed.strip() else {})
     read = alarms_read(hass, key)
     if not waiting(c):
@@ -116,7 +122,7 @@ def _as_shown(hass: HomeAssistant, key: str, c: Any) -> Any:
     now = places_now(hass, c)
     if now is not None and not read:
         now = {**now, "alarms": []}
-    return {**c, "_places_state": "waiting", **({"_places_now": now} if now is not None else {}), **unused}
+    return {**c, "_places_state": "waiting", **({"_places_now": now} if now is not None else {})}
 
 
 @websocket_api.websocket_command(
@@ -178,6 +184,8 @@ async def ws_follow_alert_save(hass: HomeAssistant, connection, msg) -> None:
     config.pop("_alarms_read", None)
     config.pop("_unused_one_address", None)
     config.pop("_unused_mailboxes", None)
+    config.pop("_unused_can_mail", None)
+    config.pop("_unused_reached_by", None)
     # Persist to AlertStore (disk-backed) — resolve padspan_id for stable identity
     from .const import DATA_DEVICE_REGISTRY
     _pid = None
@@ -217,6 +225,86 @@ async def ws_follow_alert_delete(hass: HomeAssistant, connection, msg) -> None:
     deleted = await alert_store.async_delete_config(addr)
     _LOGGER.debug("PadSpan HA follow_alert_delete: addr=%s deleted=%s", addr, deleted)
     connection.send_result(msg["id"], {"ok": True, "addr": addr, "deleted": deleted})
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "padspan_ha/follow_alert_alarms_remove",
+        vol.Required("addr"): id_text,
+        vol.Optional("stops"): vol.All(list, vol.Length(max=40)),
+    }
+)
+@websocket_api.async_response
+@admin_if_enhanced_security
+async def ws_follow_alert_alarms_remove(hass: HomeAssistant, connection, msg) -> None:
+    """Stops the house's alarms going to the places one alert gives them beyond its own places, after a confirm.
+
+    The Remove beside an alert's "Alarms go to ... through this alert": without `stops`, what the press would change,
+    for its confirm (alert_recipients.alarm_share: who stops being told through this alert, who is no longer told of
+    alarms at all, who is newly told, and where they go afterwards); with the `stops` the confirm named, their removal,
+    and nothing else about the alert (alert_recipients.async_remove_alarm_share), answered with the alert as its form
+    is drawn. The same permission as saving the alert; refused while the alerts are not loaded. Anyone but an
+    administrator is not told the other places by name (another alert's address, a phone's name): only whether anyone
+    is still told, and whether anyone is newly told."""
+    alert_store = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)
+    if alert_store is None:
+        return
+    from .alert_recipients import alarm_share, async_remove_alarm_share  # noqa: PLC0415
+    addr = str(msg.get("addr") or "").strip()
+    admin = getattr(getattr(connection, "user", None), "is_admin", False) is True
+
+    named = ("after", "gone", "still_kept", "still_other", "new_kept", "new_other")
+
+    def shown(share: Any) -> Any:
+        if share is None:
+            return None
+        out = {"stops": share["stops"], **{k: share[k] for k in named}}
+        return out if admin else {**out, **{k: None for k in named}, "after_someone": bool(share["after"]),
+                                  "adds_someone": bool(share["new_kept"] or share["new_other"])}
+    if "stops" not in msg:
+        connection.send_result(msg["id"], {"share": shown(alarm_share(hass, addr))})
+        return
+    out = await async_remove_alarm_share(hass, addr, msg.get("stops"))
+    if out.get("failed"):
+        connection.send_error(msg["id"], "not_saved", "PadSpan could not save the alert. Nothing changed. Try again.")
+        return
+    reply: dict[str, Any] = {"removed": out["removed"], "share": shown(out.get("share")), "changed": bool(out.get("changed"))}
+    if out["removed"]:
+        reply["config"] = _as_shown(hass, addr, alert_store.get_config(addr))
+    connection.send_result(msg["id"], reply)
+
+
+@websocket_api.websocket_command(
+    {
+        "type": "padspan_ha/alert_places_save_now",
+        vol.Optional("seen"): vol.All(str, vol.Length(max=128)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_alert_places_save_now(hass: HomeAssistant, connection, msg) -> None:
+    """Saves where the alerts and the alarms go now, for a house still waiting for the update's save, after showing it.
+
+    Settings' Save now: without `seen`, what that save would write now, by name, and what is not loaded yet so would
+    be left out (alert_recipients.save_now_preview); with the `seen` of that answer, the save itself, on the
+    administrator's word, only if it is still what was shown, else the new list (alert_recipients.async_save_now).
+    Administrators only, as the other changes in Settings' Where alarms go; refused while the settings or the alerts
+    are not loaded (ws_common.loaded_or_refuse: nothing can be worked out from a non-answer), and while Home Assistant
+    is still starting (alert_recipients.save_now_refusal)."""
+    if (loaded_or_refuse(hass, connection, msg, DATA_SETTINGS) is None
+            or loaded_or_refuse(hass, connection, msg, DATA_ALERTS) is None):
+        return
+    from .alert_recipients import async_save_now, notices_view  # noqa: PLC0415
+    out = await async_save_now(hass, msg.get("seen"))
+    if out.get("starting"):
+        connection.send_error(msg["id"], "starting", "Home Assistant is still starting. Save now can be used once it has started.")
+        return
+    if out.get("failed"):
+        connection.send_error(msg["id"], "not_saved", "PadSpan could not save the places. Nothing changed. Try again.")
+        return
+    if out["saved"]:
+        out["notices"] = notices_view(hass)
+    connection.send_result(msg["id"], out)
 
 
 @websocket_api.websocket_command(

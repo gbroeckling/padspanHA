@@ -296,6 +296,10 @@ def server_sentences() -> dict[str, Path]:
             elif isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "refusal" \
                     and node.args:
                 said = _whole(node.args[0], local[p], anywhere)   # const.refusal(template, **values)
+            elif p.name == "ws_common.py" and isinstance(node, ast.Return) and isinstance(node.value, ast.Tuple) \
+                    and len(node.value.elts) == 2 and isinstance(node.value.elts[0], ast.Constant):
+                said = _whole(node.value.elts[1], local[p], anywhere)   # store_refusal's (code, words): sent by every
+                # refusal for a missing store (loaded_or_refuse's send_error, the scan cards' Refused)
             elif p.name == "ws_diagnostics.py" and isinstance(node, ast.Dict):
                 for k, v in zip(node.keys, node.values):
                     if isinstance(k, ast.Constant) and k.value in CRITIC_FIELDS:

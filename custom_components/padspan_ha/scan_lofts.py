@@ -56,7 +56,7 @@ from . import fabric_truth
 from . import loft_finder as LF
 from . import roomplan_import as RP
 from .const import (DATA_CALIBRATION, DATA_FABRIC, DATA_MAPS, DATA_MODEL, DEFAULT_FLOOR_ID, DOMAIN, FABRIC_STORE_KEY, MAPS_STORE_KEY,
-                    MODEL_STORE_KEY, NOT_LOADED_MESSAGE)
+                    MODEL_STORE_KEY)
 from .presence_rules import is_outdoor_floor
 from .quiet_errors import note as _quiet_error
 
@@ -322,7 +322,8 @@ def preview(hass: HomeAssistant, map_id: str, bases: dict | None = None) -> dict
     floor, room, existing, why, above, kept}], rises {to_m, rooms}}. `bases`: the card's words for each loft's name."""
     ms, mdl, _fab = _stores(hass)
     if ms is None or mdl is None:
-        raise Refused("not_loaded", NOT_LOADED_MESSAGE)
+        from .ws_common import store_refusal  # noqa: PLC0415
+        raise Refused(*store_refusal(hass, DATA_MAPS, DATA_MODEL))
     m = _scan(ms, map_id)
     offers = _offers(hass, m, bases)
     out = []
@@ -387,7 +388,8 @@ async def keep(hass: HomeAssistant, map_id: str, n: int, name: str | None = None
     from .ws_backup import _auto_backup  # noqa: PLC0415
     ms, mdl, fab = _stores(hass)
     if ms is None or mdl is None or fab is None:
-        raise Refused("not_loaded", NOT_LOADED_MESSAGE)
+        from .ws_common import store_refusal  # noqa: PLC0415
+        raise Refused(*store_refusal(hass, DATA_MAPS, DATA_MODEL, DATA_FABRIC))
     m = _scan(ms, map_id)
     lf = _loft(m, n)
     if (lf.get("state") or "open") != "open":
@@ -517,7 +519,8 @@ async def not_a_loft(hass: HomeAssistant, map_id: str, n: int) -> dict[str, Any]
     """Set one loft aside: nothing in the house changes, the card stops asking."""
     ms, _mdl, _fab = _stores(hass)
     if ms is None:
-        raise Refused("not_loaded", NOT_LOADED_MESSAGE)
+        from .ws_common import store_refusal  # noqa: PLC0415
+        raise Refused(*store_refusal(hass, DATA_MAPS))
     lf = _loft(_scan(ms, map_id), n)
     if (lf.get("state") or "open") != "open":
         raise Refused("decided", "This loft was already kept or set aside: Undo it first.")
@@ -533,7 +536,8 @@ async def undo(hass: HomeAssistant, map_id: str, n: int) -> dict[str, Any]:
     from .ws_backup import _auto_backup  # noqa: PLC0415
     ms, mdl, fab = _stores(hass)
     if ms is None or mdl is None or fab is None:
-        raise Refused("not_loaded", NOT_LOADED_MESSAGE)
+        from .ws_common import store_refusal  # noqa: PLC0415
+        raise Refused(*store_refusal(hass, DATA_MAPS, DATA_MODEL, DATA_FABRIC))
     m = _scan(ms, map_id)
     lf = _loft(m, n)
     state = lf.get("state") or "open"

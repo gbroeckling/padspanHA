@@ -196,10 +196,15 @@ alert_link:carry
 alert_link:follow_page
 alert_link:is_up
 alert_link:shut_out
+alert_recipients:alarm_share
 alert_recipients:alarms_read
+alert_recipients:alert_name
+alert_recipients:backup_places
+alert_recipients:by_own_list
 alert_recipients:can_take_address
 alert_recipients:distinct
 alert_recipients:freeze
+alert_recipients:freeze_apply
 alert_recipients:freeze_save
 alert_recipients:freeze_save_settings
 alert_recipients:learn_integration
@@ -210,6 +215,7 @@ alert_recipients:notice_places
 alert_recipients:on_stop
 alert_recipients:on_stop_listen
 alert_recipients:places_now
+alert_recipients:reached_by
 alert_recipients:say_held
 alert_recipients:say_loaded
 alert_recipients:say_shown
@@ -1126,6 +1132,7 @@ ws_settings:set_followed_removed
 ws_settings:set_positioning_algorithm
 ws_settings:set_tasmota
 ws_settings:set_toggle_entities
+ws_vacuum:calibration_load
 ws_vacuum:fit
 ws_vacuum:footprint
 ws_vacuum:import_preview

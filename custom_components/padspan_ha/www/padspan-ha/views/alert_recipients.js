@@ -23,12 +23,19 @@
 //                               or none), unused (an address typed before and never told; unusedAs: it as one
 //                               mailbox, "" when it is not one address, for the reason; unusedBoxes: the mailboxes
 //                               the rows must tell for the line to go, as the server reads them: follow_alert_get's
-//                               _unused_one_address and _unused_mailboxes), nobody (the words for no
+//                               _unused_one_address and _unused_mailboxes; unusedCanMail: whether something here can
+//                               mail that one address now, its _unused_can_mail; reachedBy: for each mailbox, the
+//                               targets that mail it by their own list, its _unused_reached_by), savedNow (the update's save was an
+//                               administrator's Save now: the server's saved_now), nobody (the words for no
 //                               row; "" for none), waiting, now (a waiting alert's _places_now: what the update's save
 //                               would keep if it ran now), alarms (notice_places: what the house's alarms take from an
-//                               alert while its rows are the ones PadSpan picked), roomNever, onChange(rows)}. ctx: {state, ws} (state caches
+//                               alert while its rows are the ones PadSpan picked), removeAlarms(stops?) and removed(r)
+//                               (a Remove beside that line: alarmRemove), roomNever, onChange(rows), mayChange (false:
+//                               this person may not save the alert, mayChange(ctx), so no line tells them to)}. ctx: {state, ws} (state caches
 //                               the notify targets). A row is a target, or an address alone (mailed by a mail service)
-//   noticePlaces(el, ctx, settings, save)   Settings' "Where alarms go": the house's notices' places, with Save
+//   mayChange(ctx)              this person may change the alerts (not a member while Enhanced security is on)
+//   noticePlaces(el, ctx, settings, save)   Settings' "Where alarms go": the house's notices' places, with Save; while
+//                               the house waits, Save now (shown by name first)
 //   testedWords(r)              the Test's answer (padspan_ha/notify_test with recipients) in words
 //
 // Imports nothing but its words.
@@ -91,10 +98,12 @@ export function isAlert(cfg) {
 // The fields the forms read of an alert, by the type they read each as (a list, a text, the server's _places_now).
 const _list = Array.isArray;
 const _text = (v) => typeof v === "string";
+const _bool = (v) => typeof v === "boolean";
 const _placesNow = (v) => isAlert(v) && (v.alert == null || _list(v.alert)) && (v.alarms == null || _list(v.alarms));
 const _FIELDS = { watch_rooms: _list, recipients: _list, recipients_of: _list, picked_at_update: _list, notice_places: _list,
                   notify_service: _text, email: _text, address_not_used: _text, _unused_one_address: _text, _label: _text,
-                  _unused_mailboxes: (v) => _list(v) && v.every(_text), _places_state: _text,
+                  _unused_mailboxes: (v) => _list(v) && v.every(_text), _places_state: _text, saved_now: _bool, _unused_can_mail: _bool,
+                  _unused_reached_by: (v) => isAlert(v) && Object.values(v).every((l) => _list(l) && l.every(_text)),
                   _places_now: _placesNow };
 
 /** The alert as the forms read it (Follow's and Manage's, one way): each field they read, of the type they read it as,
@@ -207,11 +216,17 @@ export function recipientRows(el, ctx, opt) {
     more.addEventListener("click", () => { rows.push(["", ""]); draw(); });
     node.appendChild(more);
     const now = filled();
+    // Whether this person may save the alert (the forms' mayChange, the save's own permission): only they are told to.
+    const editor = opt.mayChange !== false;
     const note = (text, colour) => node.appendChild(el("div", { style: `font-size:11px;line-height:1.4;color:${colour}` }, text));
-    // What the house's alarms take from this alert beyond its own places, said in the words both forms use.
-    const alarmsToo = (alert, alarms) => {
+    // What the house's alarms take from this alert beyond its own places, said in the words both forms use; with
+    // `remove`, a Remove beside it (alarmRemove).
+    const alarmsToo = (alert, alarms, remove) => {
       const more = (alarms || []).filter((p) => !alert.some((a) => _same(a, p)));
-      if (more.length) note(t("Alarms go to {places} through this alert.", { places: more.map(placeName).join("; ") }), "#e2e8f0");
+      if (!more.length) return;
+      const words = t("Alarms go to {places} through this alert.", { places: more.map(placeName).join("; ") });
+      if (!remove) { note(words, "#e2e8f0"); return; }
+      node.appendChild(alarmRemove(el, words, opt.removeAlarms, opt.removed));
     };
     if (opt.waiting && !now.length) {
       // What the update's save would keep: shown, not rows, so a Save with no rows changes nothing about its places
@@ -234,12 +249,22 @@ export function recipientRows(el, ctx, opt) {
       note(t("Goes to: {places}.", { places: now.map(placeName).join("; ") }), "#94a3b8");
       if (opt.roomNever) note(t("Its room changes were never sent: nobody to tell for them. Save to send them to these places too."), "#fbbf24");
     }
+    // Which way the house was saved decides what is true of the past (the server's saved_now): settled by itself, the
+    // places are where these went until then; saved on an administrator's Save now, they are what PadSpan could pick
+    // at that moment, whatever the house was still waiting for then (an integration, a mailbox, a changing pick, or
+    // only the settle's second look), so the words name no reason.
     if (opt.picked && opt.picked.length && _same(now, opt.picked)) {
-      note(t("PadSpan picked this when it was updated: it is where these went until then. You can change it."), "#94a3b8");
+      note(opt.savedNow
+        ? t("PadSpan saved this when an administrator pressed Save now: what it could pick at that moment.")
+        : editor ? t("PadSpan picked this when it was updated: it is where these went until then. You can change it.")
+          : t("PadSpan picked this when it was updated: it is where these went until then."), "#94a3b8");
     }
     // Saved at the update and not changed since: the alarms still take what they took from it then (notice_places),
     // also when it has no place of its own (alert_recipients._from_follow).
-    if (!(opt.waiting && !now.length) && Array.isArray(opt.picked) && _same(now, opt.picked)) alarmsToo(now, opt.alarms);
+    // Remove only here: while an alert waits its line describes the automatic pick, which picking its places ends.
+    if (!(opt.waiting && !now.length) && Array.isArray(opt.picked) && _same(now, opt.picked)) {
+      alarmsToo(now, opt.alarms, typeof opt.removeAlarms === "function");
+    }
     // An address nothing here could mail at the update (alert_recipients.work_out), until the owner's rows answer
     // it: a Save with rows drops the mark once every mailbox found in the text is told by one of them
     // (with_recipients, by alert_recipients.unused_told), and the form hides the line as the rows tell them, by the
@@ -247,14 +272,29 @@ export function recipientRows(el, ctx, opt) {
     // (trimmed, in lower case); one that is not an address can never equal a mailbox. Text with no mailbox in it (a
     // word) no row can tell: its line stays until the owner's Save of rows, which drops the mark. The reason is the
     // server's too (unusedAs): one address nothing here could mail, or text that is not one email address. Without
-    // the server's reading (an older answer) the line is not drawn: nothing true is known to say.
+    // the server's reading (an older answer) the line is not drawn: nothing true is known to say. One address says
+    // only what is true now, whichever way the house was saved and whatever reached it before (the server does not
+    // know that): typed here, not among the places, how to add it; and, while the server said nothing here can mail
+    // it (unusedCanMail, its _unused_can_mail: alert_recipients.can_mail), that this save is refused until something
+    // can. An older answer without it says nothing about it.
     const as = typeof opt.unusedAs === "string" ? opt.unusedAs : null;
     const boxes = Array.isArray(opt.unusedBoxes) ? opt.unusedBoxes : null;
-    const told = (box) => now.some((p) => typeof p[1] === "string" && p[1].trim().toLowerCase() === box);
+    // Whether the rows reach a mailbox, by the server's one rule (alert_recipients.row_reaches) on what it gave:
+    // a row naming it, or a row with no address whose target mails it by its own list (reachedBy, _unused_reached_by).
+    const reachedBy = (opt.reachedBy && typeof opt.reachedBy === "object") ? opt.reachedBy : {};
+    const told = (box) => now.some((p) => (p[1] ? p[1].trim().toLowerCase() === box
+      : Array.isArray(reachedBy[box]) && reachedBy[box].includes(p[0])));
     if (opt.unused && as !== null && boxes && !(boxes.length && boxes.every(told))) {
       note(!as
         ? t("{address} was typed here before, but it is not one email address, so it never got these.", { address: opt.unused })
-        : t("{address} was typed here before, but nothing in your Home Assistant could mail it, so it never got these.", { address: opt.unused }), "#94a3b8");
+        : [t("{address} was typed here before. It is not among this alert's places.", { address: opt.unused }),
+           ...(editor
+             ? [t("To send these to it, add it on a row of its own and save."),
+                ...(opt.unusedCanMail === false ? [t("Nothing in your Home Assistant can mail it now, so that save is refused until something can.")] : [])]
+             : opt.unusedCanMail === true ? [t("An administrator can add it on a row of its own.")]
+             : opt.unusedCanMail === false ? [t("Nothing in your Home Assistant can mail it now, so it can't be added on a row of its own until something can.")]
+             : [])].join(" "),
+        "#94a3b8");
     }
   }
 
@@ -269,6 +309,57 @@ export function recipientRows(el, ctx, opt) {
     }, () => {});          // not cached as "no targets": a failed read is tried again at the next drawing
   }
   return { node, rows: filled };
+}
+
+/** Whether this person may change the house's alerts: anyone, unless Enhanced security is on and they are not an
+ *  administrator (ws_common.admin_if_enhanced_security, as saving an alert). A control they may not use is not drawn. */
+export function mayChange(ctx) {
+  const st = ctx && ctx.state && ctx.state.settings;
+  return !(st && st.enhanced_security === true && !(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin));
+}
+
+/** "Alarms go to ... through this alert" with its Remove (an owner's choice): Remove asks the server who
+ *  would stop being told and where the house's alarms would go afterwards (ask(), padspan_ha/follow_alert_alarms_remove)
+ *  and shows that; "Yes, remove" sends back the places it named (ask(stops)), and the server removes only those. Its
+ *  answer goes to done(r) (the form is drawn again from the alert as stored); a changed share is shown again. */
+function alarmRemove(el, words, ask, done) {
+  const box = el("div", { "data-alarm-share": "", style: "display:flex;flex-direction:column;gap:4px;font-size:11px;line-height:1.4" });
+  const say = (text, colour) => box.appendChild(el("div", { style: `color:${colour || "#e2e8f0"}` }, text));
+  const btn = (word, onClick) => { const b = el("button", { class: "btn tiny", style: "font-size:11px;padding:1px 8px" }, word); b.addEventListener("click", onClick); return b; };
+  const fail = (e) => say(String((e && e.message) || e), "#f87171");
+  // The line is a line of its own, as the form's other lines; Remove sits beside it, not in its words.
+  const plain = () => {
+    box.replaceChildren(el("div", { style: "display:flex;flex-wrap:wrap;gap:8px;align-items:center;color:#e2e8f0" }, [
+      el("div", {}, words), btn(t("Remove"), () => Promise.resolve().then(() => ask()).then((r) => confirm(r && r.share, false), fail))]));
+  };
+  const confirm = (share, changed) => {
+    plain();
+    if (!share) { say(t("This alert gives the alarms nothing more to remove."), "#94a3b8"); return; }
+    if (changed) say(t("What this alert gives the alarms changed. Look again."), "#fbbf24");
+    const names = (list) => list.map(placeName).join("; ");
+    say(t("Alarms will no longer go to {places} through this alert.", { places: names(share.stops) }));
+    // What the press changes for the house's alarms, as the server worked it out (alert_recipients.py alarm_share):
+    // who is no longer told at all, who is still told and why, and who is newly told. Never "nobody is added".
+    const some = (k) => (Array.isArray(share[k]) && share[k].length ? share[k] : null);
+    if (some("gone")) say(t("No longer told of alarms at all: {places}.", { places: names(share.gone) }));
+    if (some("still_kept")) say(t("Still told of alarms, as the place PadSpan kept at the update for when no Follow alert gives one: {places}.", { places: names(share.still_kept) }));
+    if (some("still_other")) say(t("Still told of alarms another way: {places}.", { places: names(share.still_other) }));
+    if (some("new_kept")) say(t("Newly told of alarms, as the place PadSpan kept at the update for when no Follow alert gives one: {places}.", { places: names(share.new_kept) }), "#fbbf24");
+    if (some("new_other")) say(t("Newly told of alarms: {places}. Alarms take the places of five alerts at most, and another alert takes this one's turn.", { places: names(share.new_other) }), "#fbbf24");
+    const after = Array.isArray(share.after) ? share.after : null;
+    if (!after && share.adds_someone) say(t("After this, alarms also go to a place they did not go to before."), "#fbbf24");
+    if (after && after.length) say(t("After this, alarms go to {places}.", { places: names(after) }));
+    else if (!after && share.after_someone) say(t("After this, alarms still go to other places chosen in PadSpan."));
+    else say(t("After this, nobody is told of alarms: they will show only in Home Assistant's own notifications. Pick where to send them in Settings."), "#f87171");
+    box.appendChild(el("div", { style: "display:flex;gap:8px" }, [
+      btn(t("Yes, remove"), () => Promise.resolve().then(() => ask(share.stops)).then((r) => {
+        if (r && r.removed) { if (done) done(r); return; }
+        confirm(r && r.share, !!(r && r.changed));
+      }, fail)),
+      btn(t("No"), plain)]));
+  };
+  plain();
+  return box;
 }
 
 /** Settings' "Where alarms go", under the alarm notification's switch: the places the Follow alerts give the house's
@@ -288,7 +379,9 @@ export function noticePlaces(el, ctx, settings, save) {
     return box;
   }
   if (settings && settings._notices) state._noticeView = settings._notices;
-  let view = state._noticeView || null, editing = false;
+  // preview: Save now's list, as the server gave it (alert_recipients.py save_now_preview); changed: it is a new list
+  // because what would be saved changed since the last one was shown.
+  let view = state._noticeView || null, editing = false, preview = null, changed = false;
   if (view) _learn(view);
   const status = el("span", { style: "font-size:11px" });
   const say = (ok, text) => { status.textContent = text; status.style.color = ok ? "#52b788" : "#f87171"; };
@@ -305,28 +398,86 @@ export function noticePlaces(el, ctx, settings, save) {
     if (r && r.notices) { view = state._noticeView = r.notices; _learn(view); }
     draw();
   }, () => { say(false, t("Where they go could not be read. Try again.")); });
+  // Save now (an owner's choice): the first press asks what the update's save would write now and shows
+  // it by name; "Save these places" sends back what was shown (seen), and the server saves only that. Its answer is
+  // drawn: saved (the places as now saved), or a new list when what would be saved changed meanwhile.
+  const took = (r) => {
+    if (r && r.saved) {
+      preview = null; changed = false;
+      if (r.notices) { view = state._noticeView = r.notices; _learn(view); }
+      draw(); say(true, t("Saved"));
+      return;
+    }
+    preview = (r && r.preview) || null; changed = !!(r && r.changed);
+    if (preview) _learn(preview);
+    draw();
+  };
+  const ask = (extra) => Promise.resolve().then(() => ctx.ws({ type: "padspan_ha/alert_places_save_now", ...extra })).then(took,
+    (e) => { draw(); say(false, ctx.errorText ? ctx.errorText(e) : String((e && e.message) || e)); });
+  function saveNow() {
+    if (!preview) { box.appendChild(button(t("Save now"), () => ask({}))); return; }
+    const p = preview, names = (list) => list.map(placeName).join("; ");
+    if (changed) line(t("What PadSpan would save changed since you looked. This is the new list."), "#fbbf24");
+    // The truth of saving now (alert_recipients.py save_now_preview): what it picks at this moment, with what is not
+    // loaded left out, named as the waiting line names it. Waiting may give other places; saving now keeps this for good.
+    const missing = (word) => (p.waiting || []).filter((w) => w[0] === word && w[1]).map((w) => w[1]).join(", ");
+    line(t("If you save now, PadSpan saves these places as it picks them now, and keeps them:"), "#e2e8f0");
+    if (missing("integration")) line(t("Not loaded in Home Assistant yet, so any place it gives is left out: {names}. If you wait until it loads, PadSpan may save other places.", { names: missing("integration") }), "#fbbf24");
+    if (missing("mailbox")) line(t("Unavailable now, so an address it would mail is left out: {names}.", { names: missing("mailbox") }), "#fbbf24");
+    if (missing("changing")) line(t("Who PadSpan would pick keeps changing between two readings: {names}. Saving now keeps the pick of this moment.", { names: missing("changing") }), "#fbbf24");
+    const alarms = p.alarms || [];
+    line(alarms.length ? t("Alarms: {places}.", { places: names(alarms) })
+      : t("Alarms: nobody. They would show only in Home Assistant's own notifications."), alarms.length ? "#e2e8f0" : "#f87171");
+    if ((p.fallback || []).length) line(t("For alarms while your Follow alerts have no place: {places}.", { places: names(p.fallback) }));
+    for (const a of p.alerts || []) {
+      line(a.places.length ? t("{name}: {places}.", { name: a.name, places: names(a.places) })
+        : t("{name}: no place. It would tell nobody until you pick one.", { name: a.name }), a.places.length ? "#e2e8f0" : "#fbbf24");
+      if ((a.alarms || []).length) line(t("Alarms also go to {places} through it.", { places: names(a.alarms) }));
+      if (a.unused) line(t("{address} was typed for it, but nothing in your Home Assistant can mail it now. Saved now, it would get neither this alert nor the alarms.", { address: a.unused }), "#fbbf24");
+    }
+    box.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center" }, [
+      button(t("Save these places"), () => ask({ seen: p.seen })),
+      button(t("Cancel"), () => { preview = null; changed = false; draw(); })]));
+  }
   function draw() {
     box.replaceChildren();
     head();
     line(t("Leak, smoke, gas and CO alarms and the robovac's beacon notice go to these places. Vacation Mode turned off goes to the same, but never to the one PadSpan picked."));
-    if (!view || view.follow === null) {          // not read yet, or PadSpan's alerts not loaded yet
+    // Not read yet, or PadSpan's alerts not loaded yet. Once their load has failed (view.failed) the server knows where
+    // alarms go until Home Assistant is restarted: the places saved here (alert_recipients.py backup_places).
+    if (!view || (view.follow === null && !(view.failed && Array.isArray(view.backup)))) {
       line(t("Reading where they go..."));
       box.appendChild(button(t("Show where they go"), read));
       box.appendChild(status);
       return;
     }
+    const failed = view.follow === null;
     const follow = view.follow || [], fallback = view.fallback, added = view.added || [];
-    line(follow.length ? t("From your Follow alerts (they follow what you choose there): {places}.", { places: follow.map(placeName).join("; ") })
-      : t("Your Follow alerts have no place to send to."));
-    if (fallback === null) {
-      line(t("PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below."), "#fbbf24");
-      line(waitWords(view.waiting, "alarms"), "#fbbf24");
-    } else if (fallback.length) {
-      const rm = button(t("Remove"), async () => { if (await put({ notice_fallback: [] })) { view.fallback = []; draw(); } });
-      box.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center;font-size:11px;color:#94a3b8" }, [
-        el("span", {}, t("PadSpan picked this when it was updated, for alarms while your Follow alerts have no place: {places}.", { places: fallback.map(placeName).join("; ") })), rm]));
+    if (failed) {
+      const backup = view.backup;
+      line(backup.length ? t("PadSpan could not load your alerts. Until Home Assistant is restarted, alarms go to these places: {places}.", { places: backup.map(placeName).join("; ") })
+        : t("PadSpan could not load your alerts. Until Home Assistant is restarted, alarms show only in Home Assistant's own notifications and on the red banner. Add a place below to send them there."), "#f87171");
+    } else {
+      line(follow.length ? t("From your Follow alerts (they follow what you choose there): {places}.", { places: follow.map(placeName).join("; ") })
+        : t("Your Follow alerts have no place to send to."));
     }
-    if (!follow.length && !(fallback || []).length && !added.length && fallback !== null) {
+    if (fallback === null) {
+      // Not saved yet. With its alerts not loaded for this run, nothing is waited for: the line above says it all.
+      if (!failed) {
+        line(t("PadSpan saves where they go once Home Assistant has finished setting up. Until then they go where they went before, and to the places added below."), "#fbbf24");
+        line(waitWords(view.waiting, "alarms"), "#fbbf24");
+        if (view.can_save_now === true) saveNow();
+      }
+    } else if (fallback.length) {
+      // While the alerts failed to load, where alarms go is these places, worked out by the server: read again.
+      const rm = button(t("Remove"), async () => { if (await put({ notice_fallback: [] })) { view.fallback = []; if (failed) read(); else draw(); } });
+      box.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center;font-size:11px;color:#94a3b8" }, [
+        // While the alerts failed to load it is used whatever the Follow alerts give (backup_places): said so.
+        el("span", {}, failed
+          ? t("PadSpan picked this when it was updated: {places}. Until Home Assistant is restarted, alarms go there too.", { places: fallback.map(placeName).join("; ") })
+          : t("PadSpan picked this when it was updated, for alarms while your Follow alerts have no place: {places}.", { places: fallback.map(placeName).join("; ") })), rm]));
+    }
+    if (!failed && !follow.length && !(fallback || []).length && !added.length && fallback !== null) {
       line(t("Nobody is chosen, so they show only in Home Assistant's own notifications. Pick where to send them."), "#fbbf24");
     }
     if (!editing) {
@@ -338,7 +489,7 @@ export function noticePlaces(el, ctx, settings, save) {
     line(t("Also send them to:"), "#e2e8f0");
     const rows = recipientRows(el, ctx, { rows: added, nobody: "" });
     box.appendChild(rows.node);
-    const btn = button(t("Save"), async () => { if (await put({ notice_targets: rows.rows() })) { view.added = rows.rows(); editing = false; draw(); } });
+    const btn = button(t("Save"), async () => { if (await put({ notice_targets: rows.rows() })) { view.added = rows.rows(); editing = false; if (failed) read(); else draw(); } });
     box.appendChild(el("div", { style: "display:flex;gap:8px;align-items:center" }, [btn, status]));
   }
   draw();

@@ -67,7 +67,7 @@ def _coord(store: CalibrationStore) -> PresenceCoordinator:
     model = MagicMock()
     model.beacon_positions_m.return_value = {BEACON: {"x_m": 2.0, "y_m": 3.0, "room": "Kitchen"}}
     hass.data = {DOMAIN: {DATA_CALIBRATION: store, DATA_MODEL: model,
-                          DATA_SETTINGS: SimpleNamespace(data={"beacon_auto_calibrate": True})}}
+                          DATA_SETTINGS: SimpleNamespace(data={"beacon_auto_calibrate": True, "beacon_auto_by": "chosen"})}}
     return PresenceCoordinator(hass)
 
 

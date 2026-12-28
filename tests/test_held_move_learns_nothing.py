@@ -97,56 +97,191 @@ def test_a_move_held_back_by_any_rule_teaches_nothing(name, monkeypatch):
             holds.append(held)
             assert shown == "Kitchen" and got[mark:] == [], (held, got[mark:])
             votes = list(c._room_votes["dev"])
-            # The confidence as it always was: the shown room's share where Still things stay is on or a shut door
-            # holds, the vote's top room's share on the other paths (presence_rules.room_confidence).
-            share = "Kitchen" if name in ("stay_put", "door") else max(set(votes), key=votes.count)
-            assert c._room_confidence["dev"] == round(votes.count(share) / 4, 2), (name, votes)
+            # The confidence has one meaning whatever held the move: the room shown's share of the window
+            # (presence_rules.room_confidence), never the share of the room the votes are for.
+            assert c._room_confidence["dev"] == round(votes.count("Kitchen") / 4, 2), (name, votes)
     assert name in holds, holds
 
 
-def test_the_vote_s_own_gate_keeps_the_confidence_it_always_had(monkeypatch):
-    """The vote's own gate is in every house: what room_confidence reads while it holds a move is as before (the top
-    room's share of the window), only learning stops."""
-    c, to = _scenario("velocity", monkeypatch)
-    w = V._Walk(c)
-    for _ in range(40):
-        w.poll(V.AT_KITCHEN)
-    seen = []
-    for _ in range(6):
-        w.poll(WHERE[to])
-        if c._move_held.get("dev") == "velocity":
-            votes = list(c._room_votes["dev"])
-            seen.append(c._room_confidence["dev"] == round(max(votes.count(r) for r in set(votes)) / 4, 2))
-    assert seen and all(seen)
+# Every kind of vote window: (counts, window, shown, the confidence). The owner's example first: Kitchen shown, 6 of 8
+# votes for the Pantry: the Kitchen's 2 of 8, not the Pantry's 6.
+_CONFIDENCE_CASES = {
+    "shown-is-not-the-top": ({"Pantry": 6, "Kitchen": 2}, 8, "Kitchen", 0.25),
+    "shown-is-the-top": ({"Pantry": 2, "Kitchen": 6}, 8, "Kitchen", 0.75),
+    "shown-has-no-votes": ({"Pantry": 5}, 8, "Kitchen", 0.0),
+    "no-room-shown-yet": ({"Pantry": 3, "Kitchen": 1}, 8, None, 0.38),
+    "no-votes": ({}, 8, "Kitchen", 0.0),
+    "no-votes-no-room": ({}, 8, None, 0.0),
+    "full-window-all-shown": ({"Kitchen": 8}, 8, "Kitchen", 1.0),
+    "part-filled-window": ({"Kitchen": 1}, 8, "Kitchen", 0.12),
+    "tie-shown-in-it": ({"Pantry": 4, "Kitchen": 4}, 8, "Kitchen", 0.5),
+}
 
 
-def test_room_confidence_is_one_rule_that_answers_as_it_always_did():
-    """Every path's confidence comes from presence_rules.room_confidence, and it answers as the vote did before
-    (v0.38.372): the top room's share, the shown room's share only with Still things stay on or a shut door holding.
-    One meaning on every path is the owner's decision, not made here."""
+@pytest.mark.parametrize("case", sorted(_CONFIDENCE_CASES))
+def test_room_confidence_is_the_room_shown_s_share(case):
+    from custom_components.padspan_ha import presence_rules as pr
+    counts, window, shown, want = _CONFIDENCE_CASES[case]
+    assert pr.room_confidence(counts, window, shown) == want
+
+
+def test_room_confidence_has_one_meaning_on_every_path():
+    """The owner's decision (Dec 27, "One meaning"): a device's room confidence is the share of the vote window for the
+    room shown, whatever held a move (Still things stay, a shut door, the vote's own gate, the room connections, the
+    stairs): no flag of a path decides what it means. With no room shown yet it is the vote's top room's share. Over
+    every kind of window (empty, part-filled, full) it is in [0, 1] and never above the top room's share. And every
+    path of the vote takes its confidence from this one rule."""
     import re
 
     from custom_components.padspan_ha import presence_rules as pr
-
-    def before(counts, window, shown, top, still, door):
-        if not counts:
-            return 0.0
-        if (still or door) and shown and top != shown:
-            return round(counts.get(shown, 0) / window, 2)
-        return round(max(counts.values()) / window, 2)
-    rnd = random.Random(372)
+    assert list(inspect.signature(pr.room_confidence).parameters) == ["counts", "window", "shown"]
+    rnd = random.Random(379)
     rooms = ["Kitchen", "Pantry", "Hall"]
     for _ in range(5000):
         window = rnd.randint(1, 12)
         votes = [rnd.choice(rooms) for _v in range(rnd.randint(0, window))]
         counts = {r: votes.count(r) for r in set(votes)}
-        shown, top = rnd.choice(rooms + [None]), rnd.choice(rooms)
-        still, door = rnd.random() < 0.3, rnd.random() < 0.3
-        assert pr.room_confidence(counts, window, shown, top, still_on=still, door_held=door) == \
-            before(counts, window, shown, top, still, door)
-    src = inspect.getsource(PC.PresenceCoordinator._smooth_room)
-    made = re.findall(r"\n\s*confidence = (.+)", src)
-    assert made and all(m == "0.0" or m.startswith("room_confidence(") for m in made), made
+        shown = rnd.choice(rooms + [None])
+        got = pr.room_confidence(counts, window, shown)
+        top = max(counts.values(), default=0)
+        assert 0.0 <= got <= 1.0, (counts, window, shown, got)
+        assert got <= round(top / window, 2), (counts, window, shown, got)
+        assert got == round((votes.count(shown) if shown else top) / window, 2), (counts, window, shown, got)
+
+
+@pytest.mark.parametrize("name", PC.MOVE_HOLDS)
+def test_every_path_of_the_vote_takes_its_confidence_from_the_one_rule(name, monkeypatch):
+    """Held by what the poll does, not by the text of a line: through each hold's walk, the confidence kept for the
+    device is, on every poll, what presence_rules.room_confidence answered last on that poll (or 0.0 with no votes): no
+    path keeps a number of its own."""
+    c, to = _scenario(name, monkeypatch)
+    _learning(c, monkeypatch)                                # as the hold walk above: every hold reachable
+    answered = []
+    real = PC.room_confidence
+
+    def rule(counts, window, shown=None):
+        answered.append(real(counts, window, shown))
+        return answered[-1]
+    monkeypatch.setattr(PC, "room_confidence", rule)
+    w = V._Walk(c)
+    held = set()
+    for n in range(52):
+        answered.clear()
+        w.poll(V.AT_KITCHEN if n < 40 else WHERE[to])
+        held.add(c._move_held.get("dev"))
+        kept = c._room_confidence["dev"]
+        assert kept == (answered[-1] if answered else 0.0), (n, kept, answered)
+    assert name in held, held
+
+
+def _learning_share_380(counts, window, shown, top, still, door):
+    """The number the learning gates read in 0.38.380, written out: the old two-meaning room confidence (the top
+    room's share; the room shown's share where Still things stay was on or a shut door held, and the room shown was
+    not the vote's top room)."""
+    if not counts:
+        return 0.0
+    if (still or door) and shown and top != shown:
+        return round(counts.get(shown, 0) / window, 2)
+    return round(max(counts.values()) / window, 2)
+
+
+def test_the_learning_gates_number_is_0_38_380_s_where_no_door_holds():
+    """presence_rules.learning_vote_share against 0.38.380's rule over every kind of window: the same number wherever
+    no shut door holds a move. Where one holds, nothing learns (the walks below), so its case is not needed."""
+    from custom_components.padspan_ha import presence_rules as pr
+    rnd = random.Random(380)
+    rooms = ["Kitchen", "Pantry", "Hall"]
+    for _ in range(5000):
+        window = rnd.randint(1, 12)
+        votes = [rnd.choice(rooms) for _v in range(rnd.randint(0, window))]
+        counts = {r: votes.count(r) for r in set(votes)}
+        shown, top, still = rnd.choice(rooms + [None]), rnd.choice(rooms), rnd.random() < 0.5
+        assert pr.learning_vote_share(counts, window, shown, top, still_on=still) == \
+            _learning_share_380(counts, window, shown, top, still, False)
+
+
+def test_what_is_learned_is_0_38_380_s_while_the_confidence_is_the_room_shown_s(monkeypatch):
+    """The owner chose one meaning for the confidence (the number shown), not a change to what is learned. Random walks
+    over four rooms and two floors, with Still things stay, shut doors, the room connections, the stairs and a pin
+    switched on and off at random: on every poll the confidence is the room shown's share of the window, and the
+    learning gates' number is 0.38.380's (written out above) or, where it is not, nothing may learn on that poll (a
+    move is held: _learns_here). Both gates (receivers' reliability, adaptive learning) ask _learns_here, so every
+    learning decision is 0.38.380's."""
+    seen = {"same, learning allowed": 0, "differs": 0, "pinned": 0}
+    for seed in range(9):
+        rnd = random.Random(seed)
+        c = D._coord(on=rnd.random() < 0.5, rooms_on=rnd.random() < 0.5, reads=rnd.choice((D.SHUT_LONG, D.OPEN)))
+        if seed == 8:       # the walk of the shut door's hold, where 0.38.380's number was the room shown's share
+            c, rnd = D._coord(reads=D.SHUT_LONG), random.Random(0)
+        c.hass.data[DOMAIN][DATA_SETTINGS].data["positioning_stay_put"] = rnd.random() < 0.5
+        mp = pytest.MonkeyPatch()
+        try:
+            mp.setattr(c, "is_identified_object", lambda key: True)
+            if rnd.random() < 0.5:
+                c._shape = _gated()
+                mp.setattr(sg, "heard", lambda *a, **k: None)
+                mp.setattr(sg, "allows", lambda *a, **k: (rnd.random() < 0.3, "wait"))
+                mp.setattr(sg, "moved", lambda *a, **k: None)
+            mp.setattr(sw, "allows", lambda st, shown, new: rnd.random() < 0.5)
+            asked = []
+            real = PC.learning_vote_share
+
+            def spy(counts, window, shown=None, top=None, *, still_on=False):
+                got = real(counts, window, shown, top, still_on=still_on)
+                door = c._move_held.get("dev") == "door"
+                asked.append((got, _learning_share_380(counts, window, shown, top, still_on, door)))
+                return got
+            mp.setattr(PC, "learning_vote_share", spy)
+            pinned = rnd.random() < 0.5 and seed < 8
+            w = V._Walk(c)
+            room = "Kitchen"
+            for n in range(300):
+                if seed == 8:
+                    room = "Kitchen" if n < 40 else "Pantry"
+                elif rnd.random() < 0.2:
+                    room = rnd.choice(list(WHERE))
+                if pinned:
+                    c._pin_rooms["dev"] = c._confirmed_room["dev"] = "Kitchen"
+                asked.clear()
+                shown = w.poll(WHERE[room])
+                votes = [v for v in c._room_votes["dev"] if v]
+                assert c._room_confidence["dev"] == round(votes.count(shown) / 4 if shown else
+                                                          max(map(votes.count, votes), default=0) / 4, 2)
+                for now, then in asked:
+                    if now != then:
+                        seen["differs"] += 1
+                        assert not c._learns_here("dev"), (now, then, c._move_held)
+                    elif c._learns_here("dev"):
+                        seen["same, learning allowed"] += 1
+                        seen["pinned"] += pinned
+        finally:
+            mp.undo()
+    assert all(seen.values()), seen
+
+
+@pytest.mark.parametrize("confidence,share,learns", [(1.0, 0.0, False), (0.0, 1.0, True), (1.0, 1.0, True)],
+                         ids=["confidence-high-share-low", "confidence-low-share-high", "both-high"])
+def test_the_learning_gates_read_the_learning_number_not_the_confidence_shown(confidence, share, learns, monkeypatch):
+    """By behaviour, not by the gates' text: with the two numbers pulled apart, adaptive learning (fingerprints and
+    moves) and the receivers' reliability follow learning_vote_share, never the confidence shown."""
+    c = V._coord(on=False)
+    got = _learning(c, monkeypatch)
+    monkeypatch.setattr(PC, "room_confidence", lambda counts, window, shown=None: confidence)
+    monkeypatch.setattr(PC, "learning_vote_share", lambda counts, window, shown=None, top=None, *, still_on=False: share)
+    w = V._Walk(c)
+    for _ in range(40):
+        c._adaptive_last_obs.clear()
+        w.poll(V.AT_KITCHEN)
+    assert c._room_confidence["dev"] == confidence
+    assert bool([g for g in got if g[0] == "fingerprint"]) is learns, got[-3:]
+    assert bool([g for g in got if g[0] == "move"]) is learns
+    # The receivers' reliability (0.9), in the house that judges them (test_poll_room_and_presence_fixes: two tags
+    # sitting still, each placed in its room): the same number decides.
+    from tests import test_poll_room_and_presence_fixes as R
+    coord = R.make_coord()
+    R._sit(coord, {"01": (1.5, 1.5), "02": (11.5, 2.5)})
+    assert coord._confirmed_room == {"01": "Kitchen", "02": "Office"}
+    assert bool(coord._scanner_agree) is learns, "the receivers' reliability follows the learning number"
 
 
 def test_a_choice_names_the_hold_over_the_vote_s_own_gate():
@@ -255,6 +390,9 @@ def test_whenever_a_won_vote_leaves_the_room_shown_a_hold_says_so(seed, monkeypa
         won = [r for r in set(votes) if votes.count(r) >= 3]
         if won and won[0] != shown:
             assert c._move_held.get("dev") in PC.MOVE_HOLDS, (won, shown)
+        # One meaning, whichever switches are on and whatever held: the room shown's share of the window.
+        assert c._room_confidence["dev"] == round(votes.count(shown) / 4 if shown else
+                                                  max(map(votes.count, votes), default=0) / 4, 2), (votes, shown)
 
 
 # ── what learns, found by walking the code ─────────────────────────────────────────────────────────────────────────
@@ -874,7 +1012,7 @@ def test_everything_that_learns_from_the_room_shown_asks_the_one_place():
 
 _SHOWN_SET = "        self._confirmed_room[key] = confirmed\n"     # in the vote, after the question, outside it
 _TIE_BREAK = "                if _ad_store and _ad_store.maturity() > 0.20:\n"   # adaptive learning's tie-break
-_LATE_DOOR = "        _door_held = self._move_held.get(key) == \"door\"\n"       # before the poll's last hold
+_LATE_DOOR = "        if self._move_held.get(key) != \"door\" and _said and confirmed"  # the poll's last hold
 _MOVED = "                    if not _vg_block:\n"                            # the vote let the move through
 _RETURN = "        return confirmed\n\n    # \u2500\u2500 Position smoothing"      # the vote's end
 _STORE = "self.hass.data[DOMAIN][DATA_ADAPTIVE]"
@@ -1020,8 +1158,8 @@ def test_no_learner_found_in_the_code_runs_while_a_move_is_held(name, monkeypatc
     assert held and tie_breaks, (held, tie_breaks)
 
 
-@pytest.mark.parametrize("switch,suspended", [(False, False), (True, True), (True, False)],
-                         ids=["adaptive-off", "databases-suspended", "adaptive-on"])
+@pytest.mark.parametrize("switch,suspended", [(False, False), (True, True), (True, False), (False, True)],
+                         ids=["adaptive-off", "databases-suspended", "adaptive-on", "off-and-suspended"])
 async def test_health_says_floor_changes_are_not_recorded_while_adaptive_learning_is_off(switch, suspended):
     """Health's "Floor Transition Learning" check is the one reader of the counts. With Adaptive learning off (the
     default) or databases suspended nothing is recorded, so it shows no figure as if it were measured (the counts kept
@@ -1038,5 +1176,9 @@ async def test_health_says_floor_changes_are_not_recorded_while_adaptive_learnin
     if switch and not suspended:
         assert line["value"] == "7 observations, 1 pairs" and "7 floor transitions recorded" in line["detail"], line
     else:
-        assert line["value"] == "Off" and "not recorded while Adaptive learning is off" in line["detail"], line
         assert "7" not in line["value"] + line["detail"], line
+        # The one cause that applies, and only what helps: never "turn on" a switch that is already on.
+        assert line["value"] == ("Suspended" if suspended else "Off"), line     # as the other checks write "Off"
+        assert ("Adaptive learning is off" in line["detail"]) is (not switch), line
+        assert ("Turn Adaptive learning on" in line["detail"] or "Turn it on" in line["detail"]) is (not switch), line
+        assert ("databases are suspended" in line["detail"]) is suspended, line

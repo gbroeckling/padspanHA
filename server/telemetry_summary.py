@@ -811,7 +811,7 @@ _SCALE_NUDGE = tuple(f"scale_nudge:{k}" for k in ("shown", "first_end", "both_en
 # each Undo, with how far off the plans were in bands. Beside it a room scan's furniture guessed as boxes
 # (SCAN_GUESS_EVENTS) and Live Aboard's "graphics switched off" line (HOUSE3D_EVENTS house3d_gfx_off).
 _SCAN_CORRECT_WARNINGS = ("poor_match", "stretch", "not_this_room")
-_SCAN_CORRECT_REFUSALS = ("not_loaded", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size", "hand", "hand_size",
+_SCAN_CORRECT_REFUSALS = ("not_loaded", "not_ready", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size", "hand", "hand_size",
                           "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already", "pick_outline", "backup_failed", "failed",
                           "no_outline")
 _SCAN_CORRECT_JS = tuple(f"scan_correct:{w}" for w in (
@@ -947,6 +947,10 @@ _ALERT_COUNTS = (("total", "Follow alerts"), ("update_placed", "saved by the upd
                  ("set_back", "set back to Auto-detect by an older PadSpan (tell nobody)"))
 _ALERT_SENT = (("alert_sent:old_rule", "by the old rule"), ("alert_sent:places", "to their saved places"),
                ("alert_sent:nobody", "to nobody (no place)"))
+# The owner's choices about where alarms go (telemetry.ALERT_PLACES_EVENTS, 2026-12-27), over the window.
+_ALERT_PLACES = (("alert_places:backup_sent", "notices sent to the Settings places (the alerts failed to load)"),
+                 ("alert_places:saved_now", "houses saved by Save now (not by settling)"),
+                 ("alert_places:share_removed", "alerts whose share of the alarms was removed"))
 
 
 def alert_counts_section(latest: dict[str, dict], reports: list[dict]) -> list[str]:
@@ -964,11 +968,13 @@ def alert_counts_section(latest: dict[str, dict], reports: list[dict]) -> list[s
     who: dict[str, set] = defaultdict(set)
     for r in reports:
         for k, v in (r.get("usage") or {}).items():
-            if k in dict(_ALERT_SENT):
+            if k in dict(_ALERT_SENT) or k in dict(_ALERT_PLACES):
                 sent[k] += int(v or 0)
                 who[k].add(r.get("install_id"))
     out.append("  Follow alerts sent, real alerts only, not Tests (events; installs)")
-    return out + [f"    {label:<46} {sent[k]:>6}  {len(who[k]):>4} installs" for k, label in _ALERT_SENT]
+    out += [f"    {label:<46} {sent[k]:>6}  {len(who[k]):>4} installs" for k, label in _ALERT_SENT]
+    out.append("  Where alarms go, the owner's choices (events; installs)")
+    return out + [f"    {label:<46} {sent[k]:>6}  {len(who[k]):>4} installs" for k, label in _ALERT_PLACES]
 
 
 # Old phone tags (from the stable after 0.38.360): the tags replaced at the update, a usage count made once, at the

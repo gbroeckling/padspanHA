@@ -166,9 +166,20 @@ import(`./ha_sidebar.js?b=${BUILD_ID}`)
 let UI_ERROR = null;
 // The day theme (day_theme.js), imported the first time it is turned on.
 let DAY_THEME = null;
-import(`./views/ui_error.js?b=${BUILD_ID}`)
-  .then(m => { UI_ERROR = m; })
-  .catch(err => console.warn("PadSpan: ui_error module failed to load", err));
+// It also holds the rule for a failed read (refusedRead) and its words (errorText): one fetch that failed (a tablet's
+// Wi-Fi) made every refusal read "not read yet" for the page's life, so a failed import is asked again every 30 s, by
+// another address (a browser may keep a failed module's answer for its address), until it lands. The views read it
+// through this one copy (ctx.helpers), so they heal with it. The first ask is at the top level, as every file the
+// first screen loads (first_open.js, tests/js_imports.py).
+const _uiErrorFirst = import(`./views/ui_error.js?b=${BUILD_ID}`);
+(function loadUiError(n, asked) {
+  asked
+    .then(m => { UI_ERROR = m; })
+    .catch(err => {
+      console.warn("PadSpan: ui_error module failed to load", err);
+      setTimeout(() => loadUiError(n + 1, import(`./views/ui_error.js?b=${BUILD_ID}&again=${n + 1}`)), 30000);
+    });
+})(0, _uiErrorFirst);
 // The top bar's status dot (views/status_dot.js): what is wrong, from the
 // live poll. Optional like the rest: until it lands, or if it never does,
 // there is simply no dot.
@@ -4838,6 +4849,11 @@ class PadSpanHaApp extends HTMLElement {
         /** The words a toast shows for a failure (views/ui_error.js errorText): PadSpan's own
          *  refusal as it is, a plain line for Home Assistant's machinery or a bug on the page. */
         errorText: (e) => self._errorText(e),
+        /** views/ui_error.js's rules for a failed read and a lost connection, through the panel's one copy of that
+         *  module, which is asked for again until it lands: every view reads them here and imports no copy of its
+         *  own, so one failed fetch heals for all of them. */
+        refusedRead: (e) => self._refusedRead(e),
+        connectionLost: (e) => !!(UI_ERROR && UI_ERROR.connectionLost && UI_ERROR.connectionLost(e)),
         /** The note a screen of raw radio data shows to a viewer the backend sends none to, else null (_radioDataNote). */
         radioDataNote: () => self._radioDataNote(),
         /** What the status dot says now (views/status_dot.js trackIssues): [{id, level, text, go}]. */
@@ -6868,10 +6884,11 @@ class PadSpanHaApp extends HTMLElement {
   }
 
   /** views/ui_error.js refusedRead: a failed read of a store PadSpan loads late, as not read yet or failing (in the
-   *  server's words), and when to read it again. Until that module has loaded, not known, so taken as not read yet:
-   *  the alerts' read then tries again soon and never calls a guess a refusal. */
+   *  server's words), and when to read it again. Until that module has loaded (its import is asked again until it
+   *  lands), not known, so taken as not read yet: the alerts' read then tries again soon and never calls a guess a
+   *  refusal. */
   _refusedRead(e){
-    return UI_ERROR && UI_ERROR.refusedRead ? UI_ERROR.refusedRead(e) : { failed: null, againMs: 5000 };
+    return UI_ERROR && UI_ERROR.refusedRead ? UI_ERROR.refusedRead(e, this.hass) : { failed: null, againMs: 5000 };
   }
 
   /** Enhanced security on and a viewer who is not an administrator: the backend sends them no signal

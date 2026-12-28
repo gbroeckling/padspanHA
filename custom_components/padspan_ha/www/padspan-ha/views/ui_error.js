@@ -175,19 +175,43 @@ const _BUG = new Set(["TypeError", "ReferenceError", "RangeError", "SyntaxError"
  *  websocket's own error, whose codes are numbers (ERR_CONNECTION_LOST is 3); a server's refusal has a code that is a
  *  word. The library rejects a call cut off by a lost connection with a whole result message,
  *  {type: "result", success: false, error: {code: 3, message: "Connection lost"}} (lib/messages.ts error();
- *  Home Assistant's own frontend reads err.error?.code), and a number alone where no connection was made. Never
- *  throws. */
+ *  Home Assistant's own frontend reads err.error?.code), and a number alone where no connection was made. Only
+ *  those shapes: any other object with a number code (a browser's DOMException, a JSON body's {error: {code: 429}})
+ *  is not the library's, so it is an error of its own, not a lost connection. Never throws. */
 export function noAnswer(e) {
   try {
-    if (typeof e === "number") return true;
-    if (!e || typeof e !== "object") return false;
-    const inner = e.error && typeof e.error === "object" ? e.error : null;
-    if (typeof e.code === "number" || (inner && typeof inner.code === "number")) return true;
-    const msg = typeof e.message === "string" ? e.message.trim() : "";
-    return /^connection lost/i.test(msg);
+    return _libraryCode(e) !== null || _saysConnectionLost(e);
   } catch (_e) {
     return false;
   }
+}
+
+// home-assistant-js-websocket's ERR_CONNECTION_LOST (lib/errors.ts).
+const ERR_CONNECTION_LOST = 3;
+
+/** Whether a call was cut off by a lost connection (ERR_CONNECTION_LOST): it was sent, and Home Assistant went away
+ *  before it answered, as a restart of Home Assistant does to the call that asked for it. Part of noAnswer, for the
+ *  one caller that must tell it from a connection never made (c4local.js: the restart going ahead). Never throws. */
+export function connectionLost(e) {
+  try {
+    return _libraryCode(e) === ERR_CONNECTION_LOST || _saysConnectionLost(e);
+  } catch (_e) {
+    return false;
+  }
+}
+
+// The library's own error code (a number), or null: a number alone, a whole result message with a number code, or
+// that message's error object passed on by a caller ({code: 3, ...}, a plain object: a browser's own errors are not).
+function _libraryCode(e) {
+  if (typeof e === "number") return e;
+  if (!e || typeof e !== "object") return null;
+  if (e.type !== "result") return Object.getPrototypeOf(e) === Object.prototype && e.code === ERR_CONNECTION_LOST ? e.code : null;
+  return e.error && typeof e.error === "object" && typeof e.error.code === "number" ? e.error.code : null;
+}
+
+function _saysConnectionLost(e) {
+  const msg = e && typeof e === "object" && typeof e.message === "string" ? e.message.trim() : "";
+  return /^connection lost/i.test(msg);
 }
 
 /** The words to show for an error a call or the page threw. Never throws. */
@@ -214,18 +238,38 @@ export function errorText(e) {
 /** A read that failed, as a view holds it until it is answered: the one rule for every read of a store PadSpan loads
  *  late (the alerts, panel.js _loadAlertConfigs; the device names, whos_where.js). The server says which state its
  *  store is in (ws_common.loaded_or_refuse); the page keeps no clock of its own.
- *    not read yet  no answer reached the page (noAnswer: a restart of Home Assistant, a dropped socket), or not_ready
- *                  (the server is still loading the store): {failed: null}, read again in 5 s.
+ *    not read yet  no answer reached the page (noAnswer: a restart of Home Assistant, a dropped socket), not_ready
+ *                  (the server is still loading the store), or unknown_command while PadSpan is not set up yet
+ *                  (padspanSetUp: Home Assistant answers before PadSpan has registered its commands, in the first
+ *                  seconds after a restart): {failed: null}, read again in 5 s.
  *    failing       the server answered and refused or failed: not_loaded (its start ended without the store: the log
- *                  says why), or any other error: {failed: {code, why, restart}}, why in the server's words
+ *                  says why), unknown_command once PadSpan is set up (this page and the PadSpan running don't
+ *                  match: refresh the page, then restart Home Assistant; reading every 5 s would never end), or any
+ *                  other error: {failed: {code, why, restart}}, why in the server's words
  *                  (errorText), read again every minute (and at every refresh, as the view reads). restart: true
  *                  for not_loaded, whose words say what to do (restart Home Assistant) and which reading again will
  *                  not bring this start: the view then promises no try again of its own.
+ *  `hass`: the page's Home Assistant object (padspanSetUp reads it); without it, PadSpan's state is not known and an
+ *  unknown_command is taken as not read yet.
  *  Returns {failed, againMs}. The view draws no form and offers no save from a failed read. Never throws. */
-export function refusedRead(err) {
-  if (noAnswer(err) || (err && typeof err === "object" && err.code === "not_ready")) return { failed: null, againMs: 5000 };
-  const code = String((err && err.code) || "");
+export function refusedRead(err, hass) {
+  const code = String((err && typeof err === "object" && err.code) || "");
+  if (noAnswer(err) || code === "not_ready" || (code === "unknown_command" && !padspanSetUp(hass))) {
+    return { failed: null, againMs: 5000 };
+  }
   return { failed: { code, why: errorText(err || {}), restart: code === "not_loaded" }, againMs: 60000 };
+}
+
+/** Whether Home Assistant has set PadSpan up: padspan_ha is in hass.config.components only once its setup is done,
+ *  so a command it does not know before then is one it has not registered yet. False when that cannot be read.
+ *  Never throws. */
+export function padspanSetUp(hass) {
+  try {
+    const c = hass && hass.config && hass.config.components;
+    return Array.isArray(c) && c.includes("padspan_ha");
+  } catch (_e) {
+    return false;
+  }
 }
 
 // Shared by every copy of this module on the page. panel.js and

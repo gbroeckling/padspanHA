@@ -1943,7 +1943,7 @@ function _autoPointsCard(ctx, el, cs, calData) {
   const a = calData && calData.auto_points, s = ctx.state.settings;
   if (!a || !a.points || !s || s.beacon_auto_told === true || tuneLivePhase(ctx.state) === "sample") return null;
   if (!(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin)) return null;
-  const on = s.beacon_auto_calibrate === true;
+  const on = autoCalSwitch(s).on;
   if (ctx.actions.telemetryOnce) ctx.actions.telemetryOnce("auto_points_card:shown");
   const line = (text) => el("div", { style: "font-size:13px;line-height:1.5;margin-bottom:8px" }, text);
   const card = el("div", { class: "card", "data-auto-points": "card", style: "margin-bottom:14px" }, [
@@ -4166,6 +4166,20 @@ function _tuneTab(ctx, el, cs, calData) {
 }
 
 // i18n part: beacon   (Beacon Tune's words: i18n/<lang>/beacon.json, scripts/i18n_coverage.py)
+
+/** Beacon Tune's Auto-Cal switch, from the settings the server sent: {on, label, note, press}. `on` and the label are
+ *  the server's _auto_points (settings_store.auto_points_state, the rule the poll obeys): "on" reads ON; "off" reads
+ *  OFF; "waiting" (the switch on but the house's choice not made, so PadSpan takes none) reads OFF with a line that
+ *  says so, and one press turns it on as a choice. A press sends the opposite of what the switch reads, so a house
+ *  whose choice is made presses exactly as before. An answer from before _auto_points is read by the switch alone. */
+export function autoCalSwitch(settings) {
+  const s = settings || {};
+  const state = typeof s._auto_points === "string" ? s._auto_points : (s.beacon_auto_calibrate === true ? "on" : "off");
+  const on = state === "on";
+  return { on, label: on ? t("ON") : t("OFF"), press: { beacon_auto_calibrate: !on },
+    note: state === "waiting" ? t("Waiting for your choice: PadSpan takes no points by itself until you turn Auto-Cal on.") : "" };
+}
+
 function _showPosHelp(ctx) {
   const body = document.createElement("div");
   body.style.cssText = "font-size:13px;line-height:1.7;color:#d1d5db;max-width:520px";
@@ -5203,19 +5217,28 @@ function _beaconTuneTab(ctx, el, cs, calData) {
   ctrlRow.appendChild(resetBtn);
 
   // Auto-calibrate toggle: only the points PadSpan takes by itself. Off in a new house (settings_store.auto_points_stamp).
-  const autoCal = ctx.state.settings?.beacon_auto_calibrate === true;
+  // Shown as the server decides it (autoCalSwitch): never ON while PadSpan takes none.
+  const sw = autoCalSwitch(ctx.state.settings);
+  const autoCal = sw.on;
   const toggleLbl = document.createElement("span");
   toggleLbl.style.cssText = "font-size:12px;color:#94a3b8;margin-left:4px";
   toggleLbl.textContent = t("Auto-Cal:");
   const toggleBtn = document.createElement("button");
   toggleBtn.className = "btn inline";
   toggleBtn.style.cssText = `font-size:11px;padding:2px 10px;${autoCal ? "background:#5eead4;color:#071008;border-color:#5eead4;" : ""}`;
-  toggleBtn.textContent = autoCal ? t("ON") : t("OFF");
+  toggleBtn.textContent = sw.label;
   toggleBtn.addEventListener("click", () => {
-    ctx.actions.settingsSet({ beacon_auto_calibrate: !autoCal });
+    ctx.actions.settingsSet(sw.press);
   });
   ctrlRow.appendChild(toggleLbl);
   ctrlRow.appendChild(toggleBtn);
+  if (sw.note) {
+    const waitLbl = document.createElement("span");
+    waitLbl.setAttribute("data-auto-cal", "waiting");
+    waitLbl.style.cssText = "font-size:11px;color:#fbbf24;margin-left:4px";
+    waitLbl.textContent = sw.note;
+    ctrlRow.appendChild(waitLbl);
+  }
 
   ctrlRow.appendChild(statusLbl);
 

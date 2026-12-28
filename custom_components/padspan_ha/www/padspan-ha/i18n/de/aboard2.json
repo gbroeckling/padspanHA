@@ -325,6 +325,7 @@
 "Name the tag on the robovac first.": "Gib zuerst den Tag auf dem Saugroboter an.",
 "That is not the tag's Bluetooth address. Enter it as six pairs, such as AA:BB:CC:DD:EE:FF, or paste PadSpan's own name for it (ble:… or ibeacon:…, ending in its address).": "Das ist nicht die Bluetooth-Adresse des Tags. Gib sie als sechs Paare ein, etwa AA:BB:CC:DD:EE:FF, oder füge PadSpans eigenen Namen dafür ein (ble:… oder ibeacon:…, endend auf seine Adresse).",
 "PadSpan is still loading. Try again in a moment.": "PadSpan lädt noch. Versuch es gleich noch einmal.",
+"PadSpan could not load this when Home Assistant started. Restart Home Assistant; if it happens again, look for PadSpan in its log.": "PadSpan konnte das beim Start von Home Assistant nicht laden. Starte Home Assistant neu; passiert das wieder, such im Protokoll nach PadSpan.",
 "No room on the robovac's map has a spot clear of its walls.": "Kein Raum auf der Karte des Saugroboters hat eine Stelle mit genug Abstand zu den Wänden.",
 "Calibration could not be backed up, so the run did not start.": "Die Kalibrierung ließ sich nicht sichern, deshalb hat die Fahrt nicht begonnen.",
 "The robovac asked for its Valetudo user name and password (HTTP 401). Enter the ones set in Valetudo.": "Der Saugroboter verlangt seinen Valetudo-Benutzernamen und sein Passwort (HTTP 401). Gib die ein, die in Valetudo eingestellt sind.",

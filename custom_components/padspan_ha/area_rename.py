@@ -43,6 +43,7 @@ from typing import Any
 
 from homeassistant.core import Event, HomeAssistant, callback as ha_callback
 
+from .alert_recipients import watch_rooms as _watch_rooms
 from .calibration_store import LIDAR_LABEL
 from .const import (
     ADAPTIVE_STORE_KEY, ALERTS_STORE_KEY, CALIBRATION_STORE_KEY, DATA_ADAPTIVE, DATA_ALERTS,
@@ -129,8 +130,8 @@ def rename_in_room_tag_map(rtm: Any, old: str, new: str) -> int:
 def rename_in_alerts(data: dict, old: str, new: str) -> int:
     n = 0
     for cfg in data.values():
-        rooms = cfg.get("watch_rooms") if isinstance(cfg, dict) else None
-        if isinstance(rooms, list) and old in rooms:
+        rooms = _watch_rooms(cfg)
+        if old in rooms:
             cfg["watch_rooms"] = [new if r == old else r for r in rooms]
             n += 1
     return n
@@ -173,7 +174,7 @@ def uses_room(hass: HomeAssistant, name: str) -> bool:
     if any(isinstance(p, dict) and p.get("room") == name for p in points):
         return True
     alerts = getattr(dom.get(DATA_ALERTS), "data", None) or {}
-    return any(isinstance(c, dict) and name in (c.get("watch_rooms") or []) for c in alerts.values())
+    return any(name in _watch_rooms(c) for c in alerts.values())
 
 
 # ── The rename ───────────────────────────────────────────────────────────────
