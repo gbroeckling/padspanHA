@@ -666,7 +666,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_the_card_says_what_the_entities_carry_and_what_stays_in_home_assistant():
     src = (ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "settings.js").read_text(encoding="utf-8")
     card = src[src.index("// ── Enhanced security"):src.index("// ── Help improve PadSpan")]
-    assert "in PadSpan's screens everyone else sees where people and things are" in card
+    assert "What PadSpan sends everyone else: for each screen, only the details it may show them, such as where people " \
+           "and things are" in card
     assert "The entities PadSpan makes in Home Assistant, for everyone, automations too: their attributes leave out" in card
     assert "Their state stays: the room, or the distance to the nearest receiver. A distance sensor for one receiver " \
            "shows unavailable" in card
