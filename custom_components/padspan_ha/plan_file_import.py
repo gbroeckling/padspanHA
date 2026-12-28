@@ -1171,12 +1171,13 @@ class _Busy(Exception):
     """More looking than _MAX_LOOKS or _MAX_CROSSINGS allow: walls near or across each other far more than a house's."""
 
 
-def _bridges(segs: list, reach: float) -> tuple[list[tuple], set[int], dict[int, tuple], dict[int, float]]:
+def _bridges(segs: list, reach: float, doorways: bool = False) -> tuple[list[tuple], set[int], dict[int, tuple], dict[int, float]]:
     """Steps 1 and 2: the pieces of the walls' drawing, each (from, to, kind, bridge): the walls and the joins of ends
     standing on a wall ("W", -1), and the walls the scan may have missed from each end left free, no longer than `reach`
     ("M" wall, "P" passage; a corner's two legs one bridge). With the bridges that are corners the scan missed (their ends
     further apart than a missed piece of wall), each bridge's two ends, and its stretch of missing wall (a corner's: its
-    longer leg)."""
+    longer leg). `doorways` (rooms_within): also from each free end along its own wall to the first wall it meets, no
+    further than `reach` (_doorways)."""
     pieces = [(a, b, "W", -1) for a, b in segs]
     cells = _Cells([_box(s, WALL_M) for s in segs], _GRID_M)
     on = [[False, False] for _ in segs]
@@ -1250,7 +1251,43 @@ def _bridges(segs: list, reach: float) -> tuple[list[tuple], set[int], dict[int,
         else:
             continue
         ends[bid] = (p, q)
+    if doorways:
+        pieces += _doorways(segs, [(p, u) for p, u, _i, free in tips if free], reach, len(pairs))
     return pieces, corners, ends, stretch
+
+
+def _doorways(segs: list, free: list, reach: float, first_id: int) -> list[tuple]:
+    """A wall stopping short of another wall, in its own line, by no more than the widest opening between rooms (`reach`,
+    PASSAGE_M) has a doorway there (review 2026-12-22 of 0.38.382, B1: a door hung at the end of the wall two rooms share,
+    against the outer wall, left a gap from a wall's free end to a wall, which no bridge between two free ends closes).
+    Each free end (p, u: the way its wall runs on past it) bridged to the first wall it meets straight ahead: a wall
+    across its line, or one in line with it (its nearer end). Wider than `reach`, the opening is open plan: no doorway.
+    Bridges ("M" up to a missed piece of wall, else "P"), ids from `first_id`."""
+    cells = _Cells([_box(s_) for s_ in segs], max(reach, _GRID_M))
+    out: list[tuple] = []
+    for n, (p, u) in enumerate(free):
+        if u == (0.0, 0.0):
+            continue
+        tip = (p[0] + u[0] * reach, p[1] + u[1] * reach)
+        best = None
+        for j in cells.near(_box([p, tip], NOISE_M)):
+            c, d = segs[j]
+            if G._seg_dist(p, c, d) <= _EPS_M:              # its own wall, or one it touches  # noqa: SLF001
+                continue
+            x = _cross_at(p, u, c, _unit(c, d))
+            if x is not None:
+                hits = [x] if G._seg_dist(x, c, d) <= NOISE_M else []  # noqa: SLF001
+            else:                                            # in line with it: its nearer end, where the wall lies on the line
+                hits = [e for e in (c, d) if abs((e[0] - p[0]) * u[1] - (e[1] - p[1]) * u[0]) <= NOISE_M]
+            for x in hits:
+                k = _ahead(p, x, u)
+                if _EPS_M < k <= reach and (best is None or k < best[0]):
+                    best = (k, tuple(x))
+        if cells.looked > _MAX_LOOKS:
+            raise _Busy
+        if best is not None:
+            out.append((p, best[1], "M" if best[0] <= OUTLINE_JOIN_M else "P", first_id + n))
+    return out
 
 
 def _faces(pieces: list) -> tuple[list, dict, dict, list]:
@@ -1325,11 +1362,11 @@ def _faces(pieces: list) -> tuple[list, dict, dict, list]:
     return pts, kinds, face_of, cycles
 
 
-def _enclose(segs: list, reach: float) -> dict[str, Any] | None:
+def _enclose(segs: list, reach: float, doorways: bool = False) -> dict[str, Any] | None:
     """Steps 1 to 4 with bridges up to `reach`: {ring: the outline (unrounded, its corners as traced), passages: [(a, b)]
     in its order, corners: missed, pockets: [(a, b)] mouths to confirm, apart: rooms enclosed apart} or None where
     nothing of a room's size is enclosed."""
-    pieces, corner_ids, ends, stretch = _bridges(segs, reach)
+    pieces, corner_ids, ends, stretch = _bridges(segs, reach, doorways)
     pts, kinds, face_of, cycles = _faces(pieces)
     ln = lambda h: math.dist(pts[h[0]], pts[h[1]])  # noqa: E731
     kind = lambda h: kinds[(min(h), max(h))]  # noqa: E731
@@ -1536,7 +1573,10 @@ def rooms_within(P: list, walls: list) -> int | None:
     room or several" (roomplan_import.one_room, unit_slip). The outline's edges and the walls on it or in it (clear of it
     by no more than INSIDE_CLEAR_M; a wall seen through a doorway is no part of it) go through the outline method
     (_enclose), which counts the rooms they enclose: a wall dividing the outline makes two, whatever its length; a
-    kitchen island or a stub makes none. None where the drawing is too busy to read (_Busy): not known to be one."""
+    kitchen island or a stub makes none. A doorway in that wall keeps them two wherever it is (in its middle, at its
+    end against another wall: _doorways), as long as it is no wider than the widest opening between rooms (PASSAGE_M, a
+    double doorway); a wider opening makes them one open-plan room. None where the drawing is too busy to read (_Busy):
+    not known to be one."""
     ring = [tuple(p[:2]) for p in P]
     if len(ring) < 3:
         return None
@@ -1547,7 +1587,7 @@ def rooms_within(P: list, walls: list) -> int | None:
         return RP._inside(m, ring) or min(G._seg_dist(m, e0, e1) for e0, e1 in edges) <= INSIDE_CLEAR_M  # noqa: SLF001
     segs = edges + [(tuple(a[:2]), tuple(b[:2])) for a, b in walls if math.dist(a[:2], b[:2]) > _EPS_M and held(a, b)]
     try:
-        got = _enclose(segs, PASSAGE_M)
+        got = _enclose(segs, PASSAGE_M, doorways=True)
     except _Busy:
         return None
     return got["rooms"] if got else 0

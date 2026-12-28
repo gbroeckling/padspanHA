@@ -871,6 +871,48 @@ def test_two_rooms_sharing_a_wall_are_two_rooms_whatever_its_length(share, door)
         assert PF.rooms_within(p["rooms"][0]["points_m"], [(w["a_m"], w["b_m"]) for w in p["walls"]]) == 2
 
 
+def _shared_wall(gaps: list) -> list:
+    """The 4 x 3 m and 3 x 3 m rooms side by side (metres, y up), their shared wall at x 4 with openings at `gaps`
+    [(from, to)] along it (y)."""
+    walls, y = _rect(0, 0, 7, 3), 0.0
+    for g0, g1 in sorted(gaps):
+        if g0 > y:
+            walls.append(((4, y), (4, g0)))
+        y = g1
+    return walls + ([((4, y), (4, 3))] if y < 3 else [])
+
+
+_DOORS = [(at, w) for w in (0.7, 0.9, 1.2, 1.45) for at in (0.0, 0.05, 0.1, 0.3, 0.6, 1.0, round(3 - w - 0.3, 2), round(3 - w, 2))]
+
+
+@pytest.mark.parametrize("at,width", _DOORS, ids=[f"{w}m-at-{at}" for at, w in _DOORS])
+def test_two_rooms_stay_two_wherever_the_door_in_their_shared_wall_is(at, width):
+    """Review of 0.38.382, B1: a door hung at one end of the wall two rooms share (against the outer wall, the usual
+    place) left the shared wall stopping short of a wall, not of another wall's end, and the rooms read as one. A wall
+    stopping short of another, in its own line, by no more than the widest opening between rooms (PASSAGE_M, a double
+    doorway) has a doorway there: two rooms wherever the door is along the wall, and whatever its width up to that."""
+    walls = _shared_wall([(at, at + width)])
+    assert PF.rooms_within([[0, 0], [7, 0], [7, 3], [0, 3]], walls) == 2, (at, width)
+    fr = {"rooms": [{"points_m": [[0, 0], [7, 0], [7, 3], [0, 3]]}], "walls": [[list(a), list(b)] for a, b in walls]}
+    assert RP.one_room(fr) is False
+
+
+@pytest.mark.parametrize("gaps,rooms", [([(0.0, 0.9), (2.1, 3.0)], 2), ([(0.0, 0.8), (1.2, 2.0)], 2), ([(0.3, 2.7)], 1), ([(0.0, 2.0)], 1),
+                                        ([(1.0, 3.0)], 1)], ids=["door-each-end", "two-doors", "opening-2.4m", "opening-2m-at-end", "opening-2m-at-top"])
+def test_two_doors_keep_two_rooms_and_an_opening_wider_than_a_double_doorway_makes_one(gaps, rooms):
+    """The same rule at its edges: two doors in the shared wall are still two rooms; an opening wider than PASSAGE_M
+    (1.5 m), wherever it is, makes them one open-plan room."""
+    assert PF.rooms_within([[0, 0], [7, 0], [7, 3], [0, 3]], _shared_wall(gaps)) == rooms
+
+
+@pytest.mark.parametrize("at", [0.0, 0.2, 2.1], ids=["at-the-bottom-end", "near-the-bottom-end", "at-the-top-end"])
+def test_a_door_at_the_end_of_the_shared_wall_reads_two_rooms_from_a_real_scan(at):
+    """...read from a DXF as real scans give it: noisy, turned, walls in pieces."""
+    for p in _each_way(_m(_shared_wall([(at, at + 0.9)]))):
+        assert _about(p, 21.0), p["outline"]
+        assert RP.one_room(RP.plan_frame(p)) is False, at
+
+
 @pytest.mark.parametrize("inside", ["island", "stub", "island-and-stub"], ids=["island", "stub", "island-and-stub"])
 def test_a_room_with_an_island_or_a_stub_inside_is_one_room(inside):
     """The same rule from the other side: walls inside a room that divide nothing (a kitchen island, 2.4 x 1 m, its 6.8 m
