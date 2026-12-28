@@ -26,16 +26,18 @@ from tests.test_scan_correct import _apply, _everything, _house, _preview
 _RECT = lambda a, b: [[0, 0], [a, 0], [a, b], [0, b]]  # noqa: E731
 
 
-def _scan(ms, mdl, sid: str, name: str, rooms: list, created: str = "2026-12-19") -> None:
+def _scan(ms, mdl, sid: str, name: str, rooms: list, created: str = "2026-12-19", pick: str | None = None) -> None:
     """A room scan as ws_maps_scan_create stores it, of one room or several in one frame: rooms [(name, outline in
-    metres)], its picture its rooms' extent, not placed in the house."""
+    metres)], its picture its rooms' extent, not placed in the house; `pick`, the room picked for it at its upload (what
+    ties a scan to a room on another scan's correction: never its name, review 2026-12-22 B6)."""
     across = max(p[0] for _, P in rooms for p in P)
     down = max(p[1] for _, P in rooms for p in P)
     fr = lambda P: [[round(x / across, 6), round(y / down, 6)] for x, y in P]  # noqa: E731
     ms.data["maps"].append({"id": sid, "name": name, "kind": "scan", "floor_id": "main", "created": created,
                             "image": {"filename": sid + ".png", "width": 400, "height": 300}, "room_bounds": {}, "receivers": [], "beacons": [],
                             "lights": [], "scan": {"rooms": [{"name": n, "points": fr(P)} for n, P in rooms],
-                                                   "corners": fr([p for _, P in rooms for p in P])}})
+                                                   "corners": fr([p for _, P in rooms for p in P]),
+                                                   **({"room_pick": pick} if pick else {})}})
     mdl.data["map_transforms"][sid] = {"origin_x_m": 0.0, "origin_y_m": 0.0, "scale_x_m": across, "scale_y_m": down, "rotation_rad": 0.0,
                                        "floor_id": "main", "origin_anchored": True}
 
@@ -52,7 +54,7 @@ _DEN = (0.55, 0.6, 0.55 + 3.0 / 8.5, 0.6 + 2.0 / 6.4)
 def _two_rooms(monkeypatch, tmp_path, disk, den=(3.0, 2.0), kitchen=None):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, **({"scan": kitchen} if kitchen else {}))
     _trace(ms, "Den", *_DEN)
-    _scan(ms, mdl, "s2", "Den scan", [("Den", _RECT(*den))])
+    _scan(ms, mdl, "s2", "Den scan", [("Den", _RECT(*den))], pick="Den")
     return h, conn, mdl, ms, cal
 
 
@@ -114,7 +116,7 @@ def test_two_rooms_that_disagree_are_named_and_one_is_left_out_only_by_its_tick(
 def test_three_rooms_name_the_one_off_the_most(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _two_rooms(monkeypatch, tmp_path, disk, den=(3.0, 2.3))
     _trace(ms, "Study", 0.1, 0.6, 0.1 + 2.0 / 8.5, 0.6 + 3.0 / 6.4)
-    _scan(ms, mdl, "s3", "Study scan", [("Study", _RECT(2.0, 3.0))], created="2026-12-18")
+    _scan(ms, mdl, "s3", "Study scan", [("Study", _RECT(2.0, 3.0))], created="2026-12-18", pick="Study")
     p = _preview(h, conn)
     assert p["joint"]["worst"] == "Den" and "Den" in p["joint"]["disagree"] and p["joint"]["rooms"] == 3, p["joint"]
 
@@ -136,7 +138,7 @@ def test_a_near_square_room_takes_the_way_an_elongated_one_says(monkeypatch, tmp
     question, the plan corrected to its true 10 x 8 m."""
     h, conn, mdl, ms, cal = _uneven(monkeypatch, tmp_path, disk)
     _trace(ms, "Den", 0.5, 0.5625, 0.95, 0.8125)
-    _scan(ms, mdl, "s2", "Den scan", [("Den", _RECT(4.5, 2.0))])
+    _scan(ms, mdl, "s2", "Den scan", [("Den", _RECT(4.5, 2.0))], pick="Den")
     p = _preview(h, conn)
     assert "which_way" not in p and "ways" not in p, "the rooms together say which way"
     assert p["fit"]["factor"] == pytest.approx([1 / 1.14, 1 / 1.33], abs=0.002) and p["joint"]["agree"] is True and p["joint"]["rooms"] == 2
@@ -150,7 +152,7 @@ def test_a_near_square_room_takes_the_way_an_elongated_one_says(monkeypatch, tmp
 def test_two_near_square_rooms_still_ask(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _uneven(monkeypatch, tmp_path, disk)
     _trace(ms, "Den", 0.55, 0.5, 0.88, 0.8875)                    # 3.3 x 3.1 m truly
-    _scan(ms, mdl, "s2", "Den scan", [("Den", _RECT(3.3, 3.1))])
+    _scan(ms, mdl, "s2", "Den scan", [("Den", _RECT(3.3, 3.1))], pick="Den")
     before = json.loads(_everything(h, mdl, ms, cal))
     p = _preview(h, conn)
     assert p["which_way"] is True and p["turn"] is None and [w["turn"] for w in p["ways"]] == [False, True]
@@ -168,7 +170,7 @@ def test_the_rooms_of_one_scan_lie_one_way_round_together(monkeypatch, tmp_path,
     scanned together, in one frame, the den falls on the den only one way round: no question."""
     h, conn, mdl, ms, cal = _uneven(monkeypatch, tmp_path, disk)
     _trace(ms, "Den", 0.55, 0.5, 0.874, 0.875)                    # 3.24 x 3.0 m truly, from (5.5, 4.0)
-    _scan(ms, mdl, "s2", "Den scan", [("Den", _RECT(3.24, 3.0))])
+    _scan(ms, mdl, "s2", "Den scan", [("Den", _RECT(3.24, 3.0))], pick="Den")
     assert _preview(h, conn)["which_way"] is True, "as two scans: asked"
     ms.data["maps"] = [m for m in ms.data["maps"] if m["id"] not in ("s1", "s2")]
     den = [[x + 4.5, y + 3.0] for x, y in _RECT(3.24, 3.0)]
@@ -241,6 +243,39 @@ def test_no_room_ticked_is_refused(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _two_rooms(monkeypatch, tmp_path, disk)
     p = _preview(h, conn, map_id="n1", room="Kitchen", leave_out=["Kitchen", "Den"])
     assert p["ok"] is False and p["code"] == "no_rooms_used"
+
+
+@pytest.mark.parametrize("name,room", [("Den closet", "Closet"), ("Den", "Den"), ("Den scan", None)], ids=["den-closet", "den", "den-scan"])
+def test_an_unplaced_scan_never_joins_a_correction_by_its_name(monkeypatch, tmp_path, disk, name, room):  # noqa: F811
+    """Review 2026-12-22 B6: an unplaced scan named "Den closet" (a 0.9 x 1.6 m closet) joined the kitchen's correction
+    as the Den, by name only, and took the plan from right to about 8 % wrong. A name says nothing of which room a scan
+    measured: with nothing tying it to a room (no pick at its upload, no placement, no correction made from it), the
+    kitchen corrects the plan alone, and the scan is offered to the owner to place, by its name."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _trace(ms, "Den", *_DEN)
+    _scan(ms, mdl, "s9", name, [(room, _RECT(0.9, 1.6))])
+    before = json.loads(_everything(h, mdl, ms, cal))
+    p = _preview(h, conn)
+    assert "rooms_used" not in p and p["fit"]["factor"] == [0.85, 0.8], p.get("rooms_used")
+    assert p["unplaced"] == [{"scan_id": "s9", "scan": name}]
+    out = _apply(h, conn, outline="rectangle")
+    assert out["ok"] is True and out["plan_m"]["new"] == pytest.approx([8.5, 6.4], abs=0.01), out
+    assert [r["scan_id"] for r in mdl.data[S.LEDGER]["n1"].get("rooms") or [{"scan_id": "s1"}]] == ["s1"]
+    assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
+    assert json.loads(_everything(h, mdl, ms, cal)) == before
+
+
+def test_a_scan_placed_in_a_room_joins_whatever_its_name(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The same rule from the other side: where a scan is says which room it measured. The den's scan, named for
+    nothing, placed over the den as the plan draws it now, joins as the Den and confirms the kitchen's correction; it is
+    no longer offered to place."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _trace(ms, "Den", *_DEN)
+    _scan(ms, mdl, "s2", "Scan 7", [(None, _RECT(3.0, 2.0))])
+    mdl.data["map_transforms"]["s2"].update(origin_x_m=10 * _DEN[0] + 0.2, origin_y_m=8 * _DEN[1] + 0.2)
+    p = _preview(h, conn)
+    assert [(r["room"], r["scan_id"], r["scan"]) for r in p["rooms_used"]] == [("Kitchen", "s1", "Kitchen scan"), ("Den", "s2", "Scan 7")]
+    assert p["joint"]["agree"] is True and p["fit"]["factor"] == pytest.approx([0.85, 0.8], abs=1e-3) and "unplaced" not in p
 
 
 # ═══ a whole floor, after review (2026-12-21) ═══════════════════════════════════

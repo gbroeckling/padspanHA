@@ -82,6 +82,7 @@ function preview(p, o, h) {
     if (o.check) pv.check = { agrees: true, off_pct: 1.5, size: SIZE([1, 0.985]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
     if (o.checkOff) pv.check = { agrees: false, off_pct: 6.2, size: SIZE([1, 0.94]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
     if (o.pick) pv.pick = { room: "Kitchen", state: o.pick };
+    if (o.unplaced && p.scan_id === "s1") pv.unplaced = [{ scan_id: "s9", scan: "Den closet" }];
     // A whole floor's scan (scan_correct._floor_said): its plans, each ticked unless left out (`leave_plans`).
     if (o.floor) {
       const out = new Set(p.leave_plans || []);
@@ -437,6 +438,23 @@ for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to mat
   check("Rooms disagree: none left out for the owner", all(card, '[data-scanfix="room-use"]').every(c => c.checked)
     && !sent(h, "padspan_ha/scan_correct_preview").some(c => c.leave_out), h.calls);
   check("Rooms disagree: the stretch said plainly, not confirmed", card.textContent.includes("Drawn 6% too tall for its width.") && !card.textContent.includes("confirmed by"));
+}
+// A scan nothing ties to a room (review 2026-12-22 B6): never joined by its name; named, with a way to pick its room,
+// which opens that scan's own check.
+{
+  const h = house({ unplaced: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const rowU = q(root, '[data-scanfix="unplaced-row"]');
+  check("Unplaced: the scan named, said not used, with a way to pick its room", !!rowU
+    && rowU.textContent === "Den closet isn't used here: nothing says which room it is of, and its name alone can't.Pick its room", rowU && rowU.textContent);
+  q(rowU, '[data-scanfix="unplaced-open"]').click();
+  await settle();
+  const pv = sent(h, "padspan_ha/scan_correct_preview");
+  check("Unplaced: Pick its room opens that scan's own check", JSON.stringify(pv[pv.length - 1]) === JSON.stringify(
+    { type: "padspan_ha/scan_correct_preview", scan_id: "s9" }), pv);
 }
 for (const [name, o, said] of [["agrees", { check: true }, "Checked against the plan's correction: this scan agrees within 2%."],
   ["still off", { checkOff: true }, "Checked against the plan's correction: this scan says the plan is still 6% too tall."]]) {

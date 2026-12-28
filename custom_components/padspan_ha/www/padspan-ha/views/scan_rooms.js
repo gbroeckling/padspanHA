@@ -104,6 +104,20 @@ export function block(ctx, s, pv, reload, tell) {
   return box;
 }
 
+/** The other scans of the floor nothing ties to a room (the server's `unplaced`: no room picked at their upload, not
+ *  placed, no correction made from them). A scan joins a correction only by where it is, never by its name (review
+ *  2026-12-22 B6), so each is named here with a way to pick its room: `openScan(id)` opens that scan's own check, which
+ *  asks which room it is of. null with none. */
+export function unplacedBlock(ctx, pv, openScan) {
+  const scans = Array.isArray(pv && pv.unplaced) ? pv.unplaced : [];
+  if (!scans.length) return null;
+  const { el } = ctx.helpers;
+  return el("div", { "data-scanfix": "unplaced", style: "margin:6px 0;font-size:13px;line-height:1.5;color:#cbd5e1" },
+    scans.map(u => el("div", { "data-scanfix": "unplaced-row", style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:2px 0" }, [
+      el("span", {}, t("{scan} isn't used here: nothing says which room it is of, and its name alone can't.", { scan: u.scan || u.scan_id })),
+      PM.btn(ctx, t("Pick its room"), () => openScan(u.scan_id), { attrs: { "data-scanfix": "unplaced-open" } })])));
+}
+
 /** The room picked for this scan at its upload, where the card can't use it as traced (the server's `pick`): read from
  *  the house's own outline on this plan, or gone since (renamed or removed) and the room found as before. null else. */
 export function pickLine(ctx, pv) {

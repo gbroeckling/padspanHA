@@ -440,6 +440,7 @@ function card(ctx, scan, maps, opts) {
   if (ways) box.appendChild(waysBlock(ctx, s, pv, (maps || []).find(m => m.id === (pv.ways_map_id || pv.map_id))));   // the plan asked about
   else box.appendChild(offBlock(ctx, fit));
   { const b = ROOMS.block(ctx, s, pv, () => load(ctx), (w) => tell(ctx, w)); if (b) box.appendChild(b); }
+  { const b = ROOMS.unplacedBlock(ctx, pv, (id) => { if (!s.busy) open(ctx, id, s.row); }); if (b) box.appendChild(b); }
   { const b = floorBlock(ctx, s, pv); if (b) box.appendChild(b); }
   if (rm.scan && rm.plan) {
     box.appendChild(P(ctx, t("The room by the scan: {a} by {b}. As the plan has it now: {c} by {d}.",
