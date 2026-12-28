@@ -12,6 +12,7 @@ held here as a rule over made-up scans (no real house data, no names):
     card, never left out, and never what decides a room part's furniture
   - which capture is the newer is its own time (the file's day where it says, else when it was uploaded), never the
     order the scans lined up in
+  - a correction with the places unreadable hears every other scan of the floor, as before places were read
 """
 from __future__ import annotations
 
@@ -220,3 +221,21 @@ def test_the_newer_capture_is_the_later_captured_not_the_one_that_lined_up_last(
     m = SH.build_place([a, b, {**c, "day": "2026-12-05"}], drawn=drawn)
     right = [x for x in m["objects"] if x["part"] == "Right"]
     assert [SH._centre(x["poly"])[0] for x in right] == pytest.approx([14.0]) and m["rank"]["s2"] > m["rank"]["s3"], right
+
+
+# ═══ C: a correction's other scans when the places can't be read ═══════════════
+
+def test_a_correction_with_the_places_unreadable_still_hears_every_other_scan(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Three scanned rooms bear on the plan. Where the places can't be read (voices {}), no scan has a capture to be
+    heard as, and each speaks for itself, as before places were read: all three rooms, never only the first other."""
+    from tests.test_scan_correct_rooms import _RECT, _scan as room_scan, _trace, _two_rooms
+    from tests.test_scan_correct import _preview
+
+    async def unreadable(*_a, **_k):
+        raise RuntimeError("the places can't be read")
+    h, conn, mdl, ms, cal = _two_rooms(monkeypatch, tmp_path, disk, den=(3.0, 2.3))
+    _trace(ms, "Study", 0.1, 0.6, 0.1 + 2.0 / 8.5, 0.6 + 3.0 / 6.4)
+    room_scan(ms, mdl, "s3", "Study scan", [("Study", _RECT(2.0, 3.0))], created="2026-12-18")
+    monkeypatch.setattr(SH, "places_now", unreadable)
+    p = _preview(h, conn)
+    assert p["joint"]["rooms"] == 3 and sorted(r["room"] for r in p["rooms_used"]) == ["Den", "Kitchen", "Study"], p["joint"]
