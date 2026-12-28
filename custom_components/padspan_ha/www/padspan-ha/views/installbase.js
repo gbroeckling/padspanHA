@@ -1518,7 +1518,7 @@ function word(kind, k) {
         warning_poor_match: "a warning shown: the scan and the traced room share too little", warning_stretch: "a warning shown: the room picked would stretch the plan",
         warning_not_this_room: "a warning shown: it would stretch the plan (maybe another room)",
         refused_not_loaded: "refused: a store failed to load at the start", refused_not_ready: "refused: PadSpan still loading", refused_not_scan: "refused: not a room scan, or one with no size",
-        refused_not_the_room: "refused: the scan's outline isn't its room (an old import)", refused_no_room: "refused: no room traced it could be",
+        refused_no_room: "refused: no room traced it could be",
         refused_no_plan: "refused: no plan of the floor picked", refused_no_scale: "refused: the plan has no scale yet",
         refused_measured: "refused: a measured map (the robovac's or a scan) can't be resized", refused_no_fit: "refused: the scan and the room too different",
         refused_size: "refused: a typed length unreadable", refused_hand: "refused: a line-up that couldn't be read",

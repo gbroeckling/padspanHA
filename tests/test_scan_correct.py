@@ -368,15 +368,67 @@ def test_a_scan_with_no_room_to_match_says_so_plainly(monkeypatch, tmp_path, dis
     assert _preview(h, conn, map_id="n1", room="Den")["code"] == "no_scale"
 
 
-def test_a_scan_whose_one_room_is_a_piece_of_furniture_is_refused(monkeypatch, tmp_path, disk):  # noqa: F811
-    """The owner's first scan, read by an earlier version: its one "room" was the bed, a third of its walls' extent."""
+@pytest.mark.parametrize("beyond", [2.5, 3.0, 3.5, 5.0], ids=["2.5m", "3m", "3.5m", "5m"])
+def test_a_wall_seen_through_the_doorway_never_refuses_the_room(monkeypatch, tmp_path, disk, beyond):  # noqa: F811
+    """Review 2026-12-22 B5: the correction measured the room against the box round every wall end the scan kept, so a
+    wall seen through the doorway 3 m or more beyond it refused a good scan ("covers only part of its walls") and said to
+    import it again, which could not help. What the scan's room is was decided at its upload, from its walls; the
+    correction fits it, whatever was glimpsed beyond."""
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
-    sm, st = _scan_map([[1.2, 0.3], [2.6, 0.3], [2.6, 2.3], [1.2, 2.3]], walls=_BAY)
+    sm, st = _scan_map(_BAY, walls=_BAY + [[1.0, 2.8 + beyond], [2.6, 2.8 + beyond]])
     ms.data["maps"][-1], mdl.data["map_transforms"]["s1"] = sm, st
-    was = _everything(h, mdl, ms, cal)
-    for out in (_preview(h, conn), _apply(h, conn, outline="rectangle")):
-        assert out["ok"] is False and out["code"] == "not_the_room" and "Import the scan again" in out["message"]
-    assert _everything(h, mdl, ms, cal) == was
+    p = _preview(h, conn)
+    assert p["ok"] is True and p["room"] == "Kitchen" and p["fit"]["factor"] == pytest.approx([0.85, 0.8], abs=0.01), p
+    assert _apply(h, conn, outline="rectangle")["ok"] is True
+
+
+def _bed_dxf(bed: list) -> bytes:
+    """A DXF naming no layers (every closed shape a room, every line a wall): a 4.04 x 6.13 m bedroom's walls as lines,
+    a 0.9 m doorway in one, and the bed, `bed`, drawn as a closed shape (the owner's first scan as an earlier version
+    read it: the bed was the only closed shape, so it was taken for the room)."""
+    from tests.test_plan_file_import import _dxf, _ln, _pl
+    walls = [((0, 0), (1.0, 0)), ((1.9, 0), (4.04, 0)), ((4.04, 0), (4.04, 6.13)), ((4.04, 6.13), (0, 6.13)), ((0, 6.13), (0, 0))]
+    return _dxf([_ln("0", a, b) for a, b in walls] + [_pl("0", bed, closed=True)], units=6)
+
+
+@pytest.mark.parametrize("bed", [[(1.0, 3.8), (2.7, 3.8), (2.7, 6.1), (1.0, 6.1)], [(0.0, 0.0), (1.7, 0.0), (1.7, 2.3), (0.0, 2.3)],
+                                 [(1.2, 2.0), (2.9, 2.0), (2.9, 4.3), (1.2, 4.3)]], ids=["against-a-wall", "in-a-corner", "in-the-middle"])
+def test_a_scan_whose_one_room_is_a_piece_of_furniture_has_no_outline_from_its_upload(monkeypatch, tmp_path, disk, bed):  # noqa: F811
+    """What the guard was made for, decided where the walls are known: a closed shape holding too little of the walls the
+    scan saw is no room (plan_file_import.holds_its_walls, the outline reader's own rule), so the scan is kept with no
+    outline, and its correction says why and offers the line-up by hand (which can help; importing it again can't)."""
+    from custom_components.padspan_ha import plan_file_import as PF
+    from custom_components.padspan_ha import ws_maps as WM
+    from tests.test_plan_file_import import _b64
+    from tests.test_scale_nudge import _house as _upload_house
+    parsed = PF.parse_plan_file(_bed_dxf(bed))
+    assert len(parsed["rooms"]) == 1 and PF._area(parsed["rooms"][0]["points_m"]) < 4.0, "the reader alone takes the bed"  # noqa: SLF001
+    h, conn, mdl, ms, cal = _upload_house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=_b64(_bed_dxf(bed)), name="Bedroom scan")
+    assert out["ok"] is True, out
+    rec = ms.get_map(out["map"]["id"])
+    assert rec["scan"]["rooms"] == [] and rec["scan"]["outline"] == {"closed": False, "why": "stray"}, rec["scan"]
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id=rec["id"])
+    assert p["ok"] is False and p["code"] == "no_outline" and "more of its walls stand outside the outline" in p["message"], p
+    assert "by hand" in p["message"] and "Import the scan again" not in p["message"]
+
+
+def test_a_bedroom_with_a_wall_seen_through_its_doorway_keeps_its_outline_at_upload(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The same rule from the other side: the reviewer's bedroom (3 x 4 m, walls by centre lines, a 0.9 m doorway) with
+    the far wall of the next room seen through the doorway, near or far, keeps its one room as its outline."""
+    from custom_components.padspan_ha import ws_maps as WM
+    from tests.test_plan_file_import import _b64, _dxf, _ln
+    from tests.test_scale_nudge import _house as _upload_house
+    h, conn, mdl, ms, cal = _upload_house(monkeypatch, tmp_path, disk)
+    ms.maps_dir = tmp_path
+    room = [((0, 0), (1.0, 0)), ((1.9, 0), (3, 0)), ((3, 0), (3, 4)), ((3, 4), (0, 4)), ((0, 4), (0, 0))]
+    for beyond in (1.5, 2.5, 3.0, 3.5, 5.0):
+        walls = room + [((0.4, -beyond), (2.5, -beyond))]
+        out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", name="Bedroom scan",
+                    file_base64=_b64(_dxf([_ln("WALL_CENTERLINE", a, b) for a, b in walls], units=6)))
+        rec = ms.get_map(out["map"]["id"])
+        assert out["ok"] is True and len(rec["scan"]["rooms"]) == 1 and rec["scan"]["outline"]["closed"] is True, (beyond, rec["scan"]["outline"])
 
 
 def test_a_second_apply_changes_nothing_and_the_first_undo_still_holds(monkeypatch, tmp_path, disk):  # noqa: F811

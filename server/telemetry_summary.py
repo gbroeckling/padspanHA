@@ -811,7 +811,7 @@ _SCALE_NUDGE = tuple(f"scale_nudge:{k}" for k in ("shown", "first_end", "both_en
 # each Undo, with how far off the plans were in bands. Beside it a room scan's furniture guessed as boxes
 # (SCAN_GUESS_EVENTS) and Live Aboard's "graphics switched off" line (HOUSE3D_EVENTS house3d_gfx_off).
 _SCAN_CORRECT_WARNINGS = ("poor_match", "stretch", "not_this_room")
-_SCAN_CORRECT_REFUSALS = ("not_loaded", "not_ready", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size", "hand", "hand_size",
+_SCAN_CORRECT_REFUSALS = ("not_loaded", "not_ready", "not_scan", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size", "hand", "hand_size",
                           "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already", "pick_outline", "backup_failed", "failed",
                           "no_outline")
 _SCAN_CORRECT_JS = tuple(f"scan_correct:{w}" for w in (

@@ -48,7 +48,7 @@ const allowed = (ctx) => ctx.state.dataMode === "live" && !ctx.state.kioskMode &
 // the card and the line-up show and what the owner does there, each once per check opened (`tell`); the size note once
 // per plan a page. Words only: never a room, a plan or a size. A correction made and an Undo are the server's to count.
 export const WARNINGS = Object.freeze(["poor_match", "stretch", "not_this_room"]);
-export const REFUSALS = Object.freeze(["not_loaded", "not_ready", "not_scan", "not_the_room", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size",
+export const REFUSALS = Object.freeze(["not_loaded", "not_ready", "not_scan", "no_room", "no_plan", "no_scale", "measured", "no_fit", "size",
   "hand", "hand_size", "hand_empty", "no_map", "close", "no_rooms_used", "which_way", "already", "pick_outline", "backup_failed", "failed",
   "no_outline"]);
 export const TELL = Object.freeze(["previewed", "way_asked", "way_as_is", "way_turned", ...WARNINGS.map(c => "warning_" + c),

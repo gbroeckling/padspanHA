@@ -104,7 +104,6 @@ MATCH = 0.85               # a fitted scan and its traced room sharing less of t
 STRETCH = 0.15             # a correction leaving a metre this much more of the picture one way than the other, and more so
                            # than now (by more than SQUARE): it bends the plan to another room's shape
 TIE = 0.03                 # two ways round this close in overlap: the scan fits both
-SPAN = 0.6                 # a one-room scan's outline spans at least this share of its walls each way
 LEDGER = "scan_corrections"
 OUTLINES: tuple[str, ...] = ("drawn", "rectangle", "scanned")
 ALREADY = 0.005            # a plan within this of the scan's scale both ways, nothing on it moving a centimetre: already right
@@ -708,8 +707,6 @@ WORDS: dict[str, str] = {
                        "hand instead: lay it over the plan, or tap the same points on both.",
     "outline_no_room": "PadSpan couldn't close this scan's outline: its walls don't run round a room. Line it up by hand instead: lay "
                        "it over the plan, or tap the same points on both.",
-    "not_the_room": "This scan's room outline covers only part of its walls, so it isn't the room (an earlier version could take a "
-                    "piece of furniture for it). Import the scan again, then correct the plan from it.",
     "size": "Type each length of the room, such as 4.04 m or 13' 3\".",
     "no_plan": "Pick a room on a plan of the scan's floor.",
     "no_scale": "That plan has no scale yet. Measure it first, then correct it from the scan.",
@@ -852,14 +849,10 @@ def _scan_rooms(ms: Any, mdl: Any, scan_id: str) -> tuple[dict, list[tuple[int, 
     if not rooms:
         raise Refused("no_outline", *_no_outline_words(sm))
     big = max(range(len(rooms)), key=lambda i: RP._poly_area(rooms[i][1]))  # noqa: SLF001
-    # A scan of one room: its outline spans its walls. One that covers little of them is something else (the owner's first
-    # scan, 2026-12-18: an earlier version read OpenPlan3D's DXF and took the bed, 1.7 x 2.3 m, for the room).
-    ends = [[float(p[0]) * Sx, float(p[1]) * Sy] for p in (sm.get("scan") or {}).get("corners") or [] if isinstance(p, list) and len(p) >= 2]
-    if len(rooms) == 1 and len(ends) >= 3:
-        box = lambda P: sorted([max(q[0] for q in P) - min(q[0] for q in P), max(q[1] for q in P) - min(q[1] for q in P)])  # noqa: E731
-        (r0, r1), (w0, w1) = box(rooms[big][1]), box(ends)
-        if r0 < SPAN * w0 or r1 < SPAN * w1:
-            raise Refused("not_the_room", "not_the_room")
+    # Whether its outline is its room was decided at its upload, where its walls are known (plan_file_import's
+    # holds_its_walls: a thing inside a room, such as a bed an earlier version took for it, holds too little of them).
+    # Never again here from the box round every wall end it kept: a wall seen through a doorway is no wall of the room
+    # (review 2026-12-22 B5: that refused good bedroom scans).
     return sm, rooms, big
 
 
@@ -2106,10 +2099,10 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
     try:
         sm, srooms, big = _scan_rooms(ms, mdl, scan_id)
     except Refused as err:
-        # No room outline to fit (or one that isn't the room): said, with the line-up by hand, which needs none. The
-        # scan's walls stand in for its outline there (_walls_box); its size and stretch come from the owner's line-up.
+        # No room outline to fit: said, with the line-up by hand, which needs none. The scan's walls stand in for its
+        # outline there (_walls_box); its size and stretch come from the owner's line-up.
         sm = ms.get_map(scan_id)
-        if err.code not in ("no_outline", "not_the_room"):
+        if err.code != "no_outline":
             raise
         floor = str(sm.get("floor_id") or DEFAULT_FLOOR_ID)
         if hand is None:

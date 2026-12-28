@@ -1504,17 +1504,31 @@ def _outline(lines: list) -> tuple[list[list[float]] | None, list, dict[str, Any
             ring = ring[q % len(ring):] + ring[:q % len(ring)]
             break
     ring = [[round(x, 3) + 0.0, round(y, 3) + 0.0] for x, y in ring]
-    # Walls outside the outline (beyond its edges by more than INSIDE_CLEAR_M) are no part of these rooms; walls inside it
-    # are their partitions, a wall between two scanned rooms arriving from each side.
-    edges = [(ring[q - 1], ring[q]) for q in range(len(ring))]
-    outside = sum(math.dist(a, b) for a, b in segs if not RP._inside([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ring)  # noqa: SLF001
-                  and min(G._seg_dist([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], e0, e1) for e0, e1 in edges) > INSIDE_CLEAR_M)  # noqa: SLF001
-    if outside > STRAY_SHARE * _perimeter(ring):
+    if not holds_its_walls(ring, segs):
         return None, [], {"closed": False, "why": "stray"}
     put = lambda p: [round(p[0], 3) + 0.0, round(p[1], 3) + 0.0]  # noqa: E731
     gaps = [(put(b), put(a)) if flip else (put(a), put(b)) for a, b in got["passages"]]
     gaps.sort(key=lambda g: min(range(len(ring)), key=lambda q: G._seg_dist(g[0], ring[q - 1], ring[q])))  # noqa: SLF001
     return ring, gaps, {"corners": got["corners"], "pockets": [(put(a), put(b)) for a, b in got["pockets"]], "apart": got["apart"]}
+
+
+def holds_its_walls(ring: list, walls: list) -> bool:
+    """Whether a scan's one room outline is the room of the walls the scan saw ([(a, b)], its frame): the one rule for "is
+    this outline the scan's room", read where the walls are known (_outline; a room a file drew, at its upload:
+    ws_maps_scan_create). Walls outside it (beyond its edges by more than INSIDE_CLEAR_M) are no part of the room; a
+    glimpse through a doorway or a stub may stand there, up to STRAY_SHARE of its perimeter. More, and the outline is one
+    room of a floor whose other rooms lie outside it, or a thing inside a room whose walls stand round it (an earlier
+    version took the bed for the room). Walls inside it are its partitions (rooms_within)."""
+    ring = [tuple(p[:2]) for p in ring]
+    if len(ring) < 3:
+        return False
+    edges = [(ring[q - 1], ring[q]) for q in range(len(ring))]
+    outside = 0.0
+    for a, b in walls:
+        m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+        if not RP._inside(m, ring) and min(G._seg_dist(m, e0, e1) for e0, e1 in edges) > INSIDE_CLEAR_M:  # noqa: SLF001
+            outside += math.dist(a[:2], b[:2])
+    return outside <= STRAY_SHARE * _perimeter(ring)
 
 
 def rooms_within(P: list, walls: list) -> int | None:
