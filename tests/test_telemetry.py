@@ -430,11 +430,15 @@ def test_what_would_leak_is_left_out_at_send_and_the_rest_goes(monkeypatch):
     its windows, so a house with one bad part sent nothing until a restart."""
     import sys, types
     from custom_components.padspan_ha import quiet_errors as Q
+    from custom_components.padspan_ha import ws_common
     h = _hass()
     T.bump(h, "wall_placed")
+    handler = ws_common._RingLogHandler()
+    handler.counts = {"WARNING:telemetry": 1, "WARNING:not_a_module": 2}
+    monkeypatch.setattr(ws_common, "_log_handler", handler)
     monkeypatch.setattr(T, "build_payload", lambda hass, consume=False: {
         "schema": 1, "install_id": "", "env": {"x": _MAC1, "scanners": 2, "store": f"seen {_MAC1}"},
-        "usage": dict(hass.data[DOMAIN].get(T._DATA_COUNTERS) or {})})
+        "usage": dict(hass.data[DOMAIN].get(T._DATA_COUNTERS) or {}), "errors": dict(handler.counts)})
     sent = {}
 
     class _Resp:
@@ -454,10 +458,12 @@ def test_what_would_leak_is_left_out_at_send_and_the_rest_goes(monkeypatch):
     res = _run(T.send_now(h, force=True))
     assert res["sent"] is True
     body = json.loads(sent["body"])
-    assert body == {"schema": 1, "install_id": "", "env": {"scanners": 2}, "usage": {"wall_placed": 1}}
+    assert body == {"schema": 1, "install_id": "", "env": {"scanners": 2}, "usage": {"wall_placed": 1},
+                    "errors": {"WARNING:telemetry": 1}}
     assert _MAC1 not in sent["body"].decode()
-    assert h.data[DOMAIN][T._DATA_COUNTERS] == {}, "taken as for any sent report: nothing stays stuck"
-    assert Q.COUNTS["telemetry:left_out"] == 2
+    assert h.data[DOMAIN][T._DATA_COUNTERS] == {} and handler.counts == {}, \
+        "taken as for any sent report: nothing stays stuck"
+    assert Q.COUNTS["telemetry:left_out"] == 3
     row = next(r for r in Q.listing() if r["site"] == "telemetry:left_out")
     assert "env.x" in row["text"] and "env.store" in row["text"] and _MAC1 not in row["text"], "paths, never values"
 
