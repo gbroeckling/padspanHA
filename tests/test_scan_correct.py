@@ -431,14 +431,27 @@ def test_a_good_scan_stored_before_the_upload_check_passes_it_and_is_fitted_as_b
     assert sm["scan"]["room_checked"] is True
 
 
-def test_a_scan_stored_before_scan_records_cant_be_checked_and_says_so(monkeypatch, tmp_path, disk):  # noqa: F811
-    """An old scan whose walls were kept nowhere (added before scan records): the check can't be made, so it is never
-    fitted unchecked: said so, imported again it is checked, or lined up by hand."""
+@pytest.mark.parametrize("room,refused", [(_BAY, False), (_BED, True)], ids=["good-scan", "bed"])
+def test_a_scan_stored_before_scan_records_is_checked_as_0_38_381_checked_it(monkeypatch, tmp_path, disk, room, refused):  # noqa: F811
+    """A scan whose walls were kept nowhere (added before scan records, 0.38.369) can't get the upload's check, and a
+    good one corrected fine on 0.38.381: it must not start being refused (the owner's rule, 2026-12-28). So it keeps
+    0.38.381's own check: the good scan is fitted as before; the bed, which 0.38.381 refused, is still refused so."""
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
-    sm = _old_scan(h, mdl, ms, _BED, record=False)
-    p = _preview(h, conn)
-    assert p["ok"] is False and p["code"] == "no_outline" and p["message"].startswith("PadSpan couldn't check this scan's outline"), p
-    assert "Import the file again" in p["message"] and "by hand" in p["message"] and sm["scan"]["room_checked"] == "unknown"
+    sm = _old_scan(h, mdl, ms, room, record=False)
+    was = json.loads(_everything(h, mdl, ms, cal))
+    for out in (_preview(h, conn), _preview(h, conn)):
+        if refused:
+            assert out["ok"] is False and out["code"] == "not_the_room" and "Import the scan again" in out["message"], out
+        else:
+            assert out["ok"] is True and out["fit"]["factor"] == [0.85, 0.8], out
+    assert sm["scan"]["room_checked"] == "unknown"
+    if refused:
+        assert _apply(h, conn, outline="rectangle")["code"] == "not_the_room"
+        now = json.loads(_everything(h, mdl, ms, cal))
+        now["maps"]["maps"][-1]["scan"].pop("room_checked")
+        assert now == was
+    else:
+        assert _apply(h, conn, outline="rectangle")["ok"] is True
 
 
 def _bed_dxf(bed: list) -> bytes:

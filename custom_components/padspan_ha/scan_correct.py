@@ -104,6 +104,8 @@ MATCH = 0.85               # a fitted scan and its traced room sharing less of t
 STRETCH = 0.15             # a correction leaving a metre this much more of the picture one way than the other, and more so
                            # than now (by more than SQUARE): it bends the plan to another room's shape
 TIE = 0.03                 # two ways round this close in overlap: the scan fits both
+SPAN = 0.6                 # a one-room scan's outline spans at least this share of its walls each way (only for a scan whose
+                           # walls were kept nowhere: _scan_rooms says why it remains)
 LEDGER = "scan_corrections"
 OUTLINES: tuple[str, ...] = ("drawn", "rectangle", "scanned")
 ALREADY = 0.005            # a plan within this of the scan's scale both ways, nothing on it moving a centimetre: already right
@@ -708,10 +710,8 @@ WORDS: dict[str, str] = {
                        "hand instead: lay it over the plan, or tap the same points on both.",
     "outline_no_room": "PadSpan couldn't close this scan's outline: its walls don't run round a room. Line it up by hand instead: lay "
                        "it over the plan, or tap the same points on both.",
-    "outline_unchecked": "PadSpan couldn't check this scan's outline: it was added by an earlier version of PadSpan, which didn't check "
-                         "that the outline is the room its walls run round (it could take a piece of furniture for it), and didn't "
-                         "keep the walls to check it now. Import the file again and it will be checked. Or line it up by hand "
-                         "instead: lay it over the plan, or tap the same points on both.",
+    "not_the_room": "This scan's room outline covers only part of its walls, so it isn't the room (an earlier version could take a "
+                    "piece of furniture for it). Import the scan again, then correct the plan from it.",
     "size": "Type each length of the room, such as 4.04 m or 13' 3\".",
     "no_plan": "Pick a room on a plan of the scan's floor.",
     "no_scale": "That plan has no scale yet. Measure it first, then correct it from the scan.",
@@ -859,8 +859,20 @@ def _scan_rooms(ms: Any, mdl: Any, scan_id: str) -> tuple[dict, list[tuple[int, 
     # or for a scan added before that check, the first time it was used (_check_old_scans). Never again here from the
     # box round every wall end it kept: a wall seen through a doorway is no wall of the room (review 2026-12-22 B5).
     # One that failed is as a new upload that fails: no outline, the line-up by hand offered.
-    if len(rooms) == 1 and (sm.get("scan") or {}).get(ROOM_CHECKED, True) is not True:
+    verdict = (sm.get("scan") or {}).get(ROOM_CHECKED, True)
+    if len(rooms) == 1 and verdict == "stray":
         raise Refused("no_outline", *_no_outline_words(sm))
+    # A scan whose walls were kept nowhere (added before scan records, 0.38.369) can't get that check, and a good one
+    # corrected fine on 0.38.381: it must not start being refused (the owner's rule, 2026-12-28: new behaviour never
+    # changes what a house does unless its owner chose it). So for those scans only, 0.38.381's own check stays as it was:
+    # the outline against the box round its walls' ends (SPAN, tuned to the owner's first scan, the bed 1.7 x 2.3 m).
+    if len(rooms) == 1 and verdict == "unknown":
+        ends = [[float(p[0]) * Sx, float(p[1]) * Sy] for p in (sm.get("scan") or {}).get("corners") or [] if isinstance(p, list) and len(p) >= 2]
+        if len(ends) >= 3:
+            box = lambda P: sorted([max(q[0] for q in P) - min(q[0] for q in P), max(q[1] for q in P) - min(q[1] for q in P)])  # noqa: E731
+            (r0, r1), (w0, w1) = box(rooms[big][1]), box(ends)
+            if r0 < SPAN * w0 or r1 < SPAN * w1:
+                raise Refused("not_the_room", "not_the_room")
     return sm, rooms, big
 
 
@@ -870,7 +882,7 @@ def _scan_rooms(ms: Any, mdl: Any, scan_id: str) -> tuple[dict, list[tuple[int, 
 # time such a scan is used it gets the same check (plan_file_import.holds_its_walls) on the walls its record kept, and
 # the answer is kept on the scan (ROOM_CHECKED): True where it holds them, "stray" where it doesn't. An outline the
 # outline method read from its walls already went through it (scan.outline has its "gaps"). A scan whose walls were
-# kept nowhere (added before scan records, 2026-12-21) can't be checked: "unknown", said so, and imported again it is.
+# kept nowhere (added before scan records, 2026-12-21) can't be checked: "unknown", and it keeps 0.38.381's check.
 ROOM_CHECKED = "room_checked"
 
 
@@ -901,7 +913,7 @@ async def _check_old_scans(hass: HomeAssistant, ms: Any, mdl: Any) -> None:
     try:
         from . import scan_history as SH  # noqa: PLC0415
         await SH.async_get_store(hass)
-    except Exception:  # noqa: BLE001 — no records: those scans are "unknown", said so, never fitted unchecked
+    except Exception:  # noqa: BLE001 — no records: those scans are "unknown", checked as 0.38.381 checked them
         _quiet_error("scan_correct:old_scans")
         SH = None  # noqa: N806
     for m in todo:
@@ -920,8 +932,6 @@ def _no_outline_words(sm: dict) -> tuple[str, dict[str, Any]]:
     sc = sm.get("scan") or {}
     if sc.get(ROOM_CHECKED) == "stray":                # an earlier version's outline, checked on its walls (_check_old_scans)
         return "outline_stray", {}
-    if sc.get(ROOM_CHECKED) == "unknown":
-        return "outline_unchecked", {}
     why = sc.get("outline") if isinstance(sc.get("outline"), dict) else None
     gap = {"gap_m": round(float((why or {}).get("gap_m") or 0), 1), "passage_m": PASSAGE_M}
     if why and why.get("why") == "gap" and why.get("corner"):     # closed only round a corner the scan missed (review C1)
@@ -2185,10 +2195,10 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
     try:
         sm, srooms, big = _scan_rooms(ms, mdl, scan_id)
     except Refused as err:
-        # No room outline to fit: said, with the line-up by hand, which needs none. The scan's walls stand in for its
-        # outline there (_walls_box); its size and stretch come from the owner's line-up.
+        # No room outline to fit (or one that isn't the room): said, with the line-up by hand, which needs none. The
+        # scan's walls stand in for its outline there (_walls_box); its size and stretch come from the owner's line-up.
         sm = ms.get_map(scan_id)
-        if err.code != "no_outline":
+        if err.code not in ("no_outline", "not_the_room"):
             raise
         floor = str(sm.get("floor_id") or DEFAULT_FLOOR_ID)
         if hand is None:
