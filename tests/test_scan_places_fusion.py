@@ -13,6 +13,8 @@ held here as a rule over made-up scans (no real house data, no names):
   - which capture is the newer is its own time (the file's day where it says, else when it was uploaded), never the
     order the scans lined up in
   - a correction with the places unreadable hears every other scan of the floor, as before places were read
+  - the rooms' links: an owner's edit of one of two duplicate scan links (one doorway said by two files) carries to
+    the place's one link, and its duplicate goes; each derived link takes the nearest stored one
 """
 from __future__ import annotations
 
@@ -239,3 +241,29 @@ def test_a_correction_with_the_places_unreadable_still_hears_every_other_scan(mo
     monkeypatch.setattr(SH, "places_now", unreadable)
     p = _preview(h, conn)
     assert p["joint"]["rooms"] == 3 and sorted(r["room"] for r in p["rooms_used"]) == ["Den", "Kitchen", "Study"], p["joint"]
+
+
+# ═══ C: the rooms' links keep the owner's edit, never its duplicate ════════════════
+
+def _ln(ref, x, **kw):
+    from custom_components.padspan_ha import room_graph as rg
+    return {**rg._link("opening", "Hall", "Living", "g", "g", "scan", ref, [[x, 4.0], [x + 0.9, 4.0]]), **kw}
+
+
+def test_the_owners_edit_of_one_of_two_duplicate_links_carries_and_its_duplicate_goes():
+    """Before a place was read as one, two files of one scan each gave a link at each of two openings between the hall
+    and the living room, 0.9 m apart; the owner turned off one of the first opening's two. Now the place gives one link
+    an opening (ids from the place). His edited link is the first opening's, untouched; its duplicate goes; the second
+    opening keeps a link: never two at the first and none at the second, whatever order they come in. And where the
+    derived link lies a hair nearer the duplicate than his, his is still it."""
+    from custom_components.padspan_ha import room_graph as rg
+    his = _ln("scan:m1:0", 0.0, enabled=False, edited=True)
+    stored = {"links": [_ln("scan:m2:0", 0.0), his, _ln("scan:m1:1", 0.9), _ln("scan:m2:1", 0.9)]}
+    new = [_ln("scan:imp_1:1", 0.9), _ln("scan:imp_1:0", 0.0)]
+    for derived in (new, new[::-1]):
+        got = rg.merge(stored, derived)[0]["links"]
+        assert sorted((rg._mid(x)[0], x["enabled"], x.get("edited", False)) for x in got) == [(0.45, False, True), (1.35, True, False)], got
+        assert his in got
+    twin = {"links": [_ln("scan:m2:0", 0.0), {**his, "line_m": [[0.004, 4.0], [0.904, 4.0]]}]}
+    got = rg.merge(twin, [_ln("scan:imp_1:0", 0.0)])[0]["links"]
+    assert [(x["id"], x["enabled"]) for x in got] == [(his["id"], False)], got
