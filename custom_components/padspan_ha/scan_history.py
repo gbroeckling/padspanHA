@@ -887,16 +887,18 @@ CACHE_MAX = 48              # places' models kept built: a card opened, Take, Ke
                             # their past
 
 
-def _snapshot(hass: HomeAssistant, rooms: bool = False) -> dict[str, Any]:
+def _snapshot(hass: HomeAssistant, rooms: bool = False, also: dict[str, dict] | None = None) -> dict[str, Any]:
     """On the event loop: everything the records and the places are read from, copied, so the work on them runs off the
     loop and never reads a store being changed (a record's details are written once and never edited: a shallow copy
     of it is its copy). {stored, places, maps {id: {kind, name, floor_id, fit, traced, lofts, scan, plan (a scan plan's:
     _plan_copy), stale? (its picture cut, turned or extended since its upload: picture_kept)}}, t {map id: placement},
     cache, rooms? {name: {floor, points}}, doors? {floor id: [[a, b], ...]: the house's own drawn doors and windows,
-    Live Aboard's}}."""
+    Live Aboard's}}. `also`: records not stored yet, read as kept ones (an upload's own, async_record_import: its plan
+    is on the house already, and read without its record it would be read from its plan, a second record of one map)."""
     ms, mdl, _fab = _stores(hass)
     hs = _hist(hass)
     stored = {k: dict(r) for k, r in _stored(hs).items()}
+    stored.update(also or {})
     have = {r.get("map_id") for r in stored.values()}
     maps: dict[str, dict] = {}
     t: dict[str, dict] = {}
@@ -949,9 +951,13 @@ def _records_of(snap: dict) -> list[dict[str, Any]]:
     picture_kept) is read without its places on the old picture (_unpictured), by every reader alike."""
     order = {mid: i for i, mid in enumerate(snap["maps"])}
     old = [_backfilled(m, snap["t"].get(mid)) for mid, m in snap["maps"].items() if m.get("kind") == "scan" and m.get("scan") is not None]
+    # One plan is one file (review 2026-12-28, round 5): a record read from a plan and kept (at an upload, so its place
+    # outlives the plan) for a plan whose upload's own record is kept too is not read; it stays stored as it is.
+    real = {r.get("map_id") for r in snap["stored"].values() if not r.get("backfilled")}
+    kept = [r for r in snap["stored"].values() if not (r.get("backfilled") and r.get("map_id") in real)]
     # The ones read from their plans first, in the plans' order; then the kept ones as they were added (a stable sort by
     # their time keeps two added in the same second in that order).
-    every = sorted(old, key=lambda r: order.get(r.get("map_id"), 10 ** 6)) + sorted(snap["stored"].values(), key=lambda r: str(r.get("at") or ""))
+    every = sorted(old, key=lambda r: order.get(r.get("map_id"), 10 ** 6)) + sorted(kept, key=lambda r: str(r.get("at") or ""))
     every = [_unpictured(r) if (snap["maps"].get(r.get("map_id")) or {}).get("stale") else r for r in every]
     for r in every:                                    # a scan read from its plan: its place, by the rule a new scan's is found
         if r.get("backfilled") and "place" not in r:
@@ -1058,8 +1064,10 @@ async def async_record_import(hass: HomeAssistant, *, raw: bytes, parsed: dict[s
         build_record, raw=raw, parsed=parsed, frame=frame, map_id=info["id"], name=str(info.get("name") or ""), floor_id=floor_id,
         rooms=rooms, placement=dict(t) if isinstance(t, dict) else None, others=others))
     async with _lock(hass):
-        snap = _snapshot(hass)
-        snap["stored"][rec["id"]] = rec
+        # The new record read as kept (review 2026-12-28, round 5): taken after the snapshot, its plan, on the house since
+        # the upload added it, was read from the plan too, and that second record of the same plan, joining the place, was
+        # kept below beside the real one.
+        snap = _snapshot(hass, also={rec["id"]: rec})
         every, hits = await hass.async_add_executor_job(_link_new, snap, rec["id"])
         places = list(dict.fromkeys(h.get("place") or h["id"] for h in hits))
         pid = places[0] if places else rec["id"]
@@ -1101,7 +1109,7 @@ async def async_after_upload(hass: HomeAssistant, info: dict[str, Any], frame: d
     its own plan's record where they show more than any of them alone. Nothing in the house changes."""
     try:
         snap = _snapshot(hass, rooms=True)
-        rec = next((r for r in snap["stored"].values() if r.get("map_id") == info["id"]), None)
+        rec = next((r for r in snap["stored"].values() if r.get("map_id") == info["id"] and not r.get("backfilled")), None)
         if rec is None or not rec.get("rescan_of"):
             return
         words, lofts, counts = await hass.async_add_executor_job(_built_on, snap, rec["id"], frame)

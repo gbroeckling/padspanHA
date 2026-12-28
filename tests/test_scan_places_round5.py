@@ -21,6 +21,37 @@ from tests.test_scan_history import _box, _place_scan, _recs, _square
 from tests.test_scan_places_round3 import _ROOMS, _T12, _rec, _snap
 
 
+# ═══ F3: one plan, one file ═════════════════════════════════════════════════════
+
+def test_a_record_read_from_a_plan_never_stands_beside_the_uploads_own_record_of_it():
+    """A plan with its upload's record, and a record read from the same plan kept beside it (as an earlier version kept
+    one): one file, the upload's; the other is not read, and stays stored as it was."""
+    real = _rec(1, 0.0, 0.0, 4.0, 3.0)
+    twin = {**_rec(1, 0.0, 0.0, 4.0, 3.0), "id": "old_s1", "backfilled": True, "at": None, "sha": None}
+    snap = _snap([real], {})
+    snap["stored"]["old_s1"] = twin
+    every = SH._records_of(snap)
+    assert [r["id"] for r in every] == ["imp_1"]
+    (p,) = SH.places_of(snap)
+    assert p["counts"]["files"] == 1 and "old_s1" in snap["stored"]
+
+
+def test_an_upload_never_keeps_a_record_read_from_its_own_plan(monkeypatch, tmp_path, disk):  # noqa: F811
+    """A kitchen scanned before records were kept (its plan only), then a new scan of it uploaded: the upload keeps the
+    older scan's record read from its plan (its place outlives the plan), and its own record, never a second one read
+    from its own plan."""
+    from tests.test_scan_history import _house, _upload
+    from tests.test_scan_history import _scan as kitchen_scan
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    first = _upload(h, conn, kitchen_scan())["map"]["id"]
+    for rid in [k for k, r in _recs(h).items() if r["map_id"] == first]:
+        _recs(h).pop(rid)                                       # as from before records were kept
+    second = _upload(h, conn, kitchen_scan(4.04))["map"]["id"]
+    mine = [r for r in _recs(h).values() if r["map_id"] == second]
+    assert [r.get("backfilled", False) for r in mine] == [False], [r["id"] for r in mine]
+    assert any(r["map_id"] == first and r.get("backfilled") for r in _recs(h).values()), "the older scan's kept, as before"
+
+
 # ═══ R-B: a scan nobody fitted stays not placed ═══════════════════════════════
 
 def test_a_scan_nobody_fitted_stays_not_placed_when_its_plan_moves_to_another_floor(monkeypatch, tmp_path, disk):  # noqa: F811
