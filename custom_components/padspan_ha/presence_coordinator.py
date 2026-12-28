@@ -93,6 +93,7 @@ extra_state_attributes of sensor.{device}_area.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import contextvars
 import logging
@@ -821,23 +822,50 @@ def follow_target_allowed(target: str) -> bool:
     return dom == "notify" or (svc == "send_message" and dom != "script")
 
 
-# The devices told so far in one alert, or one notice of the house (one_send); None outside one.
-_TOLD_IN_SEND: contextvars.ContextVar[set[str] | None] = contextvars.ContextVar("padspan_told_in_send", default=None)
+class _Send:
+    """One alert, or one notice of the house, being sent (one_send): the devices told in it, each with the place that
+    told it (`row`: the place being sent now, set by async_send_follow_alert), and the place a skipped call repeated
+    (`repeat`). It is that send's alone: open only until the send ends, and only in the task that sends it. A task or a
+    timer started inside a send keeps a copy of the context (asyncio copies it), so it would find this record: there it
+    is not live, and a send it makes starts its own."""
+
+    def __init__(self) -> None:
+        self.open = True
+        self.task = asyncio.current_task()
+        self.told: dict[str, Any] = {}
+        self.row: Any = None
+        self.repeat: Any = None
+
+    def live(self) -> bool:
+        return self.open and self.task is not None and asyncio.current_task() is self.task
+
+
+_TOLD_IN_SEND: contextvars.ContextVar[_Send | None] = contextvars.ContextVar("padspan_told_in_send", default=None)
+
+
+def _live_send() -> _Send | None:
+    """The send this call is part of, or None (outside any, or a record copied into a task or timer it started)."""
+    send = _TOLD_IN_SEND.get()
+    return send if send is not None and send.live() else None
 
 
 @contextlib.contextmanager
 def one_send():
     """One alert, or one notice of the house, being sent: within it each device is told once (_async_notify), whatever
     names its places give it. Opened by the senders of one (async_send_follow_alert, alert_recipients.async_send_alert,
-    async_send_follow_notice); inside another, it is that one. Outside any (a guest's alert, Tell a person, Yesterday at
-    home: one target each) every call goes as asked."""
-    if _TOLD_IN_SEND.get() is not None:
-        yield
+    async_send_follow_notice); inside another in the same task, it is that one. Outside any (a guest's alert, Tell a
+    person, Yesterday at home: one target each) every call goes as asked. Yields the send's record (_Send); closed
+    when the send ends, whatever ends it."""
+    send = _live_send()
+    if send is not None:
+        yield send
         return
-    token = _TOLD_IN_SEND.set(set())
+    send = _Send()
+    token = _TOLD_IN_SEND.set(send)
     try:
-        yield
+        yield send
     finally:
+        send.open = False
         _TOLD_IN_SEND.reset(token)
 
 
@@ -855,13 +883,14 @@ async def _async_notify(hass: HomeAssistant, svc: str, target: str, payload: dic
     from .alert_link import device_of, is_up  # noqa: PLC0415
     if not is_up(hass, target):
         raise FollowNotifyNotSent("unavailable", f"{target} is unavailable in Home Assistant", target)
-    told = _TOLD_IN_SEND.get()
-    device = device_of(hass, svc, target, payload) if told is not None else ""
-    if device and device in told:
+    send = _live_send()
+    device = device_of(hass, svc, target, payload) if send is not None else ""
+    if device and device in send.told:
+        send.repeat = send.told[device]
         return
     await _async_notify_call(hass, svc, target, payload, link, **call)
     if device:
-        told.add(device)
+        send.told[device] = send.row
 
 
 async def _async_notify_call(hass: HomeAssistant, svc: str, target: str, payload: dict[str, Any], link: str, **call: Any) -> None:
@@ -1057,17 +1086,21 @@ async def async_send_to(
 
 async def async_send_follow_alert(
     hass: HomeAssistant, pairs: list[tuple[str, str]], title: str, message: str,
-    context: Any = None, *, link: str = "",
+    context: Any = None, *, link: str = "", repeats: dict[int, tuple[str, str]] | None = None,
 ) -> list[tuple[str, str, str, FollowNotifyNotSent | None]]:
     """A Follow alert's places, and Follow's Test: to each (alert_recipients.async_send_alert), through async_send_to,
     and to nobody else, each device once (one_send). The answer, one for each: (target, address, what it went through
-    or "", why not or None)."""
+    or "", why not or None). `repeats` (Follow's Test), when given, is filled with {the index of a place that was not
+    called: the earlier place that told the same device}, so the Test says so of that row instead of "sent"."""
     out: list[tuple[str, str, str, FollowNotifyNotSent | None]] = []
-    with one_send():
-        for target, address in pairs:
+    with one_send() as send:
+        for i, (target, address) in enumerate(pairs):
+            send.row, send.repeat = (target, address), None
             try:
                 label = await async_send_to(hass, (target, address), title, message, context, link=link)
                 out.append((target, address, label, None))
+                if repeats is not None and send.repeat is not None:
+                    repeats[i] = send.repeat
             except FollowNotifyNotSent as err:
                 out.append((target, address, "", err))
             except Exception as err:  # noqa: BLE001 — the call's own: the others still go

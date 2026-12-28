@@ -12,6 +12,9 @@ nobody: a name that could not take it leaves the phone to its other name.
 """
 from __future__ import annotations
 
+import asyncio
+import sys
+import time
 from collections import Counter
 
 import pytest
@@ -42,6 +45,9 @@ CASES = {
     "phone_both_and_another": ([("notify.pixel", ""), ("notify.pushover", ""), ("notify.mobile_app_pixel", "")],
                                {"pixel": 1, "pushover": 1}),
 }
+
+
+_KEEP_CHECKING, _STOP_CHECKS = AR._keep_checking, AR._stop_checks   # the real looks, for the chain below
 
 
 @pytest.fixture(autouse=True)
@@ -137,3 +143,83 @@ def test_the_same_phone_is_read_from_home_assistants_registries_not_its_names(mo
     phone = AL.device_of(h.hass, "send_message", "notify.kitchen_screen", {})
     assert phone == AL.device_of(h.hass, "mobile_app_pixel", "mobile_app_pixel", {}) and phone.startswith("phone:")
     assert AL.device_of(h.hass, "mobile_app_everyone", "mobile_app_everyone", {}) != phone
+
+
+@pytest.mark.parametrize("how", ["task", "timer"])
+async def test_a_task_or_timer_started_inside_a_send_starts_its_own(monkeypatch, how):
+    """The review of 0.38.382, A-1: asyncio copies the context into every task and timer made while a send runs, so
+    the record of who was told went with them and a later send there skipped the phone. The record is that send's
+    alone: a send made in a task or timer started inside it, while it still runs or after it ended, tells the phone."""
+    h = _house(monkeypatch)
+    loop = asyncio.get_running_loop()
+    later: list = []
+
+    async def another_alert():
+        await PC.async_send_follow_alert(h.hass, [("notify.mobile_app_pixel", "")], "PadSpan", "Keys left", link=LINK)
+
+    def start():
+        later.append(loop.create_task(another_alert()))
+
+    async def first_alert():
+        with PC.one_send():
+            await PC.async_send_follow_alert(h.hass, [("notify.pixel", "")], "PadSpan", "Sam arrived", link=LINK)
+            start() if how == "task" else loop.call_soon(start)
+            start() if how == "task" else loop.call_later(0.02, start)
+            await asyncio.sleep(0.005)                  # the first one runs while this send still runs
+    await first_alert()
+    await asyncio.sleep(0.05)                           # the second after it ended
+    await asyncio.gather(*later)
+    assert len(later) == 2 and _per_device(h) == {"pixel": 3}
+
+
+async def test_an_alarm_said_again_by_the_looks_a_notice_started_tells_the_phone(monkeypatch):
+    """The reviewer's chain (review of 0.38.382, A-1): a saved house whose place is the phone; a leak alarm whose first
+    notice only Home Assistant showed; an alert from before the update in the store and no look running. The robovac's
+    beacon notice is sent, and inside that send the looks start (their timer keeps the send's context). Their save says
+    the shown alarm again: the phone gets it, as 0.38.381 told it, and the latch says sent."""
+    from homeassistant.helpers import event as ev
+    from tests import test_follow_address as T
+    from custom_components.padspan_ha.const import DOMAIN
+    monkeypatch.setattr(AR, "_keep_checking", _KEEP_CHECKING)
+    monkeypatch.setattr(AR, "_stop_checks", _STOP_CHECKS)
+    loop = asyncio.get_running_loop()
+
+    def interval(_hass, action, _every):              # Home Assistant's: loop.call_at, which keeps the context
+        handle = {}
+
+        def tick():
+            handle["h"] = loop.call_later(0.01, tick)
+            action(None)
+        handle["h"] = loop.call_later(0.01, tick)
+        return lambda: handle["h"].cancel()
+    monkeypatch.setattr(ev, "async_track_time_interval", interval, raising=False)
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers.event", ev)
+    clock = [1000.0]
+    monkeypatch.setattr(AR, "_now", lambda: clock[0])
+    h, store = T._house_of(monkeypatch, {"services": {"mobile_app_pixel": T.PHONE}, "entities": {}, "down": ()},
+                           {"k0": AR.with_recipients({"on_arrive": True}, [("notify.mobile_app_pixel", "")])})
+    await AR.async_freeze(h.hass)
+    clock[0] += AR.CHECK_EVERY_S
+    await AR.async_freeze(h.hass)
+    assert AR.house_saved(h.hass)
+    try:
+        AR._stop_checks(h.hass)
+        sink, now = "binary_sensor.sink", time.time()
+        h.settings["emergency_notify"] = True
+        h.settings["flood_latches"] = {sink: {"triggered_at": now, "expires_at": now + 172800, "notified": True, "said": "shown"}}
+
+        async def _set(**kw):
+            h.settings.update(kw)
+        h.hass.data[DOMAIN][AR.DATA_SETTINGS].async_set = _set
+        store.data["k9"] = {"on_arrive": True, "email": "sam@example.com"}      # from before the update: unseen
+        h.calls.clear()
+        await T.NOTICES["beacon"](h)
+        assert T._sent(h) == [("mobile_app_pixel", {})] and h.hass.data[DOMAIN].get(AR._DATA_TIMER), "the looks started"
+        h.calls.clear()
+        for _ in range(6):                               # two looks a check apart save k9, then the alarm is said again
+            clock[0] += AR.CHECK_EVERY_S
+            await asyncio.sleep(0.02)
+        assert not AR.unseen(store.data["k9"])
+        assert T._sent(h) == [("mobile_app_pixel", {})] and h.settings["flood_latches"][sink]["said"] == "sent"
+    finally:
+        AR._stop_checks(h.hass)
