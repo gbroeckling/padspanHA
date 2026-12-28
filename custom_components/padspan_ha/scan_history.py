@@ -3634,16 +3634,29 @@ async def async_after_restore(hass: HomeAssistant, written: set) -> None:
     restore is the owner choosing where the house's plans stand, so the update's once-only re-place never runs over it.
     Where it wrote the plans, their placements or the records (a backup from before the update holds no once-only
     marker, and the pass's own backup was taken before it wrote any), the pass is said done on this house
-    (REPLACE_PASS), on a house with a room scan; one with none has nothing a pass could move, and gets no file for it."""
+    (REPLACE_PASS), and every place in force with no once-only marker of its own gets one ({by: "restore"}): an earlier
+    version (0.38.380) drops the house's word at its next save but keeps each place's entry whole, so a restored place
+    is still never re-placed by itself after a round trip to it (review 2026-12-28, round 4). A house with no room scan
+    has nothing a pass could move, and gets no file for it."""
     if not set(written) & {MAPS_STORE_KEY, MODEL_STORE_KEY, SCAN_HISTORY_STORE_KEY}:
         return
     ms = _stores(hass)[0]
     hs = await async_get_store(hass)
     async with _lock(hass):
-        if hs.data.get(REPLACE_PASS) or (not _stored(hs) and not any(isinstance(m, dict) and m.get("kind") == "scan"
-                                                                       for m in (ms.list_maps() if ms is not None else []))):
+        if not _stored(hs) and not any(isinstance(m, dict) and m.get("kind") == "scan" for m in (ms.list_maps() if ms is not None else [])):
             return
-        hs.data[REPLACE_PASS] = {"at": _now(), "by": "restore"}
+        snap = _snapshot(hass)
+        every = await hass.async_add_executor_job(_records_of, snap)
+        places = hs.data.setdefault(PLACES, {})
+        at = _now()
+        marked = 0
+        for pid in dict.fromkeys(r.get("place") or r["id"] for r in every if in_force(r, snap["maps"])):
+            if not (places.get(pid) or {}).get("once"):
+                places[pid] = {**(places.get(pid) or {}), "once": {"at": at, "by": "restore"}}
+                marked += 1
+        if hs.data.get(REPLACE_PASS) and not marked:
+            return
+        hs.data.setdefault(REPLACE_PASS, {"at": at, "by": "restore"})
         await hs.async_save()
 
 

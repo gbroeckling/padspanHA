@@ -114,3 +114,27 @@ def test_an_undo_stopped_twice_is_still_finished_whole_at_the_next_start(monkeyp
     e = hs.data[SH.PLACES][pid]["replaced"][-1]
     assert e.get("undone") and not e.get("undoing")
 
+
+# ═══ C-B: a backup restored on this version survives a round trip ════════════
+
+def test_a_backup_restored_here_is_never_re_placed_by_itself_after_a_round_trip_to_0_38_380(monkeypatch, tmp_path, disk):  # noqa: F811
+    """A backup from before the update, restored on this version: the house's word that the pass is done is written,
+    and each place it brought back gets its own mark too. 0.38.380 drops the house's word at its next save (its store
+    keeps only the records and each place's entry); back on this version, the pass still never re-places them."""
+    from custom_components.padspan_ha import ws_backup as WB
+    from custom_components.padspan_ha.ws_common import _ALL_STORE_KEYS
+    h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)
+    sid = _upload_living(h, conn, room="Living")
+    pid = _as_before_this_version(h, mdl, sid)
+    lo = _x_span(mdl, sid)
+    bk = _run(WB._auto_backup(h, "A full backup from before the update", list(_ALL_STORE_KEYS)))
+    assert bk and _restore(h, tmp_path, conn, bk)["restored"] >= 1
+    hs = SH._hist(h)
+    assert hs.data[SH.REPLACE_PASS]["by"] == "restore" and hs.data[SH.PLACES][pid]["once"]["by"] == "restore"
+    hs.data.pop(SH.REPLACE_PASS)                                 # 0.38.380's next save of the records' store
+    _run(hs.async_save())
+    _run(hs.async_load())
+    got = _run(SH.async_replace_after_update(h))                 # this version's next start
+    assert got["replaced"] == 0 and _x_span(mdl, sid) == pytest.approx(lo, abs=0.002), got
+    assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)["replace"]["shown"], "its card still offers it"
+
