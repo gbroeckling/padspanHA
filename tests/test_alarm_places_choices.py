@@ -794,15 +794,73 @@ async def test_2_after_the_save_each_line_of_the_form_is_true_for_every_way_and_
     _a, err = await _try_save(h, h.hass.data[DOMAIN][DATA_ALERTS], "typed",
                               {**configs["typed"], "recipients": [*configs["typed"]["recipients"], ["", ME]]})
     assert err is None and "address_not_used" not in h.hass.data[DOMAIN][DATA_ALERTS].data["typed"]
+    got = _drawn(tmp_path, cases)
+    for name in cases:
+        now, kind = name.split("/")
+        assert {form: got[name][form] for form in FORMS} == {form: _table_want(way, reason, now, kind) for form in FORMS}, name
+
+
+def _drawn(tmp_path, cases):
+    """{case: {"cfg", "services", "may_change"?}} drawn in each alert form (tests/js/alarm_places.mjs --table):
+    {case: {form: the lines under its places}}."""
     table = tmp_path / "table.json"
     table.write_text(json.dumps(cases), encoding="utf-8")
     r = subprocess.run([_NODE, str(Path(__file__).parent / "js" / "alarm_places.mjs"), str(_WWW), "--table", str(table)],
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
-    got = json.loads(r.stdout.strip().splitlines()[-1])
-    for name in cases:
-        now, kind = name.split("/")
-        assert {form: got[name][form] for form in FORMS} == {form: _table_want(way, reason, now, kind) for form in FORMS}, name
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+async def _services(h):
+    conn = MagicMock()
+    await ws_notify.ws_notify_services_list(h.hass, conn, {"id": 2})
+    return conn.send_result.call_args.args[1]
+
+
+def _smtp(h, name, *recipients):
+    """An SMTP notify service set up since, with its own list of recipients (Home Assistant's SMTP always has one)."""
+    from tests.test_alert_links import Integration
+    o = Integration(_service_name=name, registered_targets={}, recipients=list(recipients))
+    h.loaded.setdefault("smtp", []).append(o)
+    h.registry[name] = NS(job=NS(target=o._async_notify_message_service))
+
+
+# The rows the owner gives the alert -> whether they reach the address left out at the update: a row reaches a mailbox
+# it names, or one its target mails by its own list when told no address (told another address, it mails that one).
+REACH = {"a mail service whose own list is the address": ([["notify.smtp_j", ""]], True),
+         "the address on a row of its own": ([["", ME]], True),
+         "that mail service told another address": ([["notify.smtp_j", ALEX]], False),
+         "a mail service whose own list is someone else": ([["notify.smtp_k", ""]], False),
+         "another place": ([["notify.pushover", ""]], False)}
+
+
+@pytest.mark.parametrize("rows_are", sorted(REACH))
+async def test_b_1_the_left_out_line_and_its_mark_go_exactly_when_a_row_reaches_the_address(monkeypatch, tmp_path,
+                                                                                            rows_are):
+    """The re-check of 7e07a810d, B-1: SMTP set up after the update with the address left out as its own recipient,
+    picked with no address beside it, mails the address with every alert. The form said "add it on a row of its own and
+    save", which mailed it twice. One rule decides whether the rows reach it (alert_recipients.row_reaches): the Save
+    drops the mark by it, and the form, as the rows are edited and once saved, shows the line exactly when they do
+    not."""
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    h, store = await _saved_house(monkeypatch, {"services": {"pushover": OTHER}}, {"typed": {"on_arrive": True, "email": ME}})
+    await _settle(monkeypatch, h)
+    assert store.data["typed"]["address_not_used"] == ME
+    _smtp(h, "smtp_j", ME)
+    _smtp(h, "smtp_k", ALEX)
+    rows, reached = REACH[rows_are]
+    page = await _page_of(h, "typed")
+    editing = {**page, "recipients": rows, "recipients_of": [page.get("notify_service") or "", page.get("email") or ""]}
+    _a, err = await _try_save(h, store, "typed", {**page, "recipients": rows})
+    assert err is None, err
+    assert ("address_not_used" in store.data["typed"]) is not reached, store.data["typed"]
+    services = await _services(h)
+    got = _drawn(tmp_path, {"editing": {"cfg": editing, "services": services},
+                            "saved": {"cfg": await _page_of(h, "typed"), "services": services}})
+    for name, forms in got.items():
+        for form in FORMS:
+            assert any("was typed here before" in line for line in forms[form]) is not reached, (name, form, forms[form])
 
 
 # What happens to an alert after Save now saved it, and whether its places are still the ones that press wrote.

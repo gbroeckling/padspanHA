@@ -24,7 +24,8 @@
 //                               mailbox, "" when it is not one address, for the reason; unusedBoxes: the mailboxes
 //                               the rows must tell for the line to go, as the server reads them: follow_alert_get's
 //                               _unused_one_address and _unused_mailboxes; unusedCanMail: whether something here can
-//                               mail that one address now, its _unused_can_mail), savedNow (the update's save was an
+//                               mail that one address now, its _unused_can_mail; reachedBy: for each mailbox, the
+//                               targets that mail it by their own list, its _unused_reached_by), savedNow (the update's save was an
 //                               administrator's Save now: the server's saved_now), nobody (the words for no
 //                               row; "" for none), waiting, now (a waiting alert's _places_now: what the update's save
 //                               would keep if it ran now), alarms (notice_places: what the house's alarms take from an
@@ -101,6 +102,7 @@ const _placesNow = (v) => isAlert(v) && (v.alert == null || _list(v.alert)) && (
 const _FIELDS = { watch_rooms: _list, recipients: _list, recipients_of: _list, picked_at_update: _list, notice_places: _list,
                   notify_service: _text, email: _text, address_not_used: _text, _unused_one_address: _text, _label: _text,
                   _unused_mailboxes: (v) => _list(v) && v.every(_text), _places_state: _text, saved_now: _bool, _unused_can_mail: _bool,
+                  _unused_reached_by: (v) => isAlert(v) && Object.values(v).every((l) => _list(l) && l.every(_text)),
                   _places_now: _placesNow };
 
 /** The alert as the forms read it (Follow's and Manage's, one way): each field they read, of the type they read it as,
@@ -273,7 +275,11 @@ export function recipientRows(el, ctx, opt) {
     // can. An older answer without it says nothing about it.
     const as = typeof opt.unusedAs === "string" ? opt.unusedAs : null;
     const boxes = Array.isArray(opt.unusedBoxes) ? opt.unusedBoxes : null;
-    const told = (box) => now.some((p) => typeof p[1] === "string" && p[1].trim().toLowerCase() === box);
+    // Whether the rows reach a mailbox, by the server's one rule (alert_recipients.row_reaches) on what it gave:
+    // a row naming it, or a row with no address whose target mails it by its own list (reachedBy, _unused_reached_by).
+    const reachedBy = (opt.reachedBy && typeof opt.reachedBy === "object") ? opt.reachedBy : {};
+    const told = (box) => now.some((p) => (p[1] ? p[1].trim().toLowerCase() === box
+      : Array.isArray(reachedBy[box]) && reachedBy[box].includes(p[0])));
     if (opt.unused && as !== null && boxes && !(boxes.length && boxes.every(told))) {
       note(!as
         ? t("{address} was typed here before, but it is not one email address, so it never got these.", { address: opt.unused })

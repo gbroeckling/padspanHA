@@ -200,6 +200,7 @@ alert_recipients:alarm_share
 alert_recipients:alarms_read
 alert_recipients:alert_name
 alert_recipients:backup_places
+alert_recipients:by_own_list
 alert_recipients:can_take_address
 alert_recipients:distinct
 alert_recipients:freeze
@@ -214,6 +215,7 @@ alert_recipients:notice_places
 alert_recipients:on_stop
 alert_recipients:on_stop_listen
 alert_recipients:places_now
+alert_recipients:reached_by
 alert_recipients:say_held
 alert_recipients:say_loaded
 alert_recipients:say_shown

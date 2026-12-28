@@ -226,7 +226,7 @@ def with_recipients(cfg: dict[str, Any], pairs: list[tuple[str, str]], before: A
         cfg.pop(key, None)
         if key in was and (same or key not in _UPDATE_MARKS):
             cfg[key] = was[key]
-    if unused_told(pairs, cfg.get("address_not_used")):
+    if unused_told(pairs, cfg.get("address_not_used"), hass):
         cfg.pop("address_not_used")         # his own rows tell it now: "not among this alert's places" would contradict them
     return cfg
 
@@ -255,17 +255,57 @@ def unused_mailboxes(address: Any) -> list[str]:
     return out
 
 
-def unused_told(pairs: list[tuple[str, str]], address: Any) -> bool:
+def unused_told(pairs: list[tuple[str, str]], address: Any, hass: Any = None) -> bool:
     """Whether the owner's rows have answered the address nothing could mail at the update: he has rows, and every
-    mailbox found in it (unused_mailboxes) is told by one of them. Then the mark goes (with_recipients) and the form's
-    line "typed here before ... not among this alert's places" with it; until then both stay. The one rule:
-    follow_alert_get gives the form the mailboxes (_unused_mailboxes), which the form checks its rows against the same
-    way."""
-    from .presence_coordinator import _typed_address  # noqa: PLC0415
+    mailbox found in it (unused_mailboxes) is reached by one of them (row_reaches). Then the mark goes (with_recipients)
+    and the form's line "typed here before ... not among this alert's places" with it; until then both stay.
+    follow_alert_get gives the form what the rule reads (_unused_mailboxes, _unused_reached_by), so the form hides the
+    line by it as the rows are edited."""
     if not (isinstance(address, str) and address.strip()):
         return False                        # no such address: nothing to answer
-    told = {_typed_address(a) for _t, a in pairs if a}
-    return bool(pairs) and all(box in told for box in unused_mailboxes(address))
+    return bool(pairs) and all(any(row_reaches(hass, p, box) for p in pairs) for box in unused_mailboxes(address))
+
+
+def row_reaches(hass: Any, pair: tuple[str, str], box: str) -> bool:
+    """The one rule for whether a row of an alert's places reaches a mailbox: the row names it (its address, read as
+    every send reads one: presence_coordinator._typed_address); or, with no address beside it, its target mails that
+    mailbox by its own list (by_own_list). A target told another address mails that one instead."""
+    from .presence_coordinator import _typed_address  # noqa: PLC0415
+    target, address = pair
+    if address:
+        return _typed_address(address) == box
+    return bool(target) and hass is not None and box in by_own_list(hass, target)
+
+
+def by_own_list(hass: Any, target: str) -> set[str]:
+    """The mailboxes a target, as a row names it, mails when it is told no address: an SMTP service's own list, an
+    SMTP entity's own mailbox (also while it is down: it is still that place), a group's members' (the chosen path's
+    label for it, presence_coordinator._mailboxes, which the notices read too). Empty: none, or not known."""
+    from .presence_coordinator import _mailboxes  # noqa: PLC0415
+    try:
+        label = _chosen_label(hass, target, True)
+        return _mailboxes(hass, label, True) if label else set()
+    except Exception:  # noqa: BLE001 — not known: reaches none, so the line stays and the mark with it
+        _quiet_error("alert_recipients:by_own_list")
+        return set()
+
+
+def reached_by(hass: Any, address: Any) -> dict[str, list[str]]:
+    """For each mailbox of an address nothing could mail at the update (unused_mailboxes): the targets the house has
+    that mail it by their own list (by_own_list), named as a row names them. What follow_alert_get gives the form
+    (_unused_reached_by), so its line follows row_reaches as the rows are edited."""
+    boxes = unused_mailboxes(address)
+    if not boxes:
+        return {}
+    from .presence_coordinator import _registered_notify_entities  # noqa: PLC0415
+    try:
+        names = {f"notify.{s}" for s in hass.services.async_services().get("notify", {}) if s != "send_message"}
+        names |= {st.entity_id for st in hass.states.async_all("notify")} | set(_registered_notify_entities(hass))
+    except Exception:  # noqa: BLE001 — not known: none reaches it, as row_reaches finds then
+        _quiet_error("alert_recipients:reached_by")
+        names = set()
+    lists = {t: by_own_list(hass, t) for t in sorted(names)}
+    return {box: [t for t, own in lists.items() if box in own] for box in boxes}
 
 
 def left_as_stored(hass: Any, before: Any, pairs: list[tuple[str, str]], shown: Any) -> bool:
