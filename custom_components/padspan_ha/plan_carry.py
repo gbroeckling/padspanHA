@@ -129,6 +129,25 @@ def _turn(was: list, now: list) -> float:
     return turns[len(turns) // 2] if turns else 0.0
 
 
+def _paired(was: list, now: list) -> list:
+    """`now`'s corners in the order that pairs each with `was`'s: as they are when the room's own corners were moved (the
+    room editor, a plan's move: the same list), and for an outline that came from elsewhere (a scan's) the turn of the
+    list, either way round, whose corners lie nearest `was`'s once both rooms' middles are put together. Ties keep the
+    order as it is. So a room turned by 45 degrees or more reads as the nearer pairing, never as a turn: a quarter turn
+    of a rectangle can't be told from its outline listed from the next corner."""
+    n = len(now)
+    ca = [sum(p[0] for p in was) / n, sum(p[1] for p in was) / n]
+    cb = [sum(p[0] for p in now) / n, sum(p[1] for p in now) / n]
+    best, out = math.inf, now
+    for seq in (now, now[::-1]):
+        for s in range(n):
+            cand = seq[s:] + seq[:s]
+            d = sum((a[0] - ca[0] - b[0] + cb[0]) ** 2 + (a[1] - ca[1] - b[1] + cb[1]) ** 2 for a, b in zip(was, cand))
+            if d < best - 1e-9:
+                best, out = d, cand
+    return out
+
+
 def _rot(p: list, c: list, a: float) -> list[float]:
     s, k = math.sin(a), math.cos(a)
     return [c[0] + (p[0] - c[0]) * k - (p[1] - c[1]) * s, c[1] + (p[0] - c[0]) * s + (p[1] - c[1]) * k]
@@ -207,7 +226,8 @@ def place_in_room(was: list, now: list, pts: list) -> list[list[float]]:
     on each of the room's two axes it keeps its distance to the wall nearest it on that axis (_keep, which decides the
     room shrinking past it and a point exactly between two walls). The nearest wall on x is the one a line along x from
     the point meets first going left or going right, whichever is nearer; the same along y. After the change that wall
-    is found by WHICH wall it is (its index: the room's corners keep their order), never by looking for the nearest again.
+    is found by WHICH wall it is (the walls paired by the room's corners, _paired: their order as moved, or for an
+    outline from elsewhere the order that fits), never by looking for the wall nearest the thing again.
       - The room turned (every wall alike, _turn): the rule is kept in the room's own axes, so a turn and a shift carry
         the thing round with the room.
       - A wall added, removed or split (the number of corners changed): the walls can't be paired, so the room's extent
@@ -220,6 +240,7 @@ def place_in_room(was: list, now: list, pts: list) -> list[list[float]]:
     A = [[float(p[0]), float(p[1])] for p in was]
     B0 = [[float(p[0]), float(p[1])] for p in now]
     paired = len(A) == len(B0)
+    B0 = _paired(A, B0) if paired else B0
     turn = _turn(A, B0)
     c = [sum(p[0] for p in B0) / len(B0), sum(p[1] for p in B0) / len(B0)]
     B = [_rot(p, c, -turn) for p in B0] if turn else B0

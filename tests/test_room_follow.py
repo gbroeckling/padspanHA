@@ -130,9 +130,11 @@ def test_a_wall_split_or_removed_uses_the_rooms_extent():
     assert C.place_in_room(B, A, [[5.5, 3]]) == [[3.5, 3.0]]
 
 
-def test_a_turned_room_carries_what_stands_in_it_round_with_it():
+@pytest.mark.parametrize("deg", (-30, 12, 40), ids=["minus30", "plus12", "plus40"])
+def test_a_turned_room_carries_what_stands_in_it_round_with_it(deg):
+    """A turn under 45 degrees (a quarter turn can't be told from an outline listed from another corner: _paired)."""
     A = _rect(1, 1, 5, 3)
-    c, a = [3.0, 2.0], math.pi / 2
+    c, a = [3.0, 2.0], math.radians(deg)
     B = [[q[0] + 2, q[1] - 1] for q in (C._rot(p, c, a) for p in A)]  # noqa: SLF001
     p = [1.5, 2.5]
     want = [v + d for v, d in zip(C._rot(p, c, a), (2, -1))]  # noqa: SLF001
@@ -317,3 +319,12 @@ def test_the_room_editors_save_says_what_moves_then_saves_through_the_one_rule()
     assert first < asked < second and "seen.moves.points" in save and "calibration point" in save[asked:second]
     assert "keep = { receivers: movedScanners, beacons: movedBeacons, walls:" in save
     assert '"padspan_ha/fabric_correct_room"' not in save, "the rooms are saved with what stands in them, not apart"
+
+
+@pytest.mark.parametrize("start", range(4), ids=[f"corner{i}" for i in range(4)])
+def test_an_outline_from_elsewhere_pairs_its_walls_whatever_corner_it_starts_at(start):
+    """A scan's outline may list its corners from another corner, or the other way round: the walls are still paired
+    with the room's own (no quarter turn of everything in it)."""
+    A, B = _rect(1, 1, 5, 4), _rect(1.3, 1.3, 4.7, 3.7)
+    for nb in (B[start:] + B[:start], (B[start:] + B[:start])[::-1]):
+        assert C.place_in_room(A, nb, [[2, 2], [4.5, 3.8]]) == [[2.3, 2.3], [4.2, 3.5]], nb
