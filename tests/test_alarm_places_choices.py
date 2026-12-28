@@ -748,6 +748,7 @@ async def _saved_after_waiting(monkeypatch, way, reason):
 
 
 ADMIN, MEMBER_ES = "an administrator", "a member, Enhanced security on"
+NOBODY_SO = "Nobody gets these alerts. An administrator can pick where to send them."
 MAY_ADD = "An administrator can add it on a row of its own."
 CANNOT_ADD = "Nothing in your Home Assistant can mail it now, so it can't be added on a row of its own until something can."
 LEFT_OUT_SO = "jordan@example.com was typed here before. It is not among this alert's places."
@@ -761,7 +762,7 @@ def _table_want(way, reason, now, kind, who=ADMIN):
     if kind == "nobody":
         offered = "notify.jordan_gmail_com" if now == "something mails it" else \
             "notify.home_alex" if reason == "mailbox" else "notify.pushover"
-        return [NOBODY_LINE, f"Auto-detect would pick {offered} now.Use {offered}"]
+        return [NOBODY_LINE, f"Auto-detect would pick {offered} now.Use {offered}"] if who == ADMIN else [NOBODY_SO]
     goes = "Goes to: jordan@example.com Alex (notify.home_alex)." if reason == "mailbox" else "Goes to: notify.pushover."
     settled = SETTLED_PICK if who == ADMIN else "PadSpan picked this when it was updated: it is where these went until then."
     want = [goes, PRESSED_PICK if way == "pressed" else settled]
@@ -841,6 +842,62 @@ def _drawn(tmp_path, cases):
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+# Each state an alert's places can be drawn in -> (the alert as follow_alert_get gives it, the lines to whoever may save
+# it, the lines to anyone else). An editor is told what to do; anyone else reads what is so and who can change it.
+_PUSH = [["notify.pushover", ""]]
+_DECIDED = {"notify_service": "", "email": "", "recipients_of": ["", ""]}
+_UNUSED = {**_DECIDED, "on_arrive": True, "recipients": _PUSH, "address_not_used": ME, "_unused_one_address": ME,
+           "_unused_mailboxes": [ME], "_unused_reached_by": {ME: []}}
+_GOES = "Goes to: notify.pushover."
+_WAIT = ("Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it goes where "
+         "Auto-detect sent it. ")
+ROOM_NEVER = "Its room changes were never sent: nobody to tell for them."
+FORM_STATES = {
+    "nobody": ({**_DECIDED, "on_arrive": True, "recipients": [], "_places_state": "nobody"},
+               [NOBODY_LINE, "Auto-detect would pick notify.pushover now.Use notify.pushover"], [NOBODY_SO]),
+    "waiting": ({"on_arrive": True, "_places_state": "waiting", "_places_now": {"alert": _PUSH, "alarms": []}},
+                ["PadSpan will save notify.pushover as its places: the automatic pick.",
+                 _WAIT + "Or pick this alert's places: they are used at once, and the automatic pick no longer gets it."],
+                ["PadSpan will save notify.pushover as its places: the automatic pick.",
+                 _WAIT + "An administrator can pick this alert's places: they are used at once."]),
+    "room changes never sent": ({**_DECIDED, "on_room_change": True, "recipients": _PUSH},
+                                [_GOES, f"{ROOM_NEVER} Save to send them to these places too."], [_GOES, ROOM_NEVER]),
+    "picked at the update": ({**_DECIDED, "on_arrive": True, "recipients": _PUSH, "picked_at_update": _PUSH},
+                             [_GOES, SETTLED_PICK], [_GOES, SETTLED_PICK.removesuffix(" You can change it.")]),
+    "left out, something mails it": ({**_UNUSED, "_unused_can_mail": True}, [_GOES, LEFT_OUT], [_GOES, f"{LEFT_OUT_SO} {MAY_ADD}"]),
+    "left out, nothing mails it": ({**_UNUSED, "_unused_can_mail": False}, [_GOES, f"{LEFT_OUT} {REFUSED}"],
+                                   [_GOES, f"{LEFT_OUT_SO} {CANNOT_ADD}"]),
+}
+# Who reads the form: (is an administrator, Enhanced security on) -> whether they may save the alert (the server's
+# admin_if_enhanced_security on follow_alert_save).
+PEOPLE = {"administrator": (True, False), "administrator, Enhanced security on": (True, True),
+          "member": (False, False), "member, Enhanced security on": (False, True)}
+
+
+@pytest.mark.parametrize("state", list(FORM_STATES))
+def test_c_1_only_whoever_may_save_an_alert_is_told_to_change_it(tmp_path, state):
+    """The re-check of 046ffe439, C-1: every instruction in an alert's places (the nobody line and its Use button, a
+    waiting alert's "pick this alert's places", the room changes' "Save to send them", the settled "You can change it",
+    the left-out address's "add it and save") goes only to whoever may save the alert: the save's own permission, one
+    fact (views/alert_recipients.js mayChange). Anyone else reads what is so and that an administrator can change it,
+    and no control they can't use is drawn. Each form (Follow Basic and Advanced, Manage), each person."""
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    cfg, editor, other = FORM_STATES[state]
+    services = {"services": ["notify.pushover"], "suggested": "notify.pushover", "waiting": [], "mail_targets": []}
+    got = _drawn(tmp_path, {who: {"cfg": cfg, "services": services, "admin": admin, "enhanced": enhanced}
+                            for who, (admin, enhanced) in PEOPLE.items()})
+    for who, (admin, enhanced) in PEOPLE.items():
+        may = admin or not enhanced
+        for form in FORMS:
+            assert got[who][form] == (editor if may else other), (who, form)
+            controls = got[who][f"{form}:controls"]
+            if may:
+                assert "select" in controls["places"] and controls["save"] >= 1 and controls["ticks"] >= 1, (who, form, controls)
+            else:
+                assert controls == {"places": [], "save": 0, "remove": 0, "ticks": 0}, (who, form, controls)
 
 
 async def _services(h):

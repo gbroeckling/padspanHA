@@ -91,5 +91,8 @@
 "{address} was typed for it, but nothing in your Home Assistant can mail it now. Saved now, it would get neither this alert nor the alarms.": "{address} is ervoor ingetypt, maar niets in je Home Assistant kan het nu mailen. Nu opgeslagen krijgt het deze melding en de alarmen niet.",
 "PadSpan picked this when it was updated: {places}. Until Home Assistant is restarted, alarms go there too.": "PadSpan heeft dit bij de update gekozen: {places}. Tot Home Assistant opnieuw is gestart, gaan alarmen daar ook heen.",
 "PadSpan saved this when an administrator pressed Save now: what it could pick at that moment.": "PadSpan heeft dit opgeslagen toen een beheerder op Nu opslaan drukte: wat het op dat moment kon kiezen.",
-"Nothing in your Home Assistant can mail it now, so that save is refused until something can.": "Niets in je Home Assistant kan er nu naar mailen, dus dat opslaan wordt geweigerd tot iets het kan."
+"Nothing in your Home Assistant can mail it now, so that save is refused until something can.": "Niets in je Home Assistant kan er nu naar mailen, dus dat opslaan wordt geweigerd tot iets het kan.",
+"Nobody gets these alerts. An administrator can pick where to send them.": "Niemand krijgt deze meldingen. Een beheerder kan kiezen waar ze heen gaan.",
+"An administrator can pick this alert's places: they are used at once.": "Een beheerder kan de bestemmingen van deze melding kiezen: ze gelden meteen.",
+"Its room changes were never sent: nobody to tell for them.": "Zijn kamerwissels zijn nooit verstuurd: niemand om ze aan te melden."
 }

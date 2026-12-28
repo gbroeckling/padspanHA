@@ -1405,6 +1405,9 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 payload[_rk] = bool(msg.get(_rk))
         if "calibration_room_walk" in msg:
             payload["calibration_room_walk"] = bool(msg.get("calibration_room_walk"))
+            # Pressed, on or off: the owner's choice, so the one-time default never runs over it
+            # (settings_store.room_walk_default_stamp runs only when calibration loads, which can come later).
+            payload["room_walk_default_v1_applied"] = True
         if "assumed_device_height_m" in msg:
             payload["assumed_device_height_m"] = max(0.0, min(3.0, float(msg["assumed_device_height_m"])))
         if "fabric_origin_lat" in msg:

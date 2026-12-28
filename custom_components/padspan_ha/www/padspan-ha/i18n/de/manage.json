@@ -306,5 +306,9 @@
 "{n} beacons": {
 "one": "{n} Beacon",
 "other": "{n} Beacons"
-}
+},
+"No alerts configured yet. An administrator can set them up.": "Noch keine Hinweise eingerichtet. Ein Administrator kann sie einrichten.",
+"The alerts of tracked devices. An administrator can change them.": "Die Hinweise für verfolgte Geräte. Ein Administrator kann sie ändern.",
+"PadSpan sends alerts via Home Assistant's notify integration. An administrator can set one up.": "PadSpan schickt Hinweise über die Benachrichtigungs-Integration von Home Assistant. Ein Administrator kann einen Benachrichtigungsanbieter einrichten.",
+"No tracked devices found.": "Keine verfolgten Geräte gefunden."
 }

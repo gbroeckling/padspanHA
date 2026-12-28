@@ -595,13 +595,16 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
     t("Alerts to your phone or by email when this tag moves rooms, arrives home or leaves. Sent through Home Assistant's notify service.")
   ));
 
+  // Whether this person may save the alert (REC.mayChange, the save's own permission): anyone else reads it, with no
+  // control they can't use (no Save, the ticks shown as they are).
+  const may = REC.mayChange(ctx);
   // Where it goes: the places chosen, one row each (a mail service and the address it mails, a phone); nothing is
   // picked for an alert when it is sent (presence_coordinator.py async_send_follow_alert, alert_recipients.py).
   const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
-    rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, savedNow: cfg.saved_now === true, unused: cfg.address_not_used, unusedAs: cfg._unused_one_address, unusedBoxes: cfg._unused_mailboxes, unusedCanMail: cfg._unused_can_mail, reachedBy: cfg._unused_reached_by, mayChange: REC.mayChange(ctx), waiting: REC.waiting(cfg), now: cfg._places_now,
+    rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, savedNow: cfg.saved_now === true, unused: cfg.address_not_used, unusedAs: cfg._unused_one_address, unusedBoxes: cfg._unused_mailboxes, unusedCanMail: cfg._unused_can_mail, reachedBy: cfg._unused_reached_by, mayChange: may, waiting: REC.waiting(cfg), now: cfg._places_now,
     alarms: cfg._alarms_read === false ? [] : cfg.notice_places,   // only what the alarms read (alarms_read)
     // Remove beside that line: the server's answer is the alert as stored, and the form is drawn again from it.
-    removeAlarms: REC.mayChange(ctx) ? (stops) => ctx.actions.wsCall("padspan_ha/follow_alert_alarms_remove", { addr, ...(stops ? { stops } : {}) }) : null,
+    removeAlarms: may ? (stops) => ctx.actions.wsCall("padspan_ha/follow_alert_alarms_remove", { addr, ...(stops ? { stops } : {}) }) : null,
     removed: (r) => { if (REC.savedAs(ctx.state, addr, r)) ctx.actions.renderRooms(); },
     roomNever: !!cfg.on_room_change && !String(cfg.notify_service || "").trim() && !String(cfg.email || "").trim(),
     onChange: (rows) => { REC.keepRows(cfg, rows); ctx.state.followAlertConfig[addr] = cfg; },
@@ -632,6 +635,7 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
     cfg.on_depart = chkDepart.checked;
     ctx.state.followAlertConfig[addr] = cfg;
   });
+  if (!may) for (const c of [chkChange, chkArrive, chkDepart]) c.disabled = true;
 
   const saveStatus = el("span", { class: "muted", style: "font-size:11px" });
   if (REC.justSaved(ctx.state, addr)) { saveStatus.textContent = t("Saved"); saveStatus.style.color = "#52b788"; }
@@ -692,6 +696,7 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
     const checkboxes = roomNames.map(room => {
       const chk = el("input", { type: "checkbox" });
       if (watchRooms.includes(room)) chk.checked = true;
+      if (!may) chk.disabled = true;
       chk.addEventListener("change", () => {
         const wr = cfg.watch_rooms || [];
         if (chk.checked) { if (!wr.includes(room)) wr.push(room); }
@@ -726,7 +731,7 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
     ].filter(Boolean)));
   }
 
-  card.appendChild(el("div",{style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px"},[saveBtn, testBtn, saveStatus]));
+  card.appendChild(el("div",{style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px"},[may ? saveBtn : null, testBtn, saveStatus].filter(Boolean)));
   return card;
 }
 

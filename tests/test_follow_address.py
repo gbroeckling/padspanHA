@@ -1539,7 +1539,7 @@ def test_c9_every_sender_to_a_notify_target_is_one_of_these():
                         found.add((path.stem, fn.name))
     assert found == {("alert_rule_374", "_send"), ("guest_tags", "_async_notify"), ("presence_coordinator", "async_send_to"),
                      ("presence_coordinator", "async_send_yesterday_home"), ("tell", "_async_phone"),
-                     ("presence_coordinator", "_async_notify"), ("presence_coordinator", "_async_phone_or_entity"),
+                     ("presence_coordinator", "_async_notify_call"), ("presence_coordinator", "_async_phone_or_entity"),
                      ("presence_coordinator", "async_send_follow_notify"), ("ws_companion", "ws_companion_follow")}, sorted(found)
 
 

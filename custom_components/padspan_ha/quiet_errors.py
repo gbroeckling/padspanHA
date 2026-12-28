@@ -193,6 +193,7 @@ alert_link:address
 alert_link:atlas_page
 alert_link:bump
 alert_link:carry
+alert_link:device_of
 alert_link:follow_page
 alert_link:is_up
 alert_link:shut_out
