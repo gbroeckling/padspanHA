@@ -5339,7 +5339,7 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
         except Exception as err:  # noqa: BLE001 — the full one goes instead
             _quiet_error("snapshot:ws_slim")
             _LOGGER.debug("Slim snapshot not made: %s", err)
-    # A screen Enhanced security trims (ws_common._TrimmedConnection): every one polling this build gets one copy.
+    # A screen Enhanced security trims (the guard, ws_common._KeyGuard): every one polling this build gets one copy.
     _same_build = getattr(type(connection), "trim_same_build", None)
     if _same_build is not None:
         connection.trim_same_build(_build, bool(msg.get("slim")))

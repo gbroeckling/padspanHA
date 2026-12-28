@@ -439,7 +439,9 @@ def test_a_trimmed_answer_is_counted_and_labelled():
 def test_the_settings_card_says_what_a_non_admin_no_longer_gets():
     src = (_WWW / "views" / "settings.js").read_text(encoding="utf-8")
     card = src[src.index("// ── Enhanced security"):src.index("// ── Help improve PadSpan")]
-    assert "Signal strengths, each receiver's readings and distances, and device addresses" in card
+    # What a member is sent: only what each screen may show them (member_answers.py), never the radio data.
+    assert "for each screen, only the details it may show them" in card
+    assert "Never signal strengths, readings or distances, device addresses, phones' private keys or raw broadcasts" in card
 
 
 # ── the review's leaks (2026-12-21) ──────────────────────────────────────────

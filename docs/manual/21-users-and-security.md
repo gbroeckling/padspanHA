@@ -91,10 +91,15 @@ While it is on, only an administrator can change how PadSpan is set up for the h
   settings that change every screen (quiet mode, the Atlas as Overview, the Atlas layout and its
   Showcase theme).
 
-Someone who isn't an administrator also gets where people and things are (the room, the floor, the spot
-on the map) in PadSpan's screens without the radio data behind it: no signal strengths, no
-receiver-by-receiver readings or distances, and no device addresses or phone keys. Those show as `HIDDEN-` (`hidden-` for a phone key or an iBeacon UUID) and a code, the same code
-everywhere and after a restart, and the screens that list raw signals say they are for an
+Someone who isn't an administrator also gets, from each of PadSpan's screens, only what that screen is
+allowed to show them: where people and things are (the room, the floor, the spot on the map), names,
+states and counts. PadSpan keeps one list for each screen of what it may send them, and leaves out
+everything else, so something added to PadSpan later stays hidden from them until it is put on a list.
+That leaves out signal strengths, receiver-by-receiver readings and distances (whatever they are
+called), raw broadcasts, iBeacon UUIDs, phone keys, each receiver's own signal adjustment, and where
+alarms go. A device goes by a code instead of its address: `HIDDEN-` (`hidden-` for a phone key or an
+iBeacon UUID) and a code, the same code everywhere and after a restart, which their screen sends back
+when they follow or pick that device. The screens that list raw signals say they are for an
 administrator.
 
 The entities PadSpan makes in Home Assistant follow the switch too, once the home's choice is noted

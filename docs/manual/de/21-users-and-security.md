@@ -83,12 +83,17 @@ Solange sie an ist, kann nur ein Administrator ändern, wie PadSpan für das Hau
   Rest), und Anzeigeeinstellungen, die jeden Bildschirm ändern (den Ruhigen Modus, den Atlas als
   Übersicht, das Layout des Atlas und sein Showcase-Design).
 
-Wer kein Administrator ist, bekommt außerdem in den Bildschirmen von PadSpan, wo Personen und Dinge
-sind (den Raum, die Etage, die Stelle auf der Karte), aber nicht die Funkdaten dahinter: keine
-Signalstärken, keine Messwerte oder Entfernungen je Empfänger und keine Geräteadressen oder
-Handy-Schlüssel. Diese erscheinen als `HIDDEN-` (`hidden-` bei einem Handy-Schlüssel oder einer iBeacon-UUID)
-mit einem Code, überall derselbe, auch nach einem Neustart, und die Bildschirme, die rohe Signale
-auflisten, sagen, dass sie einem Administrator vorbehalten sind.
+Wer kein Administrator ist, bekommt außerdem von jedem Bildschirm von PadSpan nur das, was dieser
+Bildschirm ihm zeigen darf: wo Personen und Dinge sind (den Raum, die Etage, die Stelle auf der
+Karte), Namen, Zustände und Anzahlen. PadSpan führt für jeden Bildschirm eine Liste dessen, was er
+senden darf, und lässt alles andere weg, sodass etwas, das PadSpan später dazubekommt, verborgen
+bleibt, bis es auf eine Liste kommt. Weg bleiben damit Signalstärken, Messwerte und Entfernungen je
+Empfänger (wie auch immer sie heißen), rohe Funksignale, iBeacon-UUIDs, Handy-Schlüssel, die eigene
+Signalanpassung jedes Empfängers und wohin Alarme gehen. Ein Gerät erscheint statt mit seiner
+Adresse mit einem Code: `HIDDEN-` (`hidden-` bei einem Handy-Schlüssel oder einer iBeacon-UUID) und
+einem Code, überall derselbe, auch nach einem Neustart, den sein Bildschirm zurückschickt, wenn er
+dem Gerät folgt oder es auswählt. Die Bildschirme, die rohe Signale auflisten, sagen, dass sie einem
+Administrator vorbehalten sind.
 
 Die Entitäten, die PadSpan in Home Assistant anlegt, folgen dem Schalter auch, sobald die Wahl des
 Hauses notiert ist (oben). Home Assistant zeigt die
