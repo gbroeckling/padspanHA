@@ -81,9 +81,11 @@ Every field is listed in the README.
 **Never**: Bluetooth addresses, phone keys or licence keys, any device, room, floor or entity name or
 ID, IP addresses, coordinates, or times finer than the day. PadSpan keeps one list of every field the
 report may carry and what each may hold: a count, a yes or no, or a word from a fixed list. Before
-every send, and in the preview, it refuses the whole report if anything in it is not on that list,
-so no name or other text can go. It also refuses the report if a value looks like an address, a
-key, an email or an entity ID, or any text is over 64 characters.
+every send, and in the preview, it leaves out anything in the report that is not on that list, so
+no name or other text can go. It also leaves out any value that looks like an address, a key, an
+email or an entity ID, and any text over 64 characters. The rest of the report is sent. The preview
+says how many parts were left out, and **Diagnostics** shows an administrator which ones (never
+what they held).
 
 - **Preview what would be sent** shows the report exactly as it stands, before or after opting in.
 - **New anonymous ID** replaces the install ID at any time.
