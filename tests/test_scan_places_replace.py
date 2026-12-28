@@ -17,6 +17,7 @@ Held here, each over made-up scans only (no real house's data):
   - a re-place's ledger entry is written before any member moves: one stopped part way is finished at the next start,
     or undone whole
   - places joined keep each standing re-place's Undo; an Undo marks its own entry, never another's
+  - a place over several rooms offers each room its part of the scans' outline, each with its own Take and Undo
 """
 from __future__ import annotations
 
@@ -358,3 +359,44 @@ def test_a_place_joined_with_one_whose_last_re_place_was_undone_keeps_its_own_un
     assert _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=rp["undo"]["shown"]) == {"ok": True, "put_back": 2}
     led = SH._hist(h).data[SH.PLACES][pid]["replaced"]
     assert led[0]["undone"] and led[1] == theirs, "this one's undone, the other's left as it was"
+
+
+# ═══ F2: a place over several rooms offers each room its part, with its own Take and Undo ═══
+
+def test_a_place_over_several_rooms_offers_each_room_its_part_each_with_its_own_take_and_undo(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The owner's pick, "Offer it; you press Take": a place covering the living room and the nook offers each room the
+    scans' outline there (what lies in it, and beyond its drawn walls where the scans saw further; the line between the
+    two where they are drawn to meet). Take changes that room alone, after a backup; Undo puts it back."""
+    import json
+    h, conn, mdl, ms, first, second = _replaced_pair(monkeypatch, tmp_path, disk)
+    pv = _call(SH.ws_scan_rescan_preview, h, conn, map_id=second)
+    rows = {r["room"]: r for r in pv["rooms"]}
+    assert set(rows) == {"Living", "Nook"} and all(r["can_take"] and r["shown"] and "why" not in r for r in rows.values()), pv["rooms"]
+    assert rows["Living"]["area_new"] == pytest.approx(73.0, abs=1.0) and rows["Nook"]["area_new"] == pytest.approx(20.0, abs=0.8)
+    nook = json.dumps(mdl.room_geometry_m()["Nook"]["points_m"])
+    out = _call(SH.ws_scan_rescan_take, h, conn, map_id=second, room="Living", shown=rows["Living"]["shown"])
+    assert out["ok"] is True and out["backup_id"], out
+    P = mdl.room_geometry_m()["Living"]["points_m"]
+    xs, ys = [p[0] for p in P], [p[1] for p in P]
+    assert min(xs) == pytest.approx(10.0, abs=0.1) and max(xs) == pytest.approx(17.3, abs=0.06), "the line between the two stays where it is drawn"
+    assert max(ys) - min(ys) == pytest.approx(10.0, abs=0.1), "its walls where the scans have them"
+    assert json.dumps(mdl.room_geometry_m()["Nook"]["points_m"]) == nook, "only the room pressed changes"
+    rows = {r["room"]: r for r in _call(SH.ws_scan_rescan_preview, h, conn, map_id=second)["rooms"]}
+    assert rows["Living"]["state"] == "taken" and rows["Nook"]["state"] == "open" and rows["Nook"]["can_take"]
+    assert _call(SH.ws_scan_rescan_undo, h, conn, map_id=second, room="Living")["ok"] is True
+    assert mdl.room_geometry_m()["Living"]["points_m"] == [[10, 1], [17.3, 1], [17.3, 11.2], [10, 11.2]] or \
+        json.dumps(mdl.room_geometry_m()["Living"]["points_m"]) == json.dumps([[10.0, 1.0], [17.3, 1.0], [17.3, 11.2], [10.0, 11.2]])
+
+
+def test_a_rooms_part_is_what_lies_in_it_and_beyond_its_drawn_walls_never_in_another_drawn_room():
+    """Pure: the fused outline of a place over two rooms, one of them drawn 0.3 m short of the scanned wall, a third
+    room it pokes into drawn beside: each covered room's part; the third's ground is nobody's."""
+    U = _box(0.0, 0.0, 9.0, 4.0)
+    rooms = {"A": _box(0.0, 0.0, 5.0, 4.0), "B": _box(5.0, 0.0, 8.7, 4.0)}
+    others = [_box(8.85, -2.0, 12.0, 6.0)]
+    parts = SH.room_parts(U, rooms, others)
+    assert set(parts) == {"A", "B"}
+    a, b = parts["A"], parts["B"]
+    assert SH._area(a) == pytest.approx(20.0, abs=0.3) and max(p[0] for p in a) == pytest.approx(5.0, abs=0.03)
+    assert min(p[0] for p in b) == pytest.approx(5.0, abs=0.03) and max(p[0] for p in b) == pytest.approx(8.85, abs=0.06), \
+        "B reaches the scanned wall, not into the drawn room beside it"

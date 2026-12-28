@@ -2619,6 +2619,79 @@ def _inside_share(A: list, B: list) -> float:
     return sum(1 for p in pts if RP._inside(list(p), B)) / len(pts) if pts else 0.0  # noqa: SLF001
 
 
+PART_REACH_M = 3.0          # a place's outline outside every drawn room goes to the room it covers nearest, this far at most
+                            # (along the outline: a scan saw a room's wall further out than it is drawn; a room further on
+                            # is one not drawn, and nobody's)
+
+
+def room_parts(U: list, rooms: dict[str, list], others: list[list]) -> dict[str, list]:
+    """Pure (off the loop: a raster on plan_geom's grid, as a merged outline is). The fused outline `U` of a place over
+    several drawn rooms (`rooms`, {name: outline in house metres}: the rooms it covers) cut into each room's part
+    (2026-12-27, the owner's pick for room shapes, "Offer it; you press Take", for a place covering several rooms): what
+    lies inside a room is that room's; what lies inside another drawn room (`others`: one the place doesn't cover) is
+    nobody's; what lies outside every drawn room (the scans saw a room's wall further out than it is drawn) is the room's
+    it is nearest along the outline, within PART_REACH_M. So each room's outer walls are where the scans have them, and
+    the line between two rooms the place covers stays where they are drawn to meet. Laid along the walls' main direction
+    (as plan_geom.merge_outline lays a merge), and each corner put back on the corner it stands for (the outline's, a
+    room's, or where the outline crosses a room's side) within UNION_SNAP_M. {room: outline}; a room with no part is
+    left out."""
+    from PIL import ImageChops, ImageFilter  # noqa: PLC0415
+    from . import plan_geom as G  # noqa: PLC0415
+    U = [[float(p[0]), float(p[1])] for p in U]
+    a = G._wall_angle([U, *rooms.values()])  # noqa: SLF001
+    cx, cy = G.centroid(U)
+    turn = lambda P, by: G._rotate(P, by, cx, cy) if abs(a) > 1e-4 else [[float(p[0]), float(p[1])] for p in P]  # noqa: E731, SLF001
+    Ur, names = turn(U, -a), list(rooms)
+    box = G._box([Ur], 2 * G.GRID_M)  # noqa: SLF001
+    near = [P for P in (turn(Q, -a) for Q in others) if G._box([P], 0.0)[0] <= box[2] and G._box([P], 0.0)[2] >= box[0]  # noqa: SLF001
+            and G._box([P], 0.0)[1] <= box[3] and G._box([P], 0.0)[3] >= box[1]]  # noqa: SLF001
+    # Drawn half a cell on, a side lands on its nearest cell (plan_geom._merged's own rule).
+    mu, *masks = G._raster([Ur, *(turn(rooms[n], -a) for n in names), *near], (box[0] - G.GRID_M / 2, box[1] - G.GRID_M / 2, box[2], box[3]))  # noqa: SLF001
+    drawn = masks[0] if masks else None
+    for m in masks[1:]:
+        drawn = ImageChops.lighter(drawn, m)
+    zones: dict[str, Any] = {}
+    claimed = None
+    for n, m in zip(names, masks):                     # inside a room: that room's (the first, where two drawn rooms overlap)
+        z = ImageChops.multiply(m, mu)
+        zones[n] = ImageChops.subtract(z, claimed) if claimed is not None else z
+        claimed = ImageChops.lighter(claimed, z) if claimed is not None else z
+    left = ImageChops.subtract(mu, drawn) if drawn is not None else mu
+    grow = ImageFilter.MaxFilter(3)
+    for _step in range(int(PART_REACH_M / G.GRID_M)):  # outside them all: the nearest room's, a cell a step along the outline
+        if not left.getbbox():
+            break
+        moved_any = False
+        for n in names:
+            g = ImageChops.multiply(zones[n].filter(grow), left)
+            if g.getbbox():
+                zones[n], left, moved_any = ImageChops.lighter(zones[n], g), ImageChops.subtract(left, g), True
+        if not moved_any:
+            break
+    corners = [p for P in (U, *rooms.values()) for p in P]
+    edges = [(P[i - 1], P[i]) for P in rooms.values() for i in range(len(P))]
+    for i in range(len(U)):                            # where the outline crosses a room's side
+        p, q = U[i - 1], U[i]
+        for c, d in edges:
+            den = (q[0] - p[0]) * (d[1] - c[1]) - (q[1] - p[1]) * (d[0] - c[0])
+            if abs(den) > 1e-12:
+                t = ((c[0] - p[0]) * (d[1] - c[1]) - (c[1] - p[1]) * (d[0] - c[0])) / den
+                u = ((c[0] - p[0]) * (q[1] - p[1]) - (c[1] - p[1]) * (q[0] - p[0])) / den
+                if 0 <= t <= 1 and 0 <= u <= 1:
+                    corners.append([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])])
+    out = {}
+    for n in names:
+        if not zones[n].getbbox():
+            continue
+        ring = turn(G.simplify(G._trace(zones[n], box), G.SIMPLIFY_M), a)  # noqa: SLF001
+        snap = [min(corners, key=lambda c: math.dist(c, q)) for q in ring]  # noqa: B023
+        ring = RP._clean_ring([[round(float(c[0]), 3), round(float(c[1]), 3)] if math.dist(c, q) <= RP.UNION_SNAP_M  # noqa: SLF001
+                               else [round(float(q[0]), 3), round(float(q[1]), 3)] for c, q in zip(snap, ring)])
+        if len(ring) >= 3 and _area(ring) > 0:
+            out[n] = ring
+    return out
+
+
 def _work(snap: dict, map_id: str) -> dict[str, Any]:
     """Pure (off the loop). A scan's place and what it would give each room it covers: the room's outline as every
     lined-up scan of the place has it, together, laid on the place's model."""
@@ -2640,7 +2713,9 @@ def _work(snap: dict, map_id: str) -> dict[str, Any]:
               if r["id"] != rec["id"] and r["id"] in model["moves"] for P in _outlines_m(r, _where_s(snap, r))]
     prop = (rec.get("proposal") or {}).get("rooms") or {}
     rooms = []
-    for name in [n for n in rec.get("rooms") or [] if n in drawn]:
+    parts: dict[str, list] | None = None
+    # The rooms this scan was added for, and every room its place covers now (a place over several rooms: each its row).
+    for name in [n for n in dict.fromkeys([*(rec.get("rooms") or []), *(model.get("rooms") or [])]) if n in drawn]:
         D = drawn[name]
         best = max(outs, key=lambda P: _covers(P, D), default=None)
         r: dict[str, Any] = {"room": name, "area_drawn": round(_area(D), 2), "state": (prop.get(name) or {}).get("state") or "open"}
@@ -2649,7 +2724,18 @@ def _work(snap: dict, map_id: str) -> dict[str, Any]:
         elif best is None or _covers(best, D) < SAME_ROOM:
             r["why"] = "no_outline"
         elif sum(1 for D2 in drawn.values() if _covers(best, D2) >= SAME_ROOM) > 1:
-            r["why"] = "several"
+            # Its outline covers several rooms: each room is offered its part of the place's outline (room_parts), the
+            # scans' walls where they saw them and the line between the rooms where they are drawn to meet.
+            if parts is None:
+                U = RP.union_outline(model.get("outlines") or [], largest=True) if len(model.get("outlines") or []) > 1 \
+                    else ((model.get("outlines") or [None])[0])
+                cover = {n: drawn[n] for n in dict.fromkeys([*(model.get("rooms") or []), *(n for n in rec.get("rooms") or [] if n in drawn)])}
+                parts = room_parts([list(p) for p in U], cover, [P for n, P in drawn.items() if n not in cover]) if U and len(U) >= 3 else {}
+            if name in parts and _covers(parts[name], D) >= SAME_ROOM:
+                U = parts[name]
+                r.update(area_new=round(_area(U), 2), gap_m=round(_edge_gap(U, D), 2), outline_m=U, scans=len(model["moves"]))
+            else:
+                r["why"] = "several"
         else:
             # The same room as the other scans saw it (most of each inside the other): together, what one scan missed
             # (an alcove behind a door it never went through) is kept.
