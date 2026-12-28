@@ -1,0 +1,106 @@
+"""Scans of one place, fix round 3 (an independent re-check, 2026-12-27; the owner's picks: "Re-place by itself" after a
+backup with Undo, a scan lined up by hand never moved, a restored backup never re-placing by itself; "If they look
+complete the new one wins"; room shapes "Offer it; you press Take"). Each held here over made-up scans only (no real
+house's data):
+  - A-1  an upload re-places its place by itself only where that scan made the place cover a room it didn't: a place
+         standing where a restored backup put it is never re-placed by a later scan that adds nothing
+  - B-1  two captures' piece within 0.6 m is one piece (the walls' furniture-test file: tests/test_scan_places_fusion.py)
+  - B-2  a scan of a place whose plan is on another floor is heard apart there, never laid on this floor's rooms, never
+         written by this floor's re-place, and listed on its own floor
+  - B-3  one place whose model can't be built never empties every reader
+  - C    an Undo stopped between members is finished at the next start (or by pressing it again); a member whose write
+         began before a step of it failed is put back too, by a re-place and by an Undo; a re-place that failed, put
+         everything back and couldn't save that is never finished at the next start; a floor's move carries the re-place
+         ledger; a member lined up by hand stays the owner's after a pressed re-place; Place it moves every scan of the
+         place, one that won't line up too; a room the scans saw less than 60 % of is never offered a shrunken outline,
+         and no undrawn hall joins a room; a passage's link id is its own, never its place in the list; the Library
+         row's rooms are the standing re-place's
+"""
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from custom_components.padspan_ha import fabric_truth
+from custom_components.padspan_ha import scan_history as SH
+from custom_components.padspan_ha import ws_house3d_import as HI
+from tests.test_house3d_edit import disk  # noqa: F401  (the on-disk store fixture)
+from tests.test_house3d_store import _run
+from tests.test_plan_build import _call
+from tests.test_plan_build_write import _backups
+from tests.test_scan_history import _box, _counts, _place_scan, _square
+from tests.test_scan_places import _as_before_this_version, _living_house, _upload_living, _x_span
+from tests.test_scan_places_replace import _replaced_pair, _restore
+
+
+class _Stop(BaseException):
+    """Home Assistant stopped mid-write: nothing after it runs, no handler sees it."""
+
+
+# ═══ made-up records, as the snapshot holds them (pure) ═════════════════════════
+
+_T12 = {"origin_x_m": 0.0, "origin_y_m": 0.0, "rotation_rad": 0.0, "scale_x_m": 20.0, "scale_y_m": 12.0, "shear_rad": 0.0}
+
+
+def _rec(i, x0, y0, w, d, *, rooms=("Living",), place="imp_1", objects=()):
+    """A made-up record of a w x d m room at (x0, y0) (fractions of a 20 x 12 m picture), its plan "s<i>"."""
+    f = lambda x, y: [round(x / 20, 5), round(y / 12, 5)]  # noqa: E731
+    P = [(x0, y0), (x0 + w, y0), (x0 + w, y0 + d), (x0, y0 + d)]
+    walls = [{"w": f(*P[k - 1]) + f(*P[k]), "foot": 0.0, "top": 2.5, "q": "high"} for k in range(4)]
+    return {"id": f"imp_{i}", "map_id": f"s{i}", "at": f"2026-12-0{i}T00:00:00Z", "name": f"Scan {i}", "file": "json", "app": "RoomPlan", "sha": f"sha{i}",
+            "floor_id": "main", "level": None, "levels": [], "rooms": list(rooms), "placement": dict(_T12), "outlines": [[f(*p) for p in P]],
+            "s3": {"walls": walls, "doors": [], "openings": [], "floors": [], "sections": [],
+                   "objects": [{"c": c, "p": [f(*p) for p in _box(*box)], "b": 0.0, "h": 0.75, "q": "high"} for c, box in objects]},
+            "rescan_of": None, "corrected": [], "place": place}
+
+
+def _snap(recs, rooms, floors=None):
+    """The snapshot places_of reads: every plan placed by its upload (fit), on "main" unless `floors` says."""
+    return {"stored": {r["id"]: r for r in recs}, "places": {}, "t": {r["map_id"]: dict(_T12) for r in recs}, "cache": {}, "doors": {},
+            "maps": {r["map_id"]: {"id": r["map_id"], "kind": "scan", "name": r["name"], "floor_id": (floors or {}).get(r["map_id"], "main"), "fit": True,
+                                   "traced": [], "lofts": 0, "scan": None, "plan": {"passages": [], "furniture": []}, "answers": {"stairs": [], "lofts": []}}
+                     for r in recs},
+            "rooms": {n: {"floor": fl, "points": P} for n, (fl, P) in rooms.items()}}
+
+
+# The 9.3 x 10 m place of tests/test_scan_places.py, standing centred on the 7.3 m living room (a metre into the nook and a
+# metre out the other side), a metre east so it lies on the picture.
+_ROOMS = {"Living": ("main", _box(1.0, 0.0, 8.3, 10.2)), "Nook": ("main", _box(8.3, 0.0, 10.3, 10.2)),
+          "Loft": ("upper", _box(1.0, 0.0, 8.3, 10.2)), "Den": ("upper", _box(8.3, 0.0, 10.3, 10.2))}
+
+
+# ═══ A-1: an upload re-places only where it adds a room ═════════════════════════
+
+def test_a_later_scan_that_adds_no_room_never_re_places_a_place_a_restored_backup_put_back(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The update's pass re-placed the living room's scan over the living room and the nook; the owner restored the
+    pass's own backup (the scan back on the living room alone). A later scan of the living room, placed the same way,
+    covers no room the place didn't: its upload never re-places the place by itself (the release note: "A PadSpan
+    backup you restore never re-places anything by itself"). Its card still offers the re-place, for the owner to press."""
+    h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)
+    first = _upload_living(h, conn, room="Living")
+    _as_before_this_version(h, mdl, first)
+    lo = _x_span(mdl, first)
+    assert _run(SH.async_replace_after_update(h))["replaced"] == 1
+    own = next(b["id"] for b in _backups(tmp_path) if b["note"].startswith("Before placing room scans over every room they cover"))
+    assert _restore(h, tmp_path, conn, own)["restored"] >= 1
+    assert _x_span(mdl, first) == pytest.approx(lo, abs=0.002)
+    second = _upload_living(h, conn, room="Living", w=9.33)
+    assert _x_span(mdl, first) == pytest.approx(lo, abs=0.002) and not _counts(h).get("replaced_upload"), "nothing moved by itself"
+    (p,) = [p for p in _run(SH.places_now(h)) if not p.get("apart_of")]
+    assert {m["map_id"] for m in p["members"]} == {first, second} and p["rooms"] == ["Living"]
+    assert p["replace"]["state"] in ("auto", "suggest") and p["replace"]["shown"], "its card offers it"
+
+
+def test_adds_room_is_the_place_with_the_new_scan_against_the_place_without_it():
+    """Pure: the newer scan reaches 1.3 m into the nook (65 % of it): it adds the nook. One that reaches no further than
+    the first adds nothing."""
+    first = _rec(1, 0.0, 0.1, 9.3, 10.0)
+    for w, adds in ((9.9, True), (9.3, False)):
+        newer = _rec(2, 0.0, 0.1, w, 10.0)
+        snap = _snap([first, newer], {k: v for k, v in _ROOMS.items() if v[0] == "main"})
+        every = SH._records_of(snap)
+        rec = next(r for r in every if r["id"] == "imp_2")
+        model = SH.place_model(snap, rec, every)
+        assert SH._adds_room(snap, every, rec, model) is adds, (w, model["rooms"])
+

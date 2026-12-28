@@ -210,12 +210,16 @@ def test_a_re_place_never_turns_a_place_more_than_15_degrees_all_told(monkeypatc
 # ═══ C: Undo is all or nothing ═════════════════════════════════════════════════
 
 def _replaced_pair(monkeypatch, tmp_path, disk):  # noqa: F811
-    """Two captures of the living room uploaded the old way round (placed on the living room alone): the second's upload
-    re-places their place over the living room and the nook, both together."""
+    """Two captures of the living room uploaded the old way round (placed on the living room alone; the second adds no
+    room, so its upload re-places nothing): the update's pass re-places their place over the living room and the nook,
+    both together."""
     h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)
     first = _upload_living(h, conn, room="Living")
     lo = _x_span(mdl, first)
     second = _upload_living(h, conn, room="Living", w=9.33)
+    assert _x_span(mdl, first) == lo
+    _as_before_this_version(h, mdl, first)
+    assert _run(SH.async_replace_after_update(h))["replaced"] == 1
     assert _x_span(mdl, first)[0] - lo[0] == pytest.approx(1.0, abs=0.08)
     return h, conn, mdl, ms, first, second
 

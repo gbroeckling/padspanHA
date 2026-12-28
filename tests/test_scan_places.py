@@ -11,7 +11,7 @@ Held here, each as a rule over made-up scans (no real house data, no names):
   - the rooms a place covers worked out where it stands (the one rule a whole floor's correction asks too)
   - several-room placing: a 9.3 x 10 m scan placed on a 7.3 x 10.2 m room is laid over that room and its neighbour
   - the update's re-place: once, only after a backup confirmed written, with Undo, never a scan lined up by hand
-    (its card suggests it, the same re-place on press); an upload that makes the place poke out re-places it
+    (its card suggests it, the same re-place on press); an upload that makes the place cover more rooms re-places it
   - places_now: every place once, fused, in the house's metres; the backup carries the new data
 """
 from __future__ import annotations
@@ -345,11 +345,15 @@ def test_a_scan_lined_up_by_hand_is_never_moved_by_itself_its_card_suggests_it(m
     assert _counts(h)["replace_undo_refused"] == 1
 
 
-def test_an_upload_that_makes_its_place_poke_out_re_places_the_place_both_captures_together(monkeypatch, tmp_path, disk):  # noqa: F811
+def test_an_upload_that_makes_its_place_cover_more_rooms_re_places_the_place_both_captures_together(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The first capture, placed on the living room alone, reaches a metre into the nook (half of it: not covered). A
+    second capture of the room, 30 cm wider, lines up on the first by its door and reaches further: the place now covers
+    the nook too, so its upload re-places the place over both, every capture together."""
     h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)
     first = _upload_living(h, conn, room="Living")
     lo, _hi = _x_span(mdl, first)
-    second = _upload_living(h, conn, room="Living", w=9.33)        # another capture, placed the same way
+    assert _places(h)[0]["rooms"] == ["Living"]
+    second = _upload_living(h, conn, room="Living", w=9.6)         # another capture, placed the same way
     assert _counts(h).get("replaced_upload") == 1
     assert _x_span(mdl, first)[0] - lo == pytest.approx(1.0, abs=0.08) and abs(_x_span(mdl, second)[0] - _x_span(mdl, first)[0]) < 0.05, \
         "every member follows the anchor: the files of one place stand together"

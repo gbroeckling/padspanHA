@@ -1128,20 +1128,24 @@ async def async_after_upload(hass: HomeAssistant, info: dict[str, Any], frame: d
 
 
 async def _replace_at_upload(hass: HomeAssistant, map_id: str) -> None:
-    """A later scan joined its place, and the place now wants its re-place (replace_plan: it covers a drawn room it isn't
-    placed on, or pokes out of those it is, and a fit over the rooms it covers is clearly better): re-placed by itself
-    (the section's words, "At upload"), after a backup, with Undo, where every lined-up scan of it was placed by its
-    upload for certain (replace_plan's "auto": never one lined up by hand, or one whose upload's placement isn't known,
-    whose card suggests it instead), and never where an
-    earlier re-place of it was undone (the owner said no to it once). A first scan, and any other upload, stands as its
-    upload placed it."""
+    """A later scan joined its place and made it cover a drawn room it didn't cover without it (the section's words,
+    "At upload ... when the place now covers more rooms": review 2026-12-27, round 3, _adds_room), and the place wants
+    its re-place (replace_plan: it covers a drawn room it isn't placed on, or pokes out of those it is, and a fit over
+    the rooms it covers is clearly better): re-placed by itself, after a backup, with Undo, where every lined-up scan of
+    it was placed by its upload for certain (replace_plan's "auto": never one lined up by hand, or one whose upload's
+    placement isn't known, whose card suggests it instead), and never where an earlier re-place of it was undone (the
+    owner said no to it once). A place that wanted its re-place before this scan came (one standing where a restored
+    backup put it among them) keeps its card's suggestion: the scan didn't change what it covers. A first scan, and any
+    other upload, stands as its upload placed it."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     async with _lock(hass):
         snap, every = await _every(hass, rooms=True)
-        _rec, model = await hass.async_add_executor_job(_place_of, snap, every, map_id)
+        rec, model = await hass.async_add_executor_job(_place_of, snap, every, map_id)
         plan = model.get("replace") or {}
         dec = snap["places"].get(model["id"]) or {}
         if plan.get("state") != "auto" or any(isinstance(e, dict) and e.get("undone") for e in dec.get("replaced") or []):
+            return
+        if not await hass.async_add_executor_job(_adds_room, snap, every, rec, model):
             return
         backup_id = await _auto_backup(hass, "Before placing a room scan's place over every room it covers", REPLACE_BACKUP_KEYS, mark_absent=True)
         if not backup_id:
@@ -1149,6 +1153,14 @@ async def _replace_at_upload(hass: HomeAssistant, map_id: str) -> None:
             return
         await _write_replace(hass, await async_get_store(hass), model["id"], plan, backup_id, "upload")
     _report(hass, ["replaced_upload"])
+
+
+def _adds_room(snap: dict, every: list[dict], rec: dict, model: dict) -> bool:
+    """Pure (off the loop). Whether scan `rec` makes its place (`model`) cover a drawn room the place doesn't cover
+    without it: the rooms its other scans (not left out by the owner) cover together where they stand, their own model."""
+    others = {m["id"] for m in model.get("members") or [] if not m["dropped"] and m["id"] != rec["id"]}
+    without = place_model(snap, rec, every, only=others).get("rooms") if others else []
+    return bool(set(model.get("rooms") or []) - set(without or []))
 
 
 def _count(hass: HomeAssistant, counts: dict[str, int]) -> None:
