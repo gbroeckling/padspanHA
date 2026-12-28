@@ -623,7 +623,7 @@ def declaration() -> Fields:
     top: dict[str, Kind] = {
         "schema": count(T.SCHEMA, T.SCHEMA),
         # The anonymous id (a UUID, by design), or "" before one is minted.
-        "install_id": Shape(r"(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?", "a UUID"),
+        "install_id": Shape(T._UUID_RE.pattern.replace(r"\b", "").join(("(?:", ")?")), "a UUID"),
         "day": Shape(r"\d{4}-\d{2}-\d{2}", "a day"),
         "version": Shape(r"\d{1,3}\.\d{1,3}\.\d{1,4}", "a PadSpan version"),
         "edition": Words(("full", "bright")),

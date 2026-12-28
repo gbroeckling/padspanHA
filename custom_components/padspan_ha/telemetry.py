@@ -4006,15 +4006,17 @@ def _runs_payload(raw: dict[str, Any]) -> dict[str, Any]:
 RECEIVER_TYPES: tuple[str, ...] = ("esphome", "shelly", "ha_adapter", "ruuvi", "other")
 
 
-# env.object_detail's words. How a maker is known (ble_enrichment's maker_source, or "guess", the built-in address
-# list), where a best name came from (device_detail._best_name; "maker" is left off the object), and what a radio says
-# of its address (device_detail.address_kind). A word off these lists is never sent.
-MAKER_SOURCES: tuple[str, ...] = ("address", "company_id", "espresense", "guess")
-NAME_SOURCES: tuple[str, ...] = ("label", "device", "broadcast", "beacon", "maker", "service", "none")
-ADDRESS_KINDS: tuple[str, ...] = ("fixed", "rotating")
+# env.object_detail's words. How a maker is known (ble_enrichment's maker_source, "service_uuid" as the device names
+# wrote it before 899006dfe (still on objects saved then), or "guess", the built-in address list), where a best name came from
+# (device_detail._best_name; "maker" is left off the object), and what a radio says of its address
+# (device_detail.address_kind). A word off these lists is never sent.
+OBJECT_MAKER_SOURCES: tuple[str, ...] = ("address", "company_id", "espresense", "service_uuid", "guess")
+OBJECT_NAME_SOURCES: tuple[str, ...] = ("label", "device", "broadcast", "beacon", "maker", "service", "none")
+OBJECT_ADDRESS_KINDS: tuple[str, ...] = ("fixed", "rotating")
 OBJECT_DETAIL_KEYS: tuple[str, ...] = ("total", "named", "maker", "type", "what", "maker_service_uuid",
-                                       *(f"maker_{w}" for w in MAKER_SOURCES), *(f"name_{w}" for w in NAME_SOURCES),
-                                       *(f"addr_{w}" for w in ADDRESS_KINDS))
+                                       *(f"maker_{w}" for w in OBJECT_MAKER_SOURCES),
+                                       *(f"name_{w}" for w in OBJECT_NAME_SOURCES),
+                                       *(f"addr_{w}" for w in OBJECT_ADDRESS_KINDS))
 # env.objects_by_kind: the snapshot's object kinds (snapshot_builder), "?" one with none, "other" any kind it never makes.
 OBJECT_KIND_WORDS: tuple[str, ...] = ("ble", "ibeacon", "private_ble", "entity", "?", "other")
 # env.light_type_overrides_by_kind: the setter's kinds (const.LIGHT_TYPE_OVERRIDE_KINDS), "?" an empty one, "other"
@@ -4049,19 +4051,19 @@ def _object_detail(obj_list: list) -> dict[str, int]:
         how = o.get("maker_source") if o.get("company_name") else "guess" if o.get("maker_guess") else None
         if how:
             out["maker"] += 1
-            if how in MAKER_SOURCES:        # a word off the list is counted in `maker`, never named
+            if how in OBJECT_MAKER_SOURCES:        # a word off the list is counted in `maker`, never named
                 out[f"maker_{how}"] = out.get(f"maker_{how}", 0) + 1
         if o.get("service_owner") and not o.get("company_name"):  # not a maker, so not in `maker`
             out["maker_service_uuid"] = out.get("maker_service_uuid", 0) + 1
         if o.get("device_type") or o.get("auto_class"):
             out["type"] += 1
         source = o.get("name_source") or ("maker" if o.get("best_name") else None)  # left off when it's maker
-        if source in NAME_SOURCES:
+        if source in OBJECT_NAME_SOURCES:
             k = f"name_{source}"
             out[k] = out.get(k, 0) + 1
         if o.get("what_it_is"):
             out["what"] = out.get("what", 0) + 1
-        if o.get("address_kind") in ADDRESS_KINDS:
+        if o.get("address_kind") in OBJECT_ADDRESS_KINDS:
             k = f"addr_{o['address_kind']}"
             out[k] = out.get(k, 0) + 1
     return out
