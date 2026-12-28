@@ -146,13 +146,14 @@ def _at(prefix: str, block: str) -> str:
 _DEVICE = """
 {key canonical_id address current_address all_addresses address_type address_kind kind padspan_id entity_id
  user_label name best_name broadcast_name ble_name private_ble_name name_source company_name maker maker_source
- maker_guess service_owner device_type auto_class what_it_is service_names service_uuids findmy identified
+ maker_guess service_owner device_type auto_class what_it_is service_names service_uuids findmy identified ibeacon_key
  merged_protocols connectable state linked_entities prefix_count bridge_match missing first_seen last_seen age_s
  room last_room floor_id x_m y_m room_confidence knn_confidence rssi_margin_confidence outside room_unsure
  placed_by floor_split floor_or parked_outside _pinned anchor_true_x_m anchor_true_y_m anchor_true_floor_id
  anchor_drift_m anchor_drift_severity away room_held _stale _smoothed followed carried_by irk_hint held_ts
  ~sources ~source_distances_m ~manufacturer_data ~service_data ~knn_diag}
 device.{device_id name manufacturer model}
+service_uuid_map.*
 guest.{name session}
 label_link.{address by since}
 label_ask.{key address why label}
@@ -288,13 +289,13 @@ snapshot.radios.{source name display_name name_from area_name adapter connectabl
 snapshot.ble.radios.{source name display_name name_from area_name adapter connectable device_id device_match
  receiver_type scan_mode requested_scan_mode scanning lost lost_since last_heard_s}
 snapshot.ble.{~advertisements}
-snapshot.ble.diag.{adv_cache_size callback_active ok reseed_interval_s seeded synthetic_radios unique_addresses
+snapshot.ble.diag.{adv_cache_size callback_active ok errors reseed_interval_s seeded synthetic_radios unique_addresses
  unique_after_cap unique_cached}
 snapshot.ble.shelly_rules.*
 snapshot.objects.summary.{ble cached_objects dedup_absorbed entities ibeacon identified private_ble total unidentified}
 snapshot.objects.summary.ingest.{masked_total rules}
 snapshot.objects.summary.ingest.masked_by_reason.*
-snapshot.objects.summary.resolver.{crypto_ok ibeacon_groups irk_devices resolved rpa_count}
+snapshot.objects.summary.resolver.{crypto_ok ibeacon_groups irk_devices resolved rpa_count errors}
 snapshot.calibration_status.{total_points auto_points manual_points empty_points maps scanners knn_min_required
  knn_active knn_positioned_objects spatial_positioned_objects store_initialized rf_trained rf_state
  positioning_algorithm source_overlap ~knn_diag}
@@ -522,11 +523,12 @@ settings.{ref_power path_loss_exp kalman_q kalman_r adaptive_enabled adaptive_ma
     "system_critics": shape("""
 {metres_only_points}
 summary.*
-critics.{title severity message action detail category type}
+critics.{title severity message action detail category type title_key message_key action_key detail_key}
+critics.args.*              # the names and numbers each sentence is said with, in the panel's language
 critics.go.{to map_id floor_id source}
 confusion_matrix.{room_a room_b count rate}
-per_map_quality.{map_id name plan metres points healthy days}
-scanner_critics.{receiver name room reliability agree_pct polls source severity message}
+per_map_quality.{map_id map_name point_count mean_error_m max_error_m}
+scanner_critics.{source name reliability agree_pct polls}
 """),
     "auto_diagnostics": shape("""
 {version recommendations}

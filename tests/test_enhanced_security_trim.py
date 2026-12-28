@@ -8,10 +8,10 @@ floor, the position shown) but no signal strengths, no per-receiver readings
 or distances, and no device addresses, IRKs or iBeacon UUIDs: each of those is
 a stand-in, the same in every answer, turned back into the real one when that
 caller sends it back. With the switch off, and for an administrator always,
-every answer is exactly what it was (ws_common.trim_if_enhanced_security).
-
-Every read a non-admin can call is decided here: trimmed, or carrying none of
-it, so a new one cannot ship without someone choosing.
+every answer is exactly what it was. What each command may send a member is
+declared once (member_answers.py) and applied where every answer leaves (the
+guard, ws_common._KeyGuard): tests/test_member_answers.py holds the declarations,
+this file the stand-ins and the way back.
 """
 
 from __future__ import annotations
@@ -29,14 +29,16 @@ import pytest
 from custom_components.padspan_ha import ws_common as C
 from custom_components.padspan_ha import ws_settings as WS
 from custom_components.padspan_ha.const import DATA_ADAPTIVE, DATA_SETTINGS, DOMAIN
+from tests.ha_connections import AttributeFakeConnection
 from tests.test_enhanced_security import EVERYDAY, PER_KEY, READ, _commands, _conn, _house
 from tests.test_telemetry import _IRK, _MAC1, _MAC2
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
 
-# Reads that carry signal readings, receivers' or devices' addresses, IRKs or
-# iBeacon UUIDs: trimmed for a non-admin while the switch is on.
+# The reads a member's screen sends stand-ins back to: each carries the way back (@trim_if_enhanced_security), which
+# turns a stand-in into the real value and refuses one this house never gave. What every command may send a member is
+# declared in member_answers.py (tests/test_member_answers.py holds that every command is decided).
 TRIMMED = {
     "snapshot_builder": "live_snapshot objects_held adverts_held",
     "websocket": "status model_get movement_history_get lost_and_found_get traceback_get traceback_objects "
@@ -55,27 +57,8 @@ TRIMMED = {
     "ws_house3d": "house3d_get",
     "ws_maps": "maps_list",
     "setup_checks": "setup_phones",
-    "ws_occupancy": "occupancy_estimate",      # a thing seen and not counted can be named by its address
+    "ws_occupancy": "occupancy_estimate",
 }
-# Open to a non-admin and carrying none of it (counts, names, rooms, lights,
-# entity ids, the caller's own input): sent as they are.
-CARRIES_NONE = set("""
-version vacation_log_get vacation_preview vacation_lights adaptive_status_get bright_import_status
-my_apple_devices auto_diagnostics fabric_truth_candidates forensics_stats
-house3d_import_preview house3d_library_search house3d_library_get maps_image_urls notify_services_list
-subzones_list telemetry_preview motion_reconnects sensor_reports emergency_status wled_exact_list
-wled_look_get wled_devices wled_get wled_state wled_backups wled_teams_get power_teams_get rooms_overlap
-setup_tips lights_follow_get energy_get robot_vacuum_atlas robot_fleet tell_status guests_here
-emergency_test emergency_force_off emergency_member flood_reset wled_power wled_identify wled_live notify_test
-telemetry_event power_team_sleep radio_area_set screens_join screens_update robot_vacuum_clean
-tell_send tell_room tell_cancel
-room_connections_get ripple_links
-""".split())
-# room_connections_get (room_connections.py): the rooms, the links between them (room names, kinds, the wall, opening
-# or scan each came from) and the house's test of them in counts and scores: no reading, address or key.
-# ripple_links (ripple.py): Ripple's links as the Atlas draws them, by device names, entity ids, places and rooms; PadSpan
-# adds no Zigbee address (a sender Home Assistant has no device for is named "Unnamed device" when Ripple names it by its
-# address). A device's own name is Home Assistant's, as in its device list: a Zigbee2MQTT device never named is its address.
 
 # A MAC in every spelling a payload may hold: colons, dashes, and twelve hex digits as a whole value or after a
 # colon (a stand-in's own twelve digits follow "HIDDEN-", never a colon).
@@ -84,6 +67,10 @@ _MAC_ANY = re.compile(r"(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}|(?:^|:)[0-9A-Fa-
 # 14:13:20 has none), or three in brackets (a split beacon's "(00:00:41)").
 _PART_ANY = re.compile(r"(?<![0-9A-Fa-f:])(?=[0-9:]*[A-Fa-f])[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}:[0-9A-Fa-f]{2}(?![0-9A-Fa-f])"
                        r"|\([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){2}\)")
+
+
+# Named "rssi" but a setting or a confidence, not a reading (member_answers.py declares them).
+_RSSI_NAMED = frozenset({"rssi_margin_confidence", "rssi_capture_enabled", "rssi_capture_retention_days"})
 
 
 def _trimmed() -> dict[str, str]:
@@ -100,6 +87,62 @@ def _tf(hass, conn, payload):
 
 def _uf(hass, conn, value):
     return _run(C.unhidden_for(hass, conn, value))
+
+
+def _guarded(handler, h, msg: dict, admin: bool = False) -> SimpleNamespace:
+    """What the caller is sent when `handler` runs as Home Assistant runs every padspan_ha command: behind the guard
+    (ws_common.keys_guarded), which sends someone who is not an administrator, with Enhanced security on, only what
+    the command declares (member_answers.py); msg["type"] names the command. (every message, the last answer's result,
+    its error.)"""
+    conn = AttributeFakeConnection(admin)
+    msg = {"id": 1, **msg}
+
+    def run(hass, connection, m):            # as Home Assistant's async_response runs a handler
+        async def _go():
+            try:
+                await handler(hass, connection, m)
+            except Exception as err:  # noqa: BLE001
+                connection.async_handle_exception(m, err)
+        asyncio.get_running_loop().create_task(_go())
+
+    async def go():
+        await C._hidden_ready(h)
+        before = asyncio.all_tasks()
+        C.keys_guarded(run)(h, conn, msg)
+        for _ in range(5):
+            new = asyncio.all_tasks() - before - {asyncio.current_task()}
+            if not new:
+                break
+            await asyncio.wait(new, timeout=5)
+    _run(go())
+    out = [json.loads(m) if isinstance(m, (bytes, str)) else m for m in conn.sent]
+    last = next((m for m in reversed(out) if m.get("type") == "result"), None)
+    ok = bool(last and last.get("success"))
+    return SimpleNamespace(sent=out, result=last.get("result") if ok else None,
+                           error=None if ok or last is None else last.get("error"))
+
+
+def _through(handler, h, conn, msg: dict) -> SimpleNamespace:
+    """`handler` run behind the guard (_guarded) for `conn`'s user, and what that caller was sent replayed onto `conn`
+    (a MagicMock), so `conn.send_result` and `conn.send_error` hold what the caller received."""
+    got = _guarded(handler, h, msg, admin=bool(getattr(conn.user, "is_admin", False)))
+    for m in got.sent:
+        if m.get("type") != "result":
+            continue
+        if m.get("success"):
+            conn.send_result(m["id"], m.get("result"))
+        else:
+            conn.send_error(m["id"], m["error"]["code"], m["error"]["message"])
+    return got
+
+
+def _mv(h, command: str, payload):
+    """`payload` as the guard sends it to someone who is not an administrator, by the command's declaration."""
+    from custom_components.padspan_ha.member_answers import declaration
+    hd = _run(C._hidden_ready(h))
+    C._refresh_safe_ids(h, hd)
+    C._refresh_keys(h, hd)
+    return C.member_view(hd, declaration(command), payload)
 
 
 def _walk(value, path=""):
@@ -121,21 +164,17 @@ def _leaks(payload) -> list[str]:
         if _MAC_ANY.search(s) or re.search(r"(?i)irk[:_][0-9a-f]{32}", s) \
                 or re.search(r"(?i)ibeacon[: ][0-9a-f]{8}", s) or _PART_ANY.search(s):
             out.append(f"{path}: {s[:60]}")
-        if key is not None and "rssi" in key.lower() and key not in C._TRIM_KEEP:
+        if key is not None and "rssi" in key.lower() and key not in _RSSI_NAMED:
             out.append(f"{path}.{key}")
     return out
 
 
 # ── every read is decided ────────────────────────────────────────────────────
 
-def test_every_read_a_non_admin_can_call_is_decided():
-    cmds = _commands()
-    open_ = READ | PER_KEY | EVERYDAY
-    trimmed = set(_trimmed())
-    assert not trimmed & CARRIES_NONE, "a command is listed on both sides"
-    assert trimmed | CARRIES_NONE == open_, (sorted(open_ - trimmed - CARRIES_NONE), sorted((trimmed | CARRIES_NONE) - open_))
-    for c in open_:
-        assert c in cmds, c
+def test_every_command_with_the_way_back_is_one_a_member_can_call():
+    open_, cmds = READ | PER_KEY | EVERYDAY, _commands()
+    for c in _trimmed():
+        assert c in open_ and c in cmds, c
 
 
 @pytest.mark.parametrize("cmd", sorted(_trimmed()))
@@ -189,9 +228,9 @@ def test_off_or_an_admin_gets_the_answer_untouched(on, admin):
 
 def test_on_a_non_admin_gets_where_things_are_without_the_radio_data():
     h, conn = _house(True), _conn(False)
-    inner = AsyncMock(side_effect=lambda hh, c, m: c.send_result(m["id"], _RAW))
-    _run(C.trim_if_enhanced_security(inner)(h, conn, {"id": 3}))
-    out = conn.send_result.call_args.args[1]
+    inner = AsyncMock(side_effect=lambda hh, c, m: c.send_result(m["id"], {"snapshot": _RAW}))
+    _through(C.trim_if_enhanced_security(inner), h, conn, {"id": 3, "type": "padspan_ha/live_snapshot"})
+    out = conn.send_result.call_args.args[1]["snapshot"]
     assert not _leaks(out), _leaks(out)
     a, b, c = out["objects"]["list"]
     # Where it is stays.
@@ -207,7 +246,8 @@ def test_on_a_non_admin_gets_where_things_are_without_the_radio_data():
     assert out["room_tag_map"]["Kitchen"] == [a["key"]]
     assert b["key"] == b["canonical_id"] and b["key"].startswith("irk:hidden-")
     assert c["key"].startswith("ibeacon:hidden-") and c["key"].endswith(":7:9")
-    assert list(out["scanner_offsets"]) == [out["ble"]["radios"][0]["source"]]
+    # Each receiver's own signal offset is no field of the snapshot a member may have (member_answers.py).
+    assert "scanner_offsets" not in out
     # The command's own answer is untouched: the copy is trimmed.
     assert _RAW["objects"]["list"][0]["rssi"] == -61
 
@@ -225,10 +265,10 @@ def test_the_stand_ins_hold_across_answers_and_case():
 def test_the_golden_house_snapshot_trims_clean():
     """A whole snapshot (tests/golden: made-up devices) as a non-admin gets it."""
     snaps = json.loads((_ROOT / "tests" / "golden" / "snapshot" / "builds.json").read_text(encoding="utf-8"))["records"]
-    h, conn = _house(True), _conn(False)
+    h = _house(True)
     for rec in snaps:
         snap = rec["snapshot"]
-        out = _tf(h, conn, snap)
+        out = _mv(h, "live_snapshot", {"snapshot": snap})["snapshot"]
         assert not _leaks(out), _leaks(out)[:5]
         assert len(out["objects"]["list"]) == len(snap["objects"]["list"])
         for o, raw in zip(out["objects"]["list"], snap["objects"]["list"]):
@@ -247,13 +287,13 @@ def test_the_golden_house_snapshot_trims_clean():
 
 def _send(h, conn, **keys):
     conn.reset_mock()
-    _run(WS.ws_settings_set(h, conn, {"id": 1, "type": "padspan_ha/settings_set", **keys}))
+    _through(WS.ws_settings_set, h, conn, {"id": 1, "type": "padspan_ha/settings_set", **keys})
     return h.data[DOMAIN][DATA_SETTINGS].data
 
 
 def _settings_for(h, conn):
     conn.reset_mock()
-    _run(WS.ws_settings_get(h, conn, {"id": 1, "type": "padspan_ha/settings_get"}))
+    _through(WS.ws_settings_get, h, conn, {"id": 1, "type": "padspan_ha/settings_get"})
     return conn.send_result.call_args.args[1]["settings"]
 
 
@@ -278,7 +318,8 @@ def test_follow_from_a_trimmed_screen_reaches_the_real_device():
     s = _settings_for(h, conn)
     assert not _leaks(s), _leaks(s)
     hid1, hid2 = s["followed_addrs"]
-    assert hid1.startswith("HIDDEN-") and s["scanner_offsets"] == {hid1: 3}
+    # Each receiver's own signal offset is not one of the settings a member may have (member_answers.SETTINGS_WITHHELD).
+    assert hid1.startswith("HIDDEN-") and "scanner_offsets" not in s
     # Unfollow one by its stand-in, as the panel sends it (upper case), and follow it again.
     data = _send(h, conn, follow_remove=[hid1.upper()])
     conn.send_error.assert_not_called()
@@ -381,7 +422,7 @@ def test_the_signal_map_is_unchanged_off_or_for_an_admin(on, admin):
 def test_the_signal_map_is_empty_for_a_non_admin_when_on():
     from custom_components.padspan_ha import ws_adaptive as A
     conn = _conn(False)
-    _run(A.ws_adaptive_fingerprints_get(_adaptive_house(True), conn, {"id": 1}))
+    _through(A.ws_adaptive_fingerprints_get, _adaptive_house(True), conn, {"id": 1, "type": "padspan_ha/adaptive_fingerprints_get"})
     assert conn.send_result.call_args.args[1] == {"fingerprints": {}, "scanner_best": {}, "total_observations": 40}
 
 
@@ -510,7 +551,7 @@ def test_the_entities_audit_sends_no_distance_reading(monkeypatch):
         h, conn = _house(on), _conn(admin)
         states = {"sensor.keys_kitchen": "2.4", "sensor.keys_distance": "1.1", "sensor.keys_area": "Kitchen"}
         h.states.get = lambda eid: SimpleNamespace(state=states[eid], last_changed=None, last_updated=None, attributes={})
-        _run(D.ws_ha_entities_audit(h, conn, {"id": 1}))
+        _through(D.ws_ha_entities_audit, h, conn, {"id": 1, "type": "padspan_ha/ha_entities_audit"})
         return conn.send_result.call_args.args[1]
     out = _run_audit(True, False)
     st = {e["entity_id"]: e["state"] for e in out["entities"]}
@@ -525,7 +566,7 @@ def test_the_entities_audit_sends_no_distance_reading(monkeypatch):
 def test_tags_status_hides_the_tag_ids():
     from custom_components.padspan_ha import websocket as W
     h, conn = _house(True), _conn(False)
-    _run(W.ws_tags_status(h, conn, {"id": 1}))
+    _through(W.ws_tags_status, h, conn, {"id": 1, "type": "padspan_ha/tags_status"})
     out = conn.send_result.call_args.args[1]
     text = json.dumps(out).lower()
     assert out["followed_tag_mappings"] and _MAC1.lower().replace(":", "_") not in text and _MAC1.lower() not in text
@@ -540,7 +581,7 @@ def test_occupancy_names_a_thing_seen_by_its_stand_in(monkeypatch):
     monkeypatch.setattr(O, "compute_occupancy_estimate", _est)
     for on, admin, raw in ((True, False, False), (True, True, True), (False, False, True)):
         conn = _conn(admin)
-        _run(O.ws_occupancy_estimate(_house(on), conn, {"id": 1}))
+        _through(O.ws_occupancy_estimate, _house(on), conn, {"id": 1, "type": "padspan_ha/occupancy_estimate"})
         out = conn.send_result.call_args.args[1]
         assert out["people"] == [{"name": "Sam", "room": "Kitchen"}]
         assert (out["evidence"]["things_seen"][0]["label"] == f"ble:{_MAC1}") is raw
@@ -600,46 +641,42 @@ def test_the_stand_ins_in_use_are_never_forgotten(monkeypatch):
     assert _uf(h, conn, mine) == (_MAC1, True)
 
 
-def test_one_trimmed_copy_per_snapshot_build():
-    h, conn = _house(True), _conn(False)
-    build = {"objects": {"list": [{"key": f"ble:{_MAC1}", "rssi": -50}]}}
-    sent = []
+def _copies_made(monkeypatch) -> list:
+    """How many times the guard made a member's copy of an answer (member_view)."""
+    made: list = []
+    real = C.member_view
+    monkeypatch.setattr(C, "member_view", lambda hd, decl, value: made.append(1) or real(hd, decl, value))
+    return made
 
+
+def _snapshot_answer(h, build, slim=False, **extra):
     async def _handler(hass, connection, msg):
-        connection.trim_same_build(build, False)
-        connection.send_result(msg["id"], {"snapshot": dict(build)})
-    wrapped = C.trim_if_enhanced_security(_handler)
-    for _ in range(2):
-        c = _conn(False)
-        _run(wrapped(h, c, {"id": 1}))
-        sent.append(c.send_result.call_args.args[1])
-    assert sent[0] is sent[1] and "rssi" not in sent[0]["snapshot"]["objects"]["list"][0]
-    other = dict(build)                                   # a new build: a new copy
-    c = _conn(False)
-
-    async def _handler2(hass, connection, msg):
-        connection.trim_same_build(other, False)
-        connection.send_result(msg["id"], {"snapshot": other})
-    _run(C.trim_if_enhanced_security(_handler2)(h, c, {"id": 1}))
-    assert c.send_result.call_args.args[1] is not sent[0]
+        connection.trim_same_build(build, slim)
+        connection.send_result(msg["id"], {"snapshot": {**build, "slim": slim}, **extra})
+    return _guarded(_handler, h, {"type": "padspan_ha/live_snapshot"}).result
 
 
-def test_how_old_the_build_is_is_each_answers_own():
+def test_one_trimmed_copy_per_snapshot_build(monkeypatch):
+    """Every member's screen polling the same build gets the one copy the guard made of it; a new build, a new one."""
+    h = _house(True)
+    build = {"objects": {"list": [{"key": f"ble:{_MAC1}", "rssi": -50}]}}
+    made = _copies_made(monkeypatch)
+    one, two = _snapshot_answer(h, build), _snapshot_answer(h, build)
+    assert one == two and len(made) == 1 and "rssi" not in one["snapshot"]["objects"]["list"][0]
+    _snapshot_answer(h, dict(build))                      # a new build: a new copy
+    assert len(made) == 2
+
+
+def test_how_old_the_build_is_is_each_answers_own(monkeypatch):
     """One trimmed copy per build, but its age is the asking's: a calibration
     capture ages its readings by it (Low-power refresh shares a build for up to
     a minute, #118), and a copy kept from the first answer would say 1 s for good."""
     h = _house(True)
     build = {"objects": {"list": [{"key": f"ble:{_MAC1}", "rssi": -50}]}}
-    sent = []
-    for age in (1.0, 31.0):
-        async def _handler(hass, connection, msg, age=age):
-            connection.trim_same_build(build, False)
-            connection.send_result(msg["id"], {"snapshot": dict(build), "built_s_ago": age})
-        c = _conn(False)
-        _run(C.trim_if_enhanced_security(_handler)(h, c, {"id": 1}))
-        sent.append(c.send_result.call_args.args[1])
+    made = _copies_made(monkeypatch)
+    sent = [_snapshot_answer(h, build, built_s_ago=age) for age in (1.0, 31.0)]
     assert [s["built_s_ago"] for s in sent] == [1.0, 31.0]
-    assert sent[0]["snapshot"] is sent[1]["snapshot"], "the build's copy is trimmed once, as before"
+    assert len(made) == 1, "the build's copy is made once, as before"
 
 
 def test_the_snapshot_command_names_its_build():
@@ -679,7 +716,7 @@ def test_the_golden_snapshot_in_other_spellings_trims_clean():
     assert len(macs) > 10
     for i, m in enumerate(macs):
         raw = raw.replace(m, m.replace(":", "") if i % 2 else m.replace(":", "-"))
-    out = _tf(_house(True), _conn(False), json.loads(raw))
+    out = _mv(_house(True), "live_snapshot", {"snapshot": json.loads(raw)})["snapshot"]
     assert not _leaks(out), _leaks(out)[:5]
 
 
@@ -735,20 +772,12 @@ def test_a_remembered_stand_in_never_reaches_an_untrimmed_command(on, admin):
     assert inner.await_args.args[2] == msg
 
 
-def test_the_slim_and_full_copies_each_keep_their_slot():
+def test_the_slim_and_full_copies_each_keep_their_slot(monkeypatch):
     h = _house(True)
     build = {"objects": {"list": [{"key": f"ble:{_MAC1}"}]}}
-    sent = {}
-
-    def _go(slim):
-        async def _handler(hass, connection, msg):
-            connection.trim_same_build(build, slim)
-            connection.send_result(msg["id"], {"snapshot": {"slim": slim, **build}})
-        c = _conn(False)
-        _run(C.trim_if_enhanced_security(_handler)(h, c, {"id": 1}))
-        return c.send_result.call_args.args[1]
-    full1, slim1, full2, slim2 = _go(False), _go(True), _go(False), _go(True)
-    assert full1 is full2 and slim1 is slim2 and full1 is not slim1
+    made = _copies_made(monkeypatch)
+    full1, slim1, full2, slim2 = (_snapshot_answer(h, build, slim) for slim in (False, True, False, True))
+    assert full1 == full2 and slim1 == slim2 and len(made) == 2
     assert full1["snapshot"]["slim"] is False and slim1["snapshot"]["slim"] is True
 
 
@@ -869,13 +898,10 @@ def test_a_refusal_to_a_trimmed_caller_names_no_address():
     async def _handler(hass, connection, msg):
         connection.send_error(msg["id"], "unknown_error", f"No profile for ble:{_MAC1}",
                               translation_placeholders={"device": f"irk:{_IRK}"})
-    _run(C.trim_if_enhanced_security(_handler)(h, conn, {"id": 1}))
-    args, kw = conn.send_error.call_args
-    assert args[:2] == (1, "unknown_error") and _MAC1 not in args[2] and "HIDDEN-" in args[2]
-    assert _IRK not in kw["translation_placeholders"]["device"]
-    admin = _conn(True)
-    _run(C.trim_if_enhanced_security(_handler)(h, admin, {"id": 1}))
-    assert _MAC1 in admin.send_error.call_args.args[2]
+    err = _guarded(_handler, h, {"type": "padspan_ha/x"}).error
+    assert err["code"] == "unknown_error" and _MAC1 not in err["message"] and "HIDDEN-" in err["message"]
+    assert _IRK not in err["translation_placeholders"]["device"]
+    assert _MAC1 in _guarded(_handler, h, {"type": "padspan_ha/x"}, admin=True).error["message"]
 
 
 # ── fourth review (2026-12-21) ───────────────────────────────────────────────
@@ -910,7 +936,9 @@ def test_raw_guesses_from_a_trimmed_caller_are_refused():
         for g in guesses:
             before = json.dumps(h.data[DOMAIN][DATA_SETTINGS].data, sort_keys=True)
             _send(h, member, **{field: g if field == "locate_self_key" else [g]})
-            assert member.send_error.call_args.args[1] == "not_found", (field, g)
+            # (A phone's key typed outside a place for one is the guard's to refuse, before any command sees it.)
+            assert member.send_error.call_args.args[1] == ("unauthorized" if g.startswith("irk:")
+                                                          and field == "hidden_map_ids" else "not_found"), (field, g)
             assert json.dumps(h.data[DOMAIN][DATA_SETTINGS].data, sort_keys=True) == before, (field, g)
     # A stand-in with a raw address beside it is refused too: hidden again, it would not read as sent.
     tok = _tf(h, member, _MAC1)
@@ -944,23 +972,47 @@ class _CachingHAError(Exception):
         return self._message
 
 
+_CAUGHT: list = []
+
+
+class _Catching(AttributeFakeConnection):
+    """A connection that keeps the exception Home Assistant was asked to answer (async_handle_exception)."""
+
+    def async_handle_exception(self, msg, err) -> None:
+        _CAUGHT.append(err)
+        AttributeFakeConnection.async_handle_exception(self, msg, err)
+
+
 def _escaped(make, admin=False, read_first=False):
-    """What Home Assistant would answer with when `make()` escapes a trimmed command (async_handle_exception)."""
+    """What Home Assistant answers with when `make()` escapes a command, as the guard hands it on: (its text, the
+    exception). Every padspan_ha command's exception goes out through the guard (ws_common._KeyGuard)."""
     from voluptuous.humanize import humanize_error
 
-    async def _boom(hass, connection, msg):
+    def _boom(hass, connection, msg):
         err = make()
         if read_first:
             str(err)                                   # logged before it was raised: its text is kept
         raise err
-    noted = []
+    _CAUGHT.clear()
+    h, msg = _house(True), {"id": 1, "type": "padspan_ha/x"}
+
+    async def go():
+        await C._hidden_ready(h)
+        C.keys_guarded(_boom)(h, conn, msg)
+    conn = _Catching(admin)
+    _run(go()) if not admin else _boom_admin(_boom, h, conn, msg)
+    err = _CAUGHT[-1]
+    if isinstance(err, vol.Invalid):
+        return humanize_error(msg, err), err
+    return str(err), err
+
+
+def _boom_admin(handler, h, conn, msg):
+    """An administrator's command: Home Assistant answers what escapes it, through the caller's own connection."""
     try:
-        _run(C.trim_if_enhanced_security(_boom)(_house(True), _conn(admin), {"id": 1, "type": "x"}))
-    except vol.Invalid as err:
-        return humanize_error({"id": 1, "type": "x"}, err), err
-    except Exception as err:  # noqa: BLE001
-        return str(err), err
-    raise AssertionError("nothing escaped")
+        C.keys_guarded(handler)(h, conn, msg)
+    except Exception as err:  # noqa: BLE001 — as Home Assistant's own handler does
+        conn.async_handle_exception(msg, err)
 
 
 import voluptuous as vol  # noqa: E402
@@ -1001,8 +1053,7 @@ def test_a_padspan_id_inside_a_refusal_is_hidden():
 
     async def _handler(hass, connection, msg):
         connection.send_error(msg["id"], "not_found", f"Device {real.upper()} has no profile")
-    _run(C.trim_if_enhanced_security(_handler)(h, conn, {"id": 1}))
-    said = conn.send_error.call_args.args[2]
+    said = _guarded(_handler, h, {"type": "padspan_ha/x"}).error["message"]
     assert real not in said.lower() and re.search(r"Device ps_[0-9a-f]{12} has", said)
 
 
@@ -1063,7 +1114,7 @@ def test_tags_status_gives_a_tag_id_only_for_a_known_device():
 
     def _read(admin):
         c = _conn(admin)
-        _run(W.ws_tags_status(h, c, {"id": 1}))
+        _through(W.ws_tags_status, h, c, {"id": 1, "type": "padspan_ha/tags_status"})
         return {m["tag_id"] for m in c.send_result.call_args.args[1]["followed_tag_mappings"]}
     member = _read(False)
     assert "" in member and len(member) == 2 and not any(_MAC1.lower().replace(":", "_") in t for t in member)
@@ -1200,13 +1251,13 @@ def test_no_part_of_an_address_is_left():
                                 {"key": f"ibeacon:{_UUID_RAW}:1:2:{_MAC2}", "name": f"iBeacon {_UUID_RAW[:8]} (00:00:41)",
                                  "best_name": f"iBeacon {_UUID_RAW[:8]}"}],
                        "summary": {"common_prefixes": {_MAC1[:8]: 3}, "total": 2}},
-           "last_seen": "2026-09-21T14:13:20+00:00"}
-    out = _tf(_house(True), _conn(False), raw)
+           "generated_at": "2026-09-21T14:13:20+00:00"}
+    out = _mv(_house(True), "live_snapshot", {"snapshot": raw})["snapshot"]
     assert _leaks(raw) and not _leaks(out), _leaks(out)
     a, b = out["objects"]["list"]
-    assert "prefix" not in a and a["company_name"] == "Apple" and out["objects"]["summary"]["common_prefixes"] == {}
+    assert "prefix" not in a and a["company_name"] == "Apple" and "common_prefixes" not in out["objects"]["summary"]
     assert _UUID_RAW[:8] not in json.dumps(out) and "(00:00:41)" not in b["name"] and b["name"].startswith("iBeacon hidden-")
-    assert out["last_seen"] == raw["last_seen"], "a time is no address"
+    assert out["generated_at"] == raw["generated_at"], "a time is no address"
 
 
 def test_a_ble_transmitter_state_has_its_uuid_hidden():
@@ -1246,17 +1297,12 @@ def test_only_a_saved_random_padspan_id_goes_out_as_it_is():
 
 
 def test_other_exceptions_keep_their_kind_and_a_lone_address_in_a_sentence_is_hidden():
-    async def _boom(hass, connection, msg):
-        raise KeyError(f"device D0C050D1E9C4 not found")
-    with pytest.raises(KeyError) as err:
-        _run(C.trim_if_enhanced_security(_boom)(_house(True), _conn(False), {"id": 1}))
-    assert type(err.value) is KeyError and "D0C050D1E9C4" not in str(err.value)
+    text, err = _escaped(lambda: KeyError("device D0C050D1E9C4 not found"))
+    assert type(err) is KeyError and "D0C050D1E9C4" not in text
 
     async def _say(hass, connection, msg):
         connection.send_error(msg["id"], "not_found", "Device D0C050D1E9C4 is not a receiver")
-    conn = _conn(False)
-    _run(C.trim_if_enhanced_security(_say)(_house(True), conn, {"id": 1}))
-    said = conn.send_error.call_args.args[2]
+    said = _guarded(_say, _house(True), {"type": "padspan_ha/x"}).error["message"]
     assert "D0C050D1E9C4" not in said and said.startswith("Device HIDDEN-")
 
 
