@@ -561,10 +561,11 @@ der älteste zuerst:
   sonst als er hinzugefügt wurde), der einen Raum ganz gesehen hat (seine Wände und seinen Boden) und
   dort Möbel hat: Ein Möbel, das er gesehen hat, bleibt, und eines, das nur ältere Scans in diesem Raum
   hatten, ist weg. Ein Möbel, das zwei Scans mehr als 15 cm auseinander gesehen haben (verrückt, oder
-  der Umriss eines Scans etwas daneben), steht dort, wo der neueste von ihnen es gesehen hat: einmal
-  gezeichnet, nie doppelt und nie auf halbem Weg. Ein neuerer Scan, der nur einen Teil eines Raums
-  gesehen hat, fügt seine Möbel hinzu und entfernt nichts, ebenso ein Scan ohne Möbel dort (ein DXF, das
-  ohne seine Möbel exportiert wurde). Nach Möbeln wird nie gefragt.
+  der Umriss eines Scans etwas daneben), wird einmal gezeichnet, nie doppelt und nie auf halbem Weg: dort,
+  wo der neueste von ihnen, der seinen Raum ganz gesehen hat, es gesehen hat, sonst dort, wo es vorher
+  gesehen wurde. Ein neuerer Scan, der nur einen Teil eines Raums gesehen hat, fügt seine Möbel hinzu und
+  entfernt oder verschiebt nichts, ebenso ein Scan ohne Möbel dort (ein DXF, das ohne seine Möbel
+  exportiert wurde). Nach Möbeln wird nie gefragt.
 - Ein Detail, das nur ein Scan gesehen hat und bei dem er unsicher war, wird heller gezeichnet, nie
   weggelassen. Ebenso ein Teil eines Scans, der außerhalb aller auf dem Plan gezeichneten Räume liegt
   (ein Raum, der noch nicht gezeichnet ist), und die Karte sagt, wo. Ebenso ein Möbel, das ein Scan
@@ -583,8 +584,8 @@ Hinzufügen zuschneidest, drehst oder erweiterst, fällt aus seinem Ort heraus: 
 an der falschen Stelle, also wird es nicht genutzt (seine Möbelvorlage geht wie bisher auch).
 
 **Der Ort liegt über jedem Raum, den er abdeckt.** Welche Räume ein Ort abdeckt, wird daraus ermittelt,
-wo er jetzt liegt, auf dem Stockwerk, auf dem sein Grundriss jetzt ist: ein gezeichneter Raum, der zu
-60 % darin liegt. Ein Scan, den eine ältere Version auf weniger Räume gelegt hat, als er abdeckt, oder
+wo er jetzt liegt, auf dem Stockwerk, zu dem seine Scans hinzugefügt wurden (solange ein Grundriss von
+ihm noch dort ist): ein gezeichneter Raum, der zu 60 % darin liegt. Ein Scan, den eine ältere Version auf weniger Räume gelegt hat, als er abdeckt, oder
 der aus den Räumen ragt, auf die er gelegt ist (ein offenes Wohnzimmer mit Küche, nur auf das
 Wohnzimmer gelegt, ragt in die Nachbarräume), wird nach dem Update einmal von selbst neu platziert,
 wenn jeder Scan des Ortes sicher noch dort liegt, wo sein Hochladen ihn hingelegt hat: nach einer
@@ -594,7 +595,8 @@ Seine Zeile sagt **Neu über … platziert**, und seine Karte hat **Rückgängig
 nichts bewegt hat). Ein neuer Scan, durch den sein Ort mehr Räume abdeckt, platziert ihn genauso neu,
 auch einen schon einmal neu platzierten (außer du hast ein Neu-Platzieren von ihm rückgängig gemacht);
 das frühere Rückgängig bleibt. Ein neuer Scan, der keinen Raum hinzufügt, bewegt nichts von selbst (die
-Karte bietet es weiter an). Ein Scan, den du von Hand ausgerichtet hast, oder einer, bei dem PadSpan
+Karte bietet es weiter an). Ein Scan, den du von Hand ausgerichtet oder auf ein anderes Stockwerk
+verschoben hast, oder einer, bei dem PadSpan
 sein Hochladen nicht sicher kennt (hinzugefügt, bevor Scans Einträge hatten, ohne Notiz, wohin sein
 Hochladen ihn gelegt hat), wird nie von selbst bewegt: Seine Karte fragt **Dieser Scan deckt … ab.
 Über beide platzieren?**, und **Platzieren** tut dasselbe, mit Sicherung und Rückgängig, alle Scans

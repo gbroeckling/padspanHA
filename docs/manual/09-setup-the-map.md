@@ -498,10 +498,10 @@ mostly cover each other), and its scans build on one another, oldest first:
 - Furniture follows the newest scan (by when it was made: the day its file says, else when it was
   added) that saw a room whole (its walls and its floor) and has furniture there: a piece it saw
   stands, and a piece only older scans had in that room is gone. A piece two scans saw further apart
-  than 15 cm (moved, or one scan's box a little off) stands where the newest of them saw it: drawn
-  once, never twice and never halfway. A newer scan that saw only part of a room adds its pieces and
-  removes nothing, and so does a scan with no furniture there (a DXF exported without its pieces).
-  Furniture is never asked about.
+  than 15 cm (moved, or one scan's box a little off) is drawn once, never twice and never halfway:
+  where the newest of them that saw its room whole saw it, else where it was seen before. A newer scan
+  that saw only part of a room adds its pieces and removes or moves nothing, and so does a scan with no
+  furniture there (a DXF exported without its pieces). Furniture is never asked about.
 - A detail only one scan saw, and that scan was unsure of, is drawn lighter, never left out. So is a
   part of a scan that stands outside every room drawn on the plan (a room not drawn yet), and the card
   says where. So is a piece a scan saw through an opening, beyond the room it measured (most of it
@@ -517,7 +517,8 @@ floor's rooms). A scan whose picture you cut, turn or extend after adding it is 
 would land in the wrong spot, so it isn't used (its furniture guide goes too, as before).
 
 **The place stands over every room it covers.** The rooms a place covers are worked out from where it
-stands now, on the floor its plan is on now: a drawn room 60 % inside it. A scan placed by an older
+stands now, on the floor its scans were added to (while a plan of it is still there): a drawn room 60 %
+inside it. A scan placed by an older
 version on fewer rooms than it covers, or poking out of the rooms it is placed on (an open living room
 and kitchen placed on the living room alone pokes into its neighbours), is placed again, once, by
 itself, after the update, where every scan of the place still stands where its upload put it, for
@@ -526,7 +527,7 @@ It is settled where it stands, never carried to another room and never turned mo
 says **Re-placed over …**, and its card has **Undo** (while nothing moved it since). A new scan that
 makes its place cover more rooms re-places it the same way, even one re-placed before (unless you
 undid a re-place of it); the earlier Undo stays. A new scan that adds no room moves nothing by itself
-(the card still offers it). A scan you lined up by hand, or one whose upload
+(the card still offers it). A scan you lined up by hand or moved to another floor, or one whose upload
 PadSpan can't tell (added before scans had records, with no note of where its upload put it), is never
 moved by itself: its card asks **This scan covers … Place it over both?**, and **Place it** does the
 same, with a backup and Undo, every scan of the place together (one that won't line up with the rest
