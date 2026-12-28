@@ -12,6 +12,7 @@ Held here, each over made-up scans only (no real house's data):
   - a place re-placed once is offered again when a later scan makes it cover more, its earlier Undo kept (the card:
     tests/js/scan_next.mjs)
   - never turned more than 15 degrees all told (the placing's turn and the walls' settling together)
+  - Undo is all or nothing: one cut short lays back what it had put back, and can be pressed again
 """
 from __future__ import annotations
 
@@ -199,3 +200,40 @@ def test_a_re_place_never_turns_a_place_more_than_15_degrees_all_told(monkeypatc
     monkeypatch.setattr(SH, "fit_lines", lambda *a, **k: {"turn": math.radians(3), "about": [0.0, 0.0], "shift": [0.0, 0.0], "doors": 0})
     fit = SH.replace_fit([S], walls, [], {"A": A}, [])
     assert fit is not None and abs(fit["turn_deg"]) <= math.degrees(SH.RP.PLACE_TURN) + 1e-6, fit
+
+
+# ═══ C: Undo is all or nothing ═════════════════════════════════════════════════
+
+def _replaced_pair(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Two captures of the living room uploaded the old way round (placed on the living room alone): the second's upload
+    re-places their place over the living room and the nook, both together."""
+    h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)
+    first = _upload_living(h, conn, room="Living")
+    lo = _x_span(mdl, first)
+    second = _upload_living(h, conn, room="Living", w=9.33)
+    assert _x_span(mdl, first)[0] - lo[0] == pytest.approx(1.0, abs=0.08)
+    return h, conn, mdl, ms, first, second
+
+
+def test_an_undo_cut_short_lays_back_what_it_had_put_back_and_can_be_pressed_again(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, ms, first, second = _replaced_pair(monkeypatch, tmp_path, disk)
+    after = {s: _x_span(mdl, s) for s in (first, second)}
+    shown = _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["undo"]["shown"]
+    real, calls = mdl.async_put_map_placement, []
+
+    async def fails_second(map_id, record, note, exact=False):
+        calls.append(map_id)
+        if len(calls) == 2:
+            raise OSError("disk full")
+        return await real(map_id, record, note, exact=exact)
+    monkeypatch.setattr(mdl, "async_put_map_placement", fails_second)
+    try:
+        r = _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=shown)
+    except OSError:
+        r = None
+    assert r is not None and r.get("ok") is False and r["code"] == "undo_failed", r
+    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(after, abs=0.002), "all or nothing: both stand as the re-place left them"
+    monkeypatch.setattr(mdl, "async_put_map_placement", real)
+    assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["undo"]["shown"] == shown, "its Undo still offered, unchanged"
+    u = _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=shown)
+    assert u == {"ok": True, "put_back": 2}

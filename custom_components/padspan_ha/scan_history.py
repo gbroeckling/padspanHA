@@ -3064,7 +3064,9 @@ async def replace_press(hass: HomeAssistant, map_id: str, shown: str | None = No
 async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = None) -> dict[str, Any]:
     """Undo a place's last re-place (automatic or pressed), after a backup: every member put back where it stood, only
     while each still stands as the re-place left it (one moved since, by hand or by Take: said, and nothing done; a plan
-    deleted since has nothing to put back). The re-place is never done again by itself. {ok, put_back}."""
+    deleted since has nothing to put back). All or nothing: a write that fails lays the members already put back where
+    the re-place had them again ("undo_failed"), so the place stands as before and its Undo is offered as it was. The
+    re-place is never done again by itself. {ok, put_back}."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     ms, mdl, _fab = _stores(hass)
     if ms is None or mdl is None:
@@ -3086,12 +3088,27 @@ async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = Non
     if not backup_id:
         _report(hass, ["refused_backup_failed"])
         raise Refused("backup_failed", "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.")
-    await _put_placements(hass, [(m["map_id"], m["before"], m.get("note"), True) for m in there])
     places = hs.data.setdefault(PLACES, {})
-    led = list(dec.get("replaced") or [])
-    led[-1] = {**live, "undone": {"at": _now(), "backup_id": backup_id}}
-    places[pid] = {**dec, "rooms": list(live.get("rooms_before") or []), "replaced": led}
-    await hs.async_save()
+    put: list[dict] = []
+    try:
+        for m in there:
+            await _put_placements(hass, [(m["map_id"], m["before"], m.get("note"), True)])
+            put.append(m)
+        led = list(dec.get("replaced") or [])
+        led[-1] = {**live, "undone": {"at": _now(), "backup_id": backup_id}}
+        places[pid] = {**dec, "rooms": list(live.get("rooms_before") or []), "replaced": led}
+        await hs.async_save()
+    except Exception:
+        _LOGGER.exception("PadSpan: undoing a room scan's re-place failed; laying back what it had put back")
+        places[pid] = dec
+        for m in put:
+            try:
+                await _put_placements(hass, [(m["map_id"], m["after"], m.get("note"), True)])
+            except Exception:  # noqa: BLE001 — the backup holds it
+                _quiet_error("scan_history:replace_undo_put_back")
+        _invalidate(hass)
+        raise Refused("undo_failed", "The re-place couldn't be undone, so every scan of it was laid back where the re-place had put it. "
+                                     "Nothing was changed.") from None
     _invalidate(hass)
     _report(hass, ["replace_undone"])
     return {"ok": True, "put_back": len(there)}

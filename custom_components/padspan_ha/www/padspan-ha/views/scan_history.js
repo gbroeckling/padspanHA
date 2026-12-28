@@ -46,7 +46,8 @@ const WHY = () => ({ backup_failed: t("The safety backup couldn't be made, so no
 // The place over the rooms it covers: its own words for a refusal (scan_history.replace_press, replace_undo).
 const REPLACE_WHY = () => ({ nothing: t("This scan's place stands over the rooms it covers: there is nothing to re-place."),
   moved_since: t("A scan of this place was moved since it was re-placed, so Undo would put it somewhere else. Nothing was changed."),
-  failed: t("The scan couldn't be re-placed, so what was written was put back.") });
+  failed: t("The scan couldn't be re-placed, so what was written was put back."),
+  undo_failed: t("The re-place couldn't be undone, so every scan of it was laid back where the re-place had put it. Nothing was changed.") });
 const refusedText = (r, own = {}) => (r && (own[r.code] || WHY()[r.code])) || (r && r.message) || t("Nothing was changed.");
 // RoomPlan's own names for a room's kind (its sections), as the card says where a part outside the drawn rooms is.
 const LABELS = () => ({ livingRoom: t("living room"), bedroom: t("bedroom"), bathroom: t("bathroom"), kitchen: t("kitchen"), diningRoom: t("dining room") });

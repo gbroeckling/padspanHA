@@ -371,6 +371,7 @@
 "The same loft as in {name}: Keep it or set it aside on that scan's row.": "La même mezzanine que dans {name} : gardez-la ou écartez-la sur la ligne de ce scan.",
 "The same stairs as in {name}: Keep or set them aside on that scan's row.": "Le même escalier que dans {name} : gardez-le ou écartez-le sur la ligne de ce scan.",
 "The scan couldn't be re-placed, so what was written was put back.": "Le scan n’a pas pu être repositionné : ce qui avait été écrit a été remis comme avant.",
+"The re-place couldn't be undone, so every scan of it was laid back where the re-place had put it. Nothing was changed.": "Le repositionnement n’a pas pu être annulé : chaque scan a été remis là où il l’avait placé. Rien n’a été modifié.",
 "This page is from before PadSpan was updated. Reload the page, then press again. Nothing was changed.": "Cette page date d’avant la mise à jour de PadSpan. Rechargez la page, puis appuyez de nouveau. Rien n’a été changé.",
 "This scan covers {rooms}. Place it over all {n}?": {
 "one": "Ce scan couvre {rooms}. Le placer là ?",
