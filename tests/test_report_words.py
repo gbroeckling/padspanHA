@@ -374,14 +374,14 @@ def test_a_word_nobody_registered_is_noted_never_counted_and_never_sent():
     from tests.test_telemetry import _hass
     h = _hass()
     Q.reset()
-    assert T.bump(h, "Nicole bedroom:entered") is False
-    assert "Nicole bedroom:entered" not in (h.data[DOMAIN].get(T._DATA_COUNTERS) or {})
+    assert T.bump(h, "Alex bedroom:entered") is False
+    assert "Alex bedroom:entered" not in (h.data[DOMAIN].get(T._DATA_COUNTERS) or {})
     assert Q.COUNTS["telemetry:unregistered_word"] == 1
     row = next(r for r in Q.listing() if r["site"] == "telemetry:unregistered_word")
-    assert "Nicole bedroom:entered" in row["text"], "an administrator sees which word, in Diagnostics"
+    assert "Alex bedroom:entered" in row["text"], "an administrator sees which word, in Diagnostics"
     payload = T.build_payload(h)
     assert payload["health"]["quiet_errors"]["telemetry:unregistered_word"] == 1
-    assert "Nicole" not in json.dumps(payload), "the word itself never goes"
+    assert "Alex" not in json.dumps(payload), "the word itself never goes"
     T.assert_shareable(payload)
     # Off, the word is still noted (it is the code's mistake, not the house's choice); a registered word is not.
     h.data[DOMAIN][DATA_SETTINGS].data["telemetry_enabled"] = False

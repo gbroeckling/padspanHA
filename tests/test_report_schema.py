@@ -1,7 +1,7 @@
 """The usage report's one list of what it may carry (report_schema.py).
 
 Before 2026-12-27 the report refused only values shaped like an address, an id or an email: below the top-level keys,
-a new field carrying "Nicole bedroom" would have gone (the week review's finding, run by the reviewer). Now every key
+a new field carrying "Alex bedroom" would have gone (the week review's finding, run by the reviewer). Now every key
 at every level is declared with the kind of value it may hold, and the check refuses anything else. These tests hold:
   * the reviewer's case, and free text in every declared place, is refused;
   * every path a full report carries, and every key build_payload writes, is declared;
@@ -28,7 +28,7 @@ from custom_components.padspan_ha.const import DATA_SETTINGS, DOMAIN
 from tests.test_telemetry import _busy_day, _findmy_house, _hass
 
 ROOT = Path(__file__).resolve().parents[1]
-FREE_TEXT = ("Nicole bedroom", "Garage door opener", "Kitchen speaker", "Jordan's Office")
+FREE_TEXT = ("Alex bedroom", "Garage door opener", "Kitchen speaker", "Jordan's Office")
 
 
 def _paths(node, parts=()):
@@ -74,18 +74,18 @@ def report():
 
 _CASES = {
     # The reviewer's: a section nobody declared, with a room and a device in it; and a free-text health value.
-    "new-section": lambda p: p["env"].__setitem__("some_new_section", {"room": "Nicole bedroom", "device": "Garage door opener"}),
+    "new-section": lambda p: p["env"].__setitem__("some_new_section", {"room": "Alex bedroom", "device": "Garage door opener"}),
     "new-health-value": lambda p: p["health"].__setitem__("another", "Kitchen speaker"),
     # A person's name and a room in declared places.
-    "count-as-text": lambda p: p["env"].__setitem__("scanners", "Nicole bedroom"),
-    "word-as-text": lambda p: p["env"].__setitem__("store", "Nicole bedroom"),
-    "map-key-as-name": lambda p: p["env"].__setitem__("objects_by_kind", {"Nicole": 1}),
-    "feature-word": lambda p: p["features"].__setitem__("data_mode", "Nicole"),
-    "usage-word": lambda p: p["usage"].__setitem__("Nicole bedroom", 1),
-    "log-module": lambda p: p["errors"].__setitem__("WARNING:Nicole bedroom", 1),
-    "preset-theme": lambda p: p["presets"].append({"lights_showcase_theme": "Nicole bedroom"}),
-    "nested-key": lambda p: p["env"]["findmy"]["on_air"].__setitem__("Nicole's AirTag", 1),
-    "list-word": lambda p: p["env"].__setitem__("purpose", ["Nicole bedroom"]),
+    "count-as-text": lambda p: p["env"].__setitem__("scanners", "Alex bedroom"),
+    "word-as-text": lambda p: p["env"].__setitem__("store", "Alex bedroom"),
+    "map-key-as-name": lambda p: p["env"].__setitem__("objects_by_kind", {"Alex": 1}),
+    "feature-word": lambda p: p["features"].__setitem__("data_mode", "Alex"),
+    "usage-word": lambda p: p["usage"].__setitem__("Alex bedroom", 1),
+    "log-module": lambda p: p["errors"].__setitem__("WARNING:Alex bedroom", 1),
+    "preset-theme": lambda p: p["presets"].append({"lights_showcase_theme": "Alex bedroom"}),
+    "nested-key": lambda p: p["env"]["findmy"]["on_air"].__setitem__("Alex's AirTag", 1),
+    "list-word": lambda p: p["env"].__setitem__("purpose", ["Alex bedroom"]),
     "top-level": lambda p: p.__setitem__("note", 1),
 }
 
@@ -180,21 +180,21 @@ def test_the_receiver_takes_exactly_the_declared_top_level_keys():
 def test_a_value_the_list_does_not_take_is_left_out_never_sent_and_never_refuses_the_report():
     h = _hass()
     s = h.data[DOMAIN][DATA_SETTINGS].data
-    s.update({"data_mode": "Nicole bedroom", "cpu_mode": "shared", "lights_automorph_style": "circuit",
-              "theme_palette": "graphite", "light_type_overrides": {"light.a": "wled", "light.b": "Nicole's lamp"}})
+    s.update({"data_mode": "Alex bedroom", "cpu_mode": "shared", "lights_automorph_style": "circuit",
+              "theme_palette": "graphite", "light_type_overrides": {"light.a": "wled", "light.b": "Alex's lamp"}})
     s["lights_showcase_presets"] = [{"name": "x", "values": {
-        "lights_showcase": True, "lights_showcase_theme": "Nicole bedroom", "lights_automorph_room_pct": "40",
+        "lights_showcase": True, "lights_showcase_theme": "Alex bedroom", "lights_automorph_room_pct": "40",
         "lights_automorph_hardness": -10, "lights_isolux": "yes"}}]
     snap = h.data[DOMAIN]["snapshot_cache"][1]
     snap["objects"]["list"] += [
-        {"kind": "Nicole's tag", "address": "x"},
-        {"kind": "ble", "address": "y", "company_name": "Acme", "maker_source": "Nicole", "name_source": "Kitchen",
+        {"kind": "Alex's tag", "address": "x"},
+        {"kind": "ble", "address": "y", "company_name": "Acme", "maker_source": "Alex", "name_source": "Kitchen",
          "best_name": "Kitchen speaker", "address_kind": "Garage"},
     ]
     p = T.build_payload(h)
     T.assert_shareable(p)
     text = json.dumps(p)
-    for word in ("Nicole", "Kitchen", "Garage", "circuit"):
+    for word in ("Alex", "Kitchen", "Garage", "circuit"):
         assert word not in text, word
     f = p["features"]
     assert "data_mode" not in f and "lights_automorph_style" not in f, "a word its setter no longer gives is left out"
