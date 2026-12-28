@@ -62,3 +62,29 @@ def test_a_scan_whose_plan_was_moved_to_another_floor_gets_the_suggestion_never_
     every = SH._records_of(snap)
     assert SH.place_model(snap, every[0], every)["replace"]["state"] == "auto"
 
+
+# ═══ B-B: a guessed kind never takes a piece of another size ═══════════════════
+
+def _o(c, cx, cy, w, d, **kw):
+    return {"c": c, "poly": _box(cx - w / 2, cy - d / 2, cx + w / 2, cy + d / 2), "b": 0.0, "h": 0.75, **kw}
+
+
+def test_a_dxfs_guessed_boxes_pair_with_pieces_of_their_own_size_never_swap_a_table_and_a_chair():
+    """The older RoomPlan capture: a 1.6 x 0.9 table and a 0.45 m chair beside it. The newer DXF alone (its kinds
+    guessed): the chair's box 25 cm off the chair (and 20 cm from the table's middle), the table's 30 cm off. Each box
+    is its own piece's: never a 0.45 m "table" and a 1.6 m "chair"."""
+    room = [{"poly": _box(0, 0, 4, 3)}]
+    a = _place_scan(1, _square(), outlines=room, objects=[_o("table", 2.0, 1.5, 1.6, 0.9, q="high"), _o("chair", 2.0, 1.05, 0.45, 0.45, q="high")],
+                    day="2026-12-01")
+    b = _place_scan(2, _square()[:2], outlines=[{"poly": _box(0, 0, 4, 1.5)}],
+                    objects=[_o("chair", 2.0, 1.3, 0.45, 0.45, g=True), _o("table", 2.3, 1.55, 1.6, 0.9, g=True)], day="2026-12-20")
+    m = SH.build_place([a, b])
+    got = {x["c"]: SH._box_of(x["poly"]) for x in m["objects"]}
+    assert len(m["objects"]) == 2 and set(got) == {"table", "chair"}, m["objects"]
+    assert sorted(round(v, 2) for v in got["table"][2:4]) == [0.9, 1.6] and sorted(round(v, 2) for v in got["chair"][2:4]) == [0.45, 0.45]
+    assert all(x["captures"] == 2 for x in m["objects"])
+    # A guessed box of a piece's own size, turned a quarter, is still that piece.
+    c = _place_scan(2, _square()[:2], outlines=[{"poly": _box(0, 0, 4, 1.5)}], objects=[_o("storage", 2.2, 1.6, 0.9, 1.6, g=True)], day="2026-12-20")
+    m = SH.build_place([a, c])
+    assert sorted(x["c"] for x in m["objects"]) == ["chair", "table"] and next(x for x in m["objects"] if x["c"] == "table")["captures"] == 2
+

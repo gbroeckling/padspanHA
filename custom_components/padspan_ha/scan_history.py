@@ -1846,8 +1846,20 @@ def _word(d: dict) -> dict:
 
 def _kind_meets(x: dict, o: dict) -> bool:
     """Two pieces may be one: the same kind, or either's kind only guessed (a DXF's box, its kind guessed from its
-    footprint, is the measured piece where it stands, whatever the guess said); never a stair with anything else."""
-    return x.get("c") == o.get("c") or ((bool(x.get("g")) or bool(o.get("g"))) and "stairs" not in (x.get("c"), o.get("c")))
+    footprint, is the measured piece where it stands, whatever the guess said) and their sizes agree (_sizes_agree:
+    review 2026-12-28, round 4, a guessed chair's box took a table 20 cm off and the table's took the chair, so the
+    two swapped); never a stair with anything else."""
+    if x.get("c") == o.get("c"):
+        return True
+    return (bool(x.get("g")) or bool(o.get("g"))) and "stairs" not in (x.get("c"), o.get("c")) and _sizes_agree(x["poly"], o["poly"])
+
+
+def _sizes_agree(P: list, Q: list) -> bool:
+    """Two footprints' sizes within OBJECT_SIZE_AGREE each way, either turned a quarter (a box turned a quarter is the
+    same box with its sides swapped, as _fuse_object lays them)."""
+    _x, _y, w1, d1, _t = _box_of(P)
+    _x, _y, w2, d2, _t = _box_of(Q)
+    return (_agree(w1, w2) and _agree(d1, d2)) or (_agree(w1, d2) and _agree(d1, w2))
 
 
 def _pair_objects(objs: list[dict], known: list[dict], cap: str) -> dict[int, int]:
