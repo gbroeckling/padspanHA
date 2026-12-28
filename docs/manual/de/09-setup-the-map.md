@@ -573,16 +573,23 @@ Meinung), die Prüfung der Etagenstapelung und der Nutzungsbericht. Ein Scan, de
 seines Ortes ausrichten lässt, wird für sich gezeigt, wo er steht.
 
 **Der Ort liegt über jedem Raum, den er abdeckt.** Welche Räume ein Ort abdeckt, wird daraus ermittelt,
-wo er jetzt liegt: ein gezeichneter Raum, der zu 60 % darin liegt. Ein Scan, den eine ältere Version auf
-weniger Räume gelegt hat, als er abdeckt (ein offenes Wohnzimmer mit Küche, nur auf das Wohnzimmer
-gelegt, ragt in die Nachbarräume), wird nach dem Update einmal von selbst neu platziert: nach einer
-PadSpan-Sicherung, über jeden Raum, den er abdeckt, alle Dateien und Scans des Ortes zusammen, nie
-herumgedreht. Seine Zeile sagt **Neu über … platziert**, und seine Karte hat **Rückgängig** (solange ihn
-seitdem nichts bewegt hat). Ein neuer Scan, durch den sein Ort mehr Räume abdeckt, platziert ihn genauso
-neu. Ein Scan, den du von Hand ausgerichtet hast, wird nie von selbst bewegt: Seine Karte fragt **Dieser
-Scan deckt … ab. Über beide platzieren?**, und **Platzieren** tut dasselbe, mit Sicherung und
-Rückgängig. Kalibrierpunkte, Empfänger und Raumumrisse bewegen sich nie mit einem Scan; der Umriss eines
-Raums ändert sich nur, wenn du **Neuen Umriss übernehmen** drückst.
+wo er jetzt liegt, auf dem Stockwerk, auf dem sein Grundriss jetzt ist: ein gezeichneter Raum, der zu
+60 % darin liegt. Ein Scan, den eine ältere Version auf weniger Räume gelegt hat, als er abdeckt, oder
+der aus den Räumen ragt, auf die er gelegt ist (ein offenes Wohnzimmer mit Küche, nur auf das
+Wohnzimmer gelegt, ragt in die Nachbarräume), wird nach dem Update einmal von selbst neu platziert,
+wenn jeder Scan des Ortes sicher noch dort liegt, wo sein Hochladen ihn hingelegt hat: nach einer
+PadSpan-Sicherung, über jeden Raum, den er abdeckt, alle Dateien und Scans des Ortes zusammen. Er wird
+dort zurechtgerückt, wo er liegt, nie in einen anderen Raum getragen und nie mehr als 15° gedreht.
+Seine Zeile sagt **Neu über … platziert**, und seine Karte hat **Rückgängig** (solange ihn seitdem
+nichts bewegt hat). Ein neuer Scan, durch den sein Ort mehr Räume abdeckt, platziert ihn genauso neu,
+auch einen schon einmal neu platzierten (außer du hast ein Neu-Platzieren von ihm rückgängig gemacht);
+das frühere Rückgängig bleibt. Ein Scan, den du von Hand ausgerichtet hast, oder einer, bei dem PadSpan
+sein Hochladen nicht sicher kennt (hinzugefügt, bevor Scans Einträge hatten, ohne Notiz, wohin sein
+Hochladen ihn gelegt hat), wird nie von selbst bewegt: Seine Karte fragt **Dieser Scan deckt … ab.
+Über beide platzieren?**, und **Platzieren** tut dasselbe, mit Sicherung und Rückgängig. Eine
+wiederhergestellte PadSpan-Sicherung platziert nie etwas von selbst neu, wann immer sie gemacht wurde.
+Kalibrierpunkte, Empfänger und Raumumrisse bewegen sich nie mit einem Scan; der Umriss eines Raums
+ändert sich nur, wenn du **Neuen Umriss übernehmen** drückst.
 
 Die Zeile des Scans sagt **Ein neuer Scan von …**, und **Den Ort ansehen** zeichnet, was die Scans
 zusammen wissen, über diesen Scan, sagt, wie viele Scan-Dateien und Aufnahmen (Scan-Durchgänge) er hat,
@@ -600,9 +607,12 @@ unter **Galerien ansehen** angeboten.
   einer Sicherung, auch auf seinem Grundriss; **Wie gezeichnet lassen** lässt ihn; **Rückgängig**
   setzt ihn zurück. Empfänger, Kalibrierpunkte, Signalwände und Möbel bleiben, wo sie sind.
 
-Vor jeder Antwort wird eine Sicherung angelegt. Ein Scan, dessen Umriss mehrere Räume umfasst (ein
-offener Grundriss), fügt trotzdem seine Details hinzu, kann aber keinem einzelnen Raum seinen Umriss
-geben.
+Vor jeder Antwort wird eine Sicherung angelegt. Ein Ort, der mehrere Räume abdeckt (ein offener
+Grundriss), bietet jedem Raum seinen eigenen Teil des Umrisses der Scans an, mit eigenem **Neuen Umriss
+übernehmen** und **Rückgängig**: was in diesem Raum liegt, und jenseits seiner gezeichneten Wände, wo
+die Scans weiter gesehen haben, nie auf dem Boden eines anderen gezeichneten Raums; die Linie zwischen
+zwei Räumen, die er abdeckt, bleibt, wo sie gezeichnet aneinanderstoßen. Übernehmen ändert nur diesen
+Raum.
 
 ### Die Karte des Saugroboters auf einer Etage mit Räumen
 
