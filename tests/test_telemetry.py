@@ -1140,7 +1140,8 @@ def test_a_full_day_fits_by_sending_fewer_presets_not_by_refusing(monkeypatch):
            "lights_automorph_style": "glow", "lights_automorph_subtlety": 100}
     h.data[DOMAIN][DATA_SETTINGS].data["lights_showcase_presets"] = [{"name": f"Look {i}", "values": one} for i in range(10)]
     monkeypatch.setattr(ws_common, "_log_handler", SimpleNamespace(counts={
-        "snapshot_builder": 12, "bluetooth_live": 3, "presence_coordinator": 41, "telemetry": 1}))
+        "WARNING:snapshot_builder": 12, "ERROR:bluetooth_live": 3, "WARNING:presence_coordinator": 41,
+        "WARNING:telemetry": 1}))     # "LEVEL:module", as ws_common._RingLogHandler counts them (report_schema)
     for n in sorted(T.TAB_EVENTS) + list(_FM_EVENTS):
         T.bump(h, n, 250)
     p = T.build_payload(h)

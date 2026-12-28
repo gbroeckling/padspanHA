@@ -126,6 +126,11 @@ _AUTOMORPH_STYLES = (
     "bloomflower", "geode", "honeycomb", "extrude",
     "shardburst", "origami", "inkbleed", "rosette", "lensflare", "mycelium",
 )
+# The values these settings may hold (the setters below keep them to these; the usage report sends them by value,
+# report_schema). theme_palette: day_theme.js PALETTES, "" for Night.
+DATA_MODES: tuple[str, ...] = ("sample", "live")
+CPU_MODES: tuple[str, ...] = ("shared", "single", "dedicated")
+THEME_PALETTES: tuple[str, ...] = ("graphite", "ocean", "dusk", "contrast")
 _SHOWCASE_THEMES = (
     # 2026-09-16: editorial_minimalist, elevated_blueprint and nightscape
     # were removed as near-duplicates (a similarity pass over all 22 put
@@ -1193,7 +1198,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             # Only the two modes: an unknown word used to switch the house to
             # the sample house without a word.
             mode = str(msg.get("data_mode") or "").strip().lower()
-            if mode not in ("sample", "live"):
+            if mode not in DATA_MODES:
                 connection.send_error(msg["id"], "invalid_format",
                                       'The data mode is "live" (your own house) or "sample" (the sample house)')
                 return
@@ -1205,7 +1210,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
                 payload["onboarding"] = {**_ob, "live_first": "chosen"}
         if "cpu_mode" in msg:
             cm = (msg.get("cpu_mode") or "shared").strip().lower()
-            if cm not in ("shared", "single", "dedicated"):
+            if cm not in CPU_MODES:
                 cm = "shared"
             payload["cpu_mode"] = cm
         if "update_check_enabled" in msg:
@@ -2047,7 +2052,7 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
         if "theme_palette" in msg:
             # day_theme.js PALETTES; anything else is Night.
             _pal = str(msg["theme_palette"] or "").strip().lower()
-            payload["theme_palette"] = _pal if _pal in ("graphite", "ocean", "dusk", "contrast") else ""
+            payload["theme_palette"] = _pal if _pal in THEME_PALETTES else ""
         for key in ("ha_entity_tracker_enabled", "ha_entity_area_enabled",
                     "ha_entity_distance_enabled", "ha_entity_scanner_distance_enabled",
                     "mqtt_publish_enabled", "espresense_mqtt_enabled", "tasmota_ble_enabled", "aggressive_ble_reseed",
