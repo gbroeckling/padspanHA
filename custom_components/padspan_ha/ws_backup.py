@@ -731,6 +731,15 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
     except Exception:  # noqa: BLE001 — the restore stands; the robots read again at the next start
         _quiet_error("ws_backup:restore_robot_fleet")
 
+    # The room scans' re-place after the update (scan_history.async_replace_after_update) never runs over a restore: a
+    # backup from before the update, or the pass's own, holds no once-only marker, and the plans it brought back stand
+    # where the owner chose.
+    try:
+        from .scan_history import async_after_restore as _scans_after_restore  # noqa: PLC0415
+        await _scans_after_restore(hass, {k for k in stores_data if stores_data[k] is not None and (selected_keys is None or k in selected_keys)})
+    except Exception:  # noqa: BLE001 — the restore stands
+        _quiet_error("ws_backup:restore_scan_places")
+
     if restored:
         # What a backup has on an iBeacon id several beacons send goes to the beacon it belongs to, as it did here.
         from .shared_beacons import after_restore  # noqa: PLC0415

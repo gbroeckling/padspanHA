@@ -8,7 +8,8 @@ and asked: "every lidar scan of the same place will have a different set of deta
 other").
 
 The records live in their own store (padspan_ha.scan_history: {"scan_imports": {id: record}, "scan_places": {place id:
-answers}}, loaded on first use; not the maps store, which every automatic backup carries and the house loads at start).
+answers}, "replace_pass"?: the update's re-place done}, loaded on first use; not the maps store, which every automatic
+backup carries and the house loads at start).
 A record is made when a scan is added (ws_maps.ws_maps_scan_create) and kept when its plan is deleted, as history only:
 what a record is worth is one rule (in_force), asked by every reader: it speaks while its plan is on the house, and a
 record whose plan is gone is listed, never evidence and never a default (review 2026-12-22). What it saw is written once
@@ -55,7 +56,8 @@ FUSES its captures (two files of one capture one voice; what captures agree on t
 confidence kept on each new record's details as `q`), its furniture follows the owner's rule ("If they look complete the
 new one wins"), and the place stands as one over every room it covers (its re-place, once after the update, with a
 backup, a ledger and Undo: "The place stands as one" below; scan_places also keeps each place's rooms, its re-place
-ledger and the update's once-only marker). places_now is the one read of it all for every other reader.
+ledger and the update's once-only marker, and replace_pass that the update's pass is done: a restored backup never runs
+it again). places_now is the one read of it all for every other reader.
 """
 from __future__ import annotations
 
@@ -658,7 +660,8 @@ class ScanHistoryStore:
     def data(self, value: Any) -> None:
         v = value if isinstance(value, dict) else {}
         self._data = {KEY: {k: r for k, r in (v.get(KEY) or {}).items() if isinstance(r, dict)} if isinstance(v.get(KEY), dict) else {},
-                      PLACES: {k: d for k, d in (v.get(PLACES) or {}).items() if isinstance(d, dict)} if isinstance(v.get(PLACES), dict) else {}}
+                      PLACES: {k: d for k, d in (v.get(PLACES) or {}).items() if isinstance(d, dict)} if isinstance(v.get(PLACES), dict) else {},
+                      **({REPLACE_PASS: dict(v[REPLACE_PASS])} if isinstance(v.get(REPLACE_PASS), dict) else {})}
 
     async def async_load(self) -> dict[str, Any]:
         from .safe_store import async_load_readable  # noqa: PLC0415
@@ -1346,6 +1349,8 @@ OUTSIDE_SHARE = 0.10        # a place pokes outside the rooms it is placed on al
 PLACES = "scan_places"      # the records' store: {place id: {dropped: [record ids], accepted: [change keys], kept: [change keys],
                             # rooms: the drawn rooms it covers as last placed, replaced: [the re-place ledger, oldest first],
                             # once: the once-only marker of the re-place after the update (2026-12-27)}}
+REPLACE_PASS = "replace_pass"   # ...and beside it {at, by: "update" | "restore"}: the update's pass is done on this house, never
+                                # run again: written when it has looked at every place, and by a restore (async_after_restore)
 
 
 def _find(every: list[dict], map_id: str, plans: Any) -> dict:
@@ -3052,20 +3057,24 @@ async def async_replace_after_update(hass: HomeAssistant) -> dict[str, int]:
     lined-up scans placed by their uploads and none waiting for an answer (replace_plan's "auto"), is re-placed over
     every room it covers, after ONE PadSpan backup confirmed written (no backup: nothing done, and the next start tries
     again). Every place looked at gets its once-only marker, so the pass never does a place again, not after an Undo
-    either; one that wants it and can't have it by itself (a scan lined up by hand) keeps its card's suggestion. Called
-    from the integration's start, after the stores are loaded. {replaced, suggested, looked}."""
+    either; one that wants it and can't have it by itself (a scan lined up by hand) keeps its card's suggestion. Once
+    every place has been looked at, the pass is done on this house (REPLACE_PASS) and never runs again: a PadSpan backup
+    restored since (its own, or one from before the update, which hold no marker) never re-places anything by itself
+    (async_after_restore says the pass is done too). Called from the integration's start, after the stores are loaded.
+    {replaced, suggested, looked}."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     done = {"replaced": 0, "suggested": 0, "looked": 0}
     ms, mdl, _fab = _stores(hass)
     if ms is None or mdl is None:
         return done
     hs = await async_get_store(hass)
-    if not _stored(hs) and not any(m.get("kind") == "scan" for m in ms.list_maps() if isinstance(m, dict)):
+    if hs.data.get(REPLACE_PASS) or (not _stored(hs) and not any(m.get("kind") == "scan" for m in ms.list_maps() if isinstance(m, dict))):
         return done
     async with _lock(hass):
-        plans = await hass.async_add_executor_job(_update_plans, _snapshot(hass, rooms=True))
-        if not plans:
+        if hs.data.get(REPLACE_PASS):
             return done
+        plans = await hass.async_add_executor_job(_update_plans, _snapshot(hass, rooms=True))
+        left = 0                                           # places that wait for the next start
         wanted = [(pid, p) for pid, p in plans if p.get("state") == "auto"]
         backup_id = None
         if wanted:
@@ -3078,6 +3087,7 @@ async def async_replace_after_update(hass: HomeAssistant) -> dict[str, int]:
         places = hs.data.setdefault(PLACES, {})
         for pid, plan in plans:
             if plan.get("state") == "auto" and backup_id is None:
+                left += 1
                 continue                                   # no backup: looked at again at the next start
             if plan.get("state") == "auto":
                 try:
@@ -3085,18 +3095,39 @@ async def async_replace_after_update(hass: HomeAssistant) -> dict[str, int]:
                     done["replaced"] += 1
                     _report(hass, ["replaced_auto"])
                 except Refused:
+                    left += 1
                     continue                               # put back; looked at again at the next start
             mine = places.get(pid) or {}
             if not mine.get("once"):
                 places[pid] = {**mine, "once": {"at": _now(), "by": "update", "state": plan.get("state")}}
             done["looked"] += 1
             done["suggested"] += plan.get("state") == "suggest"
+        if not left:
+            hs.data[REPLACE_PASS] = {"at": _now(), "by": "update"}
         await hs.async_save()
     if done["replaced"]:
         _invalidate(hass)
         _LOGGER.info("PadSpan: %d room scan place(s) placed over every room they cover, after a backup (%s); each card has Undo",
                      done["replaced"], backup_id)
     return done
+
+
+async def async_after_restore(hass: HomeAssistant, written: set) -> None:
+    """After a PadSpan backup was restored (ws_backup.ws_store_backup_restore; `written`: the store keys it wrote): a
+    restore is the owner choosing where the house's plans stand, so the update's once-only re-place never runs over it.
+    Where it wrote the plans, their placements or the records (a backup from before the update holds no once-only
+    marker, and the pass's own backup was taken before it wrote any), the pass is said done on this house
+    (REPLACE_PASS), on a house with a room scan; one with none has nothing a pass could move, and gets no file for it."""
+    if not set(written) & {MAPS_STORE_KEY, MODEL_STORE_KEY, SCAN_HISTORY_STORE_KEY}:
+        return
+    ms = _stores(hass)[0]
+    hs = await async_get_store(hass)
+    async with _lock(hass):
+        if hs.data.get(REPLACE_PASS) or (not _stored(hs) and not any(isinstance(m, dict) and m.get("kind") == "scan"
+                                                                       for m in (ms.list_maps() if ms is not None else []))):
+            return
+        hs.data[REPLACE_PASS] = {"at": _now(), "by": "restore"}
+        await hs.async_save()
 
 
 def _invalidate(hass: HomeAssistant) -> None:

@@ -952,6 +952,7 @@ ws_backup:exists
 ws_backup:restore_auto_points
 ws_backup:restore_map_file
 ws_backup:restore_robot_fleet
+ws_backup:restore_scan_places
 ws_backup:restore_wled_listener
 ws_backup:robot_fleet
 ws_backup:robot_run
