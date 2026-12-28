@@ -39,3 +39,20 @@ def test_a_scan_nobody_fitted_stays_not_placed_when_its_plan_moves_to_another_fl
     m["floor_id"] = "upper"
     assert _call(LW.ws_walk_start, h, conn, map_id=up["map"]["id"], device_id=PHONE)["error"] == "not_placed"
 
+
+# ═══ R-C: a third capture's piece, once ═══════════════════════════════════════
+
+def _chair(x, y=1.0, **kw):
+    return {"c": "chair", "poly": _box(x - 0.2, y - 0.2, x + 0.2, y + 0.2), "b": 0.0, "h": 0.9, **kw}
+
+
+def test_a_third_captures_piece_pairs_with_where_a_capture_saw_it_never_stands_twice():
+    """A saw the chair at 1.0 m, B (the whole room) at 1.5, C (part of the room) at 1.9: 0.4 m from where B saw it, 0.9
+    from A. One chair, seen by all three, where B saw it (the newest that saw the room whole)."""
+    room = [{"poly": _box(0, 0, 4, 3)}]
+    a = _place_scan(1, _square(), outlines=room, objects=[_chair(1.0)], day="2026-12-01")
+    b = _place_scan(2, _square(), outlines=room, objects=[_chair(1.5)], day="2026-12-10")
+    c = _place_scan(3, _square()[:2], outlines=[{"poly": _box(0, 0, 4, 1.5)}], objects=[_chair(1.9)], day="2026-12-20")
+    (chair,) = SH.build_place([a, b, c])["objects"]
+    assert sorted(chair["seen_by"]) == ["s1", "s2", "s3"] and round(SH._centre(chair["poly"])[0], 2) == 1.5
+

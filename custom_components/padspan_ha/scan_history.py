@@ -1876,14 +1876,19 @@ def _pair_objects(objs: list[dict], known: list[dict], cap: str) -> dict[int, in
     apart they are, the nearest taken first. The other file of the same capture first (`cap` among the known piece's
     captures, a piece of it within TWIN_SAME_M: one capture says the same pieces again to the centimetre), then every
     pair left, another capture's pieces as much as the other file's (review 2026-12-27, round 3: paired only within
-    OBJECT_AGREE_M, a newer capture's ordinary 20-40 cm scatter drew each piece twice). A pair is one piece; where its
+    OBJECT_AGREE_M, a newer capture's ordinary 20-40 cm scatter drew each piece twice), each gap from the nearest place a
+    capture saw the known piece. A pair is one piece; where its
     words agree within the scans' error it is their mean, else the owner's rule says which capture's it is
     (_fuse_object)."""
     pairs = []
+    # How far a scan's piece is from a known one: from the nearest place a capture saw that piece (its words' own
+    # footprints), never only from the footprint standing in for it while the captures merge (review 2026-12-28, round 5:
+    # the oldest's, so a third capture's chair 0.4 m from where the second saw it, 0.9 m from the first, stood twice).
+    seen_at = [[_centre(w["poly"]) for w in (x.get("obs") or {}).values() if len(w.get("poly") or []) >= 3] or [_centre(x["poly"])] for x in known]
     for n, o in enumerate(objs):
         c = _centre(o["poly"])
         for k, x in enumerate(known):
-            gap = math.dist(_centre(x["poly"]), c)
+            gap = min(math.dist(p, c) for p in seen_at[k])
             if gap > OBJECT_SAME_M or not _kind_meets(x, o):
                 continue
             own = cap in (x.get("obs") or {})
