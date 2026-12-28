@@ -192,19 +192,24 @@ function answeredBlock(ctx, c) {
   return box;
 }
 
-/** The place over the rooms it covers (scan_history.replace_plan): re-placed, with Undo; or suggested, with its press.
- *  Each press sends back the token the card was shown. */
+/** The place over the rooms it covers (scan_history.replace_plan): re-placed, with Undo; suggested, with its press; or
+ *  both, where a later scan makes a place re-placed before cover more (its Undo stays). Each press sends back the token
+ *  the card was shown. */
 function replaceBlock(ctx, pv) {
   const rp = pv.replace, s = st(ctx);
-  if (!rp || !["replaced", "suggest", "auto"].includes(rp.state)) return null;
-  const box = ctx.helpers.el("div", { "data-place-replace": rp.state, style: "margin:6px 0;padding:6px 8px;border:1px solid #1a4228;border-radius:6px" });
-  if (rp.state === "replaced") {
-    const last = (rp.ledger || [])[(rp.ledger || []).length - 1] || {};
-    box.appendChild(P(ctx, t("Re-placed over {rooms}.", { rooms: andList(last.rooms_after || rp.placed_on || []) }), "color:#52b788"));
-    box.appendChild(MUTED(ctx, t("Every scan of this place moved together, after a backup. Receivers, calibration points and room outlines stayed where they are.")));
-    box.appendChild(row(ctx, [btn(ctx, t("Undo"), () => act(ctx, "replace_undo", null, { shown: (rp.undo && rp.undo.shown) || "" }),
+  const offer = !!rp && ["suggest", "auto"].includes(rp.state);
+  if (!rp || !(rp.undo || offer)) return null;
+  const { el } = ctx.helpers;
+  const box = el("div", { "data-place-replace": offer ? rp.state : "replaced", style: "margin:6px 0;padding:6px 8px;border:1px solid #1a4228;border-radius:6px" });
+  if (rp.undo) {
+    const done = offer ? el("div", { "data-place-replace": "replaced", style: "margin-bottom:6px" }) : box;
+    const live = (rp.ledger || []).filter(e => !e.undone), last = live[live.length - 1] || {};
+    done.appendChild(P(ctx, t("Re-placed over {rooms}.", { rooms: andList(last.rooms_after || rp.placed_on || []) }), "color:#52b788"));
+    done.appendChild(MUTED(ctx, t("Every scan of this place moved together, after a backup. Receivers, calibration points and room outlines stayed where they are.")));
+    done.appendChild(row(ctx, [btn(ctx, t("Undo"), () => act(ctx, "replace_undo", null, { shown: rp.undo.shown || "" }),
       { disabled: s.busy, attrs: { "data-place": "replace-undo" } })]));
-    return box;
+    if (!offer) return box;
+    box.appendChild(done);
   }
   const rooms = (rp.fit && rp.fit.rooms) || [], n = rooms.length;
   box.appendChild(P(ctx, n === 2 ? t("This scan covers {rooms}. Place it over both?", { rooms: andList(rooms) })

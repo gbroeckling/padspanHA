@@ -9,6 +9,8 @@ Held here, each over made-up scans only (no real house's data):
   - a scan whose upload's placement isn't known for certain (no record, its plan keeping no pose of it) only gets a
     suggestion; one lined up by hand since, told by that pose, too
   - a place is on its plan's floor now: a plan moved to another floor takes its place, pieces and links with it
+  - a place re-placed once is offered again when a later scan makes it cover more, its earlier Undo kept (the card:
+    tests/js/scan_next.mjs)
 """
 from __future__ import annotations
 
@@ -153,3 +155,31 @@ def test_a_scan_plan_moved_to_another_floor_takes_its_place_furniture_and_links_
     assert [x["id"] for x in _run(SH.places_now(h, "upstairs"))] == [p["id"]] and _run(SH.places_now(h, "main")) == []
     assert {x["floor_id"] for x in HI.scan_pieces_of([p]).values()} <= {"upstairs"}
     assert _run(SH.async_replace_after_update(h))["replaced"] == 0 and _x_span(mdl, sid) == (lo, hi)
+
+
+# ═══ B5: a place re-placed once is re-placed again when a later scan makes it cover more ═══
+
+_T = {"origin_x_m": -1.5, "origin_y_m": -0.4, "rotation_rad": 0.0, "scale_x_m": 10.3, "scale_y_m": 11.0}
+
+
+def _poking_place(dec, S=None):
+    """A 9.3 x 10 m place standing centred on the 7.3 m living room (a metre into the nook and a metre out the other side;
+    or standing as `S`), every member placed by its upload for certain, with the place's answers `dec`."""
+    S = S or _box(-1.0, 0.1, 8.3, 10.1)
+    model = {"id": "p", "anchor": "s1", "outlines": [S], "rooms": ["Living"], "walls": [{"line": [S[i - 1], S[i]]} for i in range(4)],
+             "openings": [], "scans": [{"id": "s1"}], "moves": {"s1": (0.0, (0.0, 0.0), (0.0, 0.0))},
+             "members": [{"id": "s1", "map_id": "m1", "placed": "upload", "known": True, "dropped": False, "rooms": ["Living"], "t": dict(_T)}]}
+    drawn = {"Living": _box(0, 0, 7.3, 10.2), "Nook": _box(7.3, 0, 9.3, 10.2)}
+    return SH.replace_plan(model, drawn, [], dec)
+
+
+def test_a_place_re_placed_once_is_re_placed_again_when_it_covers_more_and_keeps_its_undo():
+    """Its last re-place laid it on the living room alone; a later scan made it a metre wider each way: it wants the nook
+    too, so it is offered (by itself at that upload: "auto"), and the earlier re-place's Undo stays."""
+    live = {"at": "2026-12-27T10:00:00Z", "how": "upload", "rooms_before": [], "rooms_after": ["Living"], "members": [{"map_id": "m1", "before": dict(_T), "after": dict(_T)}]}
+    plan = _poking_place({"rooms": ["Living"], "replaced": [live], "once": {"at": "x", "by": "upload"}})
+    assert plan["state"] == "auto" and plan["fit"]["rooms"] == ["Living", "Nook"] and plan["writes"] and plan["shown"], plan
+    assert plan["undo"] and plan["undo"]["shown"], "the earlier re-place keeps its Undo"
+    # Standing over both already, placed on both: nothing more to cover; it stands re-placed, with its Undo, as before.
+    done = _poking_place({"rooms": ["Living", "Nook"], "replaced": [{**live, "rooms_after": ["Living", "Nook"]}]}, _box(0.0, 0.1, 9.3, 10.1))
+    assert done["state"] == "replaced" and done["writes"] == [] and done["undo"]["shown"]

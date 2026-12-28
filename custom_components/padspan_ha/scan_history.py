@@ -2362,7 +2362,8 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
     covers now; placed_on: the rooms it is placed on (recorded at its last re-place, else its scans' uploads'); pokes:
     the share of its outline outside them (pokes_out); fit (replace_fit's, where worked out); writes [{map_id, before,
     after}]: every lined-up member's placement now and after; shown (the press's token); ledger [{at, how, rooms_before,
-    rooms_after, undone}]; once: the update's once-only marker}."""
+    rooms_after, undone}]; once: the update's once-only marker}. A place whose last re-place stands and that wants
+    another (a later scan made it cover more) is "auto" or "suggest" with its `undo` still there."""
     pid = model["id"]
     led = [e for e in dec.get("replaced") or [] if isinstance(e, dict)]
     placed_on = [str(n) for n in dec["rooms"]] if isinstance(dec.get("rooms"), list) else \
@@ -2372,9 +2373,10 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
                            "pokes": round(pokes_out(model.get("outlines") or [], on), 3), "fit": None, "writes": [], "shown": None, "undo": None,
                            "ledger": [{k: e.get(k) for k in ("at", "how", "rooms_before", "rooms_after", "undone")} for e in led], "once": dec.get("once")}
     live = _live_replace(dec)
-    if live is not None:
+    if live is not None:                               # its Undo stays offered whatever comes next
         out.update(state="replaced", undo={"shown": shown_token(_what_undo_writes(pid, live))})
-        return out
+    # Re-placed before or not, a place that wants it now is offered it (review 2026-12-27: a later scan that makes a
+    # place re-placed once cover more rooms re-places it again at its upload, unless an earlier re-place was undone).
     if model.get("anchor") is None or not model.get("outlines") or not drawn:
         return out
     if not (set(out["rooms"]) - set(placed_on)) and out["pokes"] < OUTSIDE_SHARE:
