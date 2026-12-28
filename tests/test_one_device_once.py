@@ -223,3 +223,38 @@ async def test_an_alarm_said_again_by_the_looks_a_notice_started_tells_the_phone
         assert T._sent(h) == [("mobile_app_pixel", {})] and h.settings["flood_latches"][sink]["said"] == "sent"
     finally:
         AR._stop_checks(h.hass)
+
+
+_TESTED_WORDS = """
+const REC = await import(process.argv[1]);
+process.stdout.write(REC.testedWords(JSON.parse(process.argv[2])) + "\\n");
+"""
+
+
+async def test_the_test_says_a_repeat_row_was_told_once_not_sent(monkeypatch):
+    """The review of 0.38.382, C-3: Follow's Test promises "a Test that passes is an alert that arrives, to exactly
+    those". A row whose device an earlier row told is not called, so its answer says which row told it (same_as), and
+    the words say it got the test once, not that it was sent to it. Rows of different devices say nothing of it."""
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+    from unittest.mock import MagicMock
+    from custom_components.padspan_ha import ws_notify
+    h = _house(monkeypatch)
+    conn = MagicMock()
+    rows = [["notify.pixel", ""], ["notify.pushover", ""], ["notify.mobile_app_pixel", ""]]
+    await ws_notify.ws_notify_test(h.hass, conn, {"id": 1, "recipients": rows})
+    answer = conn.send_result.call_args.args[1]
+    assert _per_device(h) == {"pixel": 1, "pushover": 1}
+    assert [(r["target"], r["sent"], r.get("same_as")) for r in answer["results"]] == [
+        ("notify.pixel", True, None), ("notify.pushover", True, None), ("notify.mobile_app_pixel", True, ["notify.pixel", ""])]
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    view = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "alert_recipients.js"
+    r = subprocess.run([node, "--input-type=module", "-e", _TESTED_WORDS, view.as_uri(), json.dumps(answer)],
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip() == ("Test sent to notify.pixel; notify.pushover. notify.mobile_app_pixel is the same as "
+                                "notify.pixel, so it got the test once."), r.stdout

@@ -511,10 +511,16 @@ export function noticePlaces(el, ctx, settings, save) {
   return box;
 }
 
-/** The Test's answer, {results: [{target, address, sent, code}]}, in words. */
+/** The Test's answer, {results: [{target, address, sent, code, same_as (the earlier row that told its device)}]}, in
+ *  words. */
 export function testedWords(r) {
   const res = (r && Array.isArray(r.results)) ? r.results : [];
-  const sent = res.filter((x) => x.sent).map((x) => placeName([x.target, x.address]));
+  // A row that reaches the same device as an earlier one was not called: that device got the test once
+  // (presence_coordinator.one_send), and the row says so instead of "sent".
+  const same = (x) => Array.isArray(x.same_as) && x.same_as.length === 2;
+  const sent = res.filter((x) => x.sent && !same(x)).map((x) => placeName([x.target, x.address]));
+  const once = res.filter((x) => x.sent && same(x)).map((x) => t("{place} is the same as {other}, so it got the test once.",
+    { place: placeName([x.target, x.address]), other: placeName(x.same_as) }));
   const why = res.filter((x) => !x.sent).map((x) => {
     const code = x.code;
     if (code === "no_carrier") return t("Nothing in your Home Assistant could mail {address}.", { address: x.address });
@@ -523,7 +529,7 @@ export function testedWords(r) {
     if (code === "not_allowed") return t("{target} is not a notification target.", { target: x.target });
     return t("{target} did not take the test.", { target: x.target || x.address });
   });
-  const said = [sent.length ? t("Test sent to {places}.", { places: sent.join("; ") }) : t("Nobody got the test."), ...why];
+  const said = [sent.length ? t("Test sent to {places}.", { places: sent.join("; ") }) : t("Nobody got the test."), ...once, ...why];
   // An alert still on Auto-detect, the house not saved yet: the test went where the alert goes now.
   if (r && r.automatic) said.unshift(t("Until PadSpan saves this alert's places it goes where Auto-detect sends it, and so did the test."));
   return said.join(" ");

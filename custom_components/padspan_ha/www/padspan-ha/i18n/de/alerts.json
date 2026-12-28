@@ -94,5 +94,6 @@
 "Nothing in your Home Assistant can mail it now, so that save is refused until something can.": "Gerade kann nichts in deinem Home Assistant dorthin mailen, darum wird dieses Speichern abgelehnt, bis etwas es kann.",
 "Nobody gets these alerts. An administrator can pick where to send them.": "Niemand bekommt diese Hinweise. Ein Administrator kann wählen, wohin sie gehen.",
 "An administrator can pick this alert's places: they are used at once.": "Ein Administrator kann die Ziele dieses Hinweises wählen: Sie gelten sofort.",
-"Its room changes were never sent: nobody to tell for them.": "Seine Raumwechsel wurden nie gesendet: Dafür ist niemand gewählt."
+"Its room changes were never sent: nobody to tell for them.": "Seine Raumwechsel wurden nie gesendet: Dafür ist niemand gewählt.",
+"{place} is the same as {other}, so it got the test once.": "{place} ist dasselbe wie {other}, darum hat es den Test einmal bekommen."
 }

@@ -94,5 +94,6 @@
 "Nothing in your Home Assistant can mail it now, so that save is refused until something can.": "Niets in je Home Assistant kan er nu naar mailen, dus dat opslaan wordt geweigerd tot iets het kan.",
 "Nobody gets these alerts. An administrator can pick where to send them.": "Niemand krijgt deze meldingen. Een beheerder kan kiezen waar ze heen gaan.",
 "An administrator can pick this alert's places: they are used at once.": "Een beheerder kan de bestemmingen van deze melding kiezen: ze gelden meteen.",
-"Its room changes were never sent: nobody to tell for them.": "Zijn kamerwissels zijn nooit verstuurd: niemand om ze aan te melden."
+"Its room changes were never sent: nobody to tell for them.": "Zijn kamerwissels zijn nooit verstuurd: niemand om ze aan te melden.",
+"{place} is the same as {other}, so it got the test once.": "{place} is hetzelfde als {other}, dus kreeg het de test één keer."
 }

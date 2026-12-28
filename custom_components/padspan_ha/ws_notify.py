@@ -216,13 +216,15 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     hide = await hider_for(hass, connection)
     words = ("PadSpan HA — Test Notification",
              "This is a test from PadSpan HA. If you see this, your notification pipeline is working correctly.")
+    # A row not called because an earlier row told the same device (presence_coordinator.one_send): {its index: that row}.
+    repeats: dict[int, tuple[str, str]] = {}
     if rows is not None and automatic:
         from .alert_recipients import async_send_alert  # noqa: PLC0415
         results = [(label, "", label, err) for _t, _a, label, err in await async_send_alert(
             hass, stored, *words, link=follow_page(hass, key, hide), context=connection.context(msg))]
     else:
         results = await async_send_follow_alert(hass, pairs, *words, context=connection.context(msg),
-                                                link=follow_page(hass, key, hide))
+                                                link=follow_page(hass, key, hide), repeats=repeats)
     sent = [label for _t, _a, label, err in results if err is None]
     # The opt-in report (#151): a Test that failed somewhere, as alerts to it would.
     if len(sent) == len(results):
@@ -230,8 +232,10 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     else:
         bump(hass, "follow_test_failed")
     if rows is not None:
+        # A repeat is "sent" (its device has the test) and says which row told it: it was not called itself.
         connection.send_result(msg["id"], {"ok": bool(sent), "automatic": automatic, "results": [
-            {"target": t, "address": a, "sent": err is None, "code": "" if err is None else err.code} for t, a, _l, err in results]})
+            {"target": t, "address": a, "sent": err is None, "code": "" if err is None else err.code,
+             **({"same_as": list(repeats[i])} if i in repeats else {})} for i, (t, a, _l, err) in enumerate(results)]})
         return
     (_t, _a, used, err) = results[0]
     if err is None:
