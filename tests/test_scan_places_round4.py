@@ -88,3 +88,29 @@ def test_a_dxfs_guessed_boxes_pair_with_pieces_of_their_own_size_never_swap_a_ta
     m = SH.build_place([a, c])
     assert sorted(x["c"] for x in m["objects"]) == ["chair", "table"] and next(x for x in m["objects"] if x["c"] == "table")["captures"] == 2
 
+
+# ═══ C-A: an Undo pressed again keeps the first one's list ═════════════════════
+
+def test_an_undo_stopped_twice_is_still_finished_whole_at_the_next_start(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The first Undo stopped after putting one member back; pressed again, it stopped before its first write. The next
+    start finishes it whole (every member back, the entry undone), never a place half undone whose Undo is refused."""
+    h, conn, mdl, pid, first, second, was = _undo_stopped_between_members(monkeypatch, tmp_path, disk)
+    hs = SH._hist(h)
+    listed = hs.data[SH.PLACES][pid]["replaced"][-1]["undoing"]["members"]
+    assert sorted(listed) == sorted([first, second])
+    shown = _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["undo"]["shown"]
+    real = mdl.async_put_map_placement
+
+    async def stops(map_id, record, note, exact=False):
+        raise _Stop()
+    monkeypatch.setattr(mdl, "async_put_map_placement", stops)
+    with pytest.raises(_Stop):
+        _run(SH.replace_undo(h, first, shown))
+    monkeypatch.setattr(mdl, "async_put_map_placement", real)
+    assert sorted(hs.data[SH.PLACES][pid]["replaced"][-1]["undoing"]["members"]) == sorted(listed), "the first press's list stands"
+    _run(hs.async_load())                                        # a restart: read from the file
+    _run(SH.async_replace_after_update(h))                       # the next start
+    assert _spans_near({s: _x_span(mdl, s) for s in (first, second)}, was), "both back where they stood"
+    e = hs.data[SH.PLACES][pid]["replaced"][-1]
+    assert e.get("undone") and not e.get("undoing")
+

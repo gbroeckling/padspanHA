@@ -3476,8 +3476,8 @@ async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = Non
     back where it stood, only while each still stands as the re-place left it (one moved since, by hand or by Take:
     said, and nothing done; a plan deleted since has nothing to put back; one a re-place stopped part way never moved,
     or an Undo stopped part way put back already, stands where it stood). Its ledger entry is marked "undoing" (with the
-    members it puts back) and saved first, so a stop between two members' put-backs is finished at the next start
-    (_finish_pending), never refused as moved by its own Undo. All or nothing: a write that fails lays the members
+    members it puts back; pressed again, the first press's list stands) and saved first, so a stop between two members'
+    put-backs is finished at the next start (_finish_pending), never refused as moved by its own Undo. All or nothing: a write that fails lays the members
     already put back (a write begun among them) where the re-place had them again ("undo_failed"), so the place stands
     as before and its Undo is offered as it was. The re-place is never done again by itself. {ok, put_back}."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
@@ -3508,8 +3508,13 @@ async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = Non
     led = list(dec.get("replaced") or [])
     i = next(j for j in range(len(led) - 1, -1, -1) if led[j] is live)   # this re-place's own entry, never another's
     put: list[dict] = []
+    # An Undo pressed again after one stopped part way keeps the first one's list of what it puts back (review
+    # 2026-12-28, round 4: the second press wrote only what it had left, so a second stop left the place half undone, its
+    # Undo refused as moved for good): the members put back already are still this Undo's.
+    first = live.get("undoing") if isinstance(live.get("undoing"), dict) and isinstance(live["undoing"].get("members"), list) else None
+    undoing = first or {"at": _now(), "backup_id": backup_id, "members": [m["map_id"] for m in there]}
     try:
-        led[i] = {**live, "undoing": {"at": _now(), "backup_id": backup_id, "members": [m["map_id"] for m in there]}}
+        led[i] = {**live, "undoing": undoing}
         places[pid] = {**dec, "replaced": led}
         await hs.async_save()
         for m in there:
