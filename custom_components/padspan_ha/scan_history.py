@@ -2617,8 +2617,9 @@ def places_of(snap: dict, floor_id: str | None = None) -> list[dict[str, Any]]:
     one voice), each such model an entry of its own after its place ({..., apart_of: the place's id}), and so on for any
     that won't line up with those either. A scan of the place whose plan is on another floor than its oldest scan's
     (place_model's `away`) is heard the same way, apart, on its own floor, with the place's other scans there. A scan the
-    owner left out of its place (dropped) is heard nowhere: he said what it saw is no part of the place. `floor_id`:
-    only the entries on that floor."""
+    owner left out of its place (dropped) is heard nowhere: he said what it saw is no part of the place. A place whose
+    model can't be built is left out (counted quietly: review 2026-12-27, round 3), never every other place with it.
+    `floor_id`: only the entries on that floor."""
     every = _records_of(snap)
     out, seen = [], set()
     for r in every:
@@ -2628,7 +2629,11 @@ def places_of(snap: dict, floor_id: str | None = None) -> list[dict[str, Any]]:
         seen.add(pid)                                      # r: the place's oldest scan in force
         if floor_id is not None and all(_floor_now(snap, x) != str(floor_id) for x in _place_scans(r, every, snap["maps"])[1]):
             continue
-        got = _heard(snap, r, every)
+        try:
+            got = _heard(snap, r, every)
+        except Exception:  # noqa: BLE001 — that place unread; every other place still read
+            _quiet_error("scan_history:place_read")
+            continue
         out += [p for p in got if floor_id is None or p.get("floor_id") == str(floor_id)]
     return out
 

@@ -182,6 +182,7 @@ scan_history:lofts
 scan_history:place
 scan_history:place_lofts
 scan_history:place_lofts_found
+scan_history:place_read
 scan_history:replace_finish
 scan_history:replace_put_back
 scan_history:replace_put_back_save

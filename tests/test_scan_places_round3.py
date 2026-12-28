@@ -147,3 +147,20 @@ def test_a_scan_of_the_place_whose_plan_is_on_another_floor_is_heard_there_and_n
     # The card of the one upstairs reads its floor's model: no re-place of its own.
     assert SH._place_of(snap, every, "s2")[1]["replace"] is None
 
+
+# ═══ B-3: one broken place never empties every reader ═════════════════════════
+
+def test_one_place_that_cant_be_built_leaves_every_other_place_read(monkeypatch):
+    recs = [_rec(1, 0.0, 0.1, 4.0, 3.0), _rec(2, 12.0, 0.1, 4.0, 3.0, rooms=("Den",), place="imp_2", objects=[("sofa", (13.0, 1.0, 15.0, 2.0))])]
+    snap = _snap(recs, {})
+    real = SH.place_model
+
+    def broken(snap, rec, every, only=None):
+        if (rec.get("place") or rec["id"]) == "imp_1":
+            raise ValueError("a record this version can't read")
+        return real(snap, rec, every, only)
+    monkeypatch.setattr(SH, "place_model", broken)
+    got = SH.places_of(snap)
+    assert [p["id"] for p in got] == ["imp_2"]
+    assert [p["recipe"]["kind"] for p in HI.scan_pieces_of(got).values()] == ["sofa"], "Furniture from scans still drawn"
+
