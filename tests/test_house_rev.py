@@ -5,11 +5,13 @@
 
 The owner's form answer, 2026-12-28: the iPhone app saved a room scan's furniture into the 3D house at 21:41, and the
 wall screen (a page open for days) drew the old house until it was reloaded the next afternoon. Now each save of what
-the screens draw the house from that reaches the disk moves one revision (SafeStore with house=True), a failed one
-moves nothing, and every page subscribes to it.
+the screens draw the house from that reaches the disk moves one revision (SafeStore, by the store's key in
+house_rev.HOUSE_KEYS), a failed one moves nothing; a restore, a factory reset and the Bright import, which write those
+files whole, move it once they have; and every page subscribes to it.
 
-Here: the revision and its subscription; each of the five stores; a failed save; a real scan upload and its Take;
-and the frontend's watch, panel.js's reaction and the reads (tests/js/house_live.mjs, run under node).
+Here: the revision and its subscription; each of the five stores; a failed save; a restore, a factory reset, the
+Bright import; a real scan upload and its Take; and the frontend's watch, the page's shared subscription, panel.js's
+reaction and the reads (tests/js/house_live.mjs, run under node).
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ from custom_components.padspan_ha import fabric_store, house_rev as HR, maps_sto
 from custom_components.padspan_ha.const import DOMAIN
 from tests.test_house3d_edit import disk  # noqa: F401  (the on-disk store fixture)
 from tests.test_house3d_store import _house as _plain_house, _run
+from tests.test_house3d_store import store  # noqa: F401  (the in-memory store fixture)
 from tests.test_safe_store_verify import Disk, _hass as _safe_hass
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -99,7 +102,7 @@ def test_a_house_store_moves_it_only_when_the_save_is_on_the_disk(tmp_path, fail
     h = _h()
     d = Disk(tmp_path / "padspan_ha.maps")
     d.fail = fail
-    st = safe_store.wrap_store(d, h, "maps", house=True)
+    st = safe_store.wrap_store(d, h, "maps")
     before = HR.rev(h)
     assert _run(st.async_save({"maps": []})) is (fail is None)
     assert (HR.rev(h) != before) is (fail is None), fail
@@ -141,9 +144,74 @@ def test_each_store_the_screens_draw_the_house_from_moves_it(monkeypatch, tmp_pa
 
 def test_only_those_five_stores_move_it():
     """The screens draw the house from these; none of them saves from background learning (the model's and the
-    fabric's own syncs save only when something in them changed). Settings, calibration and the rest never move it."""
-    marked = {p.stem for p in _CC.glob("*.py") if re.search(r"wrap_store\([^\n]*house=True\)", p.read_text(encoding="utf-8"))}
-    assert marked == {"house3d_store", "maps_store", "model_store", "fabric_store", "scan_history"}, marked
+    fabric's own syncs save only when something in them changed). Settings, calibration and the rest never move it.
+    One list, read by the key of the store SafeStore wraps: no call site says it."""
+    from custom_components.padspan_ha import const as K
+    assert HR.HOUSE_KEYS == {K.HOUSE3D_STORE_KEY, K.MAPS_STORE_KEY, K.MODEL_STORE_KEY, K.FABRIC_STORE_KEY, K.SCAN_HISTORY_STORE_KEY}
+    assert not [p.name for p in _CC.glob("*.py") if "house=True" in p.read_text(encoding="utf-8")]
+
+
+def test_a_failing_revision_never_fails_a_good_save(tmp_path, monkeypatch):
+    """The file is on the disk: the caller is told so (House3dStore.async_write then sets its data), whatever went
+    wrong telling the screens."""
+    from custom_components.padspan_ha import quiet_errors
+    monkeypatch.setattr(HR, "bump", MagicMock(side_effect=RuntimeError("the revision broke")))
+    h = _h()
+    st = safe_store.wrap_store(Disk(tmp_path / "padspan_ha.house3d"), h, "house3d")
+    before = quiet_errors.COUNTS.get("safe_store:house_rev", 0)
+    assert _run(st.async_save({"pieces": {}})) is True
+    assert quiet_errors.COUNTS.get("safe_store:house_rev", 0) == before + 1
+
+
+def test_wrote_moves_it_once_for_any_house_store_and_never_for_others():
+    from custom_components.padspan_ha import const as K
+    h = _h()
+    r0 = HR.rev(h)
+    HR.wrote(h, [K.SETTINGS_STORE_KEY, K.CALIBRATION_STORE_KEY])
+    HR.wrote(h, [])
+    assert HR.rev(h) == r0
+    HR.wrote(h, [K.MAPS_STORE_KEY, K.HOUSE3D_STORE_KEY, K.SETTINGS_STORE_KEY])
+    assert HR.rev(h) == r0[:-1] + "1"
+
+
+# ── what writes the house's files whole ──────────────────────────────────────
+
+@pytest.mark.parametrize("what, moves", [("maps", True), ("house3d", True), ("absent house3d", True), ("settings", False)])
+def test_a_restore_moves_it_when_it_restored_the_house(store, monkeypatch, what, moves):  # noqa: F811
+    from custom_components.padspan_ha import const as K
+    from custom_components.padspan_ha.ws_common import ABSENT_MARKER
+    from tests.test_house3d_store import _house as h3_house, _restore
+    stores = {"maps": {K.MAPS_STORE_KEY: {"maps": []}}, "house3d": {K.HOUSE3D_STORE_KEY: {"pieces": {}}},
+              "absent house3d": {K.HOUSE3D_STORE_KEY: {ABSENT_MARKER: True}},
+              "settings": {K.SETTINGS_STORE_KEY: {"quiet_mode": True}}}[what]
+    h = h3_house()
+    before = HR.rev(h)
+    _restore(h, monkeypatch, stores)
+    assert (HR.rev(h) != before) is moves, what
+
+
+def test_a_factory_reset_moves_it(store, tmp_path):  # noqa: F811
+    from custom_components.padspan_ha.ws_factory_reset import ws_factory_reset
+    h = _plain_house(tmp_path)
+    before = HR.rev(h)
+    _run(ws_factory_reset(h, MagicMock(), {"id": 1, "confirm": "FACTORY RESET"}))
+    assert HR.rev(h) != before
+
+
+def test_the_bright_import_moves_it_once_the_entry_has_reloaded(tmp_path, monkeypatch):
+    from tests import test_bright_import as TB
+    monkeypatch.setattr(TB.bi, "Store", TB._FileStore)
+    TB._write_bright(tmp_path, "maps", TB._HOUSE_MAPS)
+    h = TB._hass(tmp_path)
+    assert _run(TB.bi.async_import(h, TB._backup_ok))["ok"] is True
+    before = HR.rev(h)
+    assert h.tasks, "the reload is scheduled"
+
+    async def _reloads():
+        for t in h.tasks:
+            await t
+    _run(_reloads())
+    assert h.reloaded == ["entry-1"] and HR.rev(h) != before
 
 
 # ── a scan, as the iPhone app sends it ───────────────────────────────────────
@@ -173,7 +241,7 @@ def js() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix", ["watch:", "page:", "panel:"])
+@pytest.mark.parametrize("prefix", ["watch:", "page:", "shared:", "panel:"])
 def test_the_screens_watch_the_revision(js, prefix) -> None:
     got = [k for k in js["cases"] if k.startswith(prefix)]
     assert got, (prefix, sorted(js["cases"]))

@@ -316,6 +316,9 @@ async def async_import(hass: HomeAssistant, backup: Any) -> dict[str, Any]:
     async def _reload() -> None:
         for entry in hass.config_entries.async_entries(DOMAIN):
             await hass.config_entries.async_reload(entry.entry_id)
+        # Then every open screen reads the imported house (house_rev.py: its start id outlives a reload).
+        from .house_rev import wrote  # noqa: PLC0415
+        wrote(hass, [key for suffix, key in HOUSE_STORES if suffix in imported])
     hass.async_create_task(_reload())
 
     return {"ok": True, "imported": imported, "images": images,

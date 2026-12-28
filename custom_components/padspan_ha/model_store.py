@@ -377,7 +377,7 @@ class ModelStore:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self._raw_store = Store(hass, 1, MODEL_STORE_KEY)
-        self.store = wrap_store(self._raw_store, hass, "model", house=True)
+        self.store = wrap_store(self._raw_store, hass, "model")
         self.data = dict(DEFAULT_DATA)
         self.fabric: Any = None  # FabricStore, attached by __init__ after both load
 

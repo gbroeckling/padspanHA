@@ -104,9 +104,9 @@ def test_another_devices_save_reads_the_house_again_on_an_open_atlas(result) -> 
     reloaded the next afternoon. The Atlas page holds one padspan_ha/house_rev subscription (house_rev.py), kept across a
     restart: the revision it opened with reads nothing, nor the same one again; a burst of saves reads the model once;
     after a restart the new start's revision reads it again, and the page has what another device saved. Gone with
-    the page."""
+    the page. Subscribed before the boot's first read, so a save landing between the two is heard."""
     h = result["houseLive"]
-    assert h == {"live": 1, "readsFirst": 0, "readsSame": 0, "readsBurst": 1, "liveAfterRestart": 1, "readsRestart": 2,
+    assert h == {"subscribedBeforeReads": True, "live": 1, "readsFirst": 0, "readsSame": 0, "readsBurst": 1, "liveAfterRestart": 1, "readsRestart": 2,
                  "drawnAfterChange": True, "liveAfterDisconnect": 0, "listenersAfterDisconnect": 0}, h
 
 

@@ -610,6 +610,7 @@ robot_tighten:load
 robot_tighten:start
 robot_valetudo_names:refresh
 roomplan_import:scan3d
+safe_store:house_rev
 safe_store:notice
 scan_correct:invalidate
 scan_correct:load_more

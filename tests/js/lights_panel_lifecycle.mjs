@@ -347,7 +347,7 @@ if (Cls) {
 // Another device saved the house (house_rev.py, views/house_live.js): the Atlas page holds one house_rev subscription,
 // kept across a restart. The first revision is what the page opened with; a new one reads the model again once, after
 // the wait (a burst of saves too); the same one again reads nothing; after a restart (a new start id) it reads again.
-const houseLive = { live: null, readsFirst: null, readsSame: null, readsBurst: null, liveAfterRestart: null, readsRestart: null,
+const houseLive = { subscribedBeforeReads: null, live: null, readsFirst: null, readsSame: null, readsBurst: null, liveAfterRestart: null, readsRestart: null,
   drawnAfterChange: null, liveAfterDisconnect: null };
 if (Cls) {
   // The page's window events, delivered (the shim's window listens to nothing).
@@ -361,9 +361,15 @@ if (Cls) {
     conn.subscribeEvents = async () => () => {};
     const hass = makeHass({ settings: BASE });
     hass.connection = conn;
+    // What goes out first: the subscription, or the boot's reads (one list, in the order they are sent).
+    const sub = conn.subscribeMessage.bind(conn);
+    conn.subscribeMessage = (cb, m, o) => { hass.calls.ws.push(`subscribe:${m.type}`); return sub(cb, m, o); };
     const el = new Cls();
     el.connectedCallback();
     el.hass = hass;
+    const sent = [...hass.calls.ws];
+    houseLive.subscribedBeforeReads = sent.indexOf("subscribe:padspan_ha/house_rev") >= 0
+      && sent.indexOf("subscribe:padspan_ha/house_rev") < sent.findIndex(t => t.startsWith("padspan_ha/"));
     await el._boot(); await flush();
     houseLive.live = conn.liveOf("padspan_ha/house_rev");
     const reads = () => hass.calls.ws.filter(t => t === "padspan_ha/model_get").length;

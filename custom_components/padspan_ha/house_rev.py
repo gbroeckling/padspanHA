@@ -11,10 +11,11 @@ A screen read the 3D house, the plans and the rooms when it opened, and drew the
 furniture saved from the iPhone app at night was not on the wall screen until it was reloaded the next afternoon. Now
 every save of what the screens draw the house from moves one revision: the 3D house file (house3d), the plans and
 their scans (maps), the plans' placements and the floors (model), the rooms' outlines and the devices placed in metres
-(fabric) and the scans' records (scan_history). Those stores save through SafeStore with house=True, and SafeStore
-moves it only after a save it found on the disk (safe_store.SafeStore.async_save), so a failed save moves nothing.
-None of them saves from background learning: the model's and the fabric's own syncs save only when something in them
-changed.
+(fabric) and the scans' records (scan_history): HOUSE_KEYS. SafeStore moves it after a save of one of those it found
+on the disk (safe_store.SafeStore.async_save), so a failed save moves nothing. What writes those files whole, with a
+Store of its own (a backup's restore, a factory reset, the Bright import, a restore to no 3D file), says so once it has
+(wrote). None of them saves from background learning: the model's and the fabric's own syncs save only when something
+in them changed.
 
 Every page subscribes (padspan_ha/house_rev, views/house_live.js) and reads again what it draws once the revision
 differs from the one it last saw. A subscription and not a field of a poll: the Atlas page, where a wall screen runs,
@@ -31,10 +32,14 @@ import secrets
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
+from .const import (DOMAIN, FABRIC_STORE_KEY, HOUSE3D_STORE_KEY, MAPS_STORE_KEY, MODEL_STORE_KEY,
+                    SCAN_HISTORY_STORE_KEY)
 from .quiet_errors import note as _quiet_error
 
 _DATA = "_house_rev"
+# The stores the screens draw the house from: a save of any of them is a change of the house.
+HOUSE_KEYS: frozenset[str] = frozenset({HOUSE3D_STORE_KEY, MAPS_STORE_KEY, MODEL_STORE_KEY, FABRIC_STORE_KEY,
+                                        SCAN_HISTORY_STORE_KEY})
 
 
 def _data(hass: HomeAssistant) -> dict:
@@ -58,6 +63,13 @@ def bump(hass: HomeAssistant) -> None:
             send(now)
         except Exception:  # noqa: BLE001 — a connection going away; the save stands
             _quiet_error("house_rev:send")
+
+
+def wrote(hass: HomeAssistant, keys) -> None:
+    """Store files written whole by something other than their store's own save (a restore, a factory reset, an
+    import), the stores in memory set to them: one bump if any of `keys` is the house's."""
+    if HOUSE_KEYS.intersection(keys or ()):
+        bump(hass)
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/house_rev"})

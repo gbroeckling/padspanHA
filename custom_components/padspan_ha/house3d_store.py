@@ -150,7 +150,7 @@ class House3dStore:
         from homeassistant.helpers.storage import Store  # noqa: PLC0415
         self.hass = hass
         self._raw_store = Store(hass, 1, HOUSE3D_STORE_KEY)
-        self.store = wrap_store(self._raw_store, hass, "house3d", house=True)
+        self.store = wrap_store(self._raw_store, hass, "house3d")
         self._data: dict[str, Any] = empty()
         # Held by every write (an edit's apply-and-save, a clear and its
         # backup): one Save never rolls back another, and none lands between
@@ -753,6 +753,8 @@ async def async_restore_absent(hass: HomeAssistant) -> None:
     else:
         await st.async_remove()
     hass.data.get(DOMAIN, {}).pop(DATA_HOUSE3D, None)
+    from .house_rev import wrote  # noqa: PLC0415
+    wrote(hass, [HOUSE3D_STORE_KEY])                 # every open screen reads it again (house_rev.py)
 
 
 # ── People figures and beacon and scanner looks (P6) ──────────────────────────

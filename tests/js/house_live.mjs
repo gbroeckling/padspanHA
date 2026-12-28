@@ -6,7 +6,10 @@
 //
 //   watch     the first revision a page hears is what it opened with; the same one again is nothing; a new one tells
 //             the page once, WAIT ms after the last of a burst, never later than LONGEST after the first
-//   page      sawPush dispatches the two window events once per change, and ignores what is no revision
+//   page      sawPush dispatches the two window events once per change, and ignores what is no revision; a hidden
+//             page is told once it is shown again, once however many saves came meanwhile
+//   shared    push_subscription.js sharedSubscription: two views of a page joining with the same function (the panel
+//             and the Atlas its Overview embeds both hand sawPush) are two joins: one leaving leaves the other subscribed
 //   panel     panel.js's own _houseChanged and _midTask, lifted out of panel.js by text (as poll_settings_throttle.mjs
 //             does): the plans and the model read again and drawn only when they changed; mid-task (an edit in
 //             Mapping, a drag, Calibration) nothing is read until the first poll after it
@@ -96,7 +99,60 @@ function advance(ms) {
     none.length === 0 && waiting.length === 0 && JSON.stringify(events) === JSON.stringify([HL.FILE_CHANGED, HL.HOUSE_CHANGED])
     && HL.FILE_CHANGED === "padspan-ha-house3d-changed" && HL.HOUSE_CHANGED === "padspan-ha-house-changed", { none, waiting, events });
 }
+// A hidden page (a phone's tab in the background): told when it is shown again, once.
+{
+  const docL = {};
+  globalThis.document = { visibilityState: "hidden",
+    addEventListener: (t, f) => { (docL[t] ||= []).push(f); }, removeEventListener: (t, f) => { docL[t] = (docL[t] || []).filter(x => x !== f); } };
+  const show = (state) => { document.visibilityState = state; for (const f of [...(docL.visibilitychange || [])]) f({ type: "visibilitychange" }); };
+  events.length = 0;
+  HL.sawPush({ rev: "p1-2" }); advance(3000);
+  HL.sawPush({ rev: "p1-3" }); advance(3000);
+  const hidden = [...events];
+  show("hidden");                                        // another change of state that is still hidden: nothing
+  const stillHidden = [...events];
+  show("visible");
+  const shown = [...events];
+  show("visible");
+  check("page: a hidden page is told once it is shown again, once for every save meanwhile",
+    hidden.length === 0 && stillHidden.length === 0 && JSON.stringify(shown) === JSON.stringify([HL.FILE_CHANGED, HL.HOUSE_CHANGED])
+    && events.length === 2 && (docL.visibilitychange || []).length === 0, { hidden, stillHidden, shown, after: events });
+  delete globalThis.document;
+}
 globalThis.setTimeout = real.setTimeout; globalThis.clearTimeout = real.clearTimeout; Date.now = real.now;
+
+// ── shared ────────────────────────────────────────────────────────────────────
+{
+  const PS = await import(pathToFileURL(join(WWW, "views", "push_subscription.js")).href);
+  const conn = { subs: 0, unsubs: 0, push: null, addEventListener() {}, removeEventListener() {},
+    subscribeMessage(cb) { this.subs++; this.push = cb; return Promise.resolve(() => { this.unsubs++; this.push = null; }); } };
+  const heard = [];
+  const fn = (m) => heard.push(m.rev);
+  const panelLeave = PS.sharedSubscription(conn, { type: "padspan_ha/house_rev" }, fn);
+  await new Promise(r => setTimeout(r, 0));
+  conn.push({ rev: "s-0" });
+  const atlasLeave = PS.sharedSubscription(conn, { type: "padspan_ha/house_rev" }, fn);    // the same function
+  await new Promise(r => setTimeout(r, 0));
+  const replayed = [...heard];                           // the later join is handed the last push
+  atlasLeave();
+  atlasLeave();                                          // a second leave of the same join is nothing
+  const live = conn.push !== null && conn.unsubs === 0;
+  if (conn.push) conn.push({ rev: "s-1" });
+  const after = [...heard];
+  panelLeave();
+  await new Promise(r => setTimeout(r, 0));
+  const gone = conn.push === null && conn.unsubs === 1;
+  // A join after every view let go subscribes afresh, and an old leave can't take it down.
+  const again = PS.sharedSubscription(conn, { type: "padspan_ha/house_rev" }, fn);
+  await new Promise(r => setTimeout(r, 0));
+  panelLeave();
+  const fresh = conn.subs === 2 && conn.push !== null;
+  if (conn.push) conn.push({ rev: "s-2" });
+  again();
+  check("shared: two joins with the same function are two: one leaving leaves the other subscribed and told",
+    JSON.stringify(replayed) === '["s-0","s-0"]' && live && JSON.stringify(after) === '["s-0","s-0","s-1"]' && gone && fresh
+    && heard[heard.length - 1] === "s-2", { replayed, live, after, gone, fresh, heard, subs: conn.subs, unsubs: conn.unsubs });
+}
 
 // ── panel ─────────────────────────────────────────────────────────────────────
 const src = readFileSync(join(WWW, "panel.js"), "utf8").replace(/\r\n/g, "\n");

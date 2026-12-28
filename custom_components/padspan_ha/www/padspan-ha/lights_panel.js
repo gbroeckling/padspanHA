@@ -316,7 +316,6 @@ class PadSpanLightsApp extends HTMLElement {
       this._haBtn.textContent = HA_SIDEBAR.haLabel(hass);
       this._haBtn.setAttribute("aria-pressed", String(HA_SIDEBAR.haHidden(hass)));
     }
-    if(!this._booted){ this._booted=true; this._boot(); }
     // Motion sensors back from an offline blip (motion_reconnects.py), pushed
     // on every change — one subscription per connection, kept across HA
     // restarts (push_subscription.js). A push once settings have landed
@@ -338,6 +337,9 @@ class PadSpanLightsApp extends HTMLElement {
       if(this._houseStop) this._houseStop();
       this._houseStop = sharedSubscription(hass.connection, { type:"padspan_ha/house_rev" }, HOUSE_LIVE.sawPush);
     }
+    // The boot's reads after the subscriptions are asked for: the revision the page opens with is from before them, so
+    // a save landing between the two is a change it hears (views/house_live.js).
+    if(!this._booted){ this._booted=true; this._boot(); }
     this._screenSync();
   }
 

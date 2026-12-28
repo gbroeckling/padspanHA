@@ -198,7 +198,7 @@ class FabricStore:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self._raw_store = Store(hass, 1, FABRIC_STORE_KEY)
-        self.store = wrap_store(self._raw_store, hass, "fabric", house=True)
+        self.store = wrap_store(self._raw_store, hass, "fabric")
         self.data: dict[str, Any] = {
             "floors": {}, "scanner_positions_m": {},
             "beacon_positions_m": {}, "rf_barriers_m": [], "light_positions_m": {},

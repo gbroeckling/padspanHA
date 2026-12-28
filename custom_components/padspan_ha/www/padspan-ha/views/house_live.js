@@ -8,7 +8,8 @@
 // their scans, the placements and the floors, the rooms' outlines. Each page subscribes once (padspan_ha/house_rev,
 // through push_subscription.js sharedSubscription, which subscribes again after a reconnect), and hands each push to
 // sawPush. The first revision a page hears is what it opened with; once it hears another, and about 2 s have passed
-// with no newer one (a scan's upload saves several times), the page is told once, by two window events:
+// with no newer one (a scan's upload saves several times), the page is told once (a hidden page once it is shown
+// again), by two window events:
 //   padspan-ha-house3d-changed  the 3D file's readers read it again (live_aboard.js, atlas_aboard.js), as after
 //                               Settings → Remove all furniture; an open Edit follows it as it does then
 //   padspan-ha-house-changed    the panels read the model and the plans again (panel.js, lights_panel.js)
@@ -38,11 +39,28 @@ export function houseWatch(fire, wait = WAIT_MS, longest = LONGEST_MS){
   return { saw, pending: () => timer !== null };
 }
 
-const _page = houseWatch(() => {
+function _tell(){
   for (const name of [FILE_CHANGED, HOUSE_CHANGED]) {
     try { window.dispatchEvent(new Event(name)); } catch (_) { /* no page */ }
   }
-});
+}
+// A page nobody can see (a phone's tab in the background, a screen turned off) is told when it is shown again, once
+// however many saves came meanwhile: Live Aboard rebuilding in a hidden tab is work for no one.
+let _held = false;
+function _tellWhenShown(){
+  const doc = typeof document !== "undefined" ? document : null;
+  if (!doc || doc.visibilityState !== "hidden" || typeof doc.addEventListener !== "function") { _tell(); return; }
+  if (_held) return;
+  _held = true;
+  const shown = () => {
+    if (doc.visibilityState === "hidden") return;
+    doc.removeEventListener("visibilitychange", shown);
+    _held = false;
+    _tell();
+  };
+  doc.addEventListener("visibilitychange", shown);
+}
+const _page = houseWatch(_tellWhenShown);
 /** The page's one watch: sharedSubscription(conn, { type: "padspan_ha/house_rev" }, sawPush) (a message of its own
  *  each time: the library writes its id into it). */
 export const sawPush = (m) => _page.saw(m && m.rev);
