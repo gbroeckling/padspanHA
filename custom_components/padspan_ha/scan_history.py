@@ -1052,7 +1052,8 @@ async def async_record_import(hass: HomeAssistant, *, raw: bytes, parsed: dict[s
             for k in ("dropped", "accepted", "kept", "rooms"):
                 if joined.get(k):
                     dec[pid] = mine = {**mine, k: list(dict.fromkeys([*(mine.get(k) or []), *joined[k]]))}
-            if joined.get("replaced"):                 # the re-places of both, in the order they were done: Undo is the last's
+            if joined.get("replaced"):                 # the re-places of both, in the order they were done: Undo is the newest
+                                                       # standing one's (_live_replace), whichever place's it was
                 led = sorted([*(mine.get("replaced") or []), *joined["replaced"]], key=lambda e: str(e.get("at") or ""))
                 dec[pid] = mine = {**mine, "replaced": led[-REPLACE_LEDGER_MAX:]}
         # A place made or joined at an upload is this version's: the update's once-only re-place never looks at it (an
@@ -2144,10 +2145,12 @@ def _upload_known(rec: dict, m: dict) -> bool:
 
 
 def _live_replace(dec: dict) -> dict | None:
-    """A place's last re-place while it stands (not undone), from its ledger, or None."""
+    """A place's newest re-place that stands (not undone), from its ledger, or None: the one its Undo undoes. The
+    newest standing, not only the last entry (review 2026-12-27): two places joined by a scan keep both ledgers in time
+    order, and the other's undone re-place dated after this one's live one never takes this one's Undo away; after an
+    Undo, the re-place before it, where it stands, is next."""
     led = dec.get("replaced") if isinstance(dec.get("replaced"), list) else []
-    last = led[-1] if led and isinstance(led[-1], dict) else None
-    return last if last is not None and not last.get("undone") else None
+    return next((e for e in reversed(led) if isinstance(e, dict) and not e.get("undone")), None)
 
 
 def _stands(t: Any, was: Any) -> bool:
@@ -2164,8 +2167,8 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
     cache: CACHE_MAX places). Built from its scans in force only; `gone` lists the place's scans whose plans are gone, as
     history (in_force). With the drawn rooms in the snapshot (_snapshot(rooms=True), which every reader of a model
     takes), the rooms it covers decide its furniture's parts, and its re-place is worked out (replace_plan). A scan
-    standing where the place's last re-place put it stands where PadSpan put it, as its upload did (placed "upload"),
-    not lined up by hand. `only`: the record ids of some of its scans, built as a model of their own where they stand
+    standing where a standing re-place of the place put it stands where PadSpan put it, as its upload did (placed
+    "upload", known for certain), not lined up by hand. `only`: the record ids of some of its scans, built as a model of their own where they stand
     (places_of: the scans that won't line up with the rest of their place, each heard once where its plan stands); its
     id the place's and its first scan's ("<place>+<record>"), with no re-place and no history of its own."""
     pid, scans = _place_scans(rec, every, snap["maps"])
@@ -2180,8 +2183,8 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
     floor = _floor_now(snap, scans[0] if scans else rec)     # the floor its oldest scan's plan is on now
     drawn = {n: g["points"] for n, g in snap["rooms"].items() if g["floor"] == floor} if isinstance(snap.get("rooms"), dict) else None
     doors = (snap.get("doors") or {}).get(floor) or []
-    live = _live_replace(dec)
-    after = {str(m.get("map_id")): m.get("after") for m in (live or {}).get("members") or [] if isinstance(m, dict)}
+    after = {str(m.get("map_id")): m.get("after") for e in dec.get("replaced") or [] if isinstance(e, dict) and not e.get("undone")
+             for m in e.get("members") or [] if isinstance(m, dict)}       # where each standing re-place left each member, the newest last
     rows = []
     for r in scans:
         t = _where_s(snap, r)
@@ -3099,8 +3102,8 @@ async def replace_press(hass: HomeAssistant, map_id: str, shown: str | None = No
 
 
 async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = None) -> dict[str, Any]:
-    """Undo a place's last re-place (automatic or pressed), after a backup: every member put back where it stood, only
-    while each still stands as the re-place left it (one moved since, by hand or by Take: said, and nothing done; a plan
+    """Undo a place's newest standing re-place (automatic or pressed: _live_replace), after a backup: every member put
+    back where it stood, only while each still stands as the re-place left it (one moved since, by hand or by Take: said, and nothing done; a plan
     deleted since has nothing to put back; one a re-place stopped part way never moved stands where it stood already).
     All or nothing: a write that fails lays the members already put back where
     the re-place had them again ("undo_failed"), so the place stands as before and its Undo is offered as it was. The
@@ -3135,7 +3138,8 @@ async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = Non
             await _put_placements(hass, [(m["map_id"], m["before"], m.get("note"), True)])
             put.append(m)
         led = list(dec.get("replaced") or [])
-        led[-1] = {**{k: v for k, v in live.items() if k != "pending"}, "undone": {"at": _now(), "backup_id": backup_id}}
+        i = next(j for j in range(len(led) - 1, -1, -1) if led[j] is live)   # this re-place's own entry, never another's
+        led[i] = {**{k: v for k, v in live.items() if k != "pending"}, "undone": {"at": _now(), "backup_id": backup_id}}
         places[pid] = {**dec, "rooms": list(live.get("rooms_before") or []), "replaced": led}
         await hs.async_save()
     except Exception:

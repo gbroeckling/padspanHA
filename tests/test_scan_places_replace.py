@@ -16,6 +16,7 @@ Held here, each over made-up scans only (no real house's data):
   - one place that can't be built never stops the update's pass for the others, nor breaks floor stacking
   - a re-place's ledger entry is written before any member moves: one stopped part way is finished at the next start,
     or undone whole
+  - places joined keep each standing re-place's Undo; an Undo marks its own entry, never another's
 """
 from __future__ import annotations
 
@@ -336,3 +337,24 @@ def test_a_re_place_stopped_between_members_can_be_undone_whole(monkeypatch, tmp
     u = _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=shown)
     assert u == {"ok": True, "put_back": 1}, u
     assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002), "both stand where they stood"
+
+
+# ═══ C: places joined keep each live re-place's Undo ═══════════════════════════
+
+def test_a_place_joined_with_one_whose_last_re_place_was_undone_keeps_its_own_undo(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Two places joined by a later scan: their ledgers together in time order. The other place's re-place, undone and
+    dated after this one's, must not take this one's Undo away; its Undo undoes this one's, and leaves the other's as
+    it was."""
+    import copy
+    h, conn, mdl, ms, first, second = _replaced_pair(monkeypatch, tmp_path, disk)
+    pid = next(p["id"] for p in _run(SH.places_now(h)) if p["members"][0]["map_id"] == first)
+    dec = SH._hist(h).data[SH.PLACES][pid]
+    mine = dec["replaced"][-1]
+    theirs = {"at": "2099-01-01T00:00:00+00:00", "how": "upload", "backup_id": "bk_x", "rooms_before": ["Den"], "rooms_after": ["Den", "Hall"],
+              "members": [{"map_id": "a_plan_deleted_since", "before": {}, "after": {}, "note": None}], "undone": {"at": "2099-01-02T00:00:00+00:00"}}
+    SH._hist(h).data[SH.PLACES][pid] = {**dec, "replaced": [mine, copy.deepcopy(theirs)]}
+    rp = _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]
+    assert rp["undo"] and rp["undo"]["shown"] == SH.shown_token(SH._what_undo_writes(pid, mine)), rp
+    assert _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=rp["undo"]["shown"]) == {"ok": True, "put_back": 2}
+    led = SH._hist(h).data[SH.PLACES][pid]["replaced"]
+    assert led[0]["undone"] and led[1] == theirs, "this one's undone, the other's left as it was"
