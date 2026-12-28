@@ -296,3 +296,34 @@ def test_a_failed_re_place_whose_put_back_couldnt_be_saved_is_never_finished_at_
     assert not hs.data[SH.PLACES][pid].get("replaced") and not hs.data[SH.PLACES][pid].get("once")
     assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["shown"], "still offered"
 
+
+# ═══ C: a floor's move carries the re-place ledger ═════════════════════════════
+
+def test_a_floors_move_carries_the_re_place_ledger_so_its_undo_works_and_the_place_stays_padspans(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The upper floor's scan was re-placed 10 cm east (its upload left it at 1.3, the re-place at 1.4), then the floor
+    is moved 40 cm west. The re-place's ledger moves with it: the scan still reads as PadSpan's, never lined up by hand,
+    and its Undo puts it 10 cm back west in the new frame. The floor's own Undo puts the ledger back as it was."""
+    from tests.test_floor_stack import _move, _undo
+    from tests.test_floor_stack_carry import _T_S1
+    from tests.test_floor_stack_carry import _house as carry_house
+    h, conn, mdl, ms, cal = carry_house(monkeypatch, tmp_path, disk)
+    hs = SH._hist(h)
+    hs.data[SH.KEY]["imp_00000002"] = {**hs.data[SH.KEY]["imp_00000002"], "placement": {**_T_S1, "origin_x_m": 1.3}}
+    entry = {"at": "2026-12-27T10:00:00Z", "how": "automatic", "backup_id": "bk_y", "rooms_before": ["Office"], "rooms_after": ["Office"],
+             "members": [{"map_id": "s1", "before": {**_T_S1, "origin_x_m": 1.3}, "after": dict(_T_S1), "note": None, "upload": True}]}
+    hs.data[SH.PLACES]["imp_00000002"] = {"rooms": ["Office"], "replaced": [entry], "once": {"at": "x", "by": "update"}}
+    original = copy.deepcopy(hs.data[SH.PLACES]["imp_00000002"])
+    placed = lambda: next(m for p in _run(SH.places_now(h)) for m in p["members"] if m["map_id"] == "s1")["placed"]  # noqa: E731
+    assert placed() == "upload"
+    assert _move(h, conn, floor_id="upper")["ok"] is True
+    assert mdl.map_transform("s1")["origin_x_m"] == pytest.approx(1.0, abs=0.03)
+    moved = hs.data[SH.PLACES]["imp_00000002"]["replaced"][0]["members"][0]
+    assert SH._stands(mdl.map_transform("s1"), moved["after"]) and moved["before"]["origin_x_m"] == pytest.approx(0.9, abs=0.03)
+    assert placed() == "upload", "still where PadSpan's re-place put it, never lined up by hand"
+    assert _undo(h, conn, floor_id="upper")["ok"] is True
+    assert hs.data[SH.PLACES]["imp_00000002"] == original, "the floor's Undo puts the ledger back"
+    assert _move(h, conn, floor_id="upper")["ok"] is True
+    live = hs.data[SH.PLACES]["imp_00000002"]["replaced"][0]
+    shown = SH.shown_token(SH._what_undo_writes("imp_00000002", live))
+    assert _call(SH.ws_scan_place_replace_undo, h, conn, map_id="s1", shown=shown) == {"ok": True, "put_back": 1}
+    assert mdl.map_transform("s1")["origin_x_m"] == pytest.approx(0.9, abs=0.03)
