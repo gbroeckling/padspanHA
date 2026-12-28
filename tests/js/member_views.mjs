@@ -16,7 +16,8 @@
 //   atlas_beacons    live_aboard_people.js beaconsOf: the beacons it lists
 //   robovac          live_aboard_tracked.js vacuumsOf: the robovac's spot
 //   overview_draws   overview.js render, as a member, live: draws, and names every room the admin's draw names
-//   follow_draws     follow.js render, as a member: draws, and names every device the admin's names
+//   follow_draws, live_tracker_draws, training_draws   follow.js, purelive.js (Live Tracker) and training.js render, as
+//                    a member: each draws
 //
 // usage: member_views.mjs <www/padspan-ha dir> <answers.json>
 // prints one JSON line: { cases: {name: result}, failures: [...] }
@@ -32,6 +33,7 @@ install(globalThis);
 const view = (name) => import(pathToFileURL(join(WWW, "views", name)).href);
 const WW = await view("whos_where.js"), MT = await view("map_text.js"), TR = await view("live_aboard_tracked.js");
 const LP = await view("live_aboard_people.js"), OV = await view("overview.js"), FO = await view("follow.js");
+const PL = await view("purelive.js"), TRN = await view("training.js");
 
 const A = JSON.parse(readFileSync(FIXTURE, "utf-8"));
 const failures = [], cases = {};
@@ -117,14 +119,18 @@ async function drawn(who, mod, viewName) {
 
 for (const [name, mod, viewName, words] of [
   ["overview_draws", OV, "overview", (x) => [...new Set(x.snapshot.objects.list.map(o => o.room).filter(Boolean))]],
-  ["follow_draws", FO, "follow", (x) => x.snapshot.objects.list.filter(o => o.user_label).map(o => o.user_label)],
+  // Drawn with this harness's bare panel, these name no device yet (their lists come from later reads): each must
+  // still draw for a member.
+  ["follow_draws", FO, "follow", null],
+  ["live_tracker_draws", PL, "purelive", null],
+  ["training_draws", TRN, "training", null],
 ]) {
   const a = await drawn("admin", mod, viewName), m = await drawn("member", mod, viewName);
   check(`${name}: draws for a member`, !m.error, m.error);
-  if (a.error || m.error) continue;
+  if (a.error || m.error || !words) continue;
   const named = words(A.admin).filter(w => a.text.includes(w));
   const missing = named.filter(w => !m.text.includes(w));
-  check(`${name}: a member's draw names what an administrator's does`, !missing.length, { missing, named });
+  check(`${name}: a member's draw names what an administrator's does`, named.length > 0 && !missing.length, { missing, named });
 }
 
 console.log(JSON.stringify({ cases, failures }));
