@@ -9,8 +9,8 @@
 //
 // usage: alarm_places.mjs <www/padspan-ha dir>; prints one JSON line.
 //        alarm_places.mjs <www/padspan-ha dir> --table <file>: the file is {case: {cfg: an alert as follow_alert_get
-//        answers it, services: notify_services_list's answer}}; prints {case: {form: the lines of its places}}, each
-//        case drawn in Follow (Basic, Advanced) and Manage.
+//        answers it, services: notify_services_list's answer, admin (default true), enhanced (Enhanced security on)}};
+//        prints {case: {form: the lines of its places}}, each case drawn in Follow (Basic, Advanced) and Manage.
 
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -155,7 +155,8 @@ if (process.argv[3] === "--table") {
   const got = {};
   for (const [name, c] of Object.entries(JSON.parse(readFileSync(process.argv[4], "utf-8")))) {
     got[name] = {};
-    for (const which of FORMS) got[name][which] = (await alertForm(which, c.cfg, [], { services: c.services })).steps[0].recLines;
+    for (const which of FORMS) got[name][which] = (await alertForm(which, c.cfg, [], { services: c.services, admin: c.admin !== false,
+                                                                         enhanced: c.enhanced === true })).steps[0].recLines;
   }
   await new Promise((r) => process.stdout.write(JSON.stringify(got) + "\n", r));
   process.exit(0);

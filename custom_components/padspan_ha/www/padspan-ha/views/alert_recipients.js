@@ -30,7 +30,8 @@
 //                               row; "" for none), waiting, now (a waiting alert's _places_now: what the update's save
 //                               would keep if it ran now), alarms (notice_places: what the house's alarms take from an
 //                               alert while its rows are the ones PadSpan picked), removeAlarms(stops?) and removed(r)
-//                               (a Remove beside that line: alarmRemove), roomNever, onChange(rows)}. ctx: {state, ws} (state caches
+//                               (a Remove beside that line: alarmRemove), roomNever, onChange(rows), mayChange (false:
+//                               this person may not save the alert, mayChange(ctx), so no line tells them to)}. ctx: {state, ws} (state caches
 //                               the notify targets). A row is a target, or an address alone (mailed by a mail service)
 //   mayChange(ctx)              this person may change the alerts (not a member while Enhanced security is on)
 //   noticePlaces(el, ctx, settings, save)   Settings' "Where alarms go": the house's notices' places, with Save; while
@@ -215,6 +216,8 @@ export function recipientRows(el, ctx, opt) {
     more.addEventListener("click", () => { rows.push(["", ""]); draw(); });
     node.appendChild(more);
     const now = filled();
+    // Whether this person may save the alert (the forms' mayChange, the save's own permission): only they are told to.
+    const editor = opt.mayChange !== false;
     const note = (text, colour) => node.appendChild(el("div", { style: `font-size:11px;line-height:1.4;color:${colour}` }, text));
     // What the house's alarms take from this alert beyond its own places, said in the words both forms use; with
     // `remove`, a Remove beside it (alarmRemove).
@@ -253,7 +256,8 @@ export function recipientRows(el, ctx, opt) {
     if (opt.picked && opt.picked.length && _same(now, opt.picked)) {
       note(opt.savedNow
         ? t("PadSpan saved this when an administrator pressed Save now: what it could pick at that moment.")
-        : t("PadSpan picked this when it was updated: it is where these went until then. You can change it."), "#94a3b8");
+        : editor ? t("PadSpan picked this when it was updated: it is where these went until then. You can change it.")
+          : t("PadSpan picked this when it was updated: it is where these went until then."), "#94a3b8");
     }
     // Saved at the update and not changed since: the alarms still take what they took from it then (notice_places),
     // also when it has no place of its own (alert_recipients._from_follow).
@@ -283,8 +287,13 @@ export function recipientRows(el, ctx, opt) {
     if (opt.unused && as !== null && boxes && !(boxes.length && boxes.every(told))) {
       note(!as
         ? t("{address} was typed here before, but it is not one email address, so it never got these.", { address: opt.unused })
-        : t("{address} was typed here before. It is not among this alert's places. To send these to it, add it on a row of its own and save.", { address: opt.unused })
-          + (opt.unusedCanMail === false ? " " + t("Nothing in your Home Assistant can mail it now, so that save is refused until something can.") : ""),
+        : [t("{address} was typed here before. It is not among this alert's places.", { address: opt.unused }),
+           ...(editor
+             ? [t("To send these to it, add it on a row of its own and save."),
+                ...(opt.unusedCanMail === false ? [t("Nothing in your Home Assistant can mail it now, so that save is refused until something can.")] : [])]
+             : opt.unusedCanMail === true ? [t("An administrator can add it on a row of its own.")]
+             : opt.unusedCanMail === false ? [t("Nothing in your Home Assistant can mail it now, so it can't be added on a row of its own until something can.")]
+             : [])].join(" "),
         "#94a3b8");
     }
   }

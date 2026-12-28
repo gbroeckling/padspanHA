@@ -598,7 +598,7 @@ function _buildAlerts(ctx, el, helpBtn, addr, chosen, haAreas, dataMode, isBasic
   // Where it goes: the places chosen, one row each (a mail service and the address it mails, a phone); nothing is
   // picked for an alert when it is sent (presence_coordinator.py async_send_follow_alert, alert_recipients.py).
   const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
-    rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, savedNow: cfg.saved_now === true, unused: cfg.address_not_used, unusedAs: cfg._unused_one_address, unusedBoxes: cfg._unused_mailboxes, unusedCanMail: cfg._unused_can_mail, reachedBy: cfg._unused_reached_by, waiting: REC.waiting(cfg), now: cfg._places_now,
+    rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, savedNow: cfg.saved_now === true, unused: cfg.address_not_used, unusedAs: cfg._unused_one_address, unusedBoxes: cfg._unused_mailboxes, unusedCanMail: cfg._unused_can_mail, reachedBy: cfg._unused_reached_by, mayChange: REC.mayChange(ctx), waiting: REC.waiting(cfg), now: cfg._places_now,
     alarms: cfg._alarms_read === false ? [] : cfg.notice_places,   // only what the alarms read (alarms_read)
     // Remove beside that line: the server's answer is the alert as stored, and the form is drawn again from it.
     removeAlarms: REC.mayChange(ctx) ? (stops) => ctx.actions.wsCall("padspan_ha/follow_alert_alarms_remove", { addr, ...(stops ? { stops } : {}) }) : null,

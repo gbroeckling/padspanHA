@@ -747,28 +747,56 @@ async def _saved_after_waiting(monkeypatch, way, reason):
     return h, store
 
 
-def _table_want(way, reason, now, kind):
+ADMIN, MEMBER_ES = "an administrator", "a member, Enhanced security on"
+MAY_ADD = "An administrator can add it on a row of its own."
+CANNOT_ADD = "Nothing in your Home Assistant can mail it now, so it can't be added on a row of its own until something can."
+LEFT_OUT_SO = "jordan@example.com was typed here before. It is not among this alert's places."
+
+
+def _table_want(way, reason, now, kind, who=ADMIN):
     """The lines an alert's places show after the save, written out: where it goes and the line for the way it was
     saved (no place: none, and nobody gets them); the address left out: that it was typed here, not among its places,
-    how to add it, and, only while nothing can mail it, that the save is refused."""
+    and to whoever may save the alert how to add it and, only while nothing can mail it, that the save is refused; to
+    anyone else who can add it, or that nobody can until something mails it."""
     if kind == "nobody":
         offered = "notify.jordan_gmail_com" if now == "something mails it" else \
             "notify.home_alex" if reason == "mailbox" else "notify.pushover"
         return [NOBODY_LINE, f"Auto-detect would pick {offered} now.Use {offered}"]
     goes = "Goes to: jordan@example.com Alex (notify.home_alex)." if reason == "mailbox" else "Goes to: notify.pushover."
-    want = [goes, PRESSED_PICK if way == "pressed" else SETTLED_PICK]
-    if kind == "typed":
+    settled = SETTLED_PICK if who == ADMIN else "PadSpan picked this when it was updated: it is where these went until then."
+    want = [goes, PRESSED_PICK if way == "pressed" else settled]
+    if kind == "typed" and who == ADMIN:
         want.append(LEFT_OUT if now == "something mails it" else f"{LEFT_OUT} {REFUSED}")
+    elif kind == "typed":
+        want.append(f"{LEFT_OUT_SO} {MAY_ADD if now == 'something mails it' else CANNOT_ADD}")
     return want
+
+
+async def _as(h, who, handler, msg):
+    """A command's answer as this person: an administrator, or a member with Enhanced security on (the answer trimmed
+    for them, as Home Assistant sends it)."""
+    member = who == MEMBER_ES
+    h.settings["enhanced_security"] = member
+    h.settings["enhanced_security_choice"] = "on" if member else None
+    conn = MagicMock()
+    conn.user = NS(is_admin=not member, id="u1" if member else "a1")
+    try:
+        await handler(h.hass, conn, msg)
+    finally:
+        h.settings["enhanced_security"] = False
+        h.settings["enhanced_security_choice"] = None
+    return conn
 
 
 @pytest.mark.parametrize("case", WAYS)
 async def test_2_after_the_save_each_line_of_the_form_is_true_for_every_way_and_every_kind_of_alert(monkeypatch, tmp_path,
                                                                                                     case):
-    """The recheck of a25dca0e2, C-1 and C-2: the forms drawn from the server's real answers after the update's save,
-    both ways, whatever the house waited for, for each kind of alert, with nothing able to mail the typed address now
-    and with something able to (Google Mail set up since). The Save-now line names no reason; the left-out line
-    claims nothing about the past and says the save is refused only while it is (the server's _unused_can_mail)."""
+    """The recheck of a25dca0e2, C-1 and C-2, and of 7e07a810d, C-1: the forms drawn from the server's real answers
+    after the update's save, both ways, whatever the house waited for, for each kind of alert, with nothing able to
+    mail the typed address now and with something able to (Google Mail set up since), as an administrator and as a
+    member with Enhanced security on. The Save-now line names no reason; the left-out line claims nothing about the
+    past and says the save is refused only while it is (the server's _unused_can_mail); nobody is told to do what the
+    server refuses them (the member's every save is refused)."""
     if _NODE is None:
         pytest.skip("node is not installed")
     way, reason = case.split("-")
@@ -778,30 +806,34 @@ async def test_2_after_the_save_each_line_of_the_form_is_true_for_every_way_and_
         if now == "something mails it":
             h.registry["jordan_gmail_com"] = NS(job=NS(target=_owner(h, "google_mail", GMAIL)))
         assert AR.can_mail(h.hass, ME) is (now == "something mails it")
-        conn = MagicMock()
-        await ws_follow.ws_follow_alert_get(h.hass, conn, {"id": 1})
-        configs = conn.send_result.call_args.args[1]["configs"]
-        conn = MagicMock()
-        await ws_notify.ws_notify_services_list(h.hass, conn, {"id": 2})
-        services = conn.send_result.call_args.args[1]
-        if now == "nothing mails it":
-            # The add the line tells of, refused while it says so.
-            _a, err = await _try_save(h, h.hass.data[DOMAIN][DATA_ALERTS], "typed",
-                                      {**configs["typed"], "recipients": [*configs["typed"]["recipients"], ["", ME]]})
-            assert err == "no_mail_service"
-        cases.update({f"{now}/{kind}": {"cfg": configs[kind], "services": services} for kind in TABLE_ALERTS})
+        for who in (ADMIN, MEMBER_ES):
+            configs = (await _as(h, who, ws_follow.ws_follow_alert_get, {"id": 1})).send_result.call_args.args[1]["configs"]
+            services = (await _as(h, who, ws_notify.ws_notify_services_list, {"id": 2})).send_result.call_args.args[1]
+            add = {**configs["typed"], "recipients": [*configs["typed"]["recipients"], ["", ME]]}
+            if who == MEMBER_ES:
+                # Refused whatever is shown: the member's lines tell them to do nothing.
+                conn = await _as(h, who, ws_follow.ws_follow_alert_save,
+                                 {"id": 3, "type": "padspan_ha/follow_alert_save", "addr": "typed", "config": add})
+                assert conn.send_error.called and not conn.send_result.called
+            elif now == "nothing mails it":
+                # The add the line tells of, refused while it says so.
+                _a, err = await _try_save(h, h.hass.data[DOMAIN][DATA_ALERTS], "typed", add)
+                assert err == "no_mail_service"
+            cases.update({f"{now}/{who}/{kind}": {"cfg": configs[kind], "services": services,
+                                                  "admin": who == ADMIN, "enhanced": who == MEMBER_ES}
+                          for kind in TABLE_ALERTS})
     # Once something can mail it, the add the line tells of is taken, and the line goes with the mark.
     _a, err = await _try_save(h, h.hass.data[DOMAIN][DATA_ALERTS], "typed",
                               {**configs["typed"], "recipients": [*configs["typed"]["recipients"], ["", ME]]})
     assert err is None and "address_not_used" not in h.hass.data[DOMAIN][DATA_ALERTS].data["typed"]
     got = _drawn(tmp_path, cases)
     for name in cases:
-        now, kind = name.split("/")
-        assert {form: got[name][form] for form in FORMS} == {form: _table_want(way, reason, now, kind) for form in FORMS}, name
+        now, who, kind = name.split("/")
+        assert {form: got[name][form] for form in FORMS} == {form: _table_want(way, reason, now, kind, who) for form in FORMS}, name
 
 
 def _drawn(tmp_path, cases):
-    """{case: {"cfg", "services", "may_change"?}} drawn in each alert form (tests/js/alarm_places.mjs --table):
+    """{case: {"cfg", "services", "admin"?, "enhanced"?}} drawn in each alert form (tests/js/alarm_places.mjs --table):
     {case: {form: the lines under its places}}."""
     table = tmp_path / "table.json"
     table.write_text(json.dumps(cases), encoding="utf-8")

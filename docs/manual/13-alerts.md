@@ -123,7 +123,8 @@ was going to, once:
   it would save changed in between, it saves nothing and shows the new list. Afterwards each alert's form
   says an administrator pressed Save now and its places are what PadSpan could pick at that moment,
   and an address left out says it is not among that alert's places and to add it on a row of its own and
-  save; while nothing in Home Assistant can mail it, the form says that save is refused until something can. For an alert, picking
+  save; while nothing in Home Assistant can mail it, the form says that save is refused until something can. Someone who may not change alerts (a member while
+  Enhanced security is on) is told instead that an administrator can add it, and is not told to change anything. For an alert, picking
   its places ends the wait for it at once: the automatic pick no longer gets it. For alarms, places you
   add under **Where alarms go** are told as well as the automatic pick, not instead of it, until the
   house is saved; giving your Follow alerts their places changes where alarms go at once. **Send Test**
