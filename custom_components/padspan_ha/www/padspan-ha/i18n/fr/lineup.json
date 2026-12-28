@@ -216,6 +216,7 @@
 "Measure or line up the scan first, so it can be compared with the older one.": "Mesurez ou alignez d’abord le scan, pour qu’il puisse être comparé à l’ancien.",
 "There is nothing to undo for this room.": "Il n’y a rien à annuler pour cette pièce.",
 "The scans saw too little of this room to offer its outline.": "Les scans ont vu trop peu de cette pièce pour proposer son contour.",
+"This scan's walls don't lie on the plan's rooms where it stands, so it is drawn lighter and nothing moves by itself. Line it up, and it counts again.": "Les murs de ce scan ne tombent pas sur les pièces du plan là où il se trouve : il est donc dessiné plus clair et rien ne bouge tout seul. Alignez-le, et il compte de nouveau.",
 "The new scan has no outline of this room alone.": "Le nouveau scan n’a pas de contour de cette seule pièce.",
 "Kept as drawn.": "Gardée telle que dessinée.",
 "Take the new outline": "Reprendre le nouveau contour",

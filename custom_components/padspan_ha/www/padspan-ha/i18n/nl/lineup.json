@@ -216,6 +216,7 @@
 "Measure or line up the scan first, so it can be compared with the older one.": "Meet of lijn de scan eerst uit, zodat hij met de oudere kan worden vergeleken.",
 "There is nothing to undo for this room.": "Er is niets ongedaan te maken voor deze kamer.",
 "The scans saw too little of this room to offer its outline.": "De scans hebben te weinig van deze kamer gezien om de omtrek aan te bieden.",
+"This scan's walls don't lie on the plan's rooms where it stands, so it is drawn lighter and nothing moves by itself. Line it up, and it counts again.": "De muren van deze scan liggen waar hij staat niet op de kamers van het plan, dus wordt hij lichter getekend en beweegt er niets vanzelf. Lijn hem uit, dan telt hij weer mee.",
 "The new scan has no outline of this room alone.": "De nieuwe scan heeft geen omtrek van alleen deze kamer.",
 "Kept as drawn.": "Behouden zoals getekend.",
 "Take the new outline": "Nieuwe omtrek overnemen",

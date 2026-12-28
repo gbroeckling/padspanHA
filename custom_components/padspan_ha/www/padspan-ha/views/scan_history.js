@@ -234,6 +234,8 @@ function togetherBlock(ctx, pv) {
   if (c.unsure) box.appendChild(MUTED(ctx, tn(c.unsure, "1 detail seen by one scan only, which was unsure of it: drawn lighter.", "{n} details seen by one scan only, which was unsure of them: drawn lighter.")));
   if (c.beyond) box.appendChild(MUTED(ctx, tn(c.beyond, "1 piece of furniture seen through an opening, beyond the scanned room: drawn lighter.",
     "{n} pieces of furniture seen through an opening, beyond the scanned room: drawn lighter.")));
+  // A place of one capture whose walls don't lie on the plan where it stands (scan_history.build_place's off_plan).
+  if (pv.off_plan) box.appendChild(P(ctx, t("This scan's walls don't lie on the plan's rooms where it stands, so it is drawn lighter and nothing moves by itself. Line it up, and it counts again."), "color:#fbbf24"));
   const n = (out.walls || 0) + (out.openings || 0) + (out.objects || 0);
   if (n) {
     const labels = (out.labels || []).map(labelWord);

@@ -21,6 +21,68 @@ from tests.test_scan_history import _box, _place_scan, _recs, _square
 from tests.test_scan_places_round3 import _ROOMS, _T12, _rec, _snap
 
 
+# ═══ F1: a scan that won't line up takes no part in its place ═════════════════════
+
+def test_a_rescan_that_meets_its_place_and_wont_line_up_is_drawn_apart_as_not_lined_up():
+    """The place: a 4 x 3 m room. A later scan of it, set down wrong (by hand), a 6 x 2 m outline across it: it meets
+    the place and lines up with none of it near where it stands. It takes no part in the place (its sofa is not the place's), is heard where
+    it stands with its pieces drawn lighter as not lined up and no room link, and the place is never moved by itself
+    for it."""
+    one = _rec(1, 0.0, 0.0, 4.0, 3.0, objects=[("table", (1.0, 1.0, 2.0, 2.0))])
+    bad = _rec(2, 2.0, 0.5, 6.0, 2.0, objects=[("sofa", (5.0, 1.0, 7.0, 2.0))])
+    bad["placement"] = {**_T12, "origin_x_m": 0.5}             # lined up by hand since: looked for near where it stands
+    snap = _snap([one, bad], {})
+    snap["maps"]["s2"]["plan"] = {"passages": [{"a": [0.3, 0.05], "b": [0.35, 0.05], "confirm": False}], "furniture": []}
+    got = SH.places_of(snap)
+    main, = [p for p in got if not p.get("apart_of")]
+    apart, = [p for p in got if p.get("apart_of")]
+    assert [m["left_out"] for m in main["members"]] == [None, "not_lined_up"] and [o["c"] for o in main["objects"]] == ["table"]
+    assert main["not_lined_up"] is False and apart["not_lined_up"] is True and apart["passages"] == []
+    assert all(o["unsure"] and o["not_lined_up"] for o in apart["objects"])
+    seen = {p["recipe"]["kind"]: p["scan_seen"] for p in HI.scan_pieces_of(got).values()}
+    assert seen["sofa"].get("not_lined_up") is True and seen["sofa"].get("unsure") is True and "not_lined_up" not in seen["table"]
+
+
+def test_a_scan_whose_walls_mostly_lie_on_nothing_of_the_place_is_not_lined_up():
+    """A floor's scan dropped over the room where its own walls cross the room's floor: the room's four walls lie on
+    lines of it (the smaller side agrees), but most of its walls there lie on nothing of the room's. Not lined up: left
+    out, never merged where it was dropped. Laid over the room where none of its walls cross it, it lines up."""
+    room = [[list(a), list(b)] for a, b in _square(0.0, 0.0, 4.0, 3.0)]
+    grid = [[[x, -3.0], [x, 6.0]] for x in (0.0, 4.0, 8.0)] + [[[-4.0, y], [8.0, y]] for y in (0.0, 3.0, 6.0)]
+    crossing = [[[x, 0.0], [x, 3.0]] for x in (1.0, 2.0, 3.0)] + [[[0.0, 1.5], [4.0, 1.5]]]
+    a = _place_scan(1, room)
+    m = SH.build_place([a, _place_scan(2, grid + crossing)])
+    assert m["scans"][1].get("left_out") == "not_lined_up" and "s2" not in m["moves"], m["scans"][1]
+    m = SH.build_place([a, _place_scan(2, grid)])
+    assert m["scans"][1]["lined_up"] is True
+
+
+def test_a_place_of_one_capture_must_lie_on_the_plan():
+    """A scan alone in its place, its upload having dropped it 4.3 m and 1.9 m off its room: no other scan to agree with, so the
+    plan must. Its walls lie on none of the drawn rooms' edges: it is drawn lighter as not lined up, its card says to line
+    it up, and it is never re-placed by itself. Standing on its room, it is the place as before."""
+    rooms = {"Living": ("main", _box(1.0, 0.0, 8.3, 10.2)), "Nook": ("main", _box(8.3, 0.0, 10.3, 10.2))}
+    for x0, y0, off in ((5.3, 2.0, True), (1.0, 0.1, False)):
+        snap = _snap([_rec(1, x0, y0, 7.3, 10.0, objects=[("table", (x0 + 2, 3.0, x0 + 3.2, 3.8))])], rooms)
+        every = SH._records_of(snap)
+        model = SH.place_model(snap, every[0], every)
+        assert model["off_plan"] is off, (x0, model["plan_agree"])
+        (p,) = SH.places_of(snap)
+        assert p["not_lined_up"] is off and all(bool(o.get("not_lined_up")) is off for o in p["objects"])
+        if off:
+            assert model["replace"]["state"] != "auto", model["replace"]
+    assert SH.plan_agreement([[[0.0, 0.0], [1.0, 0.0]]], {}) is None
+
+
+def test_the_scan_furniture_of_a_place_not_lined_up_says_so_to_the_views():
+    """Pure: a piece from a scan not lined up says so in scan_seen, beside unsure (the views draw it lighter)."""
+    p = {"floor_id": "main", "objects": [{"id": "imp_1:imp_1#0", "c": "sofa", "at": [2.0, 2.0], "size_m": [2.2, 0.9], "turn_deg": 0.0, "h": 0.8,
+                                         "captures": 1, "unsure": True, "not_lined_up": True}]}
+    (piece,) = HI.scan_pieces_of([p]).values()
+    assert piece["scan_seen"] == {"captures": 1, "unsure": True, "not_lined_up": True}
+    assert WM.scan_passages_m([{"floor_id": "main", "passages": [], "not_lined_up": True}]) == []
+
+
 # ═══ F2: a capture is one by where its files came from ═════════════════════════
 
 def _captures(recs):

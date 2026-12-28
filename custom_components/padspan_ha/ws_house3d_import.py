@@ -539,8 +539,9 @@ def scan_pieces_of(places: list[dict[str, Any]]) -> dict[str, Any]:
     ONCE, so two files of one capture, or two captures of one room, never draw a box twice (2026-12-27, the owner: "a
     double scan is smart enough to choose the best info from both scans"). Its id is stable for its place and detail
     (scan_<place>_<detail>: Furnish's own pieces never refer to it, a guess placed takes ids of its own). Each says what
-    the scans say of it (scan_seen {captures, unsure?, outside?, beyond?}: seen by one capture only with low confidence,
-    standing outside every drawn room, or seen through an opening beyond the room the scans measured), which the views
+    the scans say of it (scan_seen {captures, unsure?, outside?, beyond?, not_lined_up?}: seen by one capture only with
+    low confidence, standing outside every drawn room, seen through an opening beyond the room the scans measured, or
+    from a scan that won't line up with its place or the plan, unsure too, scan_history._place_now), which the views
     draw lighter (live_aboard_furnish.js createPieceLayer,
     atlas_aboard.js underlayOf), and height_guessed where its kind and height were only guessed (a DXF's, with no
     capture that measured it). Stairs are left out: a scan's flight is for the stairs card to keep, not a guide."""
@@ -557,7 +558,8 @@ def scan_pieces_of(places: list[dict[str, Any]]) -> dict[str, Any]:
             if piece is None or piece["recipe"]["kind"] == "stairs":
                 continue
             seen = {"captures": int(o.get("captures") or 1), **({"unsure": True} if o.get("unsure") else {}),
-                    **({"outside": True} if o.get("outside") else {}), **({"beyond": True} if o.get("beyond") else {})}
+                    **({"outside": True} if o.get("outside") else {}), **({"beyond": True} if o.get("beyond") else {}),
+                    **({"not_lined_up": True} if o.get("not_lined_up") else {})}
             out[pid] = {**piece, "origin": "scan", "floor_id": fid, "scan_seen": seen, **({"height_guessed": True} if o.get("guessed") else {})}
     return out
 
