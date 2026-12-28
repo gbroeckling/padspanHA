@@ -41,7 +41,7 @@ export const SAME_M = 0.01;    // two plans' sizes this close are the same size.
 export const SHAPE = 0.03;     // ...and two pictures whose proportions differ by more than this are different pictures
 const SKIP = new Set(["scan", "sketch", "blank"]);   // true by making, or said not to scale by the owner
 const st = (ctx) => ctx.state._scanCorrect || (ctx.state._scanCorrect = { open: null, row: null, pv: null, busy: false, msg: "", map_id: null, room: null, outline: null,
-  turn: false, turnPicked: false, hand: null, leaveOut: [], leavePlans: [], told: new Set(), noted: new Set() });
+  turn: false, turnPicked: false, turns: {}, hand: null, leaveOut: [], leavePlans: [], told: new Set(), noted: new Set() });
 const allowed = (ctx) => ctx.state.dataMode === "live" && !ctx.state.kioskMode && !(ctx.hass && ctx.hass.user && ctx.hass.user.is_admin === false);
 
 // The usage report (telemetry.SCAN_CORRECT_JS, the same words; owner, 2026-12-20: "track there use and success"): what
@@ -125,7 +125,7 @@ function hideNote(ctx, map) {
 }
 
 // ── The check ─────────────────────────────────────────────────────────────────
-const FRESH = { pv: null, msg: "", map_id: null, room: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [], leavePlans: [] };
+const FRESH = { pv: null, msg: "", map_id: null, room: null, outline: null, turn: false, turnPicked: false, turns: {}, hand: null, leaveOut: [], leavePlans: [] };
 function open(ctx, scanId, rowId) {
   const s = st(ctx);
   Object.assign(s, { open: scanId, row: rowId, ...FRESH, told: new Set() });
@@ -139,6 +139,7 @@ async function load(ctx) {
   if (s.map_id && s.room) Object.assign(q, { map_id: s.map_id, room: s.room });
   if (s.outline) q.outline = s.outline;
   if (s.turnPicked) q.turn = !!s.turn;
+  if (s.turns && Object.keys(s.turns).length) q.turns = { ...s.turns };   // a whole floor: each plan's own way round
   if (s.leaveOut && s.leaveOut.length) q.leave_out = s.leaveOut.slice();
   if (s.leavePlans && s.leavePlans.length) q.leave_plans = s.leavePlans.slice();
   let r;
@@ -169,7 +170,7 @@ async function corrected(ctx, r) {
       + t("A backup from just before is in Manage → Data → Backup & Restore.");
   }
   // The line-up and the old preview go before the house is read again (which redraws): nothing offers it again meanwhile.
-  Object.assign(s, { pv: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [], leavePlans: [] });
+  Object.assign(s, { pv: null, outline: null, turn: false, turnPicked: false, turns: {}, hand: null, leaveOut: [], leavePlans: [] });
   await refreshHouse(ctx);
   await load(ctx);
 }
@@ -179,6 +180,7 @@ async function apply(ctx) {
   s.busy = true; s.msg = ""; ctx.actions.renderRooms();
   const q = { type: "padspan_ha/scan_correct_apply", scan_id: s.open, map_id: s.map_id, room: s.room, outline: s.outline };
   if (s.turnPicked) q.turn = !!s.turn;
+  if (s.turns && Object.keys(s.turns).length) q.turns = { ...s.turns };
   if (pv.warning) q.accept_warning = true;            // pressed as "Correct it anyway", the warning beside it
   if (s.leaveOut && s.leaveOut.length) q.leave_out = s.leaveOut.slice();
   if (s.leavePlans && s.leavePlans.length) q.leave_plans = s.leavePlans.slice();
@@ -200,7 +202,7 @@ async function undo(ctx, mapId) {
   if (!r || r.ok === false) { s.msg = SAID.said(r); ctx.actions.renderRooms(); return; }
   s.msg = r.left_as_is ? tn(r.left_as_is, "Put back as it was, but for 1 thing changed since, left as it is.", "Put back as it was, but for {n} things changed since, left as they are.")
     : t("Put back as it was.");
-  Object.assign(s, { pv: null, outline: null, turn: false, turnPicked: false, hand: null, leaveOut: [], leavePlans: [] });
+  Object.assign(s, { pv: null, outline: null, turn: false, turnPicked: false, turns: {}, hand: null, leaveOut: [], leavePlans: [] });
   await refreshHouse(ctx);
   await load(ctx);
 }
@@ -261,7 +263,7 @@ function movesBlocks(ctx, pv) {
  *  size now and as corrected, and how much of its rooms the scan covers once corrected. Unticked, a plan is left as it
  *  is (asked again without it); the last one ticked can't be unticked. Corrected together, a plan turned or leaning on
  *  the floor takes one scale (`turned`), said on its row (review 2026-12-21 C4: "by the same amount" was not true of it). */
-function floorBlock(ctx, s, pv) {
+function floorBlock(ctx, s, pv, maps) {
   const { el } = ctx.helpers, f = pv.floor, plans = Array.isArray(f && f.plans) ? f.plans : [];
   if (!plans.length) return null;
   const box = el("div", { "data-scanfix": "floor", style: "margin:8px 0" });
@@ -286,6 +288,15 @@ function floorBlock(ctx, s, pv) {
     const one = q.used && q.turned ? " " + t("It lies turned on the floor, so it takes the floor's size with one scale both ways, not its stretch.") : "";
     list.appendChild(el("li", { "data-scanfix": "plan-row", style: "display:flex;gap:6px;align-items:flex-start;margin:3px 0" }, [
       tick, el("span", {}, [el("b", {}, q.plan), ` (${(q.rooms || []).join(", ")}) `, said + one])]));
+    // Each plan corrected by its own rooms is asked its own way round where they could lie either way (review
+    // 2026-12-22 B3): its two ways drawn on its own picture, its answer its own, never another plan's.
+    if (q.used && Array.isArray(q.ways) && q.ways.length === 2) {
+      const turns = s.turns || {};
+      list.appendChild(el("li", { "data-scanfix": "plan-ways", style: "margin:3px 0 6px 22px" }, [waysBlock(ctx, s, q.ways, (maps || []).find(m => m.id === q.map_id),
+        { picked: Object.prototype.hasOwnProperty.call(turns, q.map_id), turn: !!turns[q.map_id], set: (v) => { s.turns = { ...turns, [q.map_id]: v }; load(ctx); } },
+        t("{plan}: its rooms are nearly square, so the scan could lie either way round on them, and each way gives this plan another size. Which way does it lie here? Compare the green outline with the rooms.", { plan: q.plan }),
+        "-" + q.map_id)]));
+    }
   }
   box.appendChild(list);
   return box;
@@ -342,19 +353,18 @@ function drawing(ctx, plan, ov, chosen, height = 220) {
   return svg;
 }
 
-/** A room that could lie either way round (the server's `ways`): both said and drawn side by side, neither picked for
- *  the owner; the correction waits until he picks one. A whole floor's rooms together (`pv.floor`) are asked the same. */
-function waysBlock(ctx, s, pv, plan) {
+/** A room that could lie either way round (`ways`, the server's): both said and drawn side by side on `plan`'s picture,
+ *  neither picked for the owner; the correction waits until he picks one. `pick`: {picked, turn, set(turn)}, his answer
+ *  and where it goes; `intro`, the question; `key`, the radios' own (one plan of a whole floor's, each asked apart). */
+function waysBlock(ctx, s, ways, plan, pick, intro, key = "") {
   const { el } = ctx.helpers;
-  const box = el("div", { "data-scanfix": "ways", style: "margin:8px 0" }, [
-    P(ctx, pv.floor ? t("These rooms together are nearly square, so the scan could lie either way round on them, and each way gives the plans another size. Which way does it lie? Compare the green outline with the rooms.")
-      : t("This room is nearly square, so the scan could lie either way round on it, and each way gives the plan another size. Which way does it lie? Compare the green outline with the room."), "color:#fbbf24")]);
+  const box = el("div", { "data-scanfix": "ways" + key, style: "margin:8px 0" }, [P(ctx, intro, "color:#fbbf24")]);
   const side = el("div", { style: "display:flex;gap:10px;flex-wrap:wrap" });
-  pv.ways.forEach((w, i) => {
-    const r = el("input", { type: "radio", name: "scanfix-way", "data-scanfix": "way-" + i });
-    r.checked = s.turnPicked && !!s.turn === !!w.turn;
+  ways.forEach((w, i) => {
+    const r = el("input", { type: "radio", name: "scanfix-way" + key, "data-scanfix": "way" + key + "-" + i });
+    r.checked = pick.picked && pick.turn === !!w.turn;
     if (s.busy) r.disabled = true;
-    r.addEventListener("change", () => { if (r.checked && !s.busy) { tell(ctx, w.turn ? "way_turned" : "way_as_is"); s.turn = !!w.turn; s.turnPicked = true; load(ctx); } });
+    r.addEventListener("change", () => { if (r.checked && !s.busy) { tell(ctx, w.turn ? "way_turned" : "way_as_is"); pick.set(!!w.turn); } });
     const words = el("div", { "data-scanfix": "way-says", style: "font-size:12px;color:#cbd5e1;line-height:1.5" });
     for (const line of offBlock(ctx, w).children || []) words.appendChild(el("div", {}, line.textContent || ""));
     side.appendChild(el("label", { style: "flex:1;min-width:200px;padding:6px 8px;border:1px solid #1a4228;border-radius:6px;cursor:pointer" }, [
@@ -429,18 +439,24 @@ function card(ctx, scan, maps, opts) {
     : el("span", { style: "font-size:13px;color:#e2e8f0;font-weight:600" }, t("{room}, on {plan}", { room: pv.room, plan: pv.plan }))]));
   { const k = ROOMS.pickLine(ctx, pv); if (k) box.appendChild(k); }
   const ways = Array.isArray(pv.ways) && pv.ways.length === 2 && !pv.already;
-  const question = !!pv.warning || ways;
+  const planWays = !pv.already && !!pv.floor && (pv.floor.plans || []).some(q => q.used && Array.isArray(q.ways));   // each plan asked its own
+  const question = !!pv.warning || ways || planWays;
   tell(ctx, "previewed");
   if (pv.warning) tell(ctx, "warning_" + pv.warning.code);
-  if (ways) tell(ctx, "way_asked");
+  if (ways || planWays) tell(ctx, "way_asked");
   if (pv.check) tell(ctx, pv.check.agrees ? "check_agrees" : "check_differs");
   // A poor match or a stretch: said, with its reason; the owner may still correct it (a backup and Undo).
   if (pv.warning) box.appendChild(P(ctx, SAID.said(pv.warning, ""), "color:#f59e0b"));
   { const c = ROOMS.checkLine(ctx, pv); if (c) box.appendChild(c); }
-  if (ways) box.appendChild(waysBlock(ctx, s, pv, (maps || []).find(m => m.id === (pv.ways_map_id || pv.map_id))));   // the plan asked about
-  else box.appendChild(offBlock(ctx, fit));
+  if (ways) {
+    box.appendChild(waysBlock(ctx, s, pv.ways, (maps || []).find(m => m.id === (pv.ways_map_id || pv.map_id)),   // the plan asked about
+      { picked: s.turnPicked, turn: !!s.turn, set: (v) => { s.turn = v; s.turnPicked = true; load(ctx); } },
+      pv.floor ? t("These rooms together are nearly square, so the scan could lie either way round on them, and each way gives the plans another size. Which way does it lie? Compare the green outline with the rooms.")
+        : t("This room is nearly square, so the scan could lie either way round on it, and each way gives the plan another size. Which way does it lie? Compare the green outline with the room.")));
+  } else box.appendChild(offBlock(ctx, fit));
   { const b = ROOMS.block(ctx, s, pv, () => load(ctx), (w) => tell(ctx, w)); if (b) box.appendChild(b); }
-  { const b = floorBlock(ctx, s, pv); if (b) box.appendChild(b); }
+  { const b = ROOMS.unplacedBlock(ctx, pv, (id) => { if (!s.busy) open(ctx, id, s.row); }); if (b) box.appendChild(b); }
+  { const b = floorBlock(ctx, s, pv, maps); if (b) box.appendChild(b); }
   if (rm.scan && rm.plan) {
     box.appendChild(P(ctx, t("The room by the scan: {a} by {b}. As the plan has it now: {c} by {d}.",
       { a: L(ctx, rm.scan[0]), b: L(ctx, rm.scan[1]), c: L(ctx, rm.plan[0]), d: L(ctx, rm.plan[1]) })));

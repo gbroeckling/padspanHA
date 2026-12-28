@@ -473,5 +473,6 @@
 "Spatial Context's layouts are too large to read here (2.8 MB at most), so nothing was drawn.": "Die Grundrisse in Spatial Context sind zu groß, um sie hier zu lesen (höchstens 2,8 MB), daher wurde nichts gezeichnet.",
 "This floor is larger than a floor of a house (200 m at most) at its scale in Spatial Context, so it wasn't drawn. Check Set scale on it there.": "Diese Etage ist in ihrem Maßstab in Spatial Context größer als die Etage eines Hauses (höchstens 200 m), daher wurde sie nicht gezeichnet. Prüf dort Maßstab festlegen.",
 "This floor has no scale in Spatial Context, so its scale was taken from its doors: set scale on it there, or measure one length, to make it exact.": "Diese Etage hat in Spatial Context keinen Maßstab, daher wurde er an ihren Türen abgelesen: Leg dort mit Maßstab festlegen einen fest oder miss eine Länge, um ihn genau zu machen.",
-"Reading Spatial Context…": "Spatial Context wird gelesen…"
+"Reading Spatial Context…": "Spatial Context wird gelesen…",
+"{plan}: its rooms are nearly square, so the scan could lie either way round on them, and each way gives this plan another size. Which way does it lie here? Compare the green outline with the rooms.": "{plan}: Seine Räume sind fast quadratisch, darum könnte der Scan in beiden Richtungen auf ihnen liegen, und jede Richtung gibt diesem Grundriss eine andere Größe. Wie herum liegt er hier? Vergleiche den grünen Umriss mit den Räumen."
 }

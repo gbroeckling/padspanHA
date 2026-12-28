@@ -615,6 +615,7 @@ safe_store:notice
 scan_correct:invalidate
 scan_correct:load_more
 scan_correct:map_ident
+scan_correct:old_scans
 scan_correct:report
 scan_correct:robovac_maps
 scan_lofts:invalidate

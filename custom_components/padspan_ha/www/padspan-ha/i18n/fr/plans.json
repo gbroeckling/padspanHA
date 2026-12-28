@@ -473,5 +473,6 @@
 "Spatial Context's layouts are too large to read here (2.8 MB at most), so nothing was drawn.": "Les plans de Spatial Context sont trop volumineux pour être lus ici (2,8 Mo au plus) : rien n’a été dessiné.",
 "This floor is larger than a floor of a house (200 m at most) at its scale in Spatial Context, so it wasn't drawn. Check Set scale on it there.": "À son échelle dans Spatial Context, cet étage est plus grand qu’un étage de maison (200 m au plus) : il n’a pas été dessiné. Vérifiez son échelle là-bas.",
 "This floor has no scale in Spatial Context, so its scale was taken from its doors: set scale on it there, or measure one length, to make it exact.": "Cet étage n’a pas d’échelle dans Spatial Context : elle a été déduite de ses portes. Réglez son échelle là-bas, ou mesurez une longueur, pour la rendre exacte.",
-"Reading Spatial Context…": "Lecture de Spatial Context…"
+"Reading Spatial Context…": "Lecture de Spatial Context…",
+"{plan}: its rooms are nearly square, so the scan could lie either way round on them, and each way gives this plan another size. Which way does it lie here? Compare the green outline with the rooms.": "{plan} : ses pièces sont presque carrées, le scan pourrait donc s'y poser dans un sens ou dans l'autre, et chaque sens donne à ce plan une autre taille. Dans quel sens est-il ici ? Comparez le contour vert avec les pièces."
 }
