@@ -163,7 +163,7 @@ def test_a_passage_two_files_or_two_captures_saw_is_one_link():
         got = WM.scan_passages_m([_entry(scans)])
         assert len(got) == 1, [len(scans), got]
         (lk,) = got
-        assert lk["ref"] == "imp_1:0" and lk["floor_id"] == "main" and lk["confirm"] is False, "its id from the place"
+        assert lk["ref"] == "imp_1:s1#p0" and lk["floor_id"] == "main" and lk["confirm"] is False, "its id from the place and the passage's own name"
 
 
 # ═══ stairs and lofts: one flight, one loft a place ═══════════════════════════

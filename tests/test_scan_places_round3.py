@@ -361,6 +361,26 @@ def test_no_undrawn_hall_joins_a_room_beside_it():
     assert SH._area(parts["B"]) == pytest.approx(3.7 * 4.0 + 0.3 * 1.4, abs=0.35), "its scanned wall, 30 cm past the drawn one; the hall nobody's"
 
 
+# ═══ C: a passage's link id is its own ═════════════════════════════════════════
+
+def test_a_passages_link_id_never_moves_to_another_doorway_when_a_scan_is_left_out():
+    """Scan 1 saw the back doorway; scan 2 saw the front one, then the back. Built with both, then with scan 1 left out:
+    an id names one doorway in both, never the back doorway's link handed to the front one."""
+    back = {"line": [[4.0, 1.0], [4.0, 2.0]], "confirm": False}
+    front = {"line": [[0.0, 1.0], [0.0, 2.0]], "confirm": False}
+    walls = [list(map(list, q)) for q in _square()]
+    s1 = _place_scan(1, walls, passages=[back], day="2026-12-01")
+    s2 = _place_scan(2, walls, passages=[front, {**back, "line": [[4.0, 1.02], [4.0, 2.02]]}], day="2026-12-20")
+    seen: dict[str, set] = {}
+    for scans in ([s1, s2], [{**s1, "dropped": True}, s2]):
+        m = SH.build_place(scans)
+        entry = SH._place_now({**m, "id": "imp_1", "floor_id": "main", "members": [], "gone": [], "replace": None})
+        assert len(entry["passages"]) == 2
+        for q in entry["passages"]:
+            seen.setdefault(q["id"], set()).add("back" if q["a"][0] > 2 else "front")
+    assert all(len(v) == 1 for v in seen.values()), seen
+
+
 # ═══ C: a floor's move carries the re-place ledger ═════════════════════════════
 
 def test_a_floors_move_carries_the_re_place_ledger_so_its_undo_works_and_the_place_stays_padspans(monkeypatch, tmp_path, disk):  # noqa: F811

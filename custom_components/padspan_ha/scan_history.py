@@ -1334,6 +1334,8 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #             same kind within DOOR_SAME_M, the nearest object of the same kind within OBJECT_SAME_M (each known one
 #             taken once, the nearest pairs first, the other file of its own capture before them: _pair_objects), a
 #             floor surface at the same height covering the same ground, a room label of the same word within LABEL_SAME_M
+#             (a passage, door or window new to the place takes a name of its own, uid, the scan's and its place there:
+#             what a room link's id is made from, never its place in the list)
 #   build     a detail nobody saw before is added (nothing seen before is lost because a later scan missed it). One
 #             seen again is FUSED (2026-12-27, the owner: "a double scan is smart enough to choose the best info from
 #             both scans and improve the overall accuracy"): each capture's word on it is kept (one word a capture,
@@ -2080,11 +2082,13 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
         # Doors, windows and openings; the scan's raised doors with their feet (the lofts read them); the passages its
         # plan's outline was closed across (the rooms' links: one a place).
         for key_, kind in (("openings", "openings"), ("doors", "doors"), ("passages", "passages")):
-            for o in d.get(key_) or []:
+            for n, o in enumerate(d.get(key_) or []):
                 grp = lambda x: "window" if x.get("kind") == "window" else "door"  # noqa: E731
                 hit = next((x for x in model[key_][:before[key_]] if grp(x) == grp(o) and math.dist(_mid(x["line"]), _mid(o["line"])) <= DOOR_SAME_M), None)
                 if hit is None:
-                    model[key_].append({k: v for k, v in o.items() if k in ("line", "kind")})
+                    # Its name: the scan that first saw it and its place there (a passage's names its room link: never
+                    # its place in the model's list, which a scan left out or put back shifts onto another doorway).
+                    model[key_].append({**{k: v for k, v in o.items() if k in ("line", "kind")}, "uid": f"{sc['id']}#{key_[0]}{n}"})
                     note(model[key_][-1], key_, kind, True, _word(o))
                 else:
                     note(hit, key_, kind, False, _word(o))
@@ -2609,8 +2613,8 @@ def _place_now(model: dict) -> dict[str, Any]:
             "anchor": next((m["map_id"] for m in members if m["anchor"]), None), "members": members, "captures": list(captures.values()),
             "walls": [line(x, ("foot", "top", "profile")) for x in model.get("walls") or []],
             "openings": [line(x, ("kind", "sill", "head")) for x in model.get("openings") or []],
-            "passages": [{**line(x, ("confirm", "pocket")), "id": f"scan:{pid}:{i}", "width_m": round(math.dist(*x["line"]), 2)}
-                         for i, x in enumerate(model.get("passages") or [])],
+            "passages": [{**line(x, ("confirm", "pocket")), "id": f"scan:{pid}:{x['uid']}", "width_m": round(math.dist(*x["line"]), 2)}
+                         for x in model.get("passages") or []],
             "objects": [piece(x) for x in model.get("objects") or [] if x.get("c") != "stairs"],
             "stairs": [piece(x) for x in model.get("objects") or [] if x.get("c") == "stairs"],
             "floors": [{"poly": [list(p) for p in x["poly"]], "h": x.get("h"), **seen(x)} for x in model.get("floors") or []],
@@ -2754,8 +2758,9 @@ async def places_now(hass: HomeAssistant, floor_id: str | None = None) -> list[d
                         lined_up, left_out, same_capture_as, anchor}]
       captures          [{id, files [record ids], map_ids}]: one scanning session each (its files one voice)
       walls             [{a, b, foot?, top?, profile?, uid, seen_by [capture ids], captures, weight, unsure, outside}]
-      openings          [{a, b, kind, sill?, head?, ...the same}]; passages [{a, b, id "scan:<place>:<i>", width_m,
-                        confirm, pocket?, ...}] (the doorways its outline was closed across: one link each)
+      openings          [{a, b, kind, sill?, head?, ...the same}]; passages [{a, b, id "scan:<place>:<uid>", width_m,
+                        confirm, pocket?, ...}] (the doorways its outline was closed across: one link each, its id from
+                        the passage's own name, never its place in the list)
       objects, stairs   [{id "<place>:<uid>" (stable), c (RoomPlan's kind), poly (from its back left corner along its width
                         first), at, size_m [width, depth], turn_deg (the way it faces: its first side's direction), b, h,
                         guessed (its kind and height guessed: a DXF's, no capture measured it), part (the drawn room it

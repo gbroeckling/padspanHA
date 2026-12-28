@@ -1481,9 +1481,9 @@ def scan_passages_m(places: list) -> list[dict]:
     """The phone scans' passages (the doorways a scan's outline was closed across) in metres on their floor, one per
     passage of each place (scan_history.places_now: the passages its scans saw together, fused, where the place stands
     now), so two files of one capture, or two captures of one room, give one link, never two: read for the rooms'
-    connections (room_connections.py), never stored here. Each its place's own ref ("<place>:<i>"), so the link's id
-    comes from the place (room_graph.merge keeps an owner's edit of a link whose id changed with it, by its rooms and
-    place)."""
+    connections (room_connections.py), never stored here. Each its place's own ref ("<place>:<uid>": the passage's own
+    name in its place, never its place in the list), so the link's id comes from the place (room_graph.merge keeps an
+    owner's edit of a link whose id changed with it, by its rooms and place)."""
     out = []
     for p in places or ():
         for q in p.get("passages") or ():
