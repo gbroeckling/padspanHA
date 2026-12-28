@@ -14,6 +14,8 @@ Held here, each over made-up scans only (no real house's data):
   - never turned more than 15 degrees all told (the placing's turn and the walls' settling together)
   - Undo is all or nothing: one cut short lays back what it had put back, and can be pressed again
   - one place that can't be built never stops the update's pass for the others, nor breaks floor stacking
+  - a re-place's ledger entry is written before any member moves: one stopped part way is finished at the next start,
+    or undone whole
 """
 from __future__ import annotations
 
@@ -280,3 +282,57 @@ def test_a_place_that_cant_be_built_never_breaks_floor_stacking(monkeypatch):
     monkeypatch.setattr(SH, "places_of", broken)
     main = next(f for f in FS.floors_of(inp) if f["id"] == "main")
     assert [s["map_id"] for s in main["scans"]] == ["s1"], "each record votes on its own"
+
+
+# ═══ C: a stop between two members' writes leaves a re-place to finish or put back ═══
+
+class _Stop(BaseException):
+    """Home Assistant stopped mid-write: nothing after it runs, no handler sees it."""
+
+
+def _cut_between_members(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Two captures of the living room placed on it alone (the second's upload re-place held back), their place's pass
+    stopped after the first member's write."""
+    h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)
+
+    async def held(*a, **k):
+        return None
+    monkeypatch.setattr(SH, "_replace_at_upload", held)
+    first = _upload_living(h, conn, room="Living")
+    second = _upload_living(h, conn, room="Living", w=9.33)
+    pid = _as_before_this_version(h, mdl, first)
+    was = {s: _x_span(mdl, s) for s in (first, second)}
+    real, calls = mdl.async_put_map_placement, []
+
+    async def stops_second(map_id, record, note, exact=False):
+        calls.append(map_id)
+        if len(calls) == 2:
+            raise _Stop()
+        return await real(map_id, record, note, exact=exact)
+    monkeypatch.setattr(mdl, "async_put_map_placement", stops_second)
+    with pytest.raises(_Stop):
+        _run(SH.async_replace_after_update(h))
+    monkeypatch.setattr(mdl, "async_put_map_placement", real)
+    return h, conn, mdl, pid, first, second, was
+
+
+def test_a_re_place_stopped_between_members_is_in_its_ledger_and_the_next_start_finishes_it(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, pid, first, second, was = _cut_between_members(monkeypatch, tmp_path, disk)
+    led = SH._hist(h).data[SH.PLACES][pid].get("replaced") or []
+    assert led and {m["map_id"] for m in led[-1]["members"]} == {first, second}, "the ledger entry is written before any member moves"
+    assert _x_span(mdl, second) == was[second], "the stop came before the second member's write"
+    _run(SH.async_replace_after_update(h))                      # the next start
+    assert all(_x_span(mdl, s)[0] - was[s][0] == pytest.approx(1.0, abs=0.08) for s in (first, second)), "finished: both moved together"
+    entry = SH._hist(h).data[SH.PLACES][pid]["replaced"][-1]
+    assert not entry.get("pending") and not entry.get("undone")
+    shown = _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["undo"]["shown"]
+    assert _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=shown) == {"ok": True, "put_back": 2}
+    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002)
+
+
+def test_a_re_place_stopped_between_members_can_be_undone_whole(monkeypatch, tmp_path, disk):  # noqa: F811
+    h, conn, mdl, pid, first, second, was = _cut_between_members(monkeypatch, tmp_path, disk)
+    shown = _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["undo"]["shown"]
+    u = _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=shown)
+    assert u == {"ok": True, "put_back": 1}, u
+    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002), "both stand where they stood"

@@ -2994,25 +2994,30 @@ async def _put_placements(hass: HomeAssistant, writes: list[tuple[str, dict, Any
 
 
 async def _write_replace(hass: HomeAssistant, hs: Any, pid: str, plan: dict, backup_id: str, how: str) -> dict[str, Any]:
-    """A place re-placed (replace_plan's `plan`, after the backup `backup_id`): every lined-up member's plan laid where
-    the fit puts it, and the ledger entry kept in scan_places with the rooms it is now placed on. Anything written put
-    back if a write fails (Refused "failed"). The entry."""
+    """A place re-placed (replace_plan's `plan`, after the backup `backup_id`): its ledger entry (every member's placement
+    before and after, the rooms before and after) written and saved FIRST, marked pending, then every lined-up member's
+    plan laid where the fit puts it, then the entry kept as done. So a stop between two members' writes leaves the
+    entry for its Undo and for the next start to finish (_finish_pending), never a place half moved that nothing knows
+    of. Anything written put back if a write fails (Refused "failed"). The entry."""
     ms, mdl, _fab = _stores(hass)
     notes = mdl.data.get("plans_moved_from") if isinstance(mdl.data.get("plans_moved_from"), dict) else {}
-    members = [{"map_id": w["map_id"], "before": copy.deepcopy(w["before"]), "note": copy.deepcopy(notes.get(w["map_id"]))} for w in plan["writes"]]
+    members = [{"map_id": w["map_id"], "before": copy.deepcopy(w["before"]), "after": copy.deepcopy(w["after"]), "note": copy.deepcopy(notes.get(w["map_id"]))}
+               for w in plan["writes"]]
+    entry = {"at": _now(), "how": how, "backup_id": backup_id, "rooms_before": list(plan.get("placed_on") or []),
+             "rooms_after": list(plan["fit"]["rooms"]), "score_before": plan["fit"]["before"], "score_after": plan["fit"]["score"],
+             "members": members}
     done: list[dict] = []
     places = hs.data.setdefault(PLACES, {})
     was = places.get(pid)
+    mine = dict(was or {})
+    led = [*(mine.get("replaced") or []), {**entry, "pending": True}][-REPLACE_LEDGER_MAX:]
     try:
-        for m, w in zip(members, plan["writes"]):
-            done += await _put_placements(hass, [(w["map_id"], w["after"], m["note"], False)])
-            m["after"] = done[-1]["after"]
-        entry = {"at": _now(), "how": how, "backup_id": backup_id, "rooms_before": list(plan.get("placed_on") or []),
-                 "rooms_after": list(plan["fit"]["rooms"]), "score_before": plan["fit"]["before"], "score_after": plan["fit"]["score"],
-                 "members": members}
-        mine = dict(was or {})
-        places[pid] = {**mine, "rooms": list(plan["fit"]["rooms"]), "replaced": [*(mine.get("replaced") or []), entry][-REPLACE_LEDGER_MAX:],
-                       "once": mine.get("once") or {"at": entry["at"], "by": how}}
+        places[pid] = {**mine, "rooms": list(plan["fit"]["rooms"]), "replaced": led, "once": mine.get("once") or {"at": entry["at"], "by": how}}
+        await hs.async_save()
+        for m in members:
+            done += await _put_placements(hass, [(m["map_id"], m["after"], m["note"], False)])
+        entry["members"] = [{**m, "after": d["after"]} for m, d in zip(members, done)]   # as the store keeps them
+        places[pid] = {**places[pid], "replaced": [*led[:-1], entry]}
         await hs.async_save()
     except Exception:
         _LOGGER.exception("PadSpan: re-placing a room scan's place failed; putting back what it wrote")
@@ -3025,9 +3030,41 @@ async def _write_replace(hass: HomeAssistant, hs: Any, pid: str, plan: dict, bac
                 await _put_placements(hass, [(m["map_id"], m["before"], m["note"], True)])
             except Exception:  # noqa: BLE001 — the backup holds it
                 _quiet_error("scan_history:replace_put_back")
+        try:
+            await hs.async_save()                      # the pending entry taken back off the file too
+        except Exception:  # noqa: BLE001 — the next start finds it and its members back where they stood
+            _quiet_error("scan_history:replace_put_back_save")
         raise Refused("failed", "The scan couldn't be re-placed, so what was written was put back.") from None
     _invalidate(hass)
     return entry
+
+
+async def _finish_pending(hass: HomeAssistant, hs: Any) -> int:
+    """At a start: a re-place stopped between its members' writes (its ledger entry still pending: _write_replace) is
+    finished where every member stands where it stood before or where the re-place puts it (its backup was taken and its
+    entry says what to write); one with a member moved anywhere else since is left as it is for its Undo, which says
+    so. How many were finished."""
+    ms, mdl, _fab = _stores(hass)
+    places = hs.data.setdefault(PLACES, {})
+    n = 0
+    for pid, dec in list(places.items()):
+        led = dec.get("replaced") if isinstance(dec.get("replaced"), list) else []
+        entry = led[-1] if led and isinstance(led[-1], dict) else None
+        if entry is None or not entry.get("pending") or entry.get("undone"):
+            continue
+        there = [m for m in entry.get("members") or [] if ms.get_map(m.get("map_id")) is not None]
+        todo = [m for m in there if not _stands(mdl.map_transform(m["map_id"]), m.get("after"))]
+        if any(not _stands(mdl.map_transform(m["map_id"]), m.get("before")) for m in todo):
+            continue
+        done = {d["map_id"]: d["after"] for d in await _put_placements(hass, [(m["map_id"], m["after"], m.get("note"), False) for m in todo])}
+        members = [{**m, "after": done.get(m.get("map_id"), m.get("after"))} for m in entry.get("members") or []]
+        places[pid] = {**dec, "replaced": [*led[:-1], {**{k: v for k, v in entry.items() if k != "pending"}, "members": members}]}
+        n += 1
+    if n:
+        await hs.async_save()
+        _invalidate(hass)
+        _LOGGER.info("PadSpan: %d room scan re-place(s) stopped part way were finished", n)
+    return n
 
 
 def _place_of(snap: dict, every: list[dict], map_id: str) -> tuple[dict, dict]:
@@ -3064,7 +3101,8 @@ async def replace_press(hass: HomeAssistant, map_id: str, shown: str | None = No
 async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = None) -> dict[str, Any]:
     """Undo a place's last re-place (automatic or pressed), after a backup: every member put back where it stood, only
     while each still stands as the re-place left it (one moved since, by hand or by Take: said, and nothing done; a plan
-    deleted since has nothing to put back). All or nothing: a write that fails lays the members already put back where
+    deleted since has nothing to put back; one a re-place stopped part way never moved stands where it stood already).
+    All or nothing: a write that fails lays the members already put back where
     the re-place had them again ("undo_failed"), so the place stands as before and its Undo is offered as it was. The
     re-place is never done again by itself. {ok, put_back}."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
@@ -3081,6 +3119,8 @@ async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = Non
         raise Refused("nothing", "There is no re-place to undo for this scan's place.")
     same_as_shown(shown, _what_undo_writes(pid, live), lambda words: _report(hass, words))
     there = [m for m in live.get("members") or [] if ms.get_map(m.get("map_id")) is not None]
+    if live.get("pending"):                            # stopped part way: a member never moved stands where it stood
+        there = [m for m in there if not _stands(mdl.map_transform(m["map_id"]), m.get("before"))]
     if any(not _stands(mdl.map_transform(m["map_id"]), m.get("after")) for m in there):
         _report(hass, ["replace_undo_refused"])
         raise Refused("moved_since", "A scan of this place was moved since it was re-placed, so Undo would put it somewhere else. Nothing was changed.")
@@ -3095,7 +3135,7 @@ async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = Non
             await _put_placements(hass, [(m["map_id"], m["before"], m.get("note"), True)])
             put.append(m)
         led = list(dec.get("replaced") or [])
-        led[-1] = {**live, "undone": {"at": _now(), "backup_id": backup_id}}
+        led[-1] = {**{k: v for k, v in live.items() if k != "pending"}, "undone": {"at": _now(), "backup_id": backup_id}}
         places[pid] = {**dec, "rooms": list(live.get("rooms_before") or []), "replaced": led}
         await hs.async_save()
     except Exception:
@@ -3141,14 +3181,20 @@ async def async_replace_after_update(hass: HomeAssistant) -> dict[str, int]:
     either; one that wants it and can't have it by itself (a scan lined up by hand) keeps its card's suggestion. Once
     every place has been looked at, the pass is done on this house (REPLACE_PASS) and never runs again: a PadSpan backup
     restored since (its own, or one from before the update, which hold no marker) never re-places anything by itself
-    (async_after_restore says the pass is done too). Called from the integration's start, after the stores are loaded.
-    {replaced, suggested, looked}."""
+    (async_after_restore says the pass is done too). At every start first, a re-place stopped part way is finished
+    (_finish_pending). Called from the integration's start, after the stores are loaded. {replaced, suggested, looked}."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     done = {"replaced": 0, "suggested": 0, "looked": 0}
     ms, mdl, _fab = _stores(hass)
     if ms is None or mdl is None:
         return done
     hs = await async_get_store(hass)
+    if any(isinstance(e, dict) and e.get("pending") for d in (hs.data.get(PLACES) or {}).values() for e in (d.get("replaced") or [])[-1:]):
+        async with _lock(hass):
+            try:
+                await _finish_pending(hass, hs)
+            except Exception:  # noqa: BLE001 — left for its Undo, and looked at again at the next start
+                _quiet_error("scan_history:replace_finish")
     if hs.data.get(REPLACE_PASS) or (not _stored(hs) and not any(m.get("kind") == "scan" for m in ms.list_maps() if isinstance(m, dict))):
         return done
     async with _lock(hass):
