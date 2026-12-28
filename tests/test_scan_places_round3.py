@@ -104,3 +104,22 @@ def test_adds_room_is_the_place_with_the_new_scan_against_the_place_without_it()
         model = SH.place_model(snap, rec, every)
         assert SH._adds_room(snap, every, rec, model) is adds, (w, model["rooms"])
 
+
+# ═══ B-1: one piece, never two ═════════════════════════════════════════════════
+
+def _chair(x, y=1.0, **kw):
+    return {"c": "chair", "poly": _box(x - 0.2, y - 0.2, x + 0.2, y + 0.2), "b": 0.0, "h": 0.9, **kw}
+
+
+def test_a_newer_capture_not_complete_there_draws_each_piece_once_whatever_its_scatter():
+    """The owner's symptom: a newer capture that saw only part of the room, each of its pieces 20 to 40 cm off the
+    older's (a phone scan's ordinary scatter on a box): each piece drawn once, where the newer saw it."""
+    room = [{"poly": _box(0, 0, 4, 3)}]
+    old = SH.build_place([_place_scan(1, _square(), outlines=room, objects=[_chair(0.8), _chair(2.0, 2.0), _chair(3.2)], day="2026-12-01")])
+    assert len(old["objects"]) == 3
+    newer = _place_scan(2, _square()[:2], outlines=[{"poly": _box(0, 0, 4, 1.5)}], objects=[_chair(1.05), _chair(2.3, 2.1), _chair(3.5, 1.2)],
+                        day="2026-12-20")
+    m = SH.build_place([_place_scan(1, _square(), outlines=room, objects=[_chair(0.8), _chair(2.0, 2.0), _chair(3.2)], day="2026-12-01"), newer])
+    assert len(m["objects"]) == 3 and all(x["captures"] == 2 for x in m["objects"]), m["objects"]
+    assert sorted(round(SH._centre(x["poly"])[0], 2) for x in m["objects"]) == [1.05, 2.3, 3.5]
+
