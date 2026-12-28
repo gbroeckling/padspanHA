@@ -807,3 +807,48 @@ def test_a_whole_floor_outline_with_its_partitions_is_no_one_room_whatever_its_l
     # And as a real scan gives it (review B1): walls ending where others meet, a few centimetres off.
     for p in _each_way(walls):
         assert _about(p, 108.0) and len(p["rooms"][0]["points_m"]) == 4 and RP.one_room(RP.plan_frame(p)) is False, p["outline"]
+
+
+# ═══ review 2026-12-22 B4: one room or several, by the rooms its walls enclose ═══
+
+def _two_rooms(share: float, door: bool) -> list:
+    """Two rooms side by side, 4 m and 3 m wide, sharing a wall `share` long (metres, y up); `door`: a 0.8 m doorway in
+    that wall."""
+    walls = _rect(0, 0, 7, share)
+    walls += [((4, 0), (4, share / 2 - 0.4)), ((4, share / 2 + 0.4), (4, share))] if door else [((4, 0), (4, share))]
+    return walls
+
+
+@pytest.mark.parametrize("share,door", [(2.5, False), (3.0, False), (4.0, False), (3.0, True), (4.0, True)],
+                         ids=["2.5m", "3m", "4m", "3m-door", "4m-door"])
+def test_two_rooms_sharing_a_wall_are_two_rooms_whatever_its_length(share, door):
+    """Review 2026-12-22 B4: a scan of two rooms sharing a wall read as one room where the wall was under 5 m (a length of
+    wall inside the outline decided). A wall dividing the outline into two rooms makes it two, whatever its length, with
+    a doorway in it or not; the outline round both stays as it was (by design), noisy and turned too."""
+    for p in _each_way(_m(_two_rooms(share, door))):
+        assert _about(p, 7 * share), p["outline"]
+        assert RP.one_room(RP.plan_frame(p)) is False, (share, door)
+        assert PF.rooms_within(p["rooms"][0]["points_m"], [(w["a_m"], w["b_m"]) for w in p["walls"]]) == 2
+
+
+@pytest.mark.parametrize("inside", ["island", "stub", "island-and-stub"], ids=["island", "stub", "island-and-stub"])
+def test_a_room_with_an_island_or_a_stub_inside_is_one_room(inside):
+    """The same rule from the other side: walls inside a room that divide nothing (a kitchen island, 2.4 x 1 m, its 6.8 m
+    of wall all inside; a half wall standing off one wall) leave it one room, so a room picked for it takes it. By a
+    length of wall inside, the island made the kitchen several rooms."""
+    walls = _rect(0, 0, 6, 5)
+    if "island" in inside:
+        walls += _rect(1.8, 2.0, 4.2, 3.0)
+    if "stub" in inside:
+        walls.append(((0, 4.0), (1.2, 4.0)))
+    for p in _each_way(_m(walls)):
+        assert _about(p, 30.0), p["outline"]
+        assert RP.one_room(RP.plan_frame(p)) is True, inside
+
+
+def test_a_rooms_glimpse_through_its_doorway_makes_no_second_room():
+    """Walls seen through a doorway, outside the outline, are no part of what it holds."""
+    walls = [((0, 0), (1.0, 0)), ((1.9, 0), (3, 0))] + _rect(0, 0, 3, 4)[1:] + [((0.4, -2.0), (2.5, -2.0)), ((0.4, -2.0), (0.4, -0.5))]
+    for p in _each_way(_m(walls)):
+        assert _about(p, 12.0), p["outline"]
+        assert RP.one_room(RP.plan_frame(p)) is True
