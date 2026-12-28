@@ -510,15 +510,20 @@ usage report. A scan that won't line up with the rest of its place is shown wher
 own.
 
 **The place stands over every room it covers.** The rooms a place covers are worked out from where it
-stands now: a drawn room 60 % inside it. A scan placed by an older version on fewer rooms than it
-covers (an open living room and kitchen placed on the living room alone pokes into its neighbours) is
-placed again, once, by itself, after the update: after a PadSpan backup, over every room it covers,
-every file and scan of the place together, never turned round. Its row says **Re-placed over …**, and
-its card has **Undo** (while nothing moved it since). A new scan that makes its place cover more rooms
-re-places it the same way. A scan you lined up by hand is never moved by itself: its card asks
-**This scan covers … Place it over both?**, and **Place it** does the same, with a backup and Undo.
-Calibration points, receivers and room outlines never move with a scan; a room's outline changes only
-when you press **Take the new outline**.
+stands now, on the floor its plan is on now: a drawn room 60 % inside it. A scan placed by an older
+version on fewer rooms than it covers, or poking out of the rooms it is placed on (an open living room
+and kitchen placed on the living room alone pokes into its neighbours), is placed again, once, by
+itself, after the update, where every scan of the place still stands where its upload put it, for
+certain: after a PadSpan backup, over every room it covers, every file and scan of the place together.
+It is settled where it stands, never carried to another room and never turned more than 15°. Its row
+says **Re-placed over …**, and its card has **Undo** (while nothing moved it since). A new scan that
+makes its place cover more rooms re-places it the same way, even one re-placed before (unless you
+undid a re-place of it); the earlier Undo stays. A scan you lined up by hand, or one whose upload
+PadSpan can't tell (added before scans had records, with no note of where its upload put it), is never
+moved by itself: its card asks **This scan covers … Place it over both?**, and **Place it** does the
+same, with a backup and Undo. A PadSpan backup restored never re-places anything by itself, whenever it
+was made. Calibration points, receivers and room outlines never move with a scan; a room's outline
+changes only when you press **Take the new outline**.
 
 The scan's row says **A new scan of …**, and **See the place** draws what the scans know together
 over this scan, says how many scan files and captures (scanning sessions) it has, how many details two
@@ -535,8 +540,10 @@ under **Review the lofts**.
   its plan too; **Keep as drawn** leaves it; **Undo** puts it back. Receivers, calibration points,
   signal walls and furniture stay where they are.
 
-A backup comes before every answer. A scan whose outline covers several rooms (an open plan) still adds
-its details, but can't give one room its outline.
+A backup comes before every answer. A place that covers several rooms (an open plan) offers each room
+its own part of the scans' outline, with its own **Take the new outline** and **Undo**: what lies in
+that room, and beyond its drawn walls where the scans saw further, never another drawn room's ground;
+the line between two rooms it covers stays where they are drawn to meet. Take changes that room alone.
 
 ### The robovac's map on a floor with rooms
 

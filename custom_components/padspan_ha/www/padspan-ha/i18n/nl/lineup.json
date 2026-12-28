@@ -371,6 +371,7 @@
 "The same loft as in {name}: Keep it or set it aside on that scan's row.": "Dezelfde tussenverdieping als in {name}: houd hem of zet hem opzij in de rij van die scan.",
 "The same stairs as in {name}: Keep or set them aside on that scan's row.": "Dezelfde trap als in {name}: houd hem of zet hem opzij in de rij van die scan.",
 "The scan couldn't be re-placed, so what was written was put back.": "De scan kon niet opnieuw geplaatst worden, dus wat geschreven was is teruggezet.",
+"The re-place couldn't be undone, so every scan of it was laid back where the re-place had put it. Nothing was changed.": "Het opnieuw plaatsen kon niet ongedaan gemaakt worden, dus elke scan is teruggelegd waar het die had neergelegd. Er is niets veranderd.",
 "This page is from before PadSpan was updated. Reload the page, then press again. Nothing was changed.": "Deze pagina is van vóór de update van PadSpan. Laad de pagina opnieuw en druk dan nog eens. Er is niets veranderd.",
 "This scan covers {rooms}. Place it over all {n}?": {
 "one": "Deze scan beslaat {rooms}. Daar plaatsen?",

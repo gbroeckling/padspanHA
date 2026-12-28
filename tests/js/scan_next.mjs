@@ -79,9 +79,11 @@ function house(o = {}) {
       s9: { map_id: "s9", at: "2026-12-21T10:00:00Z", file: "dxf", app: "OpenPlan3D", corrected: [{ plan: "Main plan", at: "2026-12-21T11:00:00Z", state: "made" }],
         rescan_of: { name: "Kitchen scan (old)", at: "2026-12-18T09:00:00Z", gone: false }, answered: [] },
       s2: { map_id: "s2", at: null, file: "json", app: null, corrected: [], rescan_of: null, answered: [], backfilled: true,
-        ...(o.single ? { replace: { state: "suggest", rooms: ["Den", "Hall"] } } : {}) } } }),
+        ...(o.single ? { replace: { state: o.again ? "auto" : "suggest", rooms: ["Den", "Hall"] } } : {}) } } }),
     "padspan_ha/scan_rescan_preview": (p) => (p.map_id === "s2" ? { ok: true, rescan: false, place: "imp_d", counts: { files: 1, captures: 1, twins: 0, seen_by_2: 0, unsure: 0 },
-      outside: {}, replace: { state: "suggest", rooms: ["Den"], fit: { rooms: ["Den", "Hall"] }, shown: "rp_den", ledger: [] } } : { ok: true, rescan: true, place: "imp_a", this: "imp_b",
+      outside: {}, replace: { state: o.again ? "auto" : "suggest", rooms: ["Den"], fit: { rooms: ["Den", "Hall"] }, shown: "rp_den",
+        ...(o.again ? { undo: { shown: "rp_undo_den" }, ledger: [{ at: "2026-12-27T10:00:00Z", how: "upload", rooms_before: [], rooms_after: ["Den"], undone: null }] } : { ledger: [] }) } }
+      : { ok: true, rescan: true, place: "imp_a", this: "imp_b",
       scans: [{ id: "imp_a", name: "Kitchen scan (old)", at: "2026-12-18T09:00:00Z", file: "dxf", app: "OpenPlan3D", dropped: !!h.dropped, lined_up: true,
         added: { walls: 14, openings: 8 }, confirmed: {} },
       { id: "imp_b", name: "Kitchen scan", at: "2026-12-21T10:00:00Z", file: "json", app: "RoomPlan", dropped: false, lined_up: true, moved_m: 0.06,
@@ -250,6 +252,17 @@ const text = (n) => (n && n.textContent) || "";
     && !text(card).includes("This scan isn't a new scan"));
   q(q(card, '[data-place-replace="suggest"]'), '[data-place="replace"]').click(); await settle(); root = await render(h);
   check("Row: pressed, it sends that place's token", sent(h, "padspan_ha/scan_place_replace").length === 1 && sent(h, "padspan_ha/scan_place_replace")[0].shown === "rp_den");
+}
+{
+  // A place re-placed before that a later scan makes cover more: offered again, the earlier re-place's Undo beside it.
+  const h = house({ single: true, again: true });
+  let root = await render(h);
+  q(q(rowOf(root, "Den scan"), '[data-rescan-replace="auto"]'), '[data-rescan="open"]').click(); await settle(); root = await render(h);
+  const card = q(root, '[data-rescan="card"]'), was = q(card, '[data-place-replace="replaced"]'), again = q(card, '[data-place-replace="auto"]');
+  check("Row: re-placed before and covering more, its card offers it again and keeps the earlier Undo", !!was && text(was).includes("Re-placed over Den.")
+    && !!q(was, '[data-place="replace-undo"]') && !!again && text(again).includes("This scan covers Den and Hall. Place it over both?") && !!q(again, '[data-place="replace"]'));
+  q(was, '[data-place="replace-undo"]').click(); await settle();
+  check("Row: that Undo sends the earlier re-place's token", sent(h, "padspan_ha/scan_place_replace_undo")[0].shown === "rp_undo_den");
 }
 {
   // One flight a place: another scan of it offers these stairs, so this card says which, and offers no Keep.

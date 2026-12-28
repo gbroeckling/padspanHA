@@ -312,6 +312,8 @@ RAW_READERS = {
     ("scan_history.py", "places_now"): ("through", ("places_of",), "the snapshot handed to places_of, off the loop"),
     ("scan_history.py", "_update_plans"): ("in_force", "every place the update's pass hasn't looked at, from a record in force"),
     ("scan_history.py", "async_replace_after_update"): ("through", ("_update_plans",), "the places in force, off the loop"),
+    ("scan_history.py", "async_after_restore"): ("nothing", "only whether the house has any record, to say the update's "
+                                                            "pass done after a restore"),
     ("scan_history.py", "_replace_at_upload"): ("through", ("_place_of",), "the uploaded plan's place, on the scan _find finds"),
     ("scan_history.py", "replace_press"): ("through", ("_place_of",), "a place's re-place, on the scan _find finds"),
     ("scan_history.py", "replace_undo"): ("through", ("_find", "_place_scans"), "a place's re-place undone, on the scan _find finds"),

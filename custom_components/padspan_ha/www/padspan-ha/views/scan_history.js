@@ -19,9 +19,11 @@
 // Since December 27, 2026 the place's scans are one model (scan_history.places_now): the card says how many captures (scanning
 // sessions) its files come from, the details two scans or more saw and those one scan was unsure of (drawn lighter), a
 // part standing outside every drawn room, and the place over the rooms it covers: "Re-placed over …" with Undo (done
-// by itself once after the update, or at an upload), or, for a place with a scan lined up by hand, the suggestion and
-// its press; both send back the token the card was shown (`shown`), as Take does. A scan's row opens the card for that
-// too, a place of one scan included.
+// by itself once after the update, or at an upload, only where every scan of it stands where its upload put it for
+// certain), or, for a place with a scan lined up by hand or one whose upload PadSpan can't tell, the suggestion and its
+// press (and both, where a later scan makes a place re-placed before cover more); each sends back the token the card
+// was shown (`shown`), as Take does. A place over several rooms offers each room its own part of the outline to Take.
+// A scan's row opens the card for that too, a place of one scan included.
 
 const V = new URL(import.meta.url).search;
 const PM = await import(`./plan_measure.js${V}`);
@@ -46,7 +48,8 @@ const WHY = () => ({ backup_failed: t("The safety backup couldn't be made, so no
 // The place over the rooms it covers: its own words for a refusal (scan_history.replace_press, replace_undo).
 const REPLACE_WHY = () => ({ nothing: t("This scan's place stands over the rooms it covers: there is nothing to re-place."),
   moved_since: t("A scan of this place was moved since it was re-placed, so Undo would put it somewhere else. Nothing was changed."),
-  failed: t("The scan couldn't be re-placed, so what was written was put back.") });
+  failed: t("The scan couldn't be re-placed, so what was written was put back."),
+  undo_failed: t("The re-place couldn't be undone, so every scan of it was laid back where the re-place had put it. Nothing was changed.") });
 const refusedText = (r, own = {}) => (r && (own[r.code] || WHY()[r.code])) || (r && r.message) || t("Nothing was changed.");
 // RoomPlan's own names for a room's kind (its sections), as the card says where a part outside the drawn rooms is.
 const LABELS = () => ({ livingRoom: t("living room"), bedroom: t("bedroom"), bathroom: t("bathroom"), kitchen: t("kitchen"), diningRoom: t("dining room") });
@@ -192,19 +195,24 @@ function answeredBlock(ctx, c) {
   return box;
 }
 
-/** The place over the rooms it covers (scan_history.replace_plan): re-placed, with Undo; or suggested, with its press.
- *  Each press sends back the token the card was shown. */
+/** The place over the rooms it covers (scan_history.replace_plan): re-placed, with Undo; suggested, with its press; or
+ *  both, where a later scan makes a place re-placed before cover more (its Undo stays). Each press sends back the token
+ *  the card was shown. */
 function replaceBlock(ctx, pv) {
   const rp = pv.replace, s = st(ctx);
-  if (!rp || !["replaced", "suggest", "auto"].includes(rp.state)) return null;
-  const box = ctx.helpers.el("div", { "data-place-replace": rp.state, style: "margin:6px 0;padding:6px 8px;border:1px solid #1a4228;border-radius:6px" });
-  if (rp.state === "replaced") {
-    const last = (rp.ledger || [])[(rp.ledger || []).length - 1] || {};
-    box.appendChild(P(ctx, t("Re-placed over {rooms}.", { rooms: andList(last.rooms_after || rp.placed_on || []) }), "color:#52b788"));
-    box.appendChild(MUTED(ctx, t("Every scan of this place moved together, after a backup. Receivers, calibration points and room outlines stayed where they are.")));
-    box.appendChild(row(ctx, [btn(ctx, t("Undo"), () => act(ctx, "replace_undo", null, { shown: (rp.undo && rp.undo.shown) || "" }),
+  const offer = !!rp && ["suggest", "auto"].includes(rp.state);
+  if (!rp || !(rp.undo || offer)) return null;
+  const { el } = ctx.helpers;
+  const box = el("div", { "data-place-replace": offer ? rp.state : "replaced", style: "margin:6px 0;padding:6px 8px;border:1px solid #1a4228;border-radius:6px" });
+  if (rp.undo) {
+    const done = offer ? el("div", { "data-place-replace": "replaced", style: "margin-bottom:6px" }) : box;
+    const live = (rp.ledger || []).filter(e => !e.undone), last = live[live.length - 1] || {};
+    done.appendChild(P(ctx, t("Re-placed over {rooms}.", { rooms: andList(last.rooms_after || rp.placed_on || []) }), "color:#52b788"));
+    done.appendChild(MUTED(ctx, t("Every scan of this place moved together, after a backup. Receivers, calibration points and room outlines stayed where they are.")));
+    done.appendChild(row(ctx, [btn(ctx, t("Undo"), () => act(ctx, "replace_undo", null, { shown: rp.undo.shown || "" }),
       { disabled: s.busy, attrs: { "data-place": "replace-undo" } })]));
-    return box;
+    if (!offer) return box;
+    box.appendChild(done);
   }
   const rooms = (rp.fit && rp.fit.rooms) || [], n = rooms.length;
   box.appendChild(P(ctx, n === 2 ? t("This scan covers {rooms}. Place it over both?", { rooms: andList(rooms) })

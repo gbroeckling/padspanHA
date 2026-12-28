@@ -174,6 +174,7 @@ room_connections:watch
 telemetry:payload_room_connections
 floor_stack:invalidate
 floor_stack:report
+floor_stack:voices
 scan_history:answers
 scan_history:count
 scan_history:invalidate
@@ -181,8 +182,12 @@ scan_history:lofts
 scan_history:place
 scan_history:place_lofts
 scan_history:place_lofts_found
+scan_history:replace_finish
 scan_history:replace_put_back
+scan_history:replace_put_back_save
 scan_history:replace_rows
+scan_history:replace_undo_put_back
+scan_history:replace_update_place
 scan_history:replace_upload
 scan_history:report
 scan_stairs:allowed
@@ -952,6 +957,7 @@ ws_backup:exists
 ws_backup:restore_auto_points
 ws_backup:restore_map_file
 ws_backup:restore_robot_fleet
+ws_backup:restore_scan_places
 ws_backup:restore_wled_listener
 ws_backup:robot_fleet
 ws_backup:robot_run

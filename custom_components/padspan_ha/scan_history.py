@@ -8,7 +8,8 @@ and asked: "every lidar scan of the same place will have a different set of deta
 other").
 
 The records live in their own store (padspan_ha.scan_history: {"scan_imports": {id: record}, "scan_places": {place id:
-answers}}, loaded on first use; not the maps store, which every automatic backup carries and the house loads at start).
+answers}, "replace_pass"?: the update's re-place done}, loaded on first use; not the maps store, which every automatic
+backup carries and the house loads at start).
 A record is made when a scan is added (ws_maps.ws_maps_scan_create) and kept when its plan is deleted, as history only:
 what a record is worth is one rule (in_force), asked by every reader: it speaks while its plan is on the house, and a
 record whose plan is gone is listed, never evidence and never a default (review 2026-12-22). What it saw is written once
@@ -55,7 +56,8 @@ FUSES its captures (two files of one capture one voice; what captures agree on t
 confidence kept on each new record's details as `q`), its furniture follows the owner's rule ("If they look complete the
 new one wins"), and the place stands as one over every room it covers (its re-place, once after the update, with a
 backup, a ledger and Undo: "The place stands as one" below; scan_places also keeps each place's rooms, its re-place
-ledger and the update's once-only marker). places_now is the one read of it all for every other reader.
+ledger and the update's once-only marker, and replace_pass that the update's pass is done: a restored backup never runs
+it again). places_now is the one read of it all for every other reader.
 """
 from __future__ import annotations
 
@@ -658,7 +660,8 @@ class ScanHistoryStore:
     def data(self, value: Any) -> None:
         v = value if isinstance(value, dict) else {}
         self._data = {KEY: {k: r for k, r in (v.get(KEY) or {}).items() if isinstance(r, dict)} if isinstance(v.get(KEY), dict) else {},
-                      PLACES: {k: d for k, d in (v.get(PLACES) or {}).items() if isinstance(d, dict)} if isinstance(v.get(PLACES), dict) else {}}
+                      PLACES: {k: d for k, d in (v.get(PLACES) or {}).items() if isinstance(d, dict)} if isinstance(v.get(PLACES), dict) else {},
+                      **({REPLACE_PASS: dict(v[REPLACE_PASS])} if isinstance(v.get(REPLACE_PASS), dict) else {})}
 
     async def async_load(self) -> dict[str, Any]:
         from .safe_store import async_load_readable  # noqa: PLC0415
@@ -788,25 +791,36 @@ def build_record(*, raw: bytes, parsed: dict[str, Any], frame: dict[str, Any], m
 
 
 def _backfilled(m: dict, t: Any) -> dict[str, Any]:
-    """A scan added before records were kept, read from its plan's record (as _snapshot copied it): its rooms' outlines
-    stand for its walls."""
+    """A scan added before records were kept (or whose record was trimmed past RECORDS_MAX), read from its plan's record
+    (as _snapshot copied it): its rooms' outlines stand for its walls. Where its upload left it is known only where its
+    plan kept it (stairs_pose or lofts_pose, scan_lofts.pose: a scan with stairs or lofts; carried along by a floor's
+    move as its record would be): then that is its placement as added, and a line-up since is told (_placed);
+    placement_known says so. Else its placement now stands for it, and nothing tells its upload from a hand line-up."""
     sc = m.get("scan") or {}
     outlines = [[[float(p[0]), float(p[1])] for p in r.get("points") or []] for r in sc.get("rooms") or [] if len(r.get("points") or []) >= 3]
     walls = [[P[i - 1][0], P[i - 1][1], P[i][0], P[i][1]] for P in outlines for i in range(len(P))]
     placed = sc.get("placed") if isinstance(sc.get("placed"), dict) else {}
     pick = sc.get("room_pick")
     rooms = [pick] if isinstance(pick, str) else list(pick or []) or list(placed.get("rooms") or []) or ([placed["room"]] if placed.get("room") else [])
+    from .scan_lofts import POSE_KEYS  # noqa: PLC0415
+    pose = sc.get("pose") if isinstance(sc.get("pose"), list) and len(sc["pose"]) == len(POSE_KEYS) else None
     return {"id": "old_" + str(m.get("id")), "map_id": m.get("id"), "at": None, "name": str(m.get("name") or ""), "file": sc.get("source"), "app": None,
             "sha": None, "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID), "level": None, "levels": [], "rooms": rooms,
-            "placement": _placement(t), "walls": walls[:WALLS_MAX],
+            "placement": _placement(dict(zip(POSE_KEYS, pose)) if pose else t), "placement_known": pose is not None, "walls": walls[:WALLS_MAX],
             "doors": [[q["a"][0], q["a"][1], q["b"][0], q["b"][1]] for q in sc.get("passages") or [] if q.get("a") and q.get("b")],
             "outlines": outlines[:OUTLINES_MAX], "rescan_of": None, "corrected": [], "backfilled": True}
 
 
 def _scan_copy(sc: dict) -> dict[str, Any]:
-    """What a scan plan with no record is read from (_backfilled), copied."""
+    """What a scan plan with no record is read from (_backfilled), copied; `pose`: where its upload left it, where the
+    plan kept it (stairs_pose, else lofts_pose), or None."""
     placed = sc.get("placed") if isinstance(sc.get("placed"), dict) else {}
-    return {"rooms": [{"points": [[float(p[0]), float(p[1])] for p in r.get("points") or []]} for r in sc.get("rooms") or [] if isinstance(r, dict)],
+    pose = next((sc[k] for k in ("stairs_pose", "lofts_pose") if isinstance(sc.get(k), list)), None)
+    try:
+        pose = [float(v) for v in pose] if pose is not None else None
+    except (TypeError, ValueError):
+        pose = None
+    return {"pose": pose, "rooms": [{"points": [[float(p[0]), float(p[1])] for p in r.get("points") or []]} for r in sc.get("rooms") or [] if isinstance(r, dict)],
             "passages": [{"a": list(q["a"][:2]), "b": list(q["b"][:2])} for q in sc.get("passages") or [] if isinstance(q, dict) and q.get("a") and q.get("b")],
             "placed": {"rooms": list(placed.get("rooms") or []), "room": placed.get("room")},
             "room_pick": copy.deepcopy(sc.get("room_pick")), "source": sc.get("source")}
@@ -897,6 +911,13 @@ def _where_s(snap: dict, rec: dict) -> Any:
     return t if fabric_truth.placement_is_readable(t) else None
 
 
+def _floor_now(snap: dict, rec: dict) -> str:
+    """The floor a record's scan is on now: its plan's (a scan plan moved to another floor takes its scan, and its place,
+    with it; review 2026-12-27), the floor it was added to for a record whose plan is gone. Every place's floor is this."""
+    m = snap["maps"].get(rec.get("map_id")) if in_force(rec, snap["maps"]) else None
+    return str((m or {}).get("floor_id") or rec.get("floor_id") or DEFAULT_FLOOR_ID)
+
+
 def _records_of(snap: dict) -> list[dict[str, Any]]:
     """Pure. Every scan's record, the oldest first: those kept, and one read from each scan plan that has none (each
     with its place: _linked)."""
@@ -947,7 +968,7 @@ PLAN_FILES = ("easy_floorplan", "floorplanner", "spatial_context")
 
 
 def _linked(every: list[dict], rec: dict, snap: dict) -> list[dict]:
-    """Pure. Every scan before `rec` of the same room or floor, oldest first: on its floor, sharing a room, or with
+    """Pure. Every scan before `rec` of the same room or floor, oldest first: on its floor now (_floor_now), sharing a room, or with
     outlines covering each other (SAME_ROOM). All of them, not only the latest: a scan of a whole floor after a kitchen
     and a dining room scanned on their own joins both, and their places become one. Scans only: a plan file from
     another app is a drawing, and is no scan's older twin. Only records in force on both sides (in_force): a scan whose
@@ -959,8 +980,8 @@ def _linked(every: list[dict], rec: dict, snap: dict) -> list[dict]:
     for r in every:
         if r is rec or r.get("id") == rec.get("id"):
             break
-        if r.get("map_id") == rec.get("map_id") or r.get("floor_id") != rec.get("floor_id") or r.get("file") in PLAN_FILES \
-                or not in_force(r, snap["maps"]):
+        if r.get("map_id") == rec.get("map_id") or r.get("file") in PLAN_FILES or not in_force(r, snap["maps"]) \
+                or _floor_now(snap, r) != _floor_now(snap, rec):
             continue
         same = bool(set(r.get("rooms") or []) & set(rec.get("rooms") or []))
         if not same and mine:
@@ -1031,7 +1052,8 @@ async def async_record_import(hass: HomeAssistant, *, raw: bytes, parsed: dict[s
             for k in ("dropped", "accepted", "kept", "rooms"):
                 if joined.get(k):
                     dec[pid] = mine = {**mine, k: list(dict.fromkeys([*(mine.get(k) or []), *joined[k]]))}
-            if joined.get("replaced"):                 # the re-places of both, in the order they were done: Undo is the last's
+            if joined.get("replaced"):                 # the re-places of both, in the order they were done: Undo is the newest
+                                                       # standing one's (_live_replace), whichever place's it was
                 led = sorted([*(mine.get("replaced") or []), *joined["replaced"]], key=lambda e: str(e.get("at") or ""))
                 dec[pid] = mine = {**mine, "replaced": led[-REPLACE_LEDGER_MAX:]}
         # A place made or joined at an upload is this version's: the update's once-only re-place never looks at it (an
@@ -1077,7 +1099,8 @@ async def _replace_at_upload(hass: HomeAssistant, map_id: str) -> None:
     """A later scan joined its place, and the place now wants its re-place (replace_plan: it covers a drawn room it isn't
     placed on, or pokes out of those it is, and a fit over the rooms it covers is clearly better): re-placed by itself
     (the section's words, "At upload"), after a backup, with Undo, where every lined-up scan of it was placed by its
-    upload (replace_plan's "auto": never one lined up by hand, whose card suggests it instead), and never where an
+    upload for certain (replace_plan's "auto": never one lined up by hand, or one whose upload's placement isn't known,
+    whose card suggests it instead), and never where an
     earlier re-place of it was undone (the owner said no to it once). A first scan, and any other upload, stands as its
     upload placed it."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
@@ -1346,6 +1369,8 @@ OUTSIDE_SHARE = 0.10        # a place pokes outside the rooms it is placed on al
 PLACES = "scan_places"      # the records' store: {place id: {dropped: [record ids], accepted: [change keys], kept: [change keys],
                             # rooms: the drawn rooms it covers as last placed, replaced: [the re-place ledger, oldest first],
                             # once: the once-only marker of the re-place after the update (2026-12-27)}}
+REPLACE_PASS = "replace_pass"   # ...and beside it {at, by: "update" | "restore"}: the update's pass is done on this house, never
+                                # run again: written when it has looked at every place, and by a restore (async_after_restore)
 
 
 def _find(every: list[dict], map_id: str, plans: Any) -> dict:
@@ -2096,7 +2121,8 @@ def _placed(rec: dict, m: dict, t: Any) -> str | bool:
     """How a scan stands: "hand" (its placement is no longer the one it came with, by more than HAND_SAME_M: lined up
     since, by the owner, whatever its upload did), else "upload" (its upload placed it on what the house knew; a scan
     read from its plan counts so too), or False. Asked in that order: a scan its upload fitted and the owner then
-    nudged is the owner's, so only refined near where it stands, never carried or turned round."""
+    nudged is the owner's, so only refined near where it stands, never carried or turned round. Whether "upload" is
+    known for certain is _upload_known's."""
     was = rec.get("placement")
     if fabric_truth.placement_is_readable(t):
         gap = fabric_truth.placement_disagreement_m(t, was) if fabric_truth.placement_is_readable(was) else None
@@ -2107,11 +2133,24 @@ def _placed(rec: dict, m: dict, t: Any) -> str | bool:
     return False
 
 
+def _upload_known(rec: dict, m: dict) -> bool:
+    """Whether where a scan's upload put it is known for certain (review 2026-12-27: a scan with no record read its
+    "upload placement" from where it stands now, so one lined up by hand passed as placed by its upload): a record kept
+    at its upload holds it; a scan read from its plan alone (added before records were kept, or its record trimmed past
+    RECORDS_MAX) only where the plan kept its upload's pose and its upload fitted it (_backfilled). Only a place whose
+    every member's is known is re-placed by itself (replace_plan's "auto"); any other gets the suggestion."""
+    if not rec.get("backfilled"):
+        return True
+    return bool(rec.get("placement_known")) and bool(m.get("fit"))
+
+
 def _live_replace(dec: dict) -> dict | None:
-    """A place's last re-place while it stands (not undone), from its ledger, or None."""
+    """A place's newest re-place that stands (not undone), from its ledger, or None: the one its Undo undoes. The
+    newest standing, not only the last entry (review 2026-12-27): two places joined by a scan keep both ledgers in time
+    order, and the other's undone re-place dated after this one's live one never takes this one's Undo away; after an
+    Undo, the re-place before it, where it stands, is next."""
     led = dec.get("replaced") if isinstance(dec.get("replaced"), list) else []
-    last = led[-1] if led and isinstance(led[-1], dict) else None
-    return last if last is not None and not last.get("undone") else None
+    return next((e for e in reversed(led) if isinstance(e, dict) and not e.get("undone")), None)
 
 
 def _stands(t: Any, was: Any) -> bool:
@@ -2128,8 +2167,8 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
     cache: CACHE_MAX places). Built from its scans in force only; `gone` lists the place's scans whose plans are gone, as
     history (in_force). With the drawn rooms in the snapshot (_snapshot(rooms=True), which every reader of a model
     takes), the rooms it covers decide its furniture's parts, and its re-place is worked out (replace_plan). A scan
-    standing where the place's last re-place put it stands where PadSpan put it, as its upload did (placed "upload"),
-    not lined up by hand. `only`: the record ids of some of its scans, built as a model of their own where they stand
+    standing where a standing re-place of the place put it stands where PadSpan put it, as its upload did (placed
+    "upload", known for certain), not lined up by hand. `only`: the record ids of some of its scans, built as a model of their own where they stand
     (places_of: the scans that won't line up with the rest of their place, each heard once where its plan stands); its
     id the place's and its first scan's ("<place>+<record>"), with no re-place and no history of its own."""
     pid, scans = _place_scans(rec, every, snap["maps"])
@@ -2141,28 +2180,29 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
         dec = {k: v for k, v in dec.items() if k in ("accepted", "kept")}
         pid = f"{pid}+{scans[0]['id']}"
     dropped = set(dec.get("dropped") or [])
-    floor = str(rec.get("floor_id") or DEFAULT_FLOOR_ID)
+    floor = _floor_now(snap, scans[0] if scans else rec)     # the floor its oldest scan's plan is on now
     drawn = {n: g["points"] for n, g in snap["rooms"].items() if g["floor"] == floor} if isinstance(snap.get("rooms"), dict) else None
     doors = (snap.get("doors") or {}).get(floor) or []
-    live = _live_replace(dec)
-    after = {str(m.get("map_id")): m.get("after") for m in (live or {}).get("members") or [] if isinstance(m, dict)}
+    after = {str(m.get("map_id")): m.get("after") for e in dec.get("replaced") or [] if isinstance(e, dict) and not e.get("undone")
+             for m in e.get("members") or [] if isinstance(m, dict)}       # where each standing re-place left each member, the newest last
     rows = []
     for r in scans:
         t = _where_s(snap, r)
         m = snap["maps"].get(r.get("map_id")) or {}
-        placed = _placed(r, m, t)
-        if placed == "hand" and _stands(t, after.get(str(r.get("map_id")))):
-            placed = "upload"
+        placed, known = _placed(r, m, t), _upload_known(r, m)
+        if _stands(t, after.get(str(r.get("map_id")))):
+            placed, known = "upload", True                 # where PadSpan's re-place put it, as its record says
         rows.append({"id": r["id"], "name": r.get("name"), "at": r.get("at"), "app": r.get("app"), "file": r.get("file"), "day": r.get("day"),
-                     "placed": placed, "dropped": r["id"] in dropped, "t": t, "map_id": r.get("map_id"), "rooms": list(r.get("rooms") or []),
-                     "plan": m.get("plan")})
-    key = json.dumps([pid, [[x["id"], x["placed"], x["dropped"], x["t"], x["plan"]] for x in rows], dec, gone, drawn, doors], sort_keys=True, default=str)
+                     "placed": placed, "known": known, "dropped": r["id"] in dropped, "t": t, "map_id": r.get("map_id"),
+                     "rooms": list(r.get("rooms") or []), "plan": m.get("plan")})
+    key = json.dumps([pid, [[x["id"], x["placed"], x["known"], x["dropped"], x["t"], x["plan"]] for x in rows], dec, gone, drawn, doors],
+                     sort_keys=True, default=str)
     cache = snap["cache"]
     with _CACHE_LOCK:
         hit = cache.get(key)
     if hit is not None:
         return hit
-    members = [{k: x[k] for k in ("id", "map_id", "placed", "dropped", "rooms", "t")} for x in rows]
+    members = [{k: x[k] for k in ("id", "map_id", "placed", "known", "dropped", "rooms", "t")} for x in rows]
     for x, r in zip(rows, scans):
         x["details"] = _house_details(r, x.pop("t"), x.pop("plan"))
     model = {"id": pid, **build_place(rows, dec, drawn), "gone": gone, "floor_id": floor, "members": members}
@@ -2190,21 +2230,30 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
 # of its outline, its re-place is worked out: its outline laid over each set of drawn rooms it could be (each room near
 # it, and rooms that touch taken together: roomplan_import._unions), by roomplan_import's own several-room placing
 # (_place_picked(several=True): its walls along the rooms' edges, its middle on theirs), never turned past PLACE_TURN
-# (a place is never turned round by this), then settled on the rooms' drawn edges by the place's own line-up (fit_lines,
-# its fused walls, the house's drawn doors and the place's own as tie points where both have them). The set it covers
-# best (area in both over area in either) is its fit, and it is taken only where it covers them clearly better
-# (REPLACE_CLEAR) than where the place stands. The fit is one move of the house's metres: the anchor (the scan lying
+# all told (a place is never turned round by this: the placing's turn and the settling's together), then settled on the rooms' drawn edges by the place's own line-up (fit_lines,
+# its fused walls, the house's drawn doors and the place's own as tie points where both have them). A re-place settles a
+# place where it stands, never carries it to another room (review 2026-12-27: a room scanned with a closet poking out was
+# laid on the identical room next door): a set is looked at only where it holds every room the place covers now and
+# each of its rooms is one the place stands on now, and a fit is taken only where the place keeps REPLACE_KEEP of
+# itself on where it stood. The set it covers best (area in both over area in either) is its fit, where it covers them
+# clearly better (REPLACE_CLEAR) than any set of other rooms (a place standing half on each of two rooms is neither's),
+# and it is taken only where it covers them clearly better than the place covers the best of those sets where it stands. The
+# fit is one move of the house's metres: the anchor (the scan lying
 # where it stands) takes it, and every lined-up member follows (its own line-up composed with it), so the files and
 # captures of one place always stand together. Only the scans' plans move: calibration points, receivers, room
 # outlines, sub-zones and the 3D file's pieces are in the house's metres and stay. Done by itself once after the update
-# (async_replace_after_update: every member placed by its upload, none lined up by hand, none to ask about; after a
+# (async_replace_after_update: every member placed by its upload for certain, none lined up by hand, none whose upload's
+# placement isn't known (a scan with no record, its plan keeping no pose of it), none to ask about; after a
 # backup confirmed written; never again by itself, not after an Undo either), or at an upload whose scan makes its place
-# cover more rooms (async_after_upload); a place with a scan lined up by hand gets the suggestion instead, the same
+# cover more rooms (async_after_upload); any other place that wants one gets the suggestion instead, the same
 # re-place on press (replace_press). Each re-place is a ledger entry in scan_places (old and new placements, rooms
 # before and after, when, how), and Undo puts every member back while each still stands as it left it.
 REPLACE_CLEAR = RP.PLACE_CLEAR   # a re-place covers its rooms by this much more than where the place stands: the margin
                                  # autoplace calls one place clearly better than another
 REPLACE_NEAR_M = REG_LOCAL[1]    # drawn rooms this near the place (their boxes) are rooms it may be laid over
+REPLACE_KEEP = 0.5               # a re-place keeps this share of the place on where it stood: a scan placed centred on one
+                                 # of the two rooms it covers moves by a quarter of its width; one moved off itself is
+                                 # carried to another room, never settled where it stands
 REPLACE_LEDGER_MAX = 12          # re-places a place's ledger keeps, the newest
 
 
@@ -2240,9 +2289,12 @@ def pokes_out(laid: list, rooms: dict[str, list]) -> float:
 def replace_fit(laid: list, walls: list, marks: list, drawn: dict[str, list], doors: list) -> dict[str, Any] | None:
     """Pure. Where a place fits best over the drawn rooms it could be (the section's words): `laid` its scans' outlines
     on its model, `walls` its fused walls, `marks` its doors' ends ([[a, b], ...]), `drawn` its floor's rooms, `doors` the
-    house's drawn doors and windows there. {rooms: the set it fits, move: (turn, about, shift) of the house's metres,
-    score: its cover of them moved (area in both over area in either), before: the same where it stands, turn_deg,
-    shift_m, doors (the place's doors landing on the house's)}, or None where it fits no set at all."""
+    house's drawn doors and windows there. Only sets holding every room the place covers where it stands, of rooms it
+    stands on, are looked at, and a fit keeping less than REPLACE_KEEP of the place on where it stood is none (the
+    section's words: a re-place never carries a place to another room). {rooms: the set it fits, move: (turn, about,
+    shift) of the house's metres, score: its cover of them moved (area in both over area in either), before: the best
+    cover of those sets where it stands, turn_deg, shift_m, doors (the place's doors landing on the house's)}, or None
+    where it fits no set at all."""
     U = RP.union_outline(laid, largest=True) if len(laid) > 1 else (laid[0] if laid else None)
     if not U or len(U) < 3 or not drawn:
         return None
@@ -2251,13 +2303,20 @@ def replace_fit(laid: list, walls: list, marks: list, drawn: dict[str, list], do
     e = REPLACE_NEAR_M
     near = {n: [tuple(p) for p in P] for n, P in drawn.items()
             if min(p[0] for p in P) <= x1 + e and max(p[0] for p in P) >= x0 - e and min(p[1] for p in P) <= y1 + e and max(p[1] for p in P) >= y0 - e}
-    if not near:
+    cells_u = _cells_of([U])
+    here = {n for n, P in near.items() if cells_u & _cells_of([P])}           # the rooms it stands on now
+    covered = set(RP.rooms_covered(laid, {n: near[n] for n in here}))          # ...and those it covers there
+    if not here:
         return None
     sets: dict[tuple, list] = {(n,): [P] for n, P in near.items()}
     sets.update(RP._unions(near, [tuple(p) for p in U]))  # noqa: SLF001
+    sets = {names: Ps for names, Ps in sets.items() if covered <= set(names) <= here}
+    if not sets:
+        return None
     frame = {"openings": [{"a_m": m[0], "b_m": m[1]} for m in marks]}
     fixed_marks = [_mid(q) for q in doors]
-    cells_u = _cells_of([U])
+    keeps = lambda mv: len(cells_u & _cells_of([[moved(p, *mv) for p in U]])) >= REPLACE_KEEP * len(cells_u)  # noqa: E731
+    before = max(_iou(cells_u, _cells_of(Ps)) for Ps in sets.values())
     found = []
     for names, Ps in sets.items():
         several = len(Ps) > 1
@@ -2274,13 +2333,17 @@ def replace_fit(laid: list, walls: list, marks: list, drawn: dict[str, list], do
         if fit is not None:
             fine = _then(move, (fit["turn"], tuple(fit["about"]), tuple(fit["shift"])))
             s1 = score(fine)
-            if s1 >= s0 - RP.PLACE_TIE:                # walls and doors settle it, unless that slid it off the rooms
-                best, s0, ndoors = fine, s1, fit["doors"]
-        found.append((s0, -len(names), -abs(best[0]) - math.hypot(*best[2]) / 100, names, best, ndoors, rooms_cells))
-    if not found:
+            if s1 >= s0 - RP.PLACE_TIE and abs(fine[0]) <= RP.PLACE_TURN:
+                best, s0, ndoors = fine, s1, fit["doors"]   # walls and doors settle it, unless that slid it off the rooms or
+                                                            # turned it past PLACE_TURN all told (the placing's turn and theirs)
+        found.append((s0, -len(names), -abs(best[0]) - math.hypot(*best[2]) / 100, names, best, ndoors, keeps(best)))
+    ok = [f for f in found if f[6]]                    # one carried off where it stands is another room's, not a settling
+    if not ok:
         return None
-    s0, _n, _m, names, move, ndoors, rooms_cells = max(found, key=lambda f: f[:3])
-    return {"rooms": list(names), "move": move, "score": round(s0, 3), "before": round(_iou(cells_u, rooms_cells), 3),
+    s0, _n, _m, names, move, ndoors, _k = max(ok, key=lambda f: f[:3])
+    if any(f[0] > s0 - REPLACE_CLEAR for f in found if not set(f[3]) & set(names)):
+        return None                                    # as good over rooms it doesn't share: which it is isn't settled here
+    return {"rooms": list(names), "move": move, "score": round(s0, 3), "before": round(before, 3),
             "turn_deg": round(math.degrees(move[0]), 1), "shift_m": round(max(math.dist(p, moved(p, *move)) for p in U), 2), "doors": ndoors}
 
 
@@ -2297,12 +2360,14 @@ def _what_undo_writes(pid: str, entry: dict) -> dict[str, Any]:
 def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) -> dict[str, Any]:
     """Pure. A place's re-place as its card, places_now and the update's pass read it (the section's words): {state:
     "replaced" (its last re-place stands: Undo offered, `undo` {shown}), "auto" (it wants one, every lined-up member was
-    placed by its upload and none waits for an answer: the update's pass does it, once), "suggest" (it wants one and a
-    member was lined up by hand, or waits: pressed, it is done), or "fits" (nothing to do); rooms: the drawn rooms it
+    placed by its upload for certain (_upload_known) and none waits for an answer: the update's pass does it, once),
+    "suggest" (it wants one and a member was lined up by hand, or its upload's placement isn't known for certain, or it
+    waits: pressed, it is done), or "fits" (nothing to do); rooms: the drawn rooms it
     covers now; placed_on: the rooms it is placed on (recorded at its last re-place, else its scans' uploads'); pokes:
     the share of its outline outside them (pokes_out); fit (replace_fit's, where worked out); writes [{map_id, before,
     after}]: every lined-up member's placement now and after; shown (the press's token); ledger [{at, how, rooms_before,
-    rooms_after, undone}]; once: the update's once-only marker}."""
+    rooms_after, undone}]; once: the update's once-only marker}. A place whose last re-place stands and that wants
+    another (a later scan made it cover more) is "auto" or "suggest" with its `undo` still there."""
     pid = model["id"]
     led = [e for e in dec.get("replaced") or [] if isinstance(e, dict)]
     placed_on = [str(n) for n in dec["rooms"]] if isinstance(dec.get("rooms"), list) else \
@@ -2312,9 +2377,10 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
                            "pokes": round(pokes_out(model.get("outlines") or [], on), 3), "fit": None, "writes": [], "shown": None, "undo": None,
                            "ledger": [{k: e.get(k) for k in ("at", "how", "rooms_before", "rooms_after", "undone")} for e in led], "once": dec.get("once")}
     live = _live_replace(dec)
-    if live is not None:
+    if live is not None:                               # its Undo stays offered whatever comes next
         out.update(state="replaced", undo={"shown": shown_token(_what_undo_writes(pid, live))})
-        return out
+    # Re-placed before or not, a place that wants it now is offered it (review 2026-12-27: a later scan that makes a
+    # place re-placed once cover more rooms re-places it again at its upload, unless an earlier re-place was undone).
     if model.get("anchor") is None or not model.get("outlines") or not drawn:
         return out
     if not (set(out["rooms"]) - set(placed_on)) and out["pokes"] < OUTSIDE_SHARE:
@@ -2333,8 +2399,9 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
         if m["id"] not in model["moves"] or not fabric_truth.placement_is_readable(m.get("t")):
             by_upload = False                          # one that won't line up: it waits for the owner
             continue
-        if m["placed"] != "upload" or row.get("ask"):
-            by_upload = False                          # lined up by hand, or a turn to ask about: the owner's to press
+        if m["placed"] != "upload" or not m.get("known") or row.get("ask"):
+            by_upload = False                          # lined up by hand, its upload's placement not known for certain, or a
+                                                       # turn to ask about: the owner's to press
         writes.append({"map_id": m["map_id"], "before": m["t"], "after": compose(compose(m["t"], *model["moves"][m["id"]]), *fit["move"])})
     if not writes:
         return out
@@ -2407,8 +2474,8 @@ def places_of(snap: dict, floor_id: str | None = None) -> list[dict[str, Any]]:
         if pid in seen or not in_force(r, snap["maps"]):
             continue
         seen.add(pid)
-        if floor_id is not None and str(r.get("floor_id") or DEFAULT_FLOOR_ID) != str(floor_id):
-            continue
+        if floor_id is not None and _floor_now(snap, r) != str(floor_id):
+            continue                                       # r: the place's oldest scan in force, whose plan's floor is its
         model = place_model(snap, r, every)
         out.append({**_place_now(model), "answers": _answers(snap, model)})
         left = [m["id"] for m in model.get("members") or [] if not m["dropped"] and m["id"] not in model["moves"]]
@@ -2552,6 +2619,79 @@ def _inside_share(A: list, B: list) -> float:
     return sum(1 for p in pts if RP._inside(list(p), B)) / len(pts) if pts else 0.0  # noqa: SLF001
 
 
+PART_REACH_M = 3.0          # a place's outline outside every drawn room goes to the room it covers nearest, this far at most
+                            # (along the outline: a scan saw a room's wall further out than it is drawn; a room further on
+                            # is one not drawn, and nobody's)
+
+
+def room_parts(U: list, rooms: dict[str, list], others: list[list]) -> dict[str, list]:
+    """Pure (off the loop: a raster on plan_geom's grid, as a merged outline is). The fused outline `U` of a place over
+    several drawn rooms (`rooms`, {name: outline in house metres}: the rooms it covers) cut into each room's part
+    (2026-12-27, the owner's pick for room shapes, "Offer it; you press Take", for a place covering several rooms): what
+    lies inside a room is that room's; what lies inside another drawn room (`others`: one the place doesn't cover) is
+    nobody's; what lies outside every drawn room (the scans saw a room's wall further out than it is drawn) is the room's
+    it is nearest along the outline, within PART_REACH_M. So each room's outer walls are where the scans have them, and
+    the line between two rooms the place covers stays where they are drawn to meet. Laid along the walls' main direction
+    (as plan_geom.merge_outline lays a merge), and each corner put back on the corner it stands for (the outline's, a
+    room's, or where the outline crosses a room's side) within UNION_SNAP_M. {room: outline}; a room with no part is
+    left out."""
+    from PIL import ImageChops, ImageFilter  # noqa: PLC0415
+    from . import plan_geom as G  # noqa: PLC0415
+    U = [[float(p[0]), float(p[1])] for p in U]
+    a = G._wall_angle([U, *rooms.values()])  # noqa: SLF001
+    cx, cy = G.centroid(U)
+    turn = lambda P, by: G._rotate(P, by, cx, cy) if abs(a) > 1e-4 else [[float(p[0]), float(p[1])] for p in P]  # noqa: E731, SLF001
+    Ur, names = turn(U, -a), list(rooms)
+    box = G._box([Ur], 2 * G.GRID_M)  # noqa: SLF001
+    near = [P for P in (turn(Q, -a) for Q in others) if G._box([P], 0.0)[0] <= box[2] and G._box([P], 0.0)[2] >= box[0]  # noqa: SLF001
+            and G._box([P], 0.0)[1] <= box[3] and G._box([P], 0.0)[3] >= box[1]]  # noqa: SLF001
+    # Drawn half a cell on, a side lands on its nearest cell (plan_geom._merged's own rule).
+    mu, *masks = G._raster([Ur, *(turn(rooms[n], -a) for n in names), *near], (box[0] - G.GRID_M / 2, box[1] - G.GRID_M / 2, box[2], box[3]))  # noqa: SLF001
+    drawn = masks[0] if masks else None
+    for m in masks[1:]:
+        drawn = ImageChops.lighter(drawn, m)
+    zones: dict[str, Any] = {}
+    claimed = None
+    for n, m in zip(names, masks):                     # inside a room: that room's (the first, where two drawn rooms overlap)
+        z = ImageChops.multiply(m, mu)
+        zones[n] = ImageChops.subtract(z, claimed) if claimed is not None else z
+        claimed = ImageChops.lighter(claimed, z) if claimed is not None else z
+    left = ImageChops.subtract(mu, drawn) if drawn is not None else mu
+    grow = ImageFilter.MaxFilter(3)
+    for _step in range(int(PART_REACH_M / G.GRID_M)):  # outside them all: the nearest room's, a cell a step along the outline
+        if not left.getbbox():
+            break
+        moved_any = False
+        for n in names:
+            g = ImageChops.multiply(zones[n].filter(grow), left)
+            if g.getbbox():
+                zones[n], left, moved_any = ImageChops.lighter(zones[n], g), ImageChops.subtract(left, g), True
+        if not moved_any:
+            break
+    corners = [p for P in (U, *rooms.values()) for p in P]
+    edges = [(P[i - 1], P[i]) for P in rooms.values() for i in range(len(P))]
+    for i in range(len(U)):                            # where the outline crosses a room's side
+        p, q = U[i - 1], U[i]
+        for c, d in edges:
+            den = (q[0] - p[0]) * (d[1] - c[1]) - (q[1] - p[1]) * (d[0] - c[0])
+            if abs(den) > 1e-12:
+                t = ((c[0] - p[0]) * (d[1] - c[1]) - (c[1] - p[1]) * (d[0] - c[0])) / den
+                u = ((c[0] - p[0]) * (q[1] - p[1]) - (c[1] - p[1]) * (q[0] - p[0])) / den
+                if 0 <= t <= 1 and 0 <= u <= 1:
+                    corners.append([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])])
+    out = {}
+    for n in names:
+        if not zones[n].getbbox():
+            continue
+        ring = turn(G.simplify(G._trace(zones[n], box), G.SIMPLIFY_M), a)  # noqa: SLF001
+        snap = [min(corners, key=lambda c: math.dist(c, q)) for q in ring]  # noqa: B023
+        ring = RP._clean_ring([[round(float(c[0]), 3), round(float(c[1]), 3)] if math.dist(c, q) <= RP.UNION_SNAP_M  # noqa: SLF001
+                               else [round(float(q[0]), 3), round(float(q[1]), 3)] for c, q in zip(snap, ring)])
+        if len(ring) >= 3 and _area(ring) > 0:
+            out[n] = ring
+    return out
+
+
 def _work(snap: dict, map_id: str) -> dict[str, Any]:
     """Pure (off the loop). A scan's place and what it would give each room it covers: the room's outline as every
     lined-up scan of the place has it, together, laid on the place's model."""
@@ -2565,7 +2705,7 @@ def _work(snap: dict, map_id: str) -> dict[str, Any]:
     move = model["moves"].get(rec["id"])
     lined = move is not None and any(abs(v) > 0 for v in (move[0], *move[2]))
     t_reg = compose(t_new, *move) if lined else dict(t_new)
-    floor = str(rec.get("floor_id") or DEFAULT_FLOOR_ID)
+    floor = model["floor_id"]                                # the place's floor: its plans' now (_floor_now)
     drawn = {n: g["points"] for n, g in (snap.get("rooms") or {}).items() if g["floor"] == floor}
     outs = [[moved(p, *move) for p in P] for P in _outlines_m(rec, t_new)] if move is not None else []
     # Every other lined-up scan of the place's outlines, laid on the model as each is.
@@ -2573,7 +2713,9 @@ def _work(snap: dict, map_id: str) -> dict[str, Any]:
               if r["id"] != rec["id"] and r["id"] in model["moves"] for P in _outlines_m(r, _where_s(snap, r))]
     prop = (rec.get("proposal") or {}).get("rooms") or {}
     rooms = []
-    for name in [n for n in rec.get("rooms") or [] if n in drawn]:
+    parts: dict[str, list] | None = None
+    # The rooms this scan was added for, and every room its place covers now (a place over several rooms: each its row).
+    for name in [n for n in dict.fromkeys([*(rec.get("rooms") or []), *(model.get("rooms") or [])]) if n in drawn]:
         D = drawn[name]
         best = max(outs, key=lambda P: _covers(P, D), default=None)
         r: dict[str, Any] = {"room": name, "area_drawn": round(_area(D), 2), "state": (prop.get(name) or {}).get("state") or "open"}
@@ -2582,7 +2724,18 @@ def _work(snap: dict, map_id: str) -> dict[str, Any]:
         elif best is None or _covers(best, D) < SAME_ROOM:
             r["why"] = "no_outline"
         elif sum(1 for D2 in drawn.values() if _covers(best, D2) >= SAME_ROOM) > 1:
-            r["why"] = "several"
+            # Its outline covers several rooms: each room is offered its part of the place's outline (room_parts), the
+            # scans' walls where they saw them and the line between the rooms where they are drawn to meet.
+            if parts is None:
+                U = RP.union_outline(model.get("outlines") or [], largest=True) if len(model.get("outlines") or []) > 1 \
+                    else ((model.get("outlines") or [None])[0])
+                cover = {n: drawn[n] for n in dict.fromkeys([*(model.get("rooms") or []), *(n for n in rec.get("rooms") or [] if n in drawn)])}
+                parts = room_parts([list(p) for p in U], cover, [P for n, P in drawn.items() if n not in cover]) if U and len(U) >= 3 else {}
+            if name in parts and _covers(parts[name], D) >= SAME_ROOM:
+                U = parts[name]
+                r.update(area_new=round(_area(U), 2), gap_m=round(_edge_gap(U, D), 2), outline_m=U, scans=len(model["moves"]))
+            else:
+                r["why"] = "several"
         else:
             # The same room as the other scans saw it (most of each inside the other): together, what one scan missed
             # (an alcove behind a door it never went through) is kept.
@@ -2739,7 +2892,7 @@ async def take(hass: HomeAssistant, map_id: str, room: str, accept_turn: bool = 
     floor, new = w["floor"], [[round(p[0], 3), round(p[1], 3)] for p in row["outline_m"]]
     was = copy.deepcopy(((mdl.room_geometry_m() or {}).get(room) or {}).get("points_m"))
     notes = mdl.data.get("plans_moved_from") if isinstance(mdl.data.get("plans_moved_from"), dict) else {}
-    took: dict[str, Any] = {"state": "taken", "at": _now(), "backup_id": backup_id, "outline_before": was, "outline_after": new,
+    took: dict[str, Any] = {"state": "taken", "at": _now(), "backup_id": backup_id, "floor": floor, "outline_before": was, "outline_after": new,
                             "placement_before": copy.deepcopy(w["t_new"]), "note": copy.deepcopy(notes.get(map_id)), "placement_after": None, "plans": []}
     try:
         if w["lined"] and w["moved_m"] >= 0.01:
@@ -2850,7 +3003,7 @@ async def undo(hass: HomeAssistant, map_id: str, room: str) -> dict[str, Any]:
                                        [FABRIC_STORE_KEY, MODEL_STORE_KEY, MAPS_STORE_KEY, SCAN_HISTORY_STORE_KEY])
         if not backup_id:
             raise Refused("backup_failed", "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.")
-        done, left = await _put_back(hass, map_id, str(rec.get("floor_id") or DEFAULT_FLOOR_ID), room, took)
+        done, left = await _put_back(hass, map_id, str(took.get("floor") or _floor_now(snap, rec)), room, took)
         _invalidate(hass)
         _report(hass, ["undone"])
     _answer_room(hs, rec["id"], room, None)
@@ -2930,25 +3083,30 @@ async def _put_placements(hass: HomeAssistant, writes: list[tuple[str, dict, Any
 
 
 async def _write_replace(hass: HomeAssistant, hs: Any, pid: str, plan: dict, backup_id: str, how: str) -> dict[str, Any]:
-    """A place re-placed (replace_plan's `plan`, after the backup `backup_id`): every lined-up member's plan laid where
-    the fit puts it, and the ledger entry kept in scan_places with the rooms it is now placed on. Anything written put
-    back if a write fails (Refused "failed"). The entry."""
+    """A place re-placed (replace_plan's `plan`, after the backup `backup_id`): its ledger entry (every member's placement
+    before and after, the rooms before and after) written and saved FIRST, marked pending, then every lined-up member's
+    plan laid where the fit puts it, then the entry kept as done. So a stop between two members' writes leaves the
+    entry for its Undo and for the next start to finish (_finish_pending), never a place half moved that nothing knows
+    of. Anything written put back if a write fails (Refused "failed"). The entry."""
     ms, mdl, _fab = _stores(hass)
     notes = mdl.data.get("plans_moved_from") if isinstance(mdl.data.get("plans_moved_from"), dict) else {}
-    members = [{"map_id": w["map_id"], "before": copy.deepcopy(w["before"]), "note": copy.deepcopy(notes.get(w["map_id"]))} for w in plan["writes"]]
+    members = [{"map_id": w["map_id"], "before": copy.deepcopy(w["before"]), "after": copy.deepcopy(w["after"]), "note": copy.deepcopy(notes.get(w["map_id"]))}
+               for w in plan["writes"]]
+    entry = {"at": _now(), "how": how, "backup_id": backup_id, "rooms_before": list(plan.get("placed_on") or []),
+             "rooms_after": list(plan["fit"]["rooms"]), "score_before": plan["fit"]["before"], "score_after": plan["fit"]["score"],
+             "members": members}
     done: list[dict] = []
     places = hs.data.setdefault(PLACES, {})
     was = places.get(pid)
+    mine = dict(was or {})
+    led = [*(mine.get("replaced") or []), {**entry, "pending": True}][-REPLACE_LEDGER_MAX:]
     try:
-        for m, w in zip(members, plan["writes"]):
-            done += await _put_placements(hass, [(w["map_id"], w["after"], m["note"], False)])
-            m["after"] = done[-1]["after"]
-        entry = {"at": _now(), "how": how, "backup_id": backup_id, "rooms_before": list(plan.get("placed_on") or []),
-                 "rooms_after": list(plan["fit"]["rooms"]), "score_before": plan["fit"]["before"], "score_after": plan["fit"]["score"],
-                 "members": members}
-        mine = dict(was or {})
-        places[pid] = {**mine, "rooms": list(plan["fit"]["rooms"]), "replaced": [*(mine.get("replaced") or []), entry][-REPLACE_LEDGER_MAX:],
-                       "once": mine.get("once") or {"at": entry["at"], "by": how}}
+        places[pid] = {**mine, "rooms": list(plan["fit"]["rooms"]), "replaced": led, "once": mine.get("once") or {"at": entry["at"], "by": how}}
+        await hs.async_save()
+        for m in members:
+            done += await _put_placements(hass, [(m["map_id"], m["after"], m["note"], False)])
+        entry["members"] = [{**m, "after": d["after"]} for m, d in zip(members, done)]   # as the store keeps them
+        places[pid] = {**places[pid], "replaced": [*led[:-1], entry]}
         await hs.async_save()
     except Exception:
         _LOGGER.exception("PadSpan: re-placing a room scan's place failed; putting back what it wrote")
@@ -2961,9 +3119,41 @@ async def _write_replace(hass: HomeAssistant, hs: Any, pid: str, plan: dict, bac
                 await _put_placements(hass, [(m["map_id"], m["before"], m["note"], True)])
             except Exception:  # noqa: BLE001 — the backup holds it
                 _quiet_error("scan_history:replace_put_back")
+        try:
+            await hs.async_save()                      # the pending entry taken back off the file too
+        except Exception:  # noqa: BLE001 — the next start finds it and its members back where they stood
+            _quiet_error("scan_history:replace_put_back_save")
         raise Refused("failed", "The scan couldn't be re-placed, so what was written was put back.") from None
     _invalidate(hass)
     return entry
+
+
+async def _finish_pending(hass: HomeAssistant, hs: Any) -> int:
+    """At a start: a re-place stopped between its members' writes (its ledger entry still pending: _write_replace) is
+    finished where every member stands where it stood before or where the re-place puts it (its backup was taken and its
+    entry says what to write); one with a member moved anywhere else since is left as it is for its Undo, which says
+    so. How many were finished."""
+    ms, mdl, _fab = _stores(hass)
+    places = hs.data.setdefault(PLACES, {})
+    n = 0
+    for pid, dec in list(places.items()):
+        led = dec.get("replaced") if isinstance(dec.get("replaced"), list) else []
+        entry = led[-1] if led and isinstance(led[-1], dict) else None
+        if entry is None or not entry.get("pending") or entry.get("undone"):
+            continue
+        there = [m for m in entry.get("members") or [] if ms.get_map(m.get("map_id")) is not None]
+        todo = [m for m in there if not _stands(mdl.map_transform(m["map_id"]), m.get("after"))]
+        if any(not _stands(mdl.map_transform(m["map_id"]), m.get("before")) for m in todo):
+            continue
+        done = {d["map_id"]: d["after"] for d in await _put_placements(hass, [(m["map_id"], m["after"], m.get("note"), False) for m in todo])}
+        members = [{**m, "after": done.get(m.get("map_id"), m.get("after"))} for m in entry.get("members") or []]
+        places[pid] = {**dec, "replaced": [*led[:-1], {**{k: v for k, v in entry.items() if k != "pending"}, "members": members}]}
+        n += 1
+    if n:
+        await hs.async_save()
+        _invalidate(hass)
+        _LOGGER.info("PadSpan: %d room scan re-place(s) stopped part way were finished", n)
+    return n
 
 
 def _place_of(snap: dict, every: list[dict], map_id: str) -> tuple[dict, dict]:
@@ -2998,9 +3188,12 @@ async def replace_press(hass: HomeAssistant, map_id: str, shown: str | None = No
 
 
 async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = None) -> dict[str, Any]:
-    """Undo a place's last re-place (automatic or pressed), after a backup: every member put back where it stood, only
-    while each still stands as the re-place left it (one moved since, by hand or by Take: said, and nothing done; a plan
-    deleted since has nothing to put back). The re-place is never done again by itself. {ok, put_back}."""
+    """Undo a place's newest standing re-place (automatic or pressed: _live_replace), after a backup: every member put
+    back where it stood, only while each still stands as the re-place left it (one moved since, by hand or by Take: said, and nothing done; a plan
+    deleted since has nothing to put back; one a re-place stopped part way never moved stands where it stood already).
+    All or nothing: a write that fails lays the members already put back where
+    the re-place had them again ("undo_failed"), so the place stands as before and its Undo is offered as it was. The
+    re-place is never done again by itself. {ok, put_back}."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     ms, mdl, _fab = _stores(hass)
     if ms is None or mdl is None:
@@ -3015,6 +3208,8 @@ async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = Non
         raise Refused("nothing", "There is no re-place to undo for this scan's place.")
     same_as_shown(shown, _what_undo_writes(pid, live), lambda words: _report(hass, words))
     there = [m for m in live.get("members") or [] if ms.get_map(m.get("map_id")) is not None]
+    if live.get("pending"):                            # stopped part way: a member never moved stands where it stood
+        there = [m for m in there if not _stands(mdl.map_transform(m["map_id"]), m.get("before"))]
     if any(not _stands(mdl.map_transform(m["map_id"]), m.get("after")) for m in there):
         _report(hass, ["replace_undo_refused"])
         raise Refused("moved_since", "A scan of this place was moved since it was re-placed, so Undo would put it somewhere else. Nothing was changed.")
@@ -3022,29 +3217,50 @@ async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = Non
     if not backup_id:
         _report(hass, ["refused_backup_failed"])
         raise Refused("backup_failed", "The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again.")
-    await _put_placements(hass, [(m["map_id"], m["before"], m.get("note"), True) for m in there])
     places = hs.data.setdefault(PLACES, {})
-    led = list(dec.get("replaced") or [])
-    led[-1] = {**live, "undone": {"at": _now(), "backup_id": backup_id}}
-    places[pid] = {**dec, "rooms": list(live.get("rooms_before") or []), "replaced": led}
-    await hs.async_save()
+    put: list[dict] = []
+    try:
+        for m in there:
+            await _put_placements(hass, [(m["map_id"], m["before"], m.get("note"), True)])
+            put.append(m)
+        led = list(dec.get("replaced") or [])
+        i = next(j for j in range(len(led) - 1, -1, -1) if led[j] is live)   # this re-place's own entry, never another's
+        led[i] = {**{k: v for k, v in live.items() if k != "pending"}, "undone": {"at": _now(), "backup_id": backup_id}}
+        places[pid] = {**dec, "rooms": list(live.get("rooms_before") or []), "replaced": led}
+        await hs.async_save()
+    except Exception:
+        _LOGGER.exception("PadSpan: undoing a room scan's re-place failed; laying back what it had put back")
+        places[pid] = dec
+        for m in put:
+            try:
+                await _put_placements(hass, [(m["map_id"], m["after"], m.get("note"), True)])
+            except Exception:  # noqa: BLE001 — the backup holds it
+                _quiet_error("scan_history:replace_undo_put_back")
+        _invalidate(hass)
+        raise Refused("undo_failed", "The re-place couldn't be undone, so every scan of it was laid back where the re-place had put it. "
+                                     "Nothing was changed.") from None
     _invalidate(hass)
     _report(hass, ["replace_undone"])
     return {"ok": True, "put_back": len(there)}
 
 
-def _update_plans(snap: dict) -> list[tuple[str, dict]]:
+def _update_plans(snap: dict) -> tuple[list[tuple[str, dict]], int]:
     """Pure (off the loop). Every place in force the update's pass hasn't looked at (no once-only marker), with its
-    re-place (replace_plan's)."""
+    re-place (replace_plan's); and how many could not be built (each counted quietly and left for the next start: one
+    place that can't be built never stops the pass for the others)."""
     every = _records_of(snap)
-    out, seen = [], set()
+    out, seen, broken = [], set(), 0
     for r in every:
         pid = r.get("place") or r["id"]
         if pid in seen or not in_force(r, snap["maps"]) or (snap["places"].get(pid) or {}).get("once"):
             continue
         seen.add(pid)
-        out.append((pid, place_model(snap, r, every).get("replace") or {"state": "fits"}))
-    return out
+        try:
+            out.append((pid, place_model(snap, r, every).get("replace") or {"state": "fits"}))
+        except Exception:  # noqa: BLE001 — that place waits; the others go on
+            _quiet_error("scan_history:replace_update_place")
+            broken += 1
+    return out, broken
 
 
 async def async_replace_after_update(hass: HomeAssistant) -> dict[str, int]:
@@ -3052,20 +3268,29 @@ async def async_replace_after_update(hass: HomeAssistant) -> dict[str, int]:
     lined-up scans placed by their uploads and none waiting for an answer (replace_plan's "auto"), is re-placed over
     every room it covers, after ONE PadSpan backup confirmed written (no backup: nothing done, and the next start tries
     again). Every place looked at gets its once-only marker, so the pass never does a place again, not after an Undo
-    either; one that wants it and can't have it by itself (a scan lined up by hand) keeps its card's suggestion. Called
-    from the integration's start, after the stores are loaded. {replaced, suggested, looked}."""
+    either; one that wants it and can't have it by itself (a scan lined up by hand) keeps its card's suggestion. Once
+    every place has been looked at, the pass is done on this house (REPLACE_PASS) and never runs again: a PadSpan backup
+    restored since (its own, or one from before the update, which hold no marker) never re-places anything by itself
+    (async_after_restore says the pass is done too). At every start first, a re-place stopped part way is finished
+    (_finish_pending). Called from the integration's start, after the stores are loaded. {replaced, suggested, looked}."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     done = {"replaced": 0, "suggested": 0, "looked": 0}
     ms, mdl, _fab = _stores(hass)
     if ms is None or mdl is None:
         return done
     hs = await async_get_store(hass)
-    if not _stored(hs) and not any(m.get("kind") == "scan" for m in ms.list_maps() if isinstance(m, dict)):
+    if any(isinstance(e, dict) and e.get("pending") for d in (hs.data.get(PLACES) or {}).values() for e in (d.get("replaced") or [])[-1:]):
+        async with _lock(hass):
+            try:
+                await _finish_pending(hass, hs)
+            except Exception:  # noqa: BLE001 — left for its Undo, and looked at again at the next start
+                _quiet_error("scan_history:replace_finish")
+    if hs.data.get(REPLACE_PASS) or (not _stored(hs) and not any(m.get("kind") == "scan" for m in ms.list_maps() if isinstance(m, dict))):
         return done
     async with _lock(hass):
-        plans = await hass.async_add_executor_job(_update_plans, _snapshot(hass, rooms=True))
-        if not plans:
+        if hs.data.get(REPLACE_PASS):
             return done
+        plans, left = await hass.async_add_executor_job(_update_plans, _snapshot(hass, rooms=True))   # left: places that wait
         wanted = [(pid, p) for pid, p in plans if p.get("state") == "auto"]
         backup_id = None
         if wanted:
@@ -3078,6 +3303,7 @@ async def async_replace_after_update(hass: HomeAssistant) -> dict[str, int]:
         places = hs.data.setdefault(PLACES, {})
         for pid, plan in plans:
             if plan.get("state") == "auto" and backup_id is None:
+                left += 1
                 continue                                   # no backup: looked at again at the next start
             if plan.get("state") == "auto":
                 try:
@@ -3085,18 +3311,39 @@ async def async_replace_after_update(hass: HomeAssistant) -> dict[str, int]:
                     done["replaced"] += 1
                     _report(hass, ["replaced_auto"])
                 except Refused:
+                    left += 1
                     continue                               # put back; looked at again at the next start
             mine = places.get(pid) or {}
             if not mine.get("once"):
                 places[pid] = {**mine, "once": {"at": _now(), "by": "update", "state": plan.get("state")}}
             done["looked"] += 1
             done["suggested"] += plan.get("state") == "suggest"
+        if not left:
+            hs.data[REPLACE_PASS] = {"at": _now(), "by": "update"}
         await hs.async_save()
     if done["replaced"]:
         _invalidate(hass)
         _LOGGER.info("PadSpan: %d room scan place(s) placed over every room they cover, after a backup (%s); each card has Undo",
                      done["replaced"], backup_id)
     return done
+
+
+async def async_after_restore(hass: HomeAssistant, written: set) -> None:
+    """After a PadSpan backup was restored (ws_backup.ws_store_backup_restore; `written`: the store keys it wrote): a
+    restore is the owner choosing where the house's plans stand, so the update's once-only re-place never runs over it.
+    Where it wrote the plans, their placements or the records (a backup from before the update holds no once-only
+    marker, and the pass's own backup was taken before it wrote any), the pass is said done on this house
+    (REPLACE_PASS), on a house with a room scan; one with none has nothing a pass could move, and gets no file for it."""
+    if not set(written) & {MAPS_STORE_KEY, MODEL_STORE_KEY, SCAN_HISTORY_STORE_KEY}:
+        return
+    ms = _stores(hass)[0]
+    hs = await async_get_store(hass)
+    async with _lock(hass):
+        if hs.data.get(REPLACE_PASS) or (not _stored(hs) and not any(isinstance(m, dict) and m.get("kind") == "scan"
+                                                                       for m in (ms.list_maps() if ms is not None else []))):
+            return
+        hs.data[REPLACE_PASS] = {"at": _now(), "by": "restore"}
+        await hs.async_save()
 
 
 def _invalidate(hass: HomeAssistant) -> None:

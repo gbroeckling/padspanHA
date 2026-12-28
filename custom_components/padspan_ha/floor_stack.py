@@ -271,10 +271,15 @@ def floors_of(inp: dict[str, Any]) -> list[dict[str, Any]]:
     gives (by the heights the scan measured, else its order among the storeys that hold something), and its walls go to
     every floor of that floor's storey. One vote a capture (2026-12-27): of the files of one scanning session (the
     places' voices, scan_history.voices_of: a snapshot taken with the drawn rooms shares their models), the newest speaks
-    and the others say nothing, so a capture exported twice never outvotes another."""
+    and the others say nothing, so a capture exported twice never outvotes another. Where the places can't be worked out,
+    each record votes on its own, as before places were read: floor stacking never fails for a place."""
     snap = inp["snap"]
     every = [r for r in SH._records_of(snap) if SH.in_force(r, snap["maps"])]  # noqa: SLF001
-    voices = SH.voices_of(SH.places_of(snap)) if isinstance(snap.get("rooms"), dict) else {}
+    try:
+        voices = SH.voices_of(SH.places_of(snap)) if isinstance(snap.get("rooms"), dict) else {}
+    except Exception:  # noqa: BLE001 — a place that can't be built never breaks floor stacking: each record votes alone
+        _quiet_error("floor_stack:voices")
+        voices = {}
     newest: dict[str, dict] = {}
     for r in every:
         if r.get("other_storeys") and isinstance(r.get("level"), dict):
