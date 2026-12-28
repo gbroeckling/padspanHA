@@ -50,6 +50,8 @@ class _Node:
 
     def child(self, seg: str) -> "_Node":
         if seg == "*":
+            if self.fields:
+                raise ValueError("an object is either a map keyed by data or has fields, not both")
             if self.keyed is None or self.keyed.leaf:
                 self.keyed = _Node()
             return self.keyed
@@ -70,19 +72,6 @@ class _Node:
             self.fields[seg] = _Node(leaf=True)
         if self.keyed is not None and self.fields:
             raise ValueError("an object is either a map keyed by data or has fields, not both")
-
-    def paths(self, prefix: str = "") -> list[str]:
-        """Every path this node lets through, for the tests and the manual."""
-        if self.leaf:
-            return [prefix]
-        if self.whole:
-            return [f"{prefix}.**".lstrip(".")]
-        out = [f"{prefix}.~{e}".lstrip(".") for e in sorted(self.empty)]
-        if self.keyed is not None:
-            out += self.keyed.paths(f"{prefix}.*".lstrip("."))
-        for name in sorted(self.fields):
-            out += self.fields[name].paths(f"{prefix}.{name}".lstrip("."))
-        return out
 
 
 class Shape(NamedTuple):
@@ -165,7 +154,7 @@ radar_spot.{x_m y_m}
 
 # The robovac's card on the Atlas (robot_vacuum_atlas, robot_vacuum_clean): as Home Assistant's own vacuum card shows
 # anyone.
-_ROBOT = """
+_ROBOT = shape("""
 {shown why kind poll_s robot entity start_mode unstarted ok}
 state.{status battery charging}
 run.{spot spots at_room}
@@ -178,7 +167,7 @@ beacon.bypass.{on next}
 progress.{pct source name rooms}
 trouble.{at room error what}
 robots.{id name shown status}
-"""
+""")
 
 # The settings a member's screens read: every setting but where alarms go, the receivers' own signal offsets and
 # thresholds, and what only the backend keeps (licence secrets, the usage report's lock, a tester's contact details,
@@ -575,8 +564,8 @@ night_default.**
 """),
     "power_team_sleep": shape("{ran}"),
     "energy_get": Nothing("power use from Home Assistant's energy sensors, by room and device: nothing heard by radio"),
-    "robot_vacuum_atlas": shape(_ROBOT),
-    "robot_vacuum_clean": shape(_ROBOT),
+    "robot_vacuum_atlas": _ROBOT,
+    "robot_vacuum_clean": _ROBOT,
     "robot_fleet": shape("""
 {max}
 robots.{id name}

@@ -44,7 +44,6 @@ READERS: dict[tuple[str, str], tuple[str, str]] = {
     ("snapshot_builder.py", "ws_live_snapshot"):
         (MUST_NOT, "the calibration match's diagnostic: with the switch on, readings heard this poll only"),
     ("ws_diagnostics.py", "ws_positioning_diag"): (PLACES, "the placing's own inputs, shown as its decision chain"),
-    ("ws_common.py", "<module>"): (STATE, "a field Enhanced security empties"),
     ("capture_store.py", "CaptureStore._warm_state"): (STATE, "the smoothing state a capture replay starts from"),
     ("capture_replay.py", "seed_warm_state"): (STATE, "...and puts back"),
 }
