@@ -118,7 +118,7 @@ def test_furniture_found_elsewhere_is_never_asked_the_newest_complete_scan_decid
     m = SH.build_place([a, b])
     assert m["changes"] == [] and len(m["objects"]) == 1 and m["objects"][0]["poly"][0][0] == 1.8
     assert m["objects_gone"] == [{"uid": "s1#0", "c": "sofa", "part": None, "by": "s2"}]
-    half = _place_scan(2, _square()[1:3], objects=[sofa(1.8)], outlines=[{"poly": _box(2, 0, 4, 3)}])
+    half = _place_scan(2, _square()[1:3], objects=[sofa(1.8)], outlines=[{"poly": _box(2, 0, 4, 3)}], day="2026-12-27")
     assert len(SH.build_place([a, half])["objects"]) == 2, "a scan of half the room adds, never removes"
 
 

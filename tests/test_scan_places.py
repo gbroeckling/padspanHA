@@ -373,7 +373,7 @@ def test_places_now_answers_every_place_once_fused_in_the_houses_metres(monkeypa
     c = _upload(h, conn, kitchen_scan(4.04))["map"]["id"]         # another capture, 4 cm wider
     (p,) = _places(h)
     assert [m["map_id"] for m in p["members"]] == [a, b, c] and p["anchor"] == a and p["floor_id"] == "main" and p["rooms"] == ["Kitchen"]
-    assert p["counts"] == {"files": 3, "captures": 2, "twins": 1, "seen_by_2": p["counts"]["seen_by_2"], "unsure": 0} and p["counts"]["seen_by_2"] >= 4
+    assert p["counts"] == {"files": 3, "captures": 2, "twins": 1, "seen_by_2": p["counts"]["seen_by_2"], "unsure": 0, "beyond": 0} and p["counts"]["seen_by_2"] >= 4
     assert [len(x["files"]) for x in p["captures"]] == [2, 1]
     (table,) = p["objects"]
     assert table["c"] == "table" and table["captures"] == 2 and table["id"].startswith(p["id"] + ":") and table["part"] == "Kitchen"

@@ -76,7 +76,7 @@ def test_furniture_from_scans_draws_each_piece_once_twins_and_captures_alike(mon
     assert list(both) == [pid], "its id is its place's and its detail's: the same box, stable as scans come"
     assert both[pid]["scan_seen"] == {"captures": 2} and both[pid]["recipe"]["kind"] == "table" and both[pid]["floor_id"] == "main"
     (p,) = _places(h)
-    assert p["counts"] == {"files": 3, "captures": 2, "twins": 1, "seen_by_2": p["counts"]["seen_by_2"], "unsure": 0}
+    assert p["counts"] == {"files": 3, "captures": 2, "twins": 1, "seen_by_2": p["counts"]["seen_by_2"], "unsure": 0, "beyond": 0}
     assert [m["map_id"] for m in p["members"]][0] == a
 
 

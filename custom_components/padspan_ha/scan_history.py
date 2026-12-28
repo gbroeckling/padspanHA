@@ -411,12 +411,14 @@ async def async_arkit_now(hass: HomeAssistant, map_id: str) -> dict[str, Any] | 
     """A scan plan's arkit as its plan stands now, for a walk (lidar_walk.py) and the app's own read of it: with map_id,
     floor_id, placed (_placed: "hand", "upload" or False), top_m, the top of its highest wall over its floor, rooms,
     the house's rooms it was added to (the record's), and outlines_m, its own rooms' outlines in house metres where it
-    stands now. None: no such scan plan, or one with no world of its own (arkit)."""
+    stands now. None: no such scan plan, one with no world of its own (arkit), or one whose picture was cut, turned or
+    extended since its upload (picture_kept: its record's frame is the old picture's, and would lay a pose wrong)."""
     hs = await async_get_store(hass)
     ms, mdl, _fab = _stores(hass)
     m = ms.get_map(map_id) if ms is not None else None
     rec = record_of(hass, map_id) if hs is not None else None
-    if not isinstance(m, dict) or m.get("kind") != "scan" or rec is None or mdl is None:
+    if not isinstance(m, dict) or m.get("kind") != "scan" or rec is None or mdl is None \
+            or (isinstance(m.get("scan"), dict) and not picture_kept(m["scan"])):
         return None
     t = mdl.map_transform(map_id)
     got = arkit(rec, t)
@@ -826,12 +828,34 @@ def _scan_copy(sc: dict) -> dict[str, Any]:
             "room_pick": copy.deepcopy(sc.get("room_pick")), "source": sc.get("source")}
 
 
+def picture_kept(sc: Any) -> bool:
+    """Whether a scan plan's picture is still the one its scan was drawn on (review 2026-12-27). A crop, turn or extend of
+    it (maps_store._scan_stale: async_replace_image, async_extend_canvas, async_revert_extend) drops its rooms, and every
+    scan plan was given them at its upload (ws_maps_scan_create, since scans were first read): once they are gone, the
+    plan's placement lays the NEW picture, and every place kept on the old one (its record's details and outlines, its
+    passages, flights and lofts: fractions of that picture) would land at the wrong spot through it. Those are not used
+    then, as the plan's own furniture and rooms are dropped: the place is built from the rest, never wrong."""
+    return isinstance(sc, dict) and "rooms" in sc
+
+
+PICTURE_KEYS = ("outlines", "s3", "walls", "doors", "other_storeys")   # what a record keeps in its picture's fractions
+
+
+def _unpictured(rec: dict) -> dict[str, Any]:
+    """A record whose plan's picture is no longer the one it was made on (picture_kept), as every reader takes it: its
+    places on the old picture (PICTURE_KEYS) left out, so it shows nothing it saw. A copy: what it saw stays written."""
+    return {k: v for k, v in rec.items() if k not in PICTURE_KEYS}
+
+
 def _plan_copy(sc: dict) -> dict[str, Any]:
     """What a place's model reads from a scan's plan itself, copied (2026-12-27): its passages (the doorways its outline
     was closed across, plan_file_import._outline: one link of the rooms a place, never one a file) and its furniture,
     read for a record that kept no objects (a DXF's pieces, kind and height guessed from their footprints; a scan whose
-    heights couldn't be read). From the plan, so a crop or extend of it drops what it drops today and the place is built
-    from what is left."""
+    heights couldn't be read). Nothing from a plan whose picture was cut, turned or extended since its upload
+    (picture_kept): that drops its furniture, and its passages, places on the old picture too, would land at the wrong
+    spots."""
+    if not picture_kept(sc):
+        return {"passages": [], "furniture": []}
     pas = [{"a": [float(q["a"][0]), float(q["a"][1])], "b": [float(q["b"][0]), float(q["b"][1])], "confirm": q.get("confirm") is True,
             **({"pocket": True} if q.get("pocket") else {})}
            for q in sc.get("passages") or [] if isinstance(q, dict) and q.get("a") and q.get("b")]
@@ -848,7 +872,11 @@ def _plan_copy(sc: dict) -> dict[str, Any]:
 def _answers_copy(sc: dict) -> dict[str, Any]:
     """A scan plan's flights and lofts with the owner's answer to each (scan_stairs, scan_lofts: kept on the plan, as
     that card answers them), copied for places_of's one flight and one loft a place (_answers). Never part of what a
-    place's model is built from (its cache key): a Keep changes no model."""
+    place's model is built from (its cache key): a Keep changes no model. None from a plan whose picture was cut, turned
+    or extended since (picture_kept): their outlines are places on the old picture."""
+    if not picture_kept(sc):
+        return {"stairs": [], "lofts": []}
+
     def rows(key: str) -> list[dict]:
         return [{"n": x.get("n"), "state": x.get("state") or "open", "outline": [[float(p[0]), float(p[1])] for p in x.get("outline") or []]}
                 for x in sc.get(key) or [] if isinstance(x, dict) and len(x.get("outline") or []) >= 3]
@@ -868,8 +896,9 @@ def _snapshot(hass: HomeAssistant, rooms: bool = False) -> dict[str, Any]:
     """On the event loop: everything the records and the places are read from, copied, so the work on them runs off the
     loop and never reads a store being changed (a record's details are written once and never edited: a shallow copy
     of it is its copy). {stored, places, maps {id: {kind, name, floor_id, fit, traced, lofts, scan, plan (a scan plan's:
-    _plan_copy)}}, t {map id: placement}, cache, rooms? {name: {floor, points}}, doors? {floor id: [[a, b], ...]: the
-    house's own drawn doors and windows, Live Aboard's}}."""
+    _plan_copy), stale? (its picture cut, turned or extended since its upload: picture_kept)}}, t {map id: placement},
+    cache, rooms? {name: {floor, points}}, doors? {floor id: [[a, b], ...]: the house's own drawn doors and windows,
+    Live Aboard's}}."""
     ms, mdl, _fab = _stores(hass)
     hs = _hist(hass)
     stored = {k: dict(r) for k, r in _stored(hs).items()}
@@ -885,7 +914,8 @@ def _snapshot(hass: HomeAssistant, rooms: bool = False) -> dict[str, Any]:
         maps[m["id"]] = {"id": m["id"], "kind": m.get("kind"), "name": str(m.get("name") or ""), "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID),
                          "fit": bool(placed.get("fit")), "traced": list(rb), "lofts": len(sc.get("lofts") or []),
                          "scan": _scan_copy(sc) if m.get("kind") == "scan" and m["id"] not in have else None,
-                         **({"plan": _plan_copy(sc), "answers": _answers_copy(sc)} if m.get("kind") == "scan" else {})}
+                         **({"plan": _plan_copy(sc), "answers": _answers_copy(sc)} if m.get("kind") == "scan" else {}),
+                         **({"stale": True} if m.get("kind") == "scan" and isinstance(m.get("scan"), dict) and not picture_kept(sc) else {})}
         tr = mdl.map_transform(m["id"]) if mdl is not None else None
         if isinstance(tr, dict):
             t[m["id"]] = dict(tr)
@@ -920,12 +950,14 @@ def _floor_now(snap: dict, rec: dict) -> str:
 
 def _records_of(snap: dict) -> list[dict[str, Any]]:
     """Pure. Every scan's record, the oldest first: those kept, and one read from each scan plan that has none (each
-    with its place: _linked)."""
+    with its place: _linked). A record whose plan's picture was cut, turned or extended since (the snapshot's stale:
+    picture_kept) is read without its places on the old picture (_unpictured), by every reader alike."""
     order = {mid: i for i, mid in enumerate(snap["maps"])}
     old = [_backfilled(m, snap["t"].get(mid)) for mid, m in snap["maps"].items() if m.get("kind") == "scan" and m.get("scan") is not None]
     # The ones read from their plans first, in the plans' order; then the kept ones as they were added (a stable sort by
     # their time keeps two added in the same second in that order).
     every = sorted(old, key=lambda r: order.get(r.get("map_id"), 10 ** 6)) + sorted(snap["stored"].values(), key=lambda r: str(r.get("at") or ""))
+    every = [_unpictured(r) if (snap["maps"].get(r.get("map_id")) or {}).get("stale") else r for r in every]
     for r in every:                                    # a scan read from its plan: its place, by the rule a new scan's is found
         if r.get("backfilled") and "place" not in r:
             hits = _linked(every, r, snap)
@@ -1287,8 +1319,9 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #             tried again once the scans after it are in
 #   match     each detail joins the one already known that is the same by its geometry (RoomPlan's ids differ between
 #             scans): a wall along a known wall within WALL_MOVED_M (a wall's thickness), a door or window of the
-#             same kind within DOOR_SAME_M, an object of the same kind within OBJECT_SAME_M, a floor surface at the same
-#             height covering the same ground, a room label of the same word within LABEL_SAME_M
+#             same kind within DOOR_SAME_M, the nearest object of the same kind within OBJECT_SAME_M (each known one
+#             taken once, the nearest pairs first, the other file of its own capture before them: _pair_objects), a
+#             floor surface at the same height covering the same ground, a room label of the same word within LABEL_SAME_M
 #   build     a detail nobody saw before is added (nothing seen before is lost because a later scan missed it). One
 #             seen again is FUSED (2026-12-27, the owner: "a double scan is smart enough to choose the best info from
 #             both scans and improve the overall accuracy"): each capture's word on it is kept (one word a capture,
@@ -1297,8 +1330,11 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #             (its stretch the union of all), its foot and top where those agree within AGREE_M (else the lowest foot,
 #             and the highest top with its profile: a scan that looked up saw more); a door's or window's ends, sill
 #             and head, its kind the heaviest's; an object of the same kind (any kind, where one side's kind was only
-#             guessed) whose size agrees within OBJECT_SIZE_AGREE, its middle, size, base, height and turn, its kind the
-#             heaviest's (one whose size doesn't agree: the heaviest's own, the newer of two as heavy); a floor surface
+#             guessed) whose size agrees within OBJECT_SIZE_AGREE and whose middle within OBJECT_AGREE_M (two captures'
+#             pieces further apart are two, the furniture rule below deciding between them: never a mean of two places
+#             it stood, unless one lies inside the other, a capture having seen it in part), its middle, size, base,
+#             height and turn, its kind the heaviest's (one whose size or middle doesn't agree: the heaviest's own,
+#             the newer of two as heavy); a floor surface
 #             the union of all, its height their mean. n captures that agree put a wall about 1/sqrt(n) of one scan's
 #             error from where it is, and each fills what another missed. Every detail says which captures saw it
 #             (seen_by, captures), their weight together and whether it is unsure (seen by one capture, weight
@@ -1315,9 +1351,11 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #             answer stays with that detail whatever is left out, put back or pruned since. Furniture is never asked
 #             about (below)
 #   furniture the owner's rule, 2026-12-27: "If they look complete the new one wins". In each room part of the place
-#             (a drawn room it covers, rooms_covered; with none, the place as a whole), the newest capture that looks
+#             (a drawn room it covers, rooms_covered; with none, the place as a whole), the newest capture (by its own
+#             time: the day its file says, else when it was uploaded; never the order it lined up in) that looks
 #             complete there (its walls along COMPLETE_WALLS of the part's fused walls, its floor, else its outline, over
-#             COMPLETE_FLOOR of the part) decides its furniture: its pieces stand, an older piece matching one combined
+#             COMPLETE_FLOOR of the part) and holds object data there (a piece of its own in that part: a file with no
+#             furniture never decides any) decides its furniture: its pieces stand, an older piece matching one combined
 #             with it, an older piece it doesn't have gone (it saw that part whole and the piece wasn't there). A newer
 #             capture that doesn't look complete there removes nothing: its pieces are added, the older stay
 #   sessions  two files of one capture (a DXF and the RoomPlan JSON exported from the same OpenPlan3D scan) are one
@@ -1328,6 +1366,10 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #             (guessed heights, no confidence), the other filling only what is missing (_one_capture)
 #   outside   a part of the place standing in no drawn room (a room not on the plan) is never drawn as if it fitted:
 #             each detail there more than OUTSIDE_M outside every drawn room of the floor says so (outside)
+#   beyond    a piece a scan saw through an opening, beyond the space it measured (its footprint mostly outside that
+#             scan's own floor, else its outline, past BEYOND_M: review 2026-12-27, a table seen through the doorway into
+#             the next room stood across the wall line), says so (beyond, where every capture that saw it saw it so):
+#             drawn lighter, said on the card, never left out, and never what decides a room part's furniture
 # What is built on the model: the lofts (loft_finder.find_lofts over the place's combined heights, as one scan's are
 # read; a loft seen partly in two scans is found from both) and each room's outline offered (every lined-up scan's
 # outline of that room together, laid on the model: a later scan that missed an alcove doesn't shrink the room). A
@@ -1348,6 +1390,9 @@ SAME_CAPTURE_M = 0.01       # two files of one capture: their walls this near on
 SAME_CAPTURE_SHARE = 0.95   # ... along this share of their length, and the same total length within 1 %
 OBJECT_SAME_M = 0.6         # an object of the same kind this near is the same (a chair nudged is still that chair)
 OBJECT_MOVED_M = 4.0        # ...and one of the kind found this far or nearer, its old place unseen, has moved
+TWIN_SAME_M = 0.1           # a piece the other file of the same capture says this near is that piece, paired first: the
+                            # two files agree to the centimetre (SAME_CAPTURE_M), and two chairs side by side stand
+                            # four times this apart
 LABEL_SAME_M = 1.5
 FLOOR_SAME_M = 0.2
 # What one capture's word on a detail is worth (2026-12-27): RoomPlan's own confidence in it ...
@@ -1360,12 +1405,23 @@ AGREE_M = 0.10              # two captures this near agree, and are averaged: ab
                             # beyond WALL_MOVED_M), and a wall's foot or top further apart takes the lowest or highest
 OBJECT_SIZE_AGREE = 0.25    # two captures' pieces of the same kind agree in size within this share each way (a chair is
                             # a chair seen from two sides; a sofa seen half is not averaged with one seen whole)
+OBJECT_AGREE_M = 0.15       # ...and in place with their middles this near, and only then are they one piece averaged
+                            # (review 2026-12-27: averaged up to OBJECT_SAME_M, a chair moved 0.4 m was drawn halfway,
+                            # where it never stood): the walls' AGREE_M and what a piece's box adds to it (RoomPlan fits a
+                            # box to a shape it saw from some sides only, its middle a few centimetres off between two
+                            # captures), the same line WALL_MOVED_M draws between a wall seen again and a wall moved.
+                            # Further apart, two captures' pieces are two words the owner's furniture rule decides
+                            # between (the newest capture that looks complete there wins, else both stand), never a mean
 COMPLETE_WALLS = 0.85       # a capture looks complete in a room part with its walls along this share of the part's fused
 COMPLETE_FLOOR = 0.85       # walls, and its floor (else its outline) over this share of the part: a scan that saw the room
                             # whole, leaving a corner behind a wardrobe, and never one that saw half of it
 OUTSIDE_M = 0.3             # a detail or an outline this far outside every drawn room is outside them: a wall's thickness
                             # and the scans' placement error, so a wall on a room's edge is in it
 OUTSIDE_SHARE = 0.10        # a place pokes outside the rooms it is placed on along this share of its outline or more
+BEYOND_M = 0.15             # a piece's footprint this far past its scan's own floor (else outline) is still on it: a piece
+                            # against a wall, its box leaning a little past where the floor was traced (the scans' error)
+BEYOND_SHARE = 0.5          # ...and one with less than this share of its footprint on it was seen through an opening,
+                            # beyond the space the scan measured (mostly outside)
 PLACES = "scan_places"      # the records' store: {place id: {dropped: [record ids], accepted: [change keys], kept: [change keys],
                             # rooms: the drawn rooms it covers as last placed, replaced: [the re-place ledger, oldest first],
                             # once: the once-only marker of the re-place after the update (2026-12-27)}}
@@ -1428,7 +1484,8 @@ def _house_details(rec: dict, t: Any, plan: dict | None = None) -> dict[str, lis
     """A record's details in the house's metres through placement `t`, each with its place in the record (`i`) and its
     confidence (`q`) where the file said one, and its rooms' outlines (what the scan saw the inside of). A record from
     before details were kept: its walls, doors and outlines only. `plan` (_plan_copy): the plan's passages, and its
-    furniture for a record that kept no objects."""
+    furniture for a record that kept no objects. Each object says whether it stands beyond what this scan measured
+    (_beyond: on its own floor surfaces, else its outlines)."""
     if not fabric_truth.placement_is_readable(t):
         return {}
     at = lambda f: [round(v, 3) for v in fabric_truth.placement_metres(t, float(f[0]), float(f[1]))]  # noqa: E731
@@ -1442,16 +1499,32 @@ def _house_details(rec: dict, t: Any, plan: dict | None = None) -> dict[str, lis
     if d is None:
         return {"walls": [{"line": line(q), "i": n} for n, q in enumerate(rec.get("walls") or [])],
                 "openings": [{"line": line(q), "kind": "door"} for q in rec.get("doors") or []], "outlines": outlines,
-                "objects": _furniture_objects(plan, t), "passages": passages}
+                "objects": _beyond(_furniture_objects(plan, t), [o["poly"] for o in outlines]), "passages": passages}
     objects = [{"c": x.get("c"), "poly": [at(q) for q in x["p"]], "b": x.get("b"), "h": x.get("h"), "i": n, **keep(x, ("q",))}
                for n, x in enumerate(d.get("objects") or []) if len(x.get("p") or []) >= 3]
+    floors = [{"poly": [at(q) for q in x["p"]], "h": x.get("h"), **keep(x, ("q",))} for x in d.get("floors") or [] if len(x.get("p") or []) >= 3]
     return {"walls": [{"line": line(w["w"]), "i": n, **keep(w, ("foot", "top", "profile", "q"))} for n, w in enumerate(d.get("walls") or [])],
             "doors": [{"line": line(x["w"]), "foot": x.get("foot"), "top": x.get("top"), **keep(x, ("q",))} for x in d.get("doors") or []],
             "openings": [{"line": line(x["w"]), **keep(x, ("kind", "sill", "head", "q"))} for x in d.get("openings") or []],
-            "floors": [{"poly": [at(q) for q in x["p"]], "h": x.get("h"), **keep(x, ("q",))} for x in d.get("floors") or [] if len(x.get("p") or []) >= 3],
-            "objects": objects or _furniture_objects(plan, t),
+            "floors": floors, "objects": _beyond(objects or _furniture_objects(plan, t), [f["poly"] for f in floors] or [o["poly"] for o in outlines]),
             "sections": [{"l": x.get("l"), "at": at(x["at"])} for x in d.get("sections") or [] if x.get("l")], "outlines": outlines,
             "passages": passages}
+
+
+def _beyond(objects: list[dict], floor: list[list]) -> list[dict]:
+    """A scan's pieces, each marked `beyond` where it was seen through an opening, beyond the space the scan measured:
+    less than BEYOND_SHARE of its footprint on the scan's own floor (`floor`: its floor surfaces, else its rooms'
+    outlines, in the same metres), a point within BEYOND_M of it counting as on it. With no floor to tell by, unmarked."""
+    floor = [F for F in floor if len(F) >= 3]
+    if not floor:
+        return objects
+    def on(p: Any) -> bool:
+        return any(RP._inside(list(p), F) or min(RP._seg_gap(p, F[i - 1], F[i]) for i in range(len(F))) <= BEYOND_M for F in floor)  # noqa: SLF001
+    out = []
+    for o in objects:
+        pts = RP._room_samples([tuple(p) for p in o["poly"]]) or [_centre(o["poly"])]  # noqa: SLF001
+        out.append({**o, "beyond": sum(1 for p in pts if on(p)) < BEYOND_SHARE * len(pts)})
+    return out
 
 
 def _move_details(d: dict, move: tuple) -> dict:
@@ -1669,11 +1742,13 @@ def _box_facing(cx: float, cy: float, w: float, d: float, turn: float, face: flo
 
 def _fuse_object(obs: list[dict]) -> dict[str, Any]:
     """Several captures' word on one piece (each {poly, c, b, h, g, _w, _n: the capture's order}): its kind the heaviest's;
-    where every size agrees with the heaviest's within OBJECT_SIZE_AGREE each way, its middle, width, depth and turn their
-    weighted means (each box first turned by quarter turns to lie as the heaviest's: a box turned a quarter is the same
-    box with its sides swapped), facing the way the heaviest faces (_box_facing); else the heaviest's own footprint (the
-    newer of two as heavy). Its base and height from the captures that measured them (2026-12-27: "a guessed DXF height
-    loses to a measured one"): their weighted mean; a guessed height counts only where no capture measured one."""
+    where every size agrees with the heaviest's within OBJECT_SIZE_AGREE each way and every middle lies within
+    OBJECT_AGREE_M of the heaviest's (the scans' error: never a mean of two places it stood), its middle, width, depth
+    and turn their weighted means (each box first turned by quarter turns to lie as the heaviest's: a box turned a
+    quarter is the same box with its sides swapped), facing the way the heaviest faces (_box_facing); else the
+    heaviest's own footprint (the newer of two as heavy). Its base and height from the captures that measured them
+    (2026-12-27: "a guessed DXF height loses to a measured one"): their weighted mean; a guessed height counts only
+    where no capture measured one."""
     ref = max(obs, key=lambda o: (o["_w"], o["_n"]))
     out = {"c": ref.get("c"), "g": all(o.get("g") for o in obs)}
     if len(obs) == 1:
@@ -1688,16 +1763,17 @@ def _fuse_object(obs: list[dict]) -> dict[str, Any]:
         if k % 2:
             w, d = d, w
         boxes.append((x, y, w, d, rt + wrap(t + k * math.pi / 2 - rt), o))
-    if not all(_agree(w, rw) and _agree(d, rd) for _x, _y, w, d, _t, _o in boxes):
+    if not all(_agree(w, rw) and _agree(d, rd) and math.dist((x, y), (rx, ry)) <= OBJECT_AGREE_M + 1e-9 for x, y, w, d, _t, _o in boxes):
         return {**out, "poly": [list(p) for p in ref["poly"]], **heights}
     m = lambda i: sum(b[i] * b[5]["_w"] for b in boxes) / sum(b[5]["_w"] for b in boxes)  # noqa: E731
     return {**out, "poly": _box_facing(m(0), m(1), m(2), m(3), m(4), _facing(ref["poly"])), **heights}
 
 
-def _fuse(item: dict, kind: str) -> None:
-    """A detail's fields worked out again from every capture's word on it (item["obs"], {capture id: word}, in the order
-    the captures came): the fusion (the section's words), and seen_by, captures, weight and unsure."""
-    obs = [{**ob, "_w": weight_of(ob), "_n": n} for n, ob in enumerate(item["obs"].values())]
+def _fuse(item: dict, kind: str, when: Any = None) -> None:
+    """A detail's fields worked out again from every capture's word on it (item["obs"], {capture id: word}): the fusion
+    (the section's words), and seen_by, captures, weight and unsure. Which capture is the newer (where two weigh the
+    same) by `when` (build_place's: a capture's own time), else by the order they came."""
+    obs = [{**ob, "_w": weight_of(ob), "_n": when(c) if when else n} for n, (c, ob) in enumerate(item["obs"].items())]
     if kind == "walls":
         item["line"] = _fuse_line([(o["line"], o["_w"]) for o in obs])
         for k in ("foot", "top", "profile"):
@@ -1730,6 +1806,9 @@ def _fuse(item: dict, kind: str) -> None:
         item.update(_fuse_object(obs))
         if not item.get("g"):
             item.pop("g", None)
+        item.pop("beyond", None)
+        if all(o.get("beyond") for o in obs):           # seen through an opening by every capture that saw it
+            item["beyond"] = True
     elif kind == "floors":
         polys = [o["poly"] for o in obs]
         if len(polys) > 1:
@@ -1754,6 +1833,45 @@ def _kind_meets(x: dict, o: dict) -> bool:
     """Two pieces may be one: the same kind, or either's kind only guessed (a DXF's box, its kind guessed from its
     footprint, is the measured piece where it stands, whatever the guess said); never a stair with anything else."""
     return x.get("c") == o.get("c") or ((bool(x.get("g")) or bool(o.get("g"))) and "stairs" not in (x.get("c"), o.get("c")))
+
+
+def _nested(P: list, Q: list) -> bool:
+    """Two footprints one inside the other: every corner of the smaller inside the larger or within OBJECT_AGREE_M of
+    its edge (the scans' error on a box's side)."""
+    small, big = (P, Q) if _area(P) <= _area(Q) else (Q, P)
+    return len(big) >= 3 and all(RP._inside(list(p), big) or min(RP._seg_gap(p, big[i - 1], big[i]) for i in range(len(big))) <= OBJECT_AGREE_M  # noqa: SLF001
+                                 for p in small)
+
+
+def _pair_objects(objs: list[dict], known: list[dict], cap: str) -> dict[int, int]:
+    """Pure. Which known piece each of a scan's pieces is ({its index: the known one's}), each known piece taken once,
+    and each pair the NEAREST it can be (review 2026-12-27: matched to the first piece in the list within reach, two
+    chairs listed in another order came out on top of each other halfway between, and a DXF listing three chairs in a
+    row backwards gave four boxes): every pair that may be one (_kind_meets, within reach) sorted by how far apart they
+    are, the nearest taken first. The other file of the same capture first (`cap` among the known piece's captures, a
+    piece of it within TWIN_SAME_M: one capture says the same pieces again to the centimetre), then every pair left:
+    within OBJECT_SAME_M for the same capture's other file (one scene: a piece it read a little differently is still
+    that piece) and for a flight of stairs (one moved further is asked about); for another capture's furniture, within
+    OBJECT_AGREE_M, or nested (_nested: one capture saw it whole, the other a part of it, so their middles differ by
+    half what one missed); further apart it stood elsewhere then, and the owner's furniture rule decides between the
+    two (_furniture_rule)."""
+    pairs = []
+    for n, o in enumerate(objs):
+        c = _centre(o["poly"])
+        for k, x in enumerate(known):
+            gap = math.dist(_centre(x["poly"]), c)
+            if gap > OBJECT_SAME_M or not _kind_meets(x, o):
+                continue
+            own = cap in (x.get("obs") or {})
+            if own or o.get("c") == "stairs" or gap <= OBJECT_AGREE_M or _nested(x["poly"], o["poly"]):
+                pairs.append((not (own and gap <= TWIN_SAME_M), gap, n, k))
+    out: dict[int, int] = {}
+    taken: set[int] = set()
+    for _later, _gap, n, k in sorted(pairs):
+        if n not in out and k not in taken:
+            out[n] = k
+            taken.add(k)
+    return out
 
 
 def _part_samples(walls: list, P: list | None) -> list[tuple[float, float]]:
@@ -1802,9 +1920,11 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
     {scans [{id, lined_up, left_out?, moved_m, turn_deg, shift_m, ask, flip, doors, same_capture_as, added {kind: n},
     confirmed {kind: n}, dropped}], walls, openings, objects, floors, sections (each detail {..., uid, seen_by [capture
     ids], captures (how many captures saw it), weight (theirs together), unsure, outside?}, an object also part: the
-    drawn room it stands in, or None), objects_gone [{uid, c, part, by}] (pieces the newest complete capture of their
-    part didn't see), changes [{key, kind, scan, a, b, by_m?, to?}], answered (the same, with answer accepted | kept),
-    moves {scan id: (turn, about, shift)} (a scan left out has none), capture {scan id: its capture's id}, anchor (the
+    drawn room it stands in, or None, and beyond? where every capture saw it through an opening), objects_gone [{uid,
+    c, part, by}] (pieces the newest complete capture of their part didn't see), changes [{key, kind, scan, a, b, by_m?,
+    to?}], answered (the same, with answer accepted | kept),
+    moves {scan id: (turn, about, shift)} (a scan left out has none), capture {scan id: its capture's id}, rank {capture
+    id: its place by its own time, the oldest 0: the file's day where it says, else when it was uploaded}, anchor (the
     scan lying where it stands, or None), rooms (the drawn rooms it covers, rooms_covered), outlines (every lined-up
     scan's outlines on the model), outside {walls, openings, objects, at, labels} (its details outside every drawn
     room; zeros with none)}."""
@@ -1812,7 +1932,14 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
     accepted, kept = set(dec.get("accepted") or []), set(dec.get("kept") or [])
     model: dict[str, list] = {"walls": [], "openings": [], "objects": [], "floors": [], "sections": [], "doors": [], "passages": []}
     rows, changes, answered, moves, lined_walls, capture = [], [], [], {}, {}, {}
-    order: dict[str, int] = {}                          # each capture by when it came (its first file's turn)
+    order: dict[str, int] = {}                          # each capture by when it was merged (its first file's turn)
+    # A capture's own time (review 2026-12-27: "newest" followed the merge order, so a scan that waited for a later one to
+    # line up counted as newer than scans uploaded after it): the day its file says it was made where one says (day_of),
+    # else the day it was uploaded; then when it was uploaded; the earliest of its files'; the merge order last.
+    stamp = {sc["id"]: (str(sc.get("day") or str(sc.get("at") or "")[:10]), str(sc.get("at") or "")) for sc in scans}
+
+    def when(cap: str) -> tuple:
+        return (*min(stamp[s] for s, c in capture.items() if c == cap), order.get(cap, len(order)))
     geo: dict[str, dict[str, list]] = {}                # each capture's walls, floors and outlines on the model
     laid: list[list] = []
 
@@ -1965,10 +2092,9 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
         seen_now: set[int] = set()
         news = []
         prior = before["objects"]
+        hits = _pair_objects(d.get("objects") or [], model["objects"][:prior], cap)
         for n, o in enumerate(d.get("objects") or []):
-            c = _centre(o["poly"])
-            i = next((k for k, x in enumerate(model["objects"][:prior]) if _kind_meets(x, o) and k not in seen_now
-                      and math.dist(_centre(x["poly"]), c) <= OBJECT_SAME_M), None)
+            i = hits.get(n)
             if i is None:
                 news.append((n, o))
             else:
@@ -2009,7 +2135,7 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
             else:
                 note(hit, "sections", "labels", False, None)
         for item, kind in touched.values():
-            _fuse(item, kind)
+            _fuse(item, kind, when)
 
     todo = []
     for sc in scans:
@@ -2036,8 +2162,14 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
         todo = waiting
     for x in model["sections"]:
         x["seen_by"], x["captures"] = list(x.get("obs") or {}), len(x.get("obs") or {})
+    # Each piece worked out again with every capture's time as it is now known (a capture's other file, joining later, may
+    # say its day), and the captures ranked by it, the oldest first: the newer of two is the later captured, consistently.
+    for x in model["objects"]:
+        if x.get("obs"):
+            _fuse(x, "objects", when)
+    rank = {c: i for i, c in enumerate(sorted(order, key=when))}
     rooms = RP.rooms_covered(laid, drawn) if drawn and laid else []
-    gone = _furniture_rule(model, geo, order, {n: drawn[n] for n in rooms} if drawn else {}, laid)
+    gone = _furniture_rule(model, geo, rank, {n: drawn[n] for n in rooms} if drawn else {}, laid)
     out_of: dict[str, Any] = {"walls": 0, "openings": 0, "objects": 0, "at": None, "labels": []}
     if drawn:
         spots = []
@@ -2054,16 +2186,20 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
         for x in model[k]:
             x.pop("obs", None)
     return {"scans": rows, **model, "objects_gone": gone, "changes": changes, "answered": answered, "moves": moves, "capture": capture,
-            "anchor": anchor, "rooms": rooms, "outlines": [[list(p) for p in P] for P in laid], "outside": out_of}
+            "rank": rank, "anchor": anchor, "rooms": rooms, "outlines": [[list(p) for p in P] for P in laid], "outside": out_of}
 
 
 def _furniture_rule(model: dict, geo: dict, order: dict, parts: dict[str, list], laid: list) -> list[dict]:
     """The owner's rule for furniture (the section's words: "If they look complete the new one wins"), on model["objects"]
     in place: each piece (stairs aside: a stair moved is asked about) belongs to the room part it stands in (`parts`, the
     drawn rooms the place covers; one standing in none, or a place covering none, to the place as a whole); in each part
-    the newest capture that looks complete there (looks_complete) decides: a piece it saw stands (combined with what older
-    captures said of it, already), and one only captures before it saw is gone; a piece a newer capture saw stands. The
-    pieces gone: [{uid, c, part, by (the deciding capture)}]."""
+    the newest capture (`order`: build_place's rank, by each capture's own time) that looks complete there
+    (looks_complete) AND holds object data there (a piece of its own in that part: review 2026-12-27, a DXF or an older
+    scan whose plan has no furniture, or had it dropped by a crop, looked complete from its walls and floor and took
+    every older piece away; a capture that says nothing of furniture there never decides it; nor does a piece it saw
+    only through an opening, beyond what it measured: `beyond`) decides: a piece it saw stands (combined with what
+    older captures said of it, already), and one only captures before it saw is gone; a piece a newer capture saw
+    stands. The pieces gone: [{uid, c, part, by (the deciding capture)}]."""
     walls = [w["line"] for w in model["walls"]]
     by_part: dict[Any, list[int]] = {}
     for i, x in enumerate(model["objects"]):
@@ -2076,7 +2212,8 @@ def _furniture_rule(model: dict, geo: dict, order: dict, parts: dict[str, list],
     newest_first = sorted(order, key=lambda c: -order[c])
     for part, idx in by_part.items():
         P = parts.get(part) if part is not None else None
-        deciding = next((c for c in newest_first if looks_complete(geo.get(c) or {}, walls, P, laid)), None)
+        said = {c for i in idx for c, w in (model["objects"][i].get("obs") or {}).items() if not w.get("beyond")}
+        deciding = next((c for c in newest_first if c in said and looks_complete(geo.get(c) or {}, walls, P, laid)), None)
         if deciding is None:
             continue
         for i in idx:
@@ -2194,8 +2331,8 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
             placed, known = "upload", True                 # where PadSpan's re-place put it, as its record says
         rows.append({"id": r["id"], "name": r.get("name"), "at": r.get("at"), "app": r.get("app"), "file": r.get("file"), "day": r.get("day"),
                      "placed": placed, "known": known, "dropped": r["id"] in dropped, "t": t, "map_id": r.get("map_id"),
-                     "rooms": list(r.get("rooms") or []), "plan": m.get("plan")})
-    key = json.dumps([pid, [[x["id"], x["placed"], x["known"], x["dropped"], x["t"], x["plan"]] for x in rows], dec, gone, drawn, doors],
+                     "rooms": list(r.get("rooms") or []), "plan": m.get("plan"), "stale": bool(m.get("stale"))})
+    key = json.dumps([pid, [[x["id"], x["placed"], x["known"], x["dropped"], x["t"], x["plan"], x["stale"]] for x in rows], dec, gone, drawn, doors],
                      sort_keys=True, default=str)
     cache = snap["cache"]
     with _CACHE_LOCK:
@@ -2437,7 +2574,7 @@ def _place_now(model: dict) -> dict[str, Any]:
         cx, cy, w, d, t = (*_centre(P), math.dist(P[0], P[1]), math.dist(P[1], P[2]), face) if face is not None else _box_of(P)
         return {"id": f"{pid}:{x['uid']}", "c": x.get("c"), "poly": [list(p) for p in x["poly"]], "at": [round(cx, 3), round(cy, 3)],
                 "size_m": [round(w, 3), round(d, 3)], "turn_deg": round(math.degrees(t), 1), "b": x.get("b"), "h": x.get("h"),
-                "guessed": bool(x.get("g")), "part": x.get("part"), **seen(x)}
+                "guessed": bool(x.get("g")), "part": x.get("part"), "beyond": bool(x.get("beyond")), **seen(x)}
     lofts = (model.get("lofts_found") or {}).get("lofts") or []
     every = [x for k in ("walls", "openings", "objects", "floors") for x in model.get(k) or []]
     return {"id": pid, "floor_id": model.get("floor_id"), "rooms": list(model.get("rooms") or []),
@@ -2454,7 +2591,8 @@ def _place_now(model: dict) -> dict[str, Any]:
             "replace": {k: v for k, v in (model.get("replace") or {}).items() if k != "writes"} if model.get("replace") else None,
             "counts": {"files": sum(1 for m in members if not m["dropped"]), "captures": len(captures),
                        "twins": sum(1 for m in members if m["same_capture_as"]), "seen_by_2": sum(1 for x in every if (x.get("captures") or 0) >= 2),
-                       "unsure": sum(1 for x in every if x.get("unsure"))},
+                       "unsure": sum(1 for x in every if x.get("unsure")),
+                       "beyond": sum(1 for x in model.get("objects") or [] if x.get("beyond") and x.get("c") != "stairs")},
             "gone": list(model.get("gone") or [])}
 
 
@@ -2495,8 +2633,9 @@ def _answers(snap: dict, model: dict) -> dict[str, list[dict]]:
     lie over one another), speaker (the one whose card offers it), with {map_id, n}: the speaker's}. A flight is the
     place's fused stairs piece nearest it (OBJECT_SAME_M: the objects' own matching); a loft the same as another where
     either covers SAME_ROOM of the smaller. Of the plans offering one, the one the owner answered speaks for it (kept,
-    or set aside: his answer stands, the first by when its scan came), else the newest scan's: so two files of one
-    capture, or two captures of one stairwell, offer it once, and a Keep's own "already" checks stay as they are.
+    or set aside: his answer stands, the first by when its scan came), else the newest capture's (by its own time, the
+    model's rank; the later file of one capture): so two files of one capture, or two captures of one stairwell, offer it
+    once, and a Keep's own "already" checks stay as they are.
     {stairs: [...], lofts: [...]}."""
     flights = [(x["id"], x["at"]) for x in _place_now(model).get("stairs") or []] if model.get("objects") else []
     rows: dict[str, list[dict]] = {"stairs": [], "lofts": []}
@@ -2508,7 +2647,8 @@ def _answers(snap: dict, model: dict) -> dict[str, list[dict]]:
         lay = lambda P: [moved(fabric_truth.placement_metres(t, p[0], p[1]), *move) for p in P]  # noqa: E731, B023
         for kind in ("stairs", "lofts"):
             for x in got[kind]:
-                rows[kind].append({"map_id": m["map_id"], "n": x["n"], "state": x["state"], "_P": lay(x["outline"])})
+                rows[kind].append({"map_id": m["map_id"], "n": x["n"], "state": x["state"], "_P": lay(x["outline"]),
+                                   "_r": (model.get("rank") or {}).get((model.get("capture") or {}).get(m["id"]), -1)})
     for x in rows["stairs"]:
         c = _centre(x["_P"])
         near = min(((math.dist(c, at), fid) for fid, at in flights), default=(math.inf, None))
@@ -2518,11 +2658,12 @@ def _answers(snap: dict, model: dict) -> dict[str, list[dict]]:
     for kind, key in (("stairs", "flight"), ("lofts", "loft")):
         for k in dict.fromkeys(x[key] for x in rows[kind]):
             same = [x for x in rows[kind] if x[key] == k]
-            who = next((x for x in same if x["state"] != "open"), same[-1])
+            who = next((x for x in same if x["state"] != "open"), max(reversed(same), key=lambda x: x["_r"]))
             for x in same:
                 x.update(speaker=x is who or x["state"] != "open", **{"with": {"map_id": who["map_id"], "n": who["n"]}})
         for x in rows[kind]:
             x.pop("_P")
+            x.pop("_r")
     return rows
 
 
@@ -2561,14 +2702,15 @@ async def places_now(hass: HomeAssistant, floor_id: str | None = None) -> list[d
       objects, stairs   [{id "<place>:<uid>" (stable), c (RoomPlan's kind), poly (from its back left corner along its width
                         first), at, size_m [width, depth], turn_deg (the way it faces: its first side's direction), b, h,
                         guessed (its kind and height guessed: a DXF's, no capture measured it), part (the drawn room it
-                        stands in, or None), ...the same}]
+                        stands in, or None), beyond (seen through an opening, beyond the room the scans measured: drawn
+                        lighter), ...the same}]
       floors            [{poly, h, ...}]; lofts: loft_finder's lofts over the place's heights together
       outside           {walls, openings, objects, at, labels}: what stands outside every drawn room (a room not on the plan)
       objects_gone      [{uid, c, part, by}]: pieces the newest complete capture of their part didn't see
       changes           how many changes wait for the owner (its card answers them)
       replace           replace_plan's answer without its writes: state, rooms, placed_on, pokes, fit, shown, undo,
                         ledger, once
-      counts            {files, captures, twins, seen_by_2, unsure}
+      counts            {files, captures, twins, seen_by_2, unsure, beyond (pieces seen through an opening)}
       gone              the place's scans whose plans are gone (history)
       answers           {stairs, lofts}: each flight and loft its scans' plans offer, and which plan's card speaks for it
                         (_answers: one flight and one loft a place)

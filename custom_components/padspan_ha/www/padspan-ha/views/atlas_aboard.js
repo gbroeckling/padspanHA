@@ -94,14 +94,15 @@ export function drawnWith(lightsByEid, byRoom, shapes){
  *  (closed, faint; a sectional sofa's L or U as it stands: live_aboard_pieces.js
  *  outlineOf) and each door or window drawn in Live Aboard (a thin plain
  *  line on its wall, not a wall of the map). A room scan's piece the scans are
- *  unsure of, or standing outside every drawn room (scan_seen: ws_house3d_import
+ *  unsure of, standing outside every drawn room, or seen through an opening
+ *  beyond the room the scans measured (scan_seen: ws_house3d_import
  *  scan_pieces_of), lighter still and dashed: drawn, never left out. */
 export function underlayOf(file){
   const out = [], f = file && typeof file === "object" ? file : {};
   for (const p of Object.values(f.pieces && typeof f.pieces === "object" ? f.pieces : {})) {
     if (!p || typeof p !== "object" || !Number.isFinite(Number(p.x_m)) || !Number.isFinite(Number(p.y_m))) continue;
     const pts = PIECES.outlineOf(p), s = p.scan_seen;
-    const faint = !!(s && (s.unsure === true || s.outside === true));
+    const faint = !!(s && (s.unsure === true || s.outside === true || s.beyond === true));
     out.push({ floor_id: String(p.floor_id || "main"), pts, closed: true, color: "#94a3b8", width: 1, fill: faint ? 0.06 : 0.18, opacity: faint ? 0.4 : 0.75,
                ...(faint ? { dash: "4,3" } : {}) });
   }

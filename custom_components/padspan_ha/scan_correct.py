@@ -1064,7 +1064,8 @@ def _bearing(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm:
                 anchor, aroom = gbig, c["room"]
         if anchor is not None:
             add(o, grooms, anchor, aroom)
-            heard.add(capture(oid))
+            if capture(oid) is not None:               # a scan heard in no place speaks for itself alone (voices {}: as before)
+                heard.add(capture(oid))
     return out, ways, said
 
 
