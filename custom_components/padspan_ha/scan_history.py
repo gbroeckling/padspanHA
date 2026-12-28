@@ -1264,8 +1264,9 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #             tried again once the scans after it are in
 #   match     each detail joins the one already known that is the same by its geometry (RoomPlan's ids differ between
 #             scans): a wall along a known wall within WALL_MOVED_M (a wall's thickness), a door or window of the
-#             same kind within DOOR_SAME_M, an object of the same kind within OBJECT_SAME_M, a floor surface at the same
-#             height covering the same ground, a room label of the same word within LABEL_SAME_M
+#             same kind within DOOR_SAME_M, the nearest object of the same kind within OBJECT_SAME_M (each known one
+#             taken once, the nearest pairs first, the other file of its own capture before them: _pair_objects), a
+#             floor surface at the same height covering the same ground, a room label of the same word within LABEL_SAME_M
 #   build     a detail nobody saw before is added (nothing seen before is lost because a later scan missed it). One
 #             seen again is FUSED (2026-12-27, the owner: "a double scan is smart enough to choose the best info from
 #             both scans and improve the overall accuracy"): each capture's word on it is kept (one word a capture,
@@ -1325,6 +1326,9 @@ SAME_CAPTURE_M = 0.01       # two files of one capture: their walls this near on
 SAME_CAPTURE_SHARE = 0.95   # ... along this share of their length, and the same total length within 1 %
 OBJECT_SAME_M = 0.6         # an object of the same kind this near is the same (a chair nudged is still that chair)
 OBJECT_MOVED_M = 4.0        # ...and one of the kind found this far or nearer, its old place unseen, has moved
+TWIN_SAME_M = 0.1           # a piece the other file of the same capture says this near is that piece, paired first: the
+                            # two files agree to the centimetre (SAME_CAPTURE_M), and two chairs side by side stand
+                            # four times this apart
 LABEL_SAME_M = 1.5
 FLOOR_SAME_M = 0.2
 # What one capture's word on a detail is worth (2026-12-27): RoomPlan's own confidence in it ...
@@ -1731,6 +1735,30 @@ def _kind_meets(x: dict, o: dict) -> bool:
     return x.get("c") == o.get("c") or ((bool(x.get("g")) or bool(o.get("g"))) and "stairs" not in (x.get("c"), o.get("c")))
 
 
+def _pair_objects(objs: list[dict], known: list[dict], cap: str) -> dict[int, int]:
+    """Pure. Which known piece each of a scan's pieces is ({its index: the known one's}), each known piece taken once,
+    and each pair the NEAREST it can be (review 2026-12-27: matched to the first piece in the list within reach, two
+    chairs listed in another order came out on top of each other halfway between, and a DXF listing three chairs in a
+    row backwards gave four boxes): every pair that may be one (_kind_meets, within reach) sorted by how far apart they
+    are, the nearest taken first. The other file of the same capture first (`cap` among the known piece's captures, a
+    piece of it within TWIN_SAME_M: one capture says the same pieces again to the centimetre), then every pair left
+    within OBJECT_SAME_M."""
+    pairs = []
+    for n, o in enumerate(objs):
+        c = _centre(o["poly"])
+        for k, x in enumerate(known):
+            gap = math.dist(_centre(x["poly"]), c)
+            if gap <= OBJECT_SAME_M and _kind_meets(x, o):
+                pairs.append((not (cap in (x.get("obs") or {}) and gap <= TWIN_SAME_M), gap, n, k))
+    out: dict[int, int] = {}
+    taken: set[int] = set()
+    for _later, _gap, n, k in sorted(pairs):
+        if n not in out and k not in taken:
+            out[n] = k
+            taken.add(k)
+    return out
+
+
 def _part_samples(walls: list, P: list | None) -> list[tuple[float, float]]:
     """The fused walls' samples (every 0.1 m) along a room part: inside its outline or within OUTSIDE_M of it (a room is
     traced inside its walls); all of them for the place as a whole (P None)."""
@@ -1940,10 +1968,9 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
         seen_now: set[int] = set()
         news = []
         prior = before["objects"]
+        hits = _pair_objects(d.get("objects") or [], model["objects"][:prior], cap)
         for n, o in enumerate(d.get("objects") or []):
-            c = _centre(o["poly"])
-            i = next((k for k, x in enumerate(model["objects"][:prior]) if _kind_meets(x, o) and k not in seen_now
-                      and math.dist(_centre(x["poly"]), c) <= OBJECT_SAME_M), None)
+            i = hits.get(n)
             if i is None:
                 news.append((n, o))
             else:
