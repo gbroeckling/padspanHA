@@ -415,7 +415,8 @@ async def async_arkit_now(hass: HomeAssistant, map_id: str) -> dict[str, Any] | 
     ms, mdl, _fab = _stores(hass)
     m = ms.get_map(map_id) if ms is not None else None
     rec = record_of(hass, map_id) if hs is not None else None
-    if not isinstance(m, dict) or m.get("kind") != "scan" or rec is None or mdl is None or not picture_kept(m.get("scan")):
+    if not isinstance(m, dict) or m.get("kind") != "scan" or rec is None or mdl is None \
+            or (isinstance(m.get("scan"), dict) and not picture_kept(m["scan"])):
         return None
     t = mdl.map_transform(map_id)
     got = arkit(rec, t)
@@ -900,7 +901,7 @@ def _snapshot(hass: HomeAssistant, rooms: bool = False) -> dict[str, Any]:
                          "fit": bool(placed.get("fit")), "traced": list(rb), "lofts": len(sc.get("lofts") or []),
                          "scan": _scan_copy(sc) if m.get("kind") == "scan" and m["id"] not in have else None,
                          **({"plan": _plan_copy(sc), "answers": _answers_copy(sc)} if m.get("kind") == "scan" else {}),
-                         **({"stale": True} if m.get("kind") == "scan" and not picture_kept(sc) else {})}
+                         **({"stale": True} if m.get("kind") == "scan" and isinstance(m.get("scan"), dict) and not picture_kept(sc) else {})}
         tr = mdl.map_transform(m["id"]) if mdl is not None else None
         if isinstance(tr, dict):
             t[m["id"]] = dict(tr)
