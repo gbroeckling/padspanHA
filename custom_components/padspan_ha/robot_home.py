@@ -16,7 +16,9 @@ on; never a battery number). One started anywhere else only with robot.home_on_e
 on (ws_vacuum.ws_vacuum_robot_home_set): such a clean is over once the robot is at rest with no word that its job goes on
 (the next Cleaning opens anew), or LIMIT_S old. So on a robovac that can't say, an error after its own clean went back
 to its dock is answered only with robot.home_on_error_all on: what follows can't be told from a clean started in its
-maker's app (Home Assistant never sees the app's start), and unknown is never PadSpan's. A stop already being answered
+maker's app (Home Assistant never sees the app's start), and unknown is never PadSpan's; after a restart, too, only
+where its count kept over it shows the same job (robot_mark.home_answers: "Only when sure", the owner, 2026-12-28). A
+robovac that reports its job is answered after a restart as before. A stop already being answered
 is answered to its end. A room location run sends its robot home itself.
 
 This stop. The first error while it is out on that clean, until it cleans, docks or is on its way. It lasts
@@ -264,10 +266,11 @@ class HomeWatch:
             self._over()
 
     def _ours(self, c: dict, s: str | None, j: dict) -> bool:
-        """Is the clean it watches still going? PadSpan's: as long as robot_mark says it is PadSpan's. Someone else's
-        (robot.home_on_error_all): until it is at rest with no word that its job goes on; the next Cleaning opens anew."""
+        """Is the clean it watches still going? PadSpan's: as long as robot_mark.home_answers says it is PadSpan's (on a
+        robovac that doesn't report its job, only when sure). Someone else's (robot.home_on_error_all): until it is at
+        rest with no word that its job goes on; the next Cleaning opens anew."""
         if c["by"] == "padspan":
-            return RM.padspans(self.vs)
+            return RM.home_answers(self.vs)
         at_rest = s in ("docked", "idle") or j.get("on_power") is True
         return not (c["seen"] and at_rest and j.get("active") is not True)
 

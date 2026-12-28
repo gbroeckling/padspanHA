@@ -557,6 +557,30 @@ async def test_a_damaged_mark_is_no_mark_and_the_watch_goes_on(monkeypatch, tmp_
     assert await h.play() == "home" and len(h.sent) == 1 and errors == []
 
 
+@pytest.mark.parametrize("kind, app, sends", [
+    ("job-flag", False, 1), ("job-flag", True, 1),
+    ("no-flag-no-count", False, 0), ("no-flag-no-count", True, 0),
+    ("no-flag-count", False, 1), ("no-flag-count", True, 0),
+], ids=["flag-same-clean", "flag-app-clean", "no-word-same-clean", "no-word-app-clean", "count-same-clean", "count-app-clean"])
+async def test_after_a_restart_home_on_an_error_is_only_when_sure_on_a_robovac_that_does_not_report_its_job(
+        monkeypatch, tmp_path, kind, app, sends):
+    """The owner, 2026-12-28, "Only when sure", with his standing rule that PadSpan's clean that errors goes home at
+    once (recheck of 0.38.382, A-new-1). Home Assistant restarts in the middle of PadSpan's clean; while it is away the
+    clean goes on, or (app) a clean begun from the robovac's app takes its place. A robovac that reports its job is
+    answered as 0.38.381 did, both ways (its flag reads the same for both). One that doesn't is sent home only where its
+    count kept over the restart shows the same clean: with no count, in neither case."""
+    import json
+    h = House(monkeypatch, tmp_path, {600: "error"}, [HOME], active=True if kind == "job-flag" else None,
+              count=kind == "no-flag-count")
+    await h.play(300)
+    h.vs.data = json.loads(json.dumps(h.vs.data))
+    del h.vs._mark_known                                                     # a new Home Assistant run
+    if app:
+        h.new_clean()
+    await h.restart(1500)
+    assert len(h.sent) == sends
+
+
 async def test_a_watch_saved_hours_ago_is_not_this_clean(monkeypatch, tmp_path):
     h = House(monkeypatch, tmp_path, {400: "error"}, [HOME])
     h.vs.data["robot"]["home_clean"] = {"by": "padspan", "at": T0 - 4 * 3600, "seen": True, "stop": None}

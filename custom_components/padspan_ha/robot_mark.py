@@ -9,12 +9,15 @@ when sure": PadSpan sends home only a clean it knows is its own, nothing in the 
 
     start(vs, how, preset)   PadSpan's own start (robot_beacon.note_sent, note_mapping): the clean it starts carries the mark
     fold(vs, job)            one reading of the robovac (robot_home's watch, the Beacon program): may end the mark
-    padspans(vs)             THE answer. robot_home sends home on an error only such a clean (or any, with the owner's
-                             switch for all cleans on)
-    padspans(vs, sure=True)  the Beacon program's, which adds calibration points: after a restart only once the same job
-                             is shown to have carried on over it (a count the robovac kept, or carried_on(): a pause
-                             PadSpan left open and resumed); it pauses only in such a clean (or any, with its own switch
-                             for cleans started elsewhere on)
+    padspans(vs)             THE answer: the clean carries PadSpan's mark, within its time
+    padspans(vs, sure=True)  and, after a restart, the same job is shown to have carried on over it (a count the robovac
+                             kept, or carried_on(): a pause PadSpan left open and resumed). The Beacon program's, which
+                             adds calibration points: it pauses only in such a clean (or any, with its own switch for
+                             cleans started elsewhere on)
+    home_answers(vs)         home on an error's (robot_home; or any clean, with the owner's switch for all cleans on): on a
+                             robovac that reports its job (its job flag read in this clean), padspans(vs), as 0.38.381
+                             had it, so PadSpan's clean that errors goes home at once; on one that doesn't, only when
+                             sure, padspans(vs, sure=True)
     end(vs)                  a start refused (Map this floor, only the mark its own press set)
 
 The mark is robot.clean_mark in the vacuum store, saved with it, so a Home Assistant restart in the middle of a clean
@@ -90,7 +93,8 @@ def mark(vs: Any) -> dict | None:
     Only a well-formed one: anything else (a damaged file) is no mark."""
     m = (vs.data.get("robot") or {}).get(MARK)
     if not (isinstance(m, dict) and _num(m.get("at")) and isinstance(m.get("seen"), bool)
-            and isinstance(m.get("shown"), bool) and (m.get("job") is None or isinstance(m.get("job"), dict))):
+            and isinstance(m.get("shown"), bool) and (m.get("job") is None or isinstance(m.get("job"), dict))
+            and isinstance(m.get("flag", False), bool)):
         return None
     return m
 
@@ -112,11 +116,19 @@ def end(vs: Any) -> None:
 
 
 def padspans(vs: Any, sure: bool = False) -> bool:
-    """Is the clean going PadSpan's? Only with its mark, within its time. sure: and, after a restart, shown to be the
-    same job carried on over it (the Beacon program)."""
+    """Is the clean going PadSpan's? Only with its mark, within its time. sure: and, after a restart, not shown to be
+    another (its first Cleaning since decides, fold: until then, at rest or standing, it is still waited for)."""
     m, now = mark(vs), _now()
     return (m is not None and now - float(m["at"]) < LIMIT_S and (m["seen"] or now - float(m["at"]) < START_S)
-            and not (sure and m.get("restart")))
+            and not (sure and m.get("restart") == "unproven"))
+
+
+def home_answers(vs: Any) -> bool:
+    """Is the clean going one home on an error answers as PadSpan's (the owner, 2026-12-28, "Only when sure", with his
+    standing rule that PadSpan's clean that errors goes home at once)? A robovac that reports its job says so itself
+    over a restart, as 0.38.381 read it: the mark as it stands. One that doesn't: only when sure."""
+    m = mark(vs)
+    return padspans(vs, sure=not (m is not None and m.get("flag") is True))
 
 
 def _first_look(vs: Any, m: dict) -> bool:
@@ -155,6 +167,8 @@ def fold(vs: Any, job: dict) -> None:
     s, a = job.get("status"), job.get("active")
     docked = s == "docked" or job.get("on_power") is True
     changed = False
+    if isinstance(a, bool) and not m.get("flag"):
+        m["flag"] = changed = True                       # it reports its job (home_answers)
     if s == "cleaning" and not m["shown"]:
         if m["how"] == MAPPING and job.get("kind") != MAPPING:
             end(vs)                                      # Map this floor's mark: a clean is never its run
