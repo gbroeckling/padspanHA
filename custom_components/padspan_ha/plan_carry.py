@@ -21,14 +21,15 @@ move, `carry_apply` moves only the kinds asked for, after a backup, and
 room the user drew is primary", and calibration data is never changed unless
 asked.
 
-What moves, and where to (the owner, 2026-12-27; review 2026-12-22 section 7): one rule for every kind.
-  rooms      the rooms traced on the plan (its room_bounds), on its floor: to the same spot on the picture
-  the rest   receivers, calibration points, lights and sensors (motion sensors among them), signal walls, fixed beacons,
-             sub-zones and Live Aboard's furniture each have a FRAME: the room it was placed in, and the plan it was
-             placed on (frame_of). A thing whose room changes follows that room by place_in_room: on x and on y it
-             keeps its distance to its nearest wall, so it stays inside the room. A thing in no room follows the
-             plan whose picture it was placed on (the same spot on that picture). Nothing else moves.
-A room's change by the owner in Mapping (rooms_adjust) moves the things in that room by the same two functions.
+What moves, and where to (the owner, 2026-12-27; review 2026-12-22 section 7; review of 0.38.382): one rule for
+every kind. Receivers, calibration points, lights and sensors (motion sensors among them), signal walls, fixed beacons,
+sub-zones and Live Aboard's furniture each have a FRAME at each change: the room they stand in just before it, and in
+no room the plan whose picture they were given on (frame_of). A room's change is one of two kinds (room_change):
+  its plan moved   the plan rescaled, moved or turned, its picture with it: the room traced on it and everything given
+                   on the plan go to the same spot on the picture (the picture is the truth);
+  its walls moved  against its picture (a room edited in Layout: rooms_adjust; a scan's outline taken): what stands in
+                   it keeps, on x and y, its distance to its nearest walls (place_in_room), so it stays inside.
+A thing in no room follows the plan it was given on. Nothing else moves.
 """
 from __future__ import annotations
 
@@ -221,13 +222,14 @@ def _nearest_inside(q: list, P: list) -> list[float]:
     return inner if _inside(inner[0], inner[1], P) else s
 
 
-def place_in_room(was: list, now: list, pts: list) -> list[list[float]]:
+def place_in_room(was: list, now: list, pts: list, *, same_corners: bool = True) -> list[list[float]]:
     """Where each point of a thing in a room goes when the room's walls go from `was` to `now` (polygons, room_polygon):
     on each of the room's two axes it keeps its distance to the wall nearest it on that axis (_keep, which decides the
     room shrinking past it and a point exactly between two walls). The nearest wall on x is the one a line along x from
     the point meets first going left or going right, whichever is nearer; the same along y. After the change that wall
-    is found by WHICH wall it is (the walls paired by the room's corners, _paired: their order as moved, or for an
-    outline from elsewhere the order that fits), never by looking for the wall nearest the thing again.
+    is found by WHICH wall it is: the walls paired by the room's corners, in their order when the room's own corners
+    were moved (`same_corners`: a room edited in Layout), or for an outline from elsewhere (a scan's) the order that
+    fits (_paired); never by looking for the wall nearest the thing again.
       - The room turned (every wall alike, _turn): the rule is kept in the room's own axes, so a turn and a shift carry
         the thing round with the room.
       - A wall added, removed or split (the number of corners changed): the walls can't be paired, so the room's extent
@@ -240,7 +242,7 @@ def place_in_room(was: list, now: list, pts: list) -> list[list[float]]:
     A = [[float(p[0]), float(p[1])] for p in was]
     B0 = [[float(p[0]), float(p[1])] for p in now]
     paired = len(A) == len(B0)
-    B0 = _paired(A, B0) if paired else B0
+    B0 = _paired(A, B0) if paired and not same_corners else B0
     turn = _turn(A, B0)
     c = [sum(p[0] for p in B0) / len(B0), sum(p[1] for p in B0) / len(B0)]
     B = [_rot(p, c, -turn) for p in B0] if turn else B0
@@ -464,13 +466,26 @@ def _reach(hass: HomeAssistant, floor: str, placements: dict[str, dict] | None =
     return reach
 
 
-def _follow(hass: HomeAssistant, floor: str, rooms: dict[str, list], changed: dict[str, tuple[list, list]], *, plan: str | None = None,
+def room_change(was: list, *, moved: list | None = None, outline: list | None = None, same_corners: bool = True) -> dict[str, Any]:
+    """Which change a room has, of the two kinds, decided here once (review of 0.38.382, B1):
+      - its PLAN moved, scaled or turned, the picture with it (`moved`: the room's corners by the plan's move): the room
+        and everything given on that plan in it go to the same spot on the picture, the picture being the truth;
+      - its WALLS changed against its plan's picture (`outline`: a room edited in Layout, a scan's outline taken): what
+        stands in it keeps, on x and y, its distance to its nearest walls (place_in_room, the owner's rule of
+        2026-12-27), from the room as the plan's move left it to the new outline.
+    Both in that order when a scan's correction moves the plan and gives the room the scan's outline. {was, picture:
+    bool, walls: (from, to, same_corners) or None}."""
+    base = moved if moved is not None else was
+    return {"was": was, "picture": moved is not None, "walls": (base, outline, same_corners) if outline is not None else None}
+
+
+def _follow(hass: HomeAssistant, floor: str, rooms: dict[str, list], changed: dict[str, dict], *, plan: str | None = None,
             to: Any = None, reach: Any = None, stood: dict | None = None, keep: dict | None = None,
             min_shift_m: float = MIN_SHIFT_M) -> tuple[dict[str, dict], dict[str, dict], float]:
-    """Where each thing of the floor goes when the rooms in `changed` go from their first polygon to their second (a
-    room's adjustment, or a plan's move taking its rooms) and, on a plan's move, plan `plan` goes by `to` (a spot ->
-    its new spot). One rule for every kind (frame_of, place_in_room): a thing whose room changed follows it; a thing
-    in no room given on the moving plan goes to the same spot on its picture; nothing else moves. On a plan's move a
+    """Where each thing of the floor goes when the rooms in `changed` change (room_change: with their plan's picture,
+    their walls against it, or both) and, on a plan's move, plan `plan` goes by `to` (a spot -> its new spot). One rule
+    for every kind (frame_of, room_change): a thing whose room changed follows it as room_change says; a thing in no
+    room given on the moving plan goes to the same spot on its picture; nothing else moves. On a plan's move a
     thing carrying another plan (a calibration point recorded on another) is not that plan's. `rooms`: the floor's
     rooms as they stood, its frames are decided against. `stood`: carry-along's note, and then only what it saw
     standing there, as it stood (review 2026-12-22 B1: a calibration point too). `keep`: {kind: [keys]} the owner
@@ -499,7 +514,13 @@ def _follow(hass: HomeAssistant, floor: str, rooms: dict[str, list], changed: di
         if mid == "":                                   # given on no plan (the robovac's own map, a walk): it stays
             continue
         if room is not None and room in changed and (plan is None or mid in (None, plan)):
-            new = place_in_room(changed[room][0], changed[room][1], pts)
+            ch, new = changed[room], pts
+            if ch["picture"]:
+                new = [to(p[0], p[1]) for p in pts]
+                if any(n is None for n in new):
+                    continue
+            if ch["walls"] is not None:
+                new = place_in_room(ch["walls"][0], ch["walls"][1], new, same_corners=ch["walls"][2])
         elif room is None and plan is not None and mid == plan and to is not None:
             new = [to(p[0], p[1]) for p in pts]
             if any(n is None for n in new):
@@ -523,10 +544,11 @@ def _count_hand(cal: Any, out: dict[str, Any]) -> None:
 def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, note: dict | None = None, more: bool = False,
                   min_shift_m: float = MIN_SHIFT_M, rooms_to: dict[str, list] | None = None) -> dict[str, Any] | None:
     """What is placed on this plan and where each would go when its placement goes from `was` to `now` (carry_plan's
-    answer, which see): the rooms traced on it to the same spot on the picture, and everything else by its frame
-    (_follow). `note`: carry-along's note, and then only what it saw standing there; None: everything as it is now.
+    answer, which see): the rooms traced on it, and everything given on it, to the same spot on the picture (_follow,
+    room_change). `note`: carry-along's note, and then only what it saw standing there; None: everything as it is now.
     A room scan's correction (scan_correct.py) asks for more: `rooms_to`, rooms given an outline of their own ({name:
-    points}: the scan's), which their things follow as any room's; `more`, also Live Aboard's drawn doors and windows
+    points}: the scan's), whose walls so change against the picture: what stands in them keeps its distance to their
+    nearest walls (room_change); `more`, also Live Aboard's drawn doors and windows
     on the walls of the rooms that move (kind "openings"). None when nothing would move `min_shift_m` or more.
     `frames` in the answer: every thing's frame as decided, for write_moves to keep."""
     from .model_store import ModelStore  # noqa: PLC0415
@@ -558,7 +580,7 @@ def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, not
     rooms = _floor_rooms(mdl, floor)
     # The rooms as they stood when the plan was moved (the note's), which frames are decided against.
     then = {n: (P if (P := room_polygon({"points_m": (stood.get("rooms") or {}).get(n)})) else rooms[n]) for n in rooms} if stood else dict(rooms)
-    changed: dict[str, tuple[list, list]] = {}
+    changed: dict[str, dict] = {}
     traced = note["traced"] if isinstance((note or {}).get("traced"), list) else None       # the rooms on it when it was moved
     geo = mdl.room_geometry_m() or {}
     for name in (m.get("room_bounds") or {}):
@@ -572,7 +594,7 @@ def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, not
         new = [to(p[0], p[1]) for p in pts]
         if any(n is None for n in new):
             continue
-        changed[name] = (pts, new)
+        changed[name] = room_change(pts, moved=new)
         d = max(math.dist(p, n) for p, n in zip(pts, new))
         if d >= min_shift_m:
             out["rooms"][name] = new
@@ -584,13 +606,14 @@ def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, not
         was_pts = rooms[name]
         # How far the outline changes: the furthest corner of either from the other's edges (whatever their order).
         d = max([_edge_dist(x, y, was_pts) for x, y in new] + [_edge_dist(x, y, new) for x, y in was_pts])
+        # Its walls take the scan's outline, from where the plan's move left them (room_change, both steps in order).
+        moved = [to(p[0], p[1]) for p in was_pts] if name in changed else None          # a room traced on the plan
+        changed[name] = room_change(was_pts, moved=moved, outline=new, same_corners=False)
         if d >= min_shift_m:
             out["rooms"][name] = new
-            changed[name] = (was_pts, new)
             shift = max(shift, d)
-        else:                                       # the room already has that outline: it stays, and so does all in it
+        else:                                       # the room already has that outline: it stays as it is
             out["rooms"].pop(name, None)
-            changed.pop(name, None)
     reach = _reach(hass, floor, {map_id: was})
     moves, frames, d = _follow(hass, floor, then, changed, plan=map_id, to=to, reach=reach, stood=stood, min_shift_m=min_shift_m)
     shift = max(shift, d)
@@ -608,7 +631,7 @@ def moves_between(hass: HomeAssistant, map_id: str, was: dict, now: dict, *, not
         # Drawn doors and windows: part of the walls of a room that moves, so they go as its walls go (the plan's move).
         from .house3d_store import OPENING_ID  # noqa: PLC0415
         h3 = getattr(hass.data.get(DOMAIN, {}).get(DATA_HOUSE3D), "data", None) or {}
-        on_wall = lambda x, y: any(_inside(float(x), float(y), R[0]) or _edge_dist(float(x), float(y), R[0]) <= NEAR_ROOM_M for R in changed.values())  # noqa: E731
+        on_wall = lambda x, y: any(_inside(float(x), float(y), R["was"]) or _edge_dist(float(x), float(y), R["was"]) <= NEAR_ROOM_M for R in changed.values())  # noqa: E731
         for oid, o in (h3.get("openings") or {}).items() if isinstance(h3.get("openings"), dict) else []:
             ends = [o.get("a_m"), o.get("b_m")] if isinstance(o, dict) and OPENING_ID.fullmatch(str(oid)) else []
             if isinstance(o, dict) and str(o.get("floor_id") or DEFAULT_FLOOR_ID) == floor and ends and all(isinstance(e, list) and len(e) >= 2 for e in ends) \
@@ -638,7 +661,7 @@ def rooms_change(hass: HomeAssistant, floor: str, rooms: dict[str, Any], keep: d
     for name, g in (rooms or {}).items():
         new, was = room_polygon(g), now_rooms.get(str(name))
         if new is not None and was is not None:
-            changed[str(name)] = (was, new)
+            changed[str(name)] = room_change(was, outline=new)          # its walls changed against its picture
     moves, frames, shift = _follow(hass, floor, now_rooms, changed, reach=_reach(hass, floor), keep=keep)
     out.update(moves)
     _count_hand(_stores(hass)[2], out)

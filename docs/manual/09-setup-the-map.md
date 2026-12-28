@@ -1238,9 +1238,11 @@ Basic mode has no Line up floors tab: switch the mode button to Advanced to line
   under **Save corrections** puts them back. Points from the robovac's own map stay where it put them. What you dragged yourself
   in the same edit stays where you put it, and nothing in another room or on another floor moves.
 - **What was on a plan whose place you corrected**: its row in **Mapping → Library** says so, and
-  **Review** lists what could move, nothing ticked. A room traced on the plan goes to the same spot on
-  the picture. What stands in such a room goes with the room, by the same rule as above. What stands
-  in no room goes to the same spot on the picture, if that plan is the only one of the floor there.
+  **Review** lists what could move, nothing ticked. The picture is right and its place was wrong, so a
+  room traced on the plan and everything placed on it go to the same spot on the picture: what stands
+  in such a room stays in it. What stands in no room goes too, if that plan is the only one of the
+  floor there. A room scan's outline is a change of a room's walls, as in Layout: what stands in the
+  room keeps its distance to the nearest walls of the new outline.
 - **A receiver's place or height**: Calibration → **Tune**, or the **Receivers** page (**Place** or
   **Move**).
 - **The scale**: Mapping → Edit → 📏 Measure (Advanced), or Setup's Set the scale step.

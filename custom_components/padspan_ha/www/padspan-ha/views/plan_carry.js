@@ -90,13 +90,12 @@ export function line(ctx, map) {
   if (!open) return wrap;
   const card = el("div", { "data-carry": "card", style: "margin:6px 0;padding:10px 12px;border:1px solid #5a4a1a;border-radius:8px;background:#1a160a" });
   card.appendChild(P(ctx, "Each of these was put on this plan before it was moved, so it now sits in the wrong place against the picture. " +
-    "Tick what should move with the plan. A room goes to the same spot on the picture. What stands in a room goes with that room, keeping its distance to the room's nearest walls, so it stays inside. " +
-    "What stands in no room goes to the same spot on the picture. Nothing is ticked for you, and a backup is taken first."));
+    "Tick what should move with the plan: each goes to the same spot on the picture it was on, so what stands in a room stays in it. Nothing is ticked for you, and a backup is taken first."));
   const OPTS = {
     rooms: c.rooms.length ? [`${many(c.rooms.length, "room", "rooms")}: ${c.rooms.join(", ")}`, "The outline you drew moves with the plan. Its shape is kept."] : null,
-    receivers: c.receivers ? [many(c.receivers, "receiver", "receivers"), "Each stays in its room, or on its spot on the picture if it is in no room. Receivers' places are what positions are worked out from."] : null,
+    receivers: c.receivers ? [many(c.receivers, "receiver", "receivers"), "Each goes back to where you pinned it on the picture. Receivers' places are what positions are worked out from."] : null,
     points: c.points ? [`${many(c.points, "calibration point", "calibration points")}${c.points_hand ? ` (${c.points_hand} placed by hand)` : ""}`,
-      "Each stays in its room as the room moves. Their readings are not touched, and a backup of calibration is taken first."] : null,
+      "Each goes back to the spot on the picture you clicked when you recorded it. Their readings are not touched, and a backup of calibration is taken first."] : null,
     devices: c.devices ? [many(c.devices, "light or sensor", "lights and sensors"), "The ones standing in those rooms, so they stay in their room."] : null,
     walls: c.walls ? [many(c.walls, "signal wall", "signal walls"), "The walls drawn in and along those rooms, so they stay on the rooms' edges."] : null,
     beacons: c.beacons ? [many(c.beacons, "fixed beacon", "fixed beacons"), "The ones standing in those rooms."] : null,

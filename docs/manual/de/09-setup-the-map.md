@@ -1411,10 +1411,12 @@ verlangt einen zweiten Druck.
   selbst gezogen hast, bleibt, wo du es hingesetzt hast, und nichts in einem anderen Raum oder auf
   einer anderen Etage bewegt sich.
 - **Was auf einem Grundriss stand, dessen Platz du korrigiert hast**: Seine Zeile in **Karten →
-  Bibliothek** sagt es, und **Review** listet auf, was mitwandern könnte, nichts ist angehakt. Ein
-  auf dem Grundriss nachgezeichneter Raum geht an dieselbe Stelle im Bild. Was in so einem Raum
-  steht, geht mit dem Raum, nach derselben Regel wie oben. Was in keinem Raum steht, geht an
-  dieselbe Stelle im Bild, wenn dieser Grundriss der einzige der Etage an dieser Stelle ist.
+  Bibliothek** sagt es, und **Review** listet auf, was mitwandern könnte, nichts ist angehakt. Das
+  Bild stimmt und sein Platz war falsch, also gehen ein auf dem Grundriss nachgezeichneter Raum und
+  alles darauf Platzierte an dieselbe Stelle im Bild: Was in so einem Raum steht, bleibt darin. Was in
+  keinem Raum steht, geht mit, wenn dieser Grundriss der einzige der Etage an dieser Stelle ist. Der
+  Umriss aus einem Raumscan ändert die Wände eines Raums wie in der Aufteilung: Was im Raum steht,
+  behält seinen Abstand zu den nächsten Wänden des neuen Umrisses.
 - **Platz oder Höhe eines Empfängers**: Kalibrierung → **Feinabgleich** oder die Seite **Empfänger**
   (**Platzieren** oder **Verschieben**).
 - **Der Maßstab**: Karten → Bearbeiten → 📏 Messen (Erweitert) oder der Schritt Maßstab festlegen

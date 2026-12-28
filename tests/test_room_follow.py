@@ -13,6 +13,7 @@ week review's two carry-along findings (2026-12-22, section 7, B1 and B2). No re
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 import random
 
 import pytest
@@ -332,7 +333,7 @@ def test_an_outline_from_elsewhere_pairs_its_walls_whatever_corner_it_starts_at(
     with the room's own (no quarter turn of everything in it)."""
     A, B = _rect(1, 1, 5, 4), _rect(1.3, 1.3, 4.7, 3.7)
     for nb in (B[start:] + B[:start], (B[start:] + B[:start])[::-1]):
-        assert C.place_in_room(A, nb, [[2, 2], [4.5, 3.8]]) == [[2.3, 2.3], [4.2, 3.5]], nb
+        assert C.place_in_room(A, nb, [[2, 2], [4.5, 3.8]], same_corners=False) == [[2.3, 2.3], [4.2, 3.5]], nb
 
 
 # ── Review of 0.38.382, B2: the room a thing is in is decided at each change, from where it stands ───────────────
@@ -370,3 +371,61 @@ def test_review_382_b2_a_room_drawn_round_a_thing_later_takes_it_in(monkeypatch,
         assert out["ok"] is True and out["moved"]["receivers"] >= 1 and xy() == want, xy()
     assert _within(xy(), new)
     assert mdl.data[C.FRAMES_KEY]["receivers"]["RX"]["room"] == ("Closet" if case == "closet_inside" else "Hall")
+
+
+# ── Review of 0.38.382, B1: a plan's own move keeps the picture; the wall rule is for walls changed against it ──────
+
+def test_review_382_b1_a_plan_widened_by_27_percent_keeps_everything_on_its_spot_on_the_picture(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The owner's basement (2026-11): a plan widened by 27 %. A 10 x 6 m room traced on it; a receiver and a calibration
+    point 4.5 m from its west wall. The wall rule would keep 4.5 m (1.21 m off the spot on the picture, the very error
+    carry-along was built to put right); the picture says 5.715 m."""
+    from tests.test_plan_carry import _house as carry_house
+    from tests.test_plan_carry import _move
+    h, conn, mdl, ms, cal = carry_house(monkeypatch, tmp_path, disk)
+    fab = h.data[DOMAIN][C.DATA_FABRIC]
+    for r in ("Kitchen", "Hall"):
+        _run(fab.async_remove_room(r))
+    _run(fab.async_correct_room("main", "Basement", {"type": "poly", "points_m": _rect(0, 0, 10, 6)}))
+    ms.get_map("n1")["room_bounds"] = {"Basement": {"type": "poly", "points": [[0, 0], [1, 0], [1, 0.75], [0, 0.75]]}}
+    _run(mdl.async_set_scanner_position_m("RX", 4.5, 3.0, 2.4, "main"))
+    cal.data["points"] = [{"id": "cp_t", "label": "Phone", "room": "Basement", "map_id": "n1", "floor_id": "main", "x_m": 4.5, "y_m": 1.5,
+                           "x_frac": 0.45, "y_frac": 0.1875, "scanner_readings": {"RX": -60}, "collected_at": "2026-01-01T00:00:00+00:00"}]
+    _move(mdl, ms, cal, scale_x_m=12.7)
+    plan = C.carry_plan(h, "n1")
+    assert plan["rooms"]["Basement"] == [[0.0, 0.0], [12.7, 0.0], [12.7, 6.0], [0.0, 6.0]]
+    assert plan["receivers"]["RX"] == [5.715, 3.0] and plan["points"]["cp_t"] == [5.715, 1.5], plan
+
+
+@pytest.mark.parametrize("deg", (90, 60, 30), ids=["turn90", "turn60", "turn30"])
+def test_review_382_b1_a_plan_turned_carries_everything_round_with_its_picture(monkeypatch, tmp_path, disk, deg):  # noqa: F811
+    """A plan turned (a quarter turn too): a thing 0.5 m from the kitchen's west and north walls goes where the turn puts
+    its spot on the picture, not to the opposite corner (3 m off in the review's run)."""
+    from custom_components.padspan_ha import fabric_truth
+    from custom_components.padspan_ha.model_store import ModelStore
+    from tests.test_plan_carry import _house as carry_house
+    from tests.test_plan_carry import _move
+    h, conn, mdl, ms, cal = carry_house(monkeypatch, tmp_path, disk)
+    _run(mdl.async_set_scanner_position_m("RX", 1.5, 3.5, 2.4, "main"))
+    cal.data["points"] = []                         # a turn that takes points off the picture is refused (#56's guard)
+    was = dict(mdl.map_transform("n1"))
+    _move(mdl, ms, cal, rotation_rad=math.radians(deg))
+    now = mdl.map_transform("n1")
+    f = ModelStore.metres_to_map_frac(SimpleNamespace(data={"map_transforms": {"w": was}}), 1.5, 3.5, "w")
+    want = [round(v, 3) for v in fabric_truth.placement_metres(now, f[0], f[1])]
+    plan = C.carry_plan(h, "n1")
+    assert plan["receivers"]["RX"] == pytest.approx(want, abs=0.0011) and _within(plan["receivers"]["RX"], plan["rooms"]["Kitchen"]), (plan["receivers"], want)
+
+
+def test_review_382_b1_a_scans_outline_moves_things_from_where_the_plans_move_left_the_room(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Both kinds in one change (room_change): the plan widened by a fifth (the kitchen to x 2.2 to 7 m, each thing to its
+    spot on the picture), then the scan's outline pulls the east wall in to 6 m: a thing by the east wall keeps its
+    distance to it, one by the west wall stays."""
+    from tests.test_plan_carry import _POSE
+    from tests.test_plan_carry import _house as carry_house
+    h, conn, mdl, ms, cal = carry_house(monkeypatch, tmp_path, disk)
+    was = dict(mdl.map_transform("n1"))
+    plan = C.moves_between(h, "n1", was, {**was, **_POSE}, rooms_to={"Kitchen": _rect(2.2, 1, 6, 4)})
+    assert plan["rooms"]["Kitchen"] == _rect(2.2, 1, 6, 4)
+    assert plan["receivers"]["AA:BB"] == [3.4, 2.0], "1.2 m from the west wall on the picture, and still"
+    assert plan["points"]["cp_b"] == [4.8, 2.0], "1.2 m from the east wall on the picture, and 1.2 m from the new one"
+    assert C.room_change([[0, 0]], moved=[[1, 1]])["walls"] is None and C.room_change([[0, 0]], outline=[[1, 1]])["picture"] is False

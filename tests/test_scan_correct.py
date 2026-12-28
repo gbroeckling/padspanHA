@@ -44,10 +44,6 @@ _BAY = [[0, 0], [3.4, 0], [3.4, 2.4], [2.2, 2.4], [2.2, 2.8], [1.2, 2.8], [1.2, 
 # across and 25 % too big down. Corrected, the plan is 8.5 x 6.4 m and the kitchen's middle (3, 2.5) stays where it is,
 # so a spot at fraction f of the picture goes from (10 fx, 8 fy) to (0.45 + 8.5 fx, 0.5 + 6.4 fy).
 _to = lambda x, y: [round(0.45 + 0.85 * x, 3), round(0.5 + 0.8 * y, 3)]  # noqa: E731
-# The kitchen (x 1 to 5, y 1 to 4 m) given the scan's rectangle (x 1.3 to 4.7, y 1.3 to 3.7 m): what stands in it keeps, on
-# x and on y, its distance to the wall nearer it, and one half way across stays half way across (plan_carry.place_in_room).
-_ki = lambda v, a, b, a2, b2: a2 + (v - a) if v - a < b - v else (b2 - (b - v) if b - v < v - a else (a2 + b2) / 2)  # noqa: E731
-_K = lambda x, y: [round(_ki(x, 1, 5, 1.3, 4.7), 3), round(_ki(y, 1, 4, 1.3, 3.7), 3)]  # noqa: E731
 _ROBOT = "[robot] rr_1a2b3c Kitchen (tag 0.12 m above the floor)"
 _ROOT = Path(__file__).resolve().parents[1]
 _WWW = _ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha"
@@ -278,9 +274,7 @@ def test_the_preview_says_how_far_off_and_changes_nothing(monkeypatch, tmp_path,
     assert _everything(h, mdl, ms, cal) == before and len(disk.writes) == writes, "a preview writes nothing"
 
 
-def test_apply_moves_everything_on_the_plan_with_its_room_or_its_picture(monkeypatch, tmp_path, disk):  # noqa: F811
-    """What stands in the corrected room follows the room's new outline (on x and y its distance to its nearest walls,
-    2026-12-27); what stands in no room on the plan goes to its same spot on the picture; nothing else moves."""
+def test_apply_moves_everything_on_the_plan_to_its_same_spot_on_the_picture(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     dom = h.data[DOMAIN]
     t0, pts0 = copy.deepcopy(mdl.map_transform("n1")), copy.deepcopy({p["id"]: p for p in cal.data["points"]})
@@ -288,7 +282,7 @@ def test_apply_moves_everything_on_the_plan_with_its_room_or_its_picture(monkeyp
     out = _apply(h, conn, outline="rectangle")
     assert out["ok"] is True and out["moved"] == {"rooms": 1, "receivers": 1, "points": 2, "devices": 2, "walls": 1, "beacons": 1, "zones": 2,
                                                   "furniture": 1, "openings": 1}, out
-    bk = {b["id"]: b for b in _backups(tmp_path)}
+    bk = {b["id"]: b for b in _backups(tmp_path)}          # calibration's own backup is in its own slot beside it
     assert out["backup_id"] in bk and "from a room scan" in bk[out["backup_id"]]["note"]
     assert bk[out["backup_id"]]["stores"][MODEL_STORE_KEY]["map_transforms"]["n1"]["scale_x_m"] == 10.0, "a backup first, of the house as it was"
     t = mdl.map_transform("n1")
@@ -301,34 +295,33 @@ def test_apply_moves_everything_on_the_plan_with_its_room_or_its_picture(monkeyp
         "the room: the scan's rectangle, where the traced room's middle was"
     assert [list(q[:2]) for q in geo["Hall"]["points_m"]] == [[6, 1], [9, 1], [9, 7], [6, 7]], "a room not traced on the plan stays"
     pos = mdl.scanner_positions_m()
-    k = lambda x, y: pytest.approx(_K(x, y), abs=0.002)  # noqa: E731
-    assert _xy(pos["AA:BB"]) == k(2.0, 2.0) == [2.3, 2.3] and pos["AA:BB"]["z_m"] == 2.2 and _xy(pos["CC:DD"]) == [8.0, 6.0]
+    assert _xy(pos["AA:BB"]) == at(2.0, 2.0) and pos["AA:BB"]["z_m"] == 2.2 and _xy(pos["CC:DD"]) == [8.0, 6.0]
     lp = mdl.light_positions_m()
-    assert _xy(lp["light.kitchen"]) == k(3.0, 3.0) == [3.0, 2.7] and lp["light.kitchen"]["label"] == "Kitchen light" and _xy(lp["light.hall"]) == [8.0, 2.0]
+    assert _xy(lp["light.kitchen"]) == at(3.0, 3.0) and lp["light.kitchen"]["label"] == "Kitchen light" and _xy(lp["light.hall"]) == [8.0, 2.0]
     assert _xy(lp["light.porch"]) == at(0.5, 7.0), "on the picture in no room, where no other plan of the floor reaches: it goes with the picture"
     bars = {b["name"]: b["points_m"] for b in mdl.rf_barriers_m()}
-    assert bars["Kitchen north"] == [k(1, 1), k(5, 1)] == [[1.3, 1.3], [4.7, 1.3]] and bars["Hall wall"] == [[6.0, 1.0], [6.0, 7.0]]
+    assert bars["Kitchen north"] == [at(1, 1), at(5, 1)] and bars["Hall wall"] == [[6.0, 1.0], [6.0, 7.0]]
     bp = mdl.beacon_positions_m()
-    assert _xy(bp["bk"]) == k(2.0, 3.5) and bp["bk"]["label"] == "Fridge tag" and _xy(bp["bh"]) == [8.0, 5.0]
+    assert _xy(bp["bk"]) == at(2.0, 3.5) and bp["bk"]["label"] == "Fridge tag" and _xy(bp["bh"]) == [8.0, 5.0]
     by = {p["id"]: p for p in cal.data["points"]}
-    assert _xy(by["cp_a"]) == k(2.0, 3.0) and _xy(by["cp_b"]) == k(4.0, 2.0) and _xy(by["cp_c"]) == [7.0, 5.0]
-    assert [by["cp_a"]["x_frac"], by["cp_a"]["y_frac"]] == pytest.approx(list(mdl.metres_to_map_frac(*_K(2.0, 3.0), "n1")), abs=1e-3), "drawn where it stands"
+    assert _xy(by["cp_a"]) == at(2.0, 3.0) and _xy(by["cp_b"]) == at(4.0, 2.0) and _xy(by["cp_c"]) == [7.0, 5.0]
+    assert [by["cp_a"]["x_frac"], by["cp_a"]["y_frac"]] == pytest.approx([0.2, 0.375], abs=1e-3), "back on the spot of the picture it was clicked on"
     assert [c["by"] for c in cal.changes()] == ["plan_carry"], "the points by the calibration store's one way, its Undo kept"
     for pid in ("cp_a", "cp_b", "cp_c"):
         assert {k: v for k, v in by[pid].items() if k not in ("x_m", "y_m", "x_frac", "y_frac")} == \
                {k: v for k, v in pts0[pid].items() if k not in ("x_m", "y_m", "x_frac", "y_frac")}, "only a point's place changes"
     assert by["cp_r"] == pts0["cp_r"], "the robovac's point stays where its own map put it, readings and all"
     zs = {z["name"]: z for z in dom[DATA_SUBZONES].zones().values()}
-    assert zs["Desk"]["points_m"] == [k(2, 2), k(3, 2), k(3, 3)] and [zs["Sink"]["cx_m"], zs["Sink"]["cy_m"]] == k(4.0, 3.0)
+    assert zs["Desk"]["points_m"] == [at(2, 2), at(3, 2), at(3, 3)] and [zs["Sink"]["cx_m"], zs["Sink"]["cy_m"]] == at(4.0, 3.0)
     assert zs["Sink"]["r_m"] == 0.5 and zs["Bench"]["cx_m"] == 8.0
     h3 = dom[DATA_HOUSE3D].data
-    assert _xy(h3["pieces"]["fur_00000001"]) == k(2.5, 2.5) == [2.8, 2.5] and _xy(h3["pieces"]["fur_00000002"]) == [7.5, 4.0]
+    assert _xy(h3["pieces"]["fur_00000001"]) == at(2.5, 2.5) and _xy(h3["pieces"]["fur_00000002"]) == [7.5, 4.0]
     door = h3["openings"]["door_0a1b2c3d"]
     assert [door["a_m"], door["b_m"]] == [at(1.0, 2.0), at(1.0, 2.9)] and door["hinge"] == "left"
-    # The pictures' own copies: the kitchen traced where the rectangle is, the receiver's pin where it now stands.
+    # The pictures' own copies: the kitchen traced where the rectangle is, the receiver's pin on the spot it was pinned.
     m = ms.get_map("n1")
     assert _near(m["room_bounds"]["Kitchen"]["points"], [[0.1, 0.125], [0.5, 0.125], [0.5, 0.5], [0.1, 0.5]], 0.001)
-    assert [m["receivers"][0]["x"], m["receivers"][0]["y"]] == pytest.approx(list(mdl.metres_to_map_frac(*_K(2.0, 2.0), "n1")), abs=1e-3)
+    assert [m["receivers"][0]["x"], m["receivers"][0]["y"]] == pytest.approx([0.2, 0.25], abs=1e-3)
     st = mdl.map_transform("s1")
     assert (st["scale_x_m"], st["scale_y_m"]) == (3.4, 2.8) and (st["origin_x_m"], st["origin_y_m"]) == pytest.approx((1.3, 1.3), abs=0.002), \
         "the scan placed on its room, its size its own"
@@ -476,7 +469,7 @@ def test_a_receiver_in_a_room_only_the_floors_other_plan_traces_stays(monkeypatc
     out = _apply(h, conn, outline="rectangle")
     assert out["ok"] is True and out["moved"]["receivers"] == 1
     pos = mdl.scanner_positions_m()
-    assert _xy(pos["AA:BB"]) == pytest.approx(_K(2.0, 2.0), abs=0.002) and _xy(pos["CC:DD"]) == [8.0, 6.0], "the hall's receiver stays in the hall"
+    assert _xy(pos["AA:BB"]) == pytest.approx(_to(2.0, 2.0), abs=0.002) and _xy(pos["CC:DD"]) == [8.0, 6.0], "the hall's receiver stays in the hall"
     assert _xy(mdl.light_positions_m()["light.hall"]) == [8.0, 2.0]
 
 
@@ -734,7 +727,7 @@ def test_a_hand_line_up_is_refused_when_it_isnt_readable_and_writes_nothing(monk
 
 
 def test_tie_points_correct_the_plan_with_the_same_backup_carry_and_undo(monkeypatch, tmp_path, disk):  # noqa: F811
-    """Four corners tapped on the scan and on the plan: the plan's two scales, everything on it with its room or its
+    """Four corners tapped on the scan and on the plan: the plan's two scales, everything on it to its same spot on the
     picture, a backup first, the robovac's points staying, and one Undo putting every record back."""
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     before = json.loads(_everything(h, mdl, ms, cal))
@@ -751,7 +744,7 @@ def test_tie_points_correct_the_plan_with_the_same_backup_carry_and_undo(monkeyp
     assert out["backup_id"] in bk and bk[out["backup_id"]]["stores"][MODEL_STORE_KEY]["map_transforms"]["n1"]["scale_x_m"] == 10.0
     t = mdl.map_transform("n1")
     assert [t["scale_x_m"], t["scale_y_m"], t["origin_x_m"], t["origin_y_m"]] == pytest.approx([8.5, 6.4, 0.45, 0.5], abs=0.001)
-    assert _xy(mdl.scanner_positions_m()["AA:BB"]) == pytest.approx(_K(2.0, 2.0), abs=0.002)
+    assert _xy(mdl.scanner_positions_m()["AA:BB"]) == pytest.approx(_to(2.0, 2.0), abs=0.002)
     assert _near(mdl.room_geometry_m()["Kitchen"]["points_m"], [[1.3, 1.3], [4.7, 1.3], [4.7, 3.7], [1.3, 3.7]], 0.002)
     assert {p["id"]: p for p in cal.data["points"]}["cp_r"] == pts0["cp_r"], "the robovac's point stays"
     st = mdl.map_transform("s1")
