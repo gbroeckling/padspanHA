@@ -48,7 +48,7 @@ def _admins_answers() -> dict:
     rows[5]["identified"] = True              # known by what it is
     # rows[3] and rows[4]: known only as followed, by the followed list in the settings (a member's holds stand-ins)
     rows[0]["carried_by"] = ["person.alex"]
-    rows[1]["guest"] = {"name": "Jennie", "session": "g1"}
+    rows[1]["guest"] = {"name": "Zoe", "session": "g1"}
     rows[2]["followed"] = True
     snap["vacuum"] = {"x_m": 3.0, "y_m": 1.5, "floor_id": "main", "map_id": "m1", "angle": 90, "entity_id": "vacuum.p10",
                       "ts": 1.0}
