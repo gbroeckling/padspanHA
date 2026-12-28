@@ -56,5 +56,6 @@
 "There is no correction from a scan to undo on this plan.": "Il n’y a aucune correction à partir d’un scan à annuler sur ce plan.",
 "This plan was moved or measured again since it was corrected, so it can't be undone here. Restore the backup made before the correction instead (Manage, Data, Backup & Restore).": "Ce plan a été déplacé ou mesuré à nouveau depuis sa correction, elle ne peut donc pas être annulée ici. Restaurez plutôt la sauvegarde faite avant la correction (Gérer, Données, Sauvegarde et restauration).",
 "That plan isn't there any more.": "Ce plan n’existe plus.",
-"Nothing was changed.": "Rien n’a été modifié."
+"Nothing was changed.": "Rien n’a été modifié.",
+"PadSpan couldn't check this scan's outline: it was added by an earlier version of PadSpan, which didn't check that the outline is the room its walls run round (it could take a piece of furniture for it), and didn't keep the walls to check it now. Import the file again and it will be checked. Or line it up by hand instead: lay it over the plan, or tap the same points on both.": "PadSpan n'a pas pu vérifier le contour de ce scan : il a été ajouté par une version antérieure de PadSpan, qui ne vérifiait pas que le contour est la pièce que ses murs entourent (elle pouvait prendre un meuble pour la pièce), et n'a pas gardé les murs pour le vérifier maintenant. Importez de nouveau le fichier et il sera vérifié. Ou alignez-le plutôt à la main : posez-le sur le plan, ou touchez les mêmes points sur les deux."
 }

@@ -1320,6 +1320,9 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                     # Several rooms (2026-12-21) a list of their keys; one room its key alone, as before, so an
                     # earlier PadSpan reads it too (scan_correct._pick_names reads both).
                     "room_pick": pick[0] if pick and len(pick) == 1 else pick, "outline": outline,
+                    # Its one room checked against its walls here (PF.holds_its_walls, above): a scan without this was
+                    # added before, and is checked the first time its correction uses it (scan_correct._check_old_scans).
+                    "room_checked": True,
                     # Each passage its outline was closed across (plan_file_import._outline): a doorway with no door, or
                     # glass the phone saw through, for the owner to confirm; kept for the rooms' links to come. `pocket`:
                     # the mouth of a pocket kept inside the outline (an alcove, or a hall seen through a doorway), to confirm.

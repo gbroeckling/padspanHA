@@ -43,6 +43,7 @@ const WORDS = (a) => ({
   outline_stray: t("PadSpan couldn't close this scan's outline: more of its walls stand outside the outline than a room has, so it may be one room of a floor's walls. Line it up by hand instead: lay it over the plan, or tap the same points on both."),
   outline_old_dxf: t("PadSpan couldn't close this scan's outline: it was added by an earlier version of PadSpan, which closed an outline only where the walls meet. This version also closes it across an open passage up to {passage_m} m wide, such as between a kitchen and a living room: import the file again and it may be read. Or line it up by hand instead: lay it over the plan, or tap the same points on both.", a),
   outline_no_room: t("PadSpan couldn't close this scan's outline: its walls don't run round a room. Line it up by hand instead: lay it over the plan, or tap the same points on both."),
+  outline_unchecked: t("PadSpan couldn't check this scan's outline: it was added by an earlier version of PadSpan, which didn't check that the outline is the room its walls run round (it could take a piece of furniture for it), and didn't keep the walls to check it now. Import the file again and it will be checked. Or line it up by hand instead: lay it over the plan, or tap the same points on both."),
   size: t("Type each length of the room, such as 4.04 m or 13' 3\"."),
   no_plan: t("Pick a room on a plan of the scan's floor."),
   no_scale: t("That plan has no scale yet. Measure it first, then correct it from the scan."),

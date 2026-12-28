@@ -708,6 +708,10 @@ WORDS: dict[str, str] = {
                        "hand instead: lay it over the plan, or tap the same points on both.",
     "outline_no_room": "PadSpan couldn't close this scan's outline: its walls don't run round a room. Line it up by hand instead: lay "
                        "it over the plan, or tap the same points on both.",
+    "outline_unchecked": "PadSpan couldn't check this scan's outline: it was added by an earlier version of PadSpan, which didn't check "
+                         "that the outline is the room its walls run round (it could take a piece of furniture for it), and didn't "
+                         "keep the walls to check it now. Import the file again and it will be checked. Or line it up by hand "
+                         "instead: lay it over the plan, or tap the same points on both.",
     "size": "Type each length of the room, such as 4.04 m or 13' 3\".",
     "no_plan": "Pick a room on a plan of the scan's floor.",
     "no_scale": "That plan has no scale yet. Measure it first, then correct it from the scan.",
@@ -851,10 +855,58 @@ def _scan_rooms(ms: Any, mdl: Any, scan_id: str) -> tuple[dict, list[tuple[int, 
         raise Refused("no_outline", *_no_outline_words(sm))
     big = max(range(len(rooms)), key=lambda i: RP._poly_area(rooms[i][1]))  # noqa: SLF001
     # Whether its outline is its room was decided at its upload, where its walls are known (plan_file_import's
-    # holds_its_walls: a thing inside a room, such as a bed an earlier version took for it, holds too little of them).
-    # Never again here from the box round every wall end it kept: a wall seen through a doorway is no wall of the room
-    # (review 2026-12-22 B5: that refused good bedroom scans).
+    # holds_its_walls: a thing inside a room, such as a bed an earlier version took for it, holds too little of them),
+    # or for a scan added before that check, the first time it was used (_check_old_scans). Never again here from the
+    # box round every wall end it kept: a wall seen through a doorway is no wall of the room (review 2026-12-22 B5).
+    # One that failed is as a new upload that fails: no outline, the line-up by hand offered.
+    if len(rooms) == 1 and (sm.get("scan") or {}).get(ROOM_CHECKED, True) is not True:
+        raise Refused("no_outline", *_no_outline_words(sm))
     return sm, rooms, big
+
+
+# A scan added before its room was checked at its upload (0.38.382) never went through that check: an earlier version
+# could take a piece of furniture for the room (the owner's first scan, 2026-12-18: the bed, 1.7 x 2.3 m, of a 4.04 x
+# 6.13 m room), and 0.38.381 refused such a scan here by a number tuned to it (review of 0.38.382, B2). So the first
+# time such a scan is used it gets the same check (plan_file_import.holds_its_walls) on the walls its record kept, and
+# the answer is kept on the scan (ROOM_CHECKED): True where it holds them, "stray" where it doesn't. An outline the
+# outline method read from its walls already went through it (scan.outline has its "gaps"). A scan whose walls were
+# kept nowhere (added before scan records, 2026-12-21) can't be checked: "unknown", said so, and imported again it is.
+ROOM_CHECKED = "room_checked"
+
+
+def _old_verdict(hass: HomeAssistant, m: dict, t: Any, SH: Any) -> bool | str:
+    """The upload's check for a scan added before it: True, "stray" or "unknown" (_check_old_scans)."""
+    from .plan_file_import import holds_its_walls  # noqa: PLC0415
+    sc = m.get("scan") or {}
+    if isinstance(sc.get("outline"), dict) and "gaps" in sc["outline"]:
+        return True                                  # read from its walls by the outline method, which holds this rule
+    rec = SH.record_of(hass, str(m.get("id"))) if SH is not None else None
+    walls = [q["w"] for q in ((rec or {}).get("s3") or {}).get("walls") or [] if isinstance(q, dict) and len(q.get("w") or []) == 4] \
+        if rec and not rec.get("backfilled") else []
+    if not walls or not fabric_truth.placement_is_readable(t or {}):
+        return "unknown"
+    Sx, Sy = float(t["scale_x_m"]), float(t["scale_y_m"])
+    ring = [[float(p[0]) * Sx, float(p[1]) * Sy] for r in sc.get("rooms") or [] if isinstance(r, dict) for p in r.get("points") or []
+            if isinstance(p, list) and len(p) >= 2]
+    return True if holds_its_walls(ring, [((w[0] * Sx, w[1] * Sy), (w[2] * Sx, w[3] * Sy)) for w in walls]) else "stray"
+
+
+async def _check_old_scans(hass: HomeAssistant, ms: Any, mdl: Any) -> None:
+    """Each scan of one room added before the upload's check, checked once and the answer kept (the section above)."""
+    todo = [m for m in ms.data.get("maps") or [] if isinstance(m, dict) and m.get("kind") == "scan" and isinstance(m.get("scan"), dict)
+            and ROOM_CHECKED not in m["scan"]
+            and sum(1 for r in m["scan"].get("rooms") or [] if isinstance(r, dict) and len(r.get("points") or []) >= 3) == 1]
+    if not todo:
+        return
+    try:
+        from . import scan_history as SH  # noqa: PLC0415
+        await SH.async_get_store(hass)
+    except Exception:  # noqa: BLE001 — no records: those scans are "unknown", said so, never fitted unchecked
+        _quiet_error("scan_correct:old_scans")
+        SH = None  # noqa: N806
+    for m in todo:
+        m["scan"][ROOM_CHECKED] = _old_verdict(hass, m, mdl.map_transform(str(m.get("id"))), SH)
+    await ms.store.async_save(ms.data)
 
 
 # A scan with no room outline (2026-12-21: the owner's open-plan living room and kitchen, its walls open where the two
@@ -866,6 +918,10 @@ def _no_outline_words(sm: dict) -> tuple[str, dict[str, Any]]:
     """Why this scan has no room outline, and what to do: the sentence's id in WORDS and its values."""
     from .plan_file_import import PASSAGE_M  # noqa: PLC0415
     sc = sm.get("scan") or {}
+    if sc.get(ROOM_CHECKED) == "stray":                # an earlier version's outline, checked on its walls (_check_old_scans)
+        return "outline_stray", {}
+    if sc.get(ROOM_CHECKED) == "unknown":
+        return "outline_unchecked", {}
     why = sc.get("outline") if isinstance(sc.get("outline"), dict) else None
     gap = {"gap_m": round(float((why or {}).get("gap_m") or 0), 1), "passage_m": PASSAGE_M}
     if why and why.get("why") == "gap" and why.get("corner"):     # closed only round a corner the scan missed (review C1)
@@ -2125,6 +2181,7 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
         from .ws_common import store_refusal  # noqa: PLC0415
         _code, _words = store_refusal(hass, DATA_MODEL, DATA_MAPS)    # its sentence is WORDS[code], as each Refused's
         raise Refused(_code, "not_loaded" if _code == "not_loaded" else "not_ready")
+    await _check_old_scans(hass, ms, mdl)
     try:
         sm, srooms, big = _scan_rooms(ms, mdl, scan_id)
     except Refused as err:

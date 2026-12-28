@@ -61,7 +61,7 @@ def _scan_map(pts: list, name: str = "Kitchen scan", floor: str = "main", walls:
     m = {"id": "s1", "name": name, "kind": "scan", "floor_id": floor, "image": {"filename": "room-scan.png", "width": 340, "height": 280},
          "updated": "2026-12-18", "room_bounds": {}, "receivers": [], "beacons": [], "lights": [],
          "scan": {"rooms": [{"name": "Kitchen", "points": [[round(x / across, 4), round(y / down, 4)] for x, y in pts]}],
-                  "corners": [[round(x / across, 4), round(y / down, 4)] for x, y in walls]}}
+                  "corners": [[round(x / across, 4), round(y / down, 4)] for x, y in walls], "room_checked": True}}
     t = {"origin_x_m": 0.0, "origin_y_m": 0.0, "scale_x_m": across, "scale_y_m": down, "rotation_rad": 0.0, "floor_id": floor,
          "origin_anchored": True}
     return m, t
@@ -382,6 +382,65 @@ def test_a_wall_seen_through_the_doorway_never_refuses_the_room(monkeypatch, tmp
     assert _apply(h, conn, outline="rectangle")["ok"] is True
 
 
+_BED = [[1.2, 0.3], [2.6, 0.3], [2.6, 2.3], [1.2, 2.3]]
+
+
+def _old_scan(h, mdl, ms, room, record: bool, **scan):
+    """The scan as a version before 0.38.382 stored it (no upload check: no room_checked), its one room `room`, its
+    walls the kitchen's (_BAY); `record`: its scan record (kept since 2026-12-21) holding those walls, else none."""
+    from custom_components.padspan_ha import scan_history as SH
+    from custom_components.padspan_ha.const import DATA_SCAN_HISTORY
+    sm, st = _scan_map(room, walls=_BAY)
+    sm["scan"].pop("room_checked")
+    sm["scan"].update(scan)
+    ms.data["maps"][-1], mdl.data["map_transforms"]["s1"] = sm, st
+    hs = SH.ScanHistoryStore(h)
+    A, D = st["scale_x_m"], st["scale_y_m"]
+    edges = [[_BAY[i - 1][0] / A, _BAY[i - 1][1] / D, _BAY[i][0] / A, _BAY[i][1] / D] for i in range(len(_BAY))]
+    hs.data = {SH.KEY: {"imp_1": {"id": "imp_1", "map_id": "s1", "at": "2026-12-22T10:00:00Z", "s3": {"walls": [{"w": e} for e in edges]}}}} if record else {}
+    h.data[DOMAIN][DATA_SCAN_HISTORY] = hs
+    return sm
+
+
+def test_a_scan_stored_before_the_upload_check_whose_one_room_is_the_bed_is_checked_once_and_never_fitted(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review of 0.38.382, B2: the owner's first scan as an earlier version stored it, its one "room" the bed (a third
+    of its walls' extent), which 0.38.381 refused. It never went through the upload's check, so the first time it is
+    used it gets that check (holds_its_walls) on the walls its record kept, the answer kept on the scan; failing, it
+    is as a new upload that fails: no outline, said why, the line-up by hand offered, nothing fitted or changed."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    sm = _old_scan(h, mdl, ms, _BED, record=True)
+    was = json.loads(_everything(h, mdl, ms, cal))
+    for out in (_preview(h, conn), _apply(h, conn, outline="rectangle"), _preview(h, conn)):
+        assert out["ok"] is False and out["code"] == "no_outline" and "more of its walls stand outside the outline" in out["message"], out
+        assert "by hand" in out["message"]
+    assert sm["scan"]["room_checked"] == "stray", "the answer kept"
+    now = json.loads(_everything(h, mdl, ms, cal))
+    now["maps"]["maps"][-1]["scan"].pop("room_checked")
+    assert now == was, "only the answer is written"
+    assert _hand_preview(h, conn, {"with": "n1"})["ok"] is True, "the line-up by hand still offered"
+
+
+@pytest.mark.parametrize("how", ["record", "outline-read-from-walls"])
+def test_a_good_scan_stored_before_the_upload_check_passes_it_and_is_fitted_as_before(monkeypatch, tmp_path, disk, how):  # noqa: F811
+    """The same check from the other side: an old scan whose outline is its room holds its walls (or was read from them
+    by the outline method, which already holds this rule) and is corrected as it always was."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    sm = _old_scan(h, mdl, ms, _BAY, record=how == "record", **({"outline": {"closed": True, "gaps": 0, "widest_m": 0.0}} if how != "record" else {}))
+    p = _preview(h, conn)
+    assert p["ok"] is True and p["fit"]["factor"] == [0.85, 0.8], p
+    assert sm["scan"]["room_checked"] is True
+
+
+def test_a_scan_stored_before_scan_records_cant_be_checked_and_says_so(monkeypatch, tmp_path, disk):  # noqa: F811
+    """An old scan whose walls were kept nowhere (added before scan records): the check can't be made, so it is never
+    fitted unchecked: said so, imported again it is checked, or lined up by hand."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    sm = _old_scan(h, mdl, ms, _BED, record=False)
+    p = _preview(h, conn)
+    assert p["ok"] is False and p["code"] == "no_outline" and p["message"].startswith("PadSpan couldn't check this scan's outline"), p
+    assert "Import the file again" in p["message"] and "by hand" in p["message"] and sm["scan"]["room_checked"] == "unknown"
+
+
 def _bed_dxf(bed: list) -> bytes:
     """A DXF naming no layers (every closed shape a room, every line a wall): a 4.04 x 6.13 m bedroom's walls as lines,
     a 0.9 m doorway in one, and the bed, `bed`, drawn as a closed shape (the owner's first scan as an earlier version
@@ -429,6 +488,7 @@ def test_a_bedroom_with_a_wall_seen_through_its_doorway_keeps_its_outline_at_upl
                     file_base64=_b64(_dxf([_ln("WALL_CENTERLINE", a, b) for a, b in walls], units=6)))
         rec = ms.get_map(out["map"]["id"])
         assert out["ok"] is True and len(rec["scan"]["rooms"]) == 1 and rec["scan"]["outline"]["closed"] is True, (beyond, rec["scan"]["outline"])
+        assert rec["scan"]["room_checked"] is True, "checked at its upload: never again at its first use"
 
 
 def test_a_second_apply_changes_nothing_and_the_first_undo_still_holds(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -838,7 +898,8 @@ def _measured_maps(h, mdl, ms):
     """A robovac's map (imported: its picture's name says so) and another room scan of the kitchen, both on the main floor."""
     for mid, name, extra in (("rv1", "Robovac map", {"image": {"filename": "rv1.png", "original_filename": "vacuum_map.png", "width": 500, "height": 400}}),
                              ("s2", "Kitchen again", {"kind": "scan", "image": {"filename": "s2.png", "original_filename": "room-scan.png", "width": 500, "height": 400},
-                                                      "scan": {"rooms": [{"name": "Kitchen", "points": [[0, 0], [1, 0], [1, 1], [0, 1]]}], "corners": []}})):
+                                                      "scan": {"rooms": [{"name": "Kitchen", "points": [[0, 0], [1, 0], [1, 1], [0, 1]]}], "corners": [],
+                                                               "room_checked": True}})):
         ms.data["maps"].append({"id": mid, "name": name, "floor_id": "main", "room_bounds": {}, "receivers": [], "beacons": [], "lights": [], **extra})
     mdl.data["map_transforms"]["rv1"] = {"origin_x_m": -0.7, "origin_y_m": 0.4, "scale_x_m": 12.0, "scale_y_m": 9.6, "rotation_rad": 0.2,
                                         "shear_rad": 0.0, "floor_id": "main"}

@@ -36,7 +36,7 @@ def _scan(ms, mdl, sid: str, name: str, rooms: list, created: str = "2026-12-19"
     ms.data["maps"].append({"id": sid, "name": name, "kind": "scan", "floor_id": "main", "created": created,
                             "image": {"filename": sid + ".png", "width": 400, "height": 300}, "room_bounds": {}, "receivers": [], "beacons": [],
                             "lights": [], "scan": {"rooms": [{"name": n, "points": fr(P)} for n, P in rooms],
-                                                   "corners": fr([p for _, P in rooms for p in P]),
+                                                   "corners": fr([p for _, P in rooms for p in P]), "room_checked": True,
                                                    **({"room_pick": pick} if pick else {})}})
     mdl.data["map_transforms"][sid] = {"origin_x_m": 0.0, "origin_y_m": 0.0, "scale_x_m": across, "scale_y_m": down, "rotation_rad": 0.0,
                                        "floor_id": "main", "origin_anchored": True}
