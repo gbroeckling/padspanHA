@@ -13,6 +13,7 @@ Held here, each over made-up scans only (no real house's data):
     tests/js/scan_next.mjs)
   - never turned more than 15 degrees all told (the placing's turn and the walls' settling together)
   - Undo is all or nothing: one cut short lays back what it had put back, and can be pressed again
+  - one place that can't be built never stops the update's pass for the others, nor breaks floor stacking
 """
 from __future__ import annotations
 
@@ -237,3 +238,45 @@ def test_an_undo_cut_short_lays_back_what_it_had_put_back_and_can_be_pressed_aga
     assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["undo"]["shown"] == shown, "its Undo still offered, unchanged"
     u = _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=shown)
     assert u == {"ok": True, "put_back": 2}
+
+
+# ═══ C: one broken place never stops the pass, nor floor stacking ═════════════
+
+def test_one_place_that_cant_be_built_never_stops_the_pass_for_the_others(monkeypatch, tmp_path, disk):  # noqa: F811
+    from tests.test_scan_history import _scan as kitchen_scan
+    from tests.test_scan_history import _upload
+    h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)
+    kitchen = _upload(h, conn, kitchen_scan())["map"]["id"]
+    sid = _upload_living(h, conn, room="Living")
+    _as_before_this_version(h, mdl, sid)
+    places = h.data[SH.DOMAIN][SH.DATA_SCAN_HISTORY].data[SH.PLACES]
+    for k in places:
+        places[k] = {x: v for x, v in places[k].items() if x != "once"}
+    lo, _hi = _x_span(mdl, sid)
+    real = SH.place_model
+
+    def broken(snap, rec, every, only=None):
+        if rec.get("map_id") == kitchen:
+            raise ValueError("a record this version can't read")
+        return real(snap, rec, every, only)
+    monkeypatch.setattr(SH, "place_model", broken)
+    got = _run(SH.async_replace_after_update(h))
+    assert got["replaced"] == 1 and _x_span(mdl, sid)[0] - lo == pytest.approx(1.0, abs=0.08), got
+    assert SH.REPLACE_PASS not in h.data[SH.DOMAIN][SH.DATA_SCAN_HISTORY].data, "a place left: the pass looks again at the next start"
+    monkeypatch.setattr(SH, "place_model", real)
+    assert _run(SH.async_replace_after_update(h))["looked"] == 1 and SH.REPLACE_PASS in h.data[SH.DOMAIN][SH.DATA_SCAN_HISTORY].data
+
+
+def test_a_place_that_cant_be_built_never_breaks_floor_stacking(monkeypatch):
+    from custom_components.padspan_ha import floor_stack as FS
+    from tests.test_scan_places_readers import _rec, _snap
+    levels = [{"id": "story_0", "n": 1}, {"id": "story_1", "n": 2}]
+    r = _rec(1, 0.0)
+    r.update(level=levels[0], levels=levels, other_storeys=[{**levels[1], "walls": [[0.0, 0.0, 0.2, 0.0]]}])
+    inp = {"floors": [{"id": "main", "name": "Main", "storey": 0}, {"id": "upper", "name": "Upper", "storey": 1}], "rooms": [], "snap": _snap([r])}
+
+    def broken(*a, **k):
+        raise ValueError("a place this version can't build")
+    monkeypatch.setattr(SH, "places_of", broken)
+    main = next(f for f in FS.floors_of(inp) if f["id"] == "main")
+    assert [s["map_id"] for s in main["scans"]] == ["s1"], "each record votes on its own"

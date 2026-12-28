@@ -3114,18 +3114,23 @@ async def replace_undo(hass: HomeAssistant, map_id: str, shown: str | None = Non
     return {"ok": True, "put_back": len(there)}
 
 
-def _update_plans(snap: dict) -> list[tuple[str, dict]]:
+def _update_plans(snap: dict) -> tuple[list[tuple[str, dict]], int]:
     """Pure (off the loop). Every place in force the update's pass hasn't looked at (no once-only marker), with its
-    re-place (replace_plan's)."""
+    re-place (replace_plan's); and how many could not be built (each counted quietly and left for the next start: one
+    place that can't be built never stops the pass for the others)."""
     every = _records_of(snap)
-    out, seen = [], set()
+    out, seen, broken = [], set(), 0
     for r in every:
         pid = r.get("place") or r["id"]
         if pid in seen or not in_force(r, snap["maps"]) or (snap["places"].get(pid) or {}).get("once"):
             continue
         seen.add(pid)
-        out.append((pid, place_model(snap, r, every).get("replace") or {"state": "fits"}))
-    return out
+        try:
+            out.append((pid, place_model(snap, r, every).get("replace") or {"state": "fits"}))
+        except Exception:  # noqa: BLE001 — that place waits; the others go on
+            _quiet_error("scan_history:replace_update_place")
+            broken += 1
+    return out, broken
 
 
 async def async_replace_after_update(hass: HomeAssistant) -> dict[str, int]:
@@ -3149,8 +3154,7 @@ async def async_replace_after_update(hass: HomeAssistant) -> dict[str, int]:
     async with _lock(hass):
         if hs.data.get(REPLACE_PASS):
             return done
-        plans = await hass.async_add_executor_job(_update_plans, _snapshot(hass, rooms=True))
-        left = 0                                           # places that wait for the next start
+        plans, left = await hass.async_add_executor_job(_update_plans, _snapshot(hass, rooms=True))   # left: places that wait
         wanted = [(pid, p) for pid, p in plans if p.get("state") == "auto"]
         backup_id = None
         if wanted:

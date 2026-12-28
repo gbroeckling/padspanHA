@@ -174,6 +174,7 @@ room_connections:watch
 telemetry:payload_room_connections
 floor_stack:invalidate
 floor_stack:report
+floor_stack:voices
 scan_history:answers
 scan_history:count
 scan_history:invalidate
@@ -184,6 +185,7 @@ scan_history:place_lofts_found
 scan_history:replace_put_back
 scan_history:replace_rows
 scan_history:replace_undo_put_back
+scan_history:replace_update_place
 scan_history:replace_upload
 scan_history:report
 scan_stairs:allowed
