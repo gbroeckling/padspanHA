@@ -427,7 +427,8 @@ async def async_arkit_now(hass: HomeAssistant, map_id: str) -> dict[str, Any] | 
     sc = m.get("scan") if isinstance(m.get("scan"), dict) else {}
     tops = [w["top"] for w in (rec.get("s3") or {}).get("walls") or () if _num(w.get("top")) is not None]
     return {**got, "map_id": map_id, "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID),
-            "placed": _placed(rec, {"fit": bool((sc.get("placed") or {}).get("fit"))}, t), "top_m": max(tops) if tops else None,
+            "placed": _placed(rec, {"fit": bool((sc.get("placed") or {}).get("fit")), "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID)}, t),
+            "top_m": max(tops) if tops else None,
             "rooms": [str(r) for r in rec.get("rooms") or () if r], "outlines_m": _outlines_m(rec, t)}
 
 
@@ -937,8 +938,8 @@ def _where_s(snap: dict, rec: dict) -> Any:
 
 
 def _floor_now(snap: dict, rec: dict) -> str:
-    """The floor a record's scan is on now: its plan's (a scan plan moved to another floor takes its scan, and its place,
-    with it; review 2026-12-27), the floor it was added to for a record whose plan is gone. Every place's floor is this."""
+    """The floor a record's scan is on now: its plan's (a scan plan moved to another floor takes its scan with it; review
+    2026-12-27), the floor it was added to for a record whose plan is gone. A place's own floor is _place_floor's."""
     m = snap["maps"].get(rec.get("map_id")) if in_force(rec, snap["maps"]) else None
     return str((m or {}).get("floor_id") or rec.get("floor_id") or DEFAULT_FLOOR_ID)
 
@@ -2253,6 +2254,18 @@ def _place_scans(rec: dict, every: list[dict], plans: Any) -> tuple[str, list[di
     return pid, [r for r in every if (r.get("place") or r["id"]) == pid and in_force(r, plans)]
 
 
+def _place_floor(snap: dict, scans: list[dict]) -> str:
+    """Pure. The floor a place is on: the floor one of its scans' records says it was added to (oldest first) that one
+    of its plans is still on; else (every plan moved off it, or no record says one: scans read from their plans) the
+    floor its oldest scan's plan is on now."""
+    now = {_floor_now(snap, r) for r in scans}
+    for r in scans:
+        fl = str(r.get("floor_id") or DEFAULT_FLOOR_ID)
+        if not r.get("backfilled") and fl in now:
+            return fl
+    return _floor_now(snap, scans[0])
+
+
 def _gone_scans(rec: dict, every: list[dict], plans: Any) -> list[dict]:
     """A record's place's scans whose plans are gone: history, listed on the card and nothing more (in_force)."""
     pid = rec.get("place") or rec["id"]
@@ -2261,7 +2274,8 @@ def _gone_scans(rec: dict, every: list[dict], plans: Any) -> list[dict]:
 
 def _placed(rec: dict, m: dict, t: Any) -> str | bool:
     """How a scan stands: "hand" (its placement is no longer the one it came with, by more than HAND_SAME_M: lined up
-    since, by the owner, whatever its upload did), else "upload" (its upload placed it on what the house knew; a scan
+    since, by the owner, whatever its upload did; or its plan is no longer on the floor its record says it was added
+    to, _floor_moved: the owner moved it there), else "upload" (its upload placed it on what the house knew; a scan
     read from its plan counts so too), or False. Asked in that order: a scan its upload fitted and the owner then
     nudged is the owner's, so only refined near where it stands, never carried or turned round. Whether "upload" is
     known for certain is _upload_known's."""
@@ -2270,9 +2284,19 @@ def _placed(rec: dict, m: dict, t: Any) -> str | bool:
         gap = fabric_truth.placement_disagreement_m(t, was) if fabric_truth.placement_is_readable(was) else None
         if gap is None or gap > HAND_SAME_M:
             return "hand"
+    if _floor_moved(rec, m):
+        return "hand"
     if m.get("fit") or rec.get("backfilled"):
         return "upload"
     return False
+
+
+def _floor_moved(rec: dict, m: dict) -> bool:
+    """Whether a scan's plan is on another floor than the one its record says it was added to (review 2026-12-28,
+    round 4: a plan moved upstairs still counted as where its upload put it, and was re-placed by itself over the
+    rooms there). A scan read from its plan (backfilled) knows no floor of its own: never moved by this."""
+    return not rec.get("backfilled") and m.get("floor_id") is not None and bool(rec.get("floor_id")) \
+        and str(m["floor_id"]) != str(rec["floor_id"])
 
 
 def _upload_known(rec: dict, m: dict) -> bool:
@@ -2311,8 +2335,8 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
     takes), the rooms it covers decide its furniture's parts, and its re-place is worked out (replace_plan). A scan
     standing where a standing re-place of the place put it, one that re-place moved as placed by its upload, stands where
     PadSpan put it, as its upload did (placed "upload", known for certain); one lined up by hand that a pressed re-place
-    moved stays the owner's. The model is on the floor its oldest scan's plan is on now; a scan of it whose plan is on
-    another floor is no part of it (listed in `away`, heard apart there: places_of). `only`: the record ids of some of its
+    moved stays the owner's. The model is on the place's floor (_place_floor: the floor its scans were added to while a
+    plan of it is still there); a scan of it whose plan is on another floor is no part of it (listed in `away`, heard apart there: places_of). `only`: the record ids of some of its
     scans, built as a model of their own where they stand (places_of: the scans that won't line up with the rest of their
     place, or stand on another floor, each heard once where its plan stands); its id the place's and its first scan's
     ("<place>+<record>"), with no re-place and no history of its own."""
@@ -2325,7 +2349,11 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
         dec = {k: v for k, v in dec.items() if k in ("accepted", "kept")}
         pid = f"{pid}+{scans[0]['id']}"
     dropped = set(dec.get("dropped") or [])
-    floor = _floor_now(snap, scans[0] if scans else rec)     # the floor its oldest scan's plan is on now
+    # The floor a place is on (review 2026-12-28, round 4: it was its oldest file's, so the older file of a capture moved
+    # upstairs took the place up there with it and left the other file apart): the floor its scans were added to (_linked
+    # joins only scans of one floor), the first a plan of it is still on; a model of some of its scans (`only`), heard
+    # apart, the floor its first one's plan is on now.
+    floor = _place_floor(snap, scans) if only is None and scans else _floor_now(snap, scans[0] if scans else rec)
     # A scan of the place whose plan is on another floor (moved there since: review 2026-12-27, round 3) is heard apart
     # there (places_of), never in this floor's model: never laid on this floor's rooms, nor written by its re-place. One
     # the owner left out stays listed here (heard nowhere), so its card can put it back.
@@ -2344,7 +2372,7 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
         m = snap["maps"].get(r.get("map_id")) or {}
         placed, known = _placed(r, m, t), _upload_known(r, m)
         put = after.get(str(r.get("map_id")))
-        if put is not None and put[1] and _stands(t, put[0]):
+        if put is not None and put[1] and _stands(t, put[0]) and not _floor_moved(r, m):
             placed, known = "upload", True                 # where PadSpan's re-place put it, as its record says
         rows.append({"id": r["id"], "name": r.get("name"), "at": r.get("at"), "app": r.get("app"), "file": r.get("file"), "day": r.get("day"),
                      "placed": placed, "known": known, "dropped": r["id"] in dropped, "t": t, "map_id": r.get("map_id"),
@@ -2632,7 +2660,7 @@ def places_of(snap: dict, floor_id: str | None = None) -> list[dict[str, Any]]:
     stand), in a model of its own with the place's other scans that won't either, built where their plans stand (the
     first of them lies where it stands, the rest lined up on it, so two files of one capture left out together are still
     one voice), each such model an entry of its own after its place ({..., apart_of: the place's id}), and so on for any
-    that won't line up with those either. A scan of the place whose plan is on another floor than its oldest scan's
+    that won't line up with those either. A scan of the place whose plan is on another floor than the place's
     (place_model's `away`) is heard the same way, apart, on its own floor, with the place's other scans there. A scan the
     owner left out of its place (dropped) is heard nowhere: he said what it saw is no part of the place. A place whose
     model can't be built is left out (counted quietly: review 2026-12-27, round 3), never every other place with it.
@@ -2673,7 +2701,7 @@ def _heard(snap: dict, r: dict, every: list[dict]) -> list[dict[str, Any]]:
 
 def _model_for(snap: dict, rec: dict, every: list[dict]) -> dict[str, Any]:
     """Pure. The model a scan's card and presses read: its place's; for a scan whose plan is on another floor than its
-    place's oldest scan's (place_model's `away`), the model of its place's scans on its floor, heard apart there (no
+    place's (place_model's `away`), the model of its place's scans on its floor, heard apart there (no
     re-place of its own: its floor's rooms are not the place's)."""
     model = place_model(snap, rec, every)
     if rec["id"] not in (model.get("away") or []):
@@ -2774,7 +2802,7 @@ async def places_now(hass: HomeAssistant, floor_id: str | None = None) -> list[d
       answers           {stairs, lofts}: each flight and loft its scans' plans offer, and which plan's card speaks for it
                         (_answers: one flight and one loft a place)
       apart_of          on an entry of the scans that won't line up with the rest of their place, or whose plans are on
-                        another floor than its oldest scan's, heard where they stand: that place's id (its own id
+                        another floor than the place's, heard where they stand: that place's id (its own id
                         "<place>+<record>"; places_of)
     }]. The last whole-house answer's counts are kept for the usage report (PLACES_COUNTS)."""
     await async_get_store(hass)

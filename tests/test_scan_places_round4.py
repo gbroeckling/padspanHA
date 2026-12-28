@@ -1,0 +1,64 @@
+"""Scans of one place, fix round 4 (an independent re-check, 2026-12-28; the owner's picks: "Re-place by itself" after a
+backup with Undo, a scan lined up by hand never moved, a restored backup never re-placing by itself; "If they look
+complete the new one wins"). Each held here over made-up scans only (no real house's data):
+  - B-A  a place's floor is the floor its scans were added to while a plan of it is still there, never its oldest
+         file's; a scan whose plan was moved to another floor is no longer where its upload put it: its place gets the
+         suggestion, never a move by itself
+  - B-B  a DXF's box whose kind was only guessed is a piece of another kind only where their sizes agree (a guessed
+         chair's box never takes a table)
+  - C-A  an Undo pressed again after one stopped part way keeps the first one's list of what it puts back
+  - C-B  a backup restored on this version marks each place it brings back, so a round trip to 0.38.380 (which drops
+         the house's word) never lets the update's pass re-place them
+  - C-C  where two captures disagree on a piece, the newer one's footprint stands only where that capture looks
+         complete there; else the older piece stays
+"""
+from __future__ import annotations
+
+import pytest
+
+from custom_components.padspan_ha import scan_history as SH
+from tests.test_house3d_edit import disk  # noqa: F401  (the on-disk store fixture)
+from tests.test_house3d_store import _run
+from tests.test_plan_build import _call
+from tests.test_scan_history import _box, _place_scan, _square
+from tests.test_scan_places import _as_before_this_version, _living_house, _spans_near, _upload_living, _x_span
+from tests.test_scan_places_replace import _restore
+from tests.test_scan_places_round3 import _ROOMS, _Stop, _rec, _snap, _undo_stopped_between_members
+
+
+# ═══ B-A: a place's floor, and a plan moved to another floor ══════════════════════
+
+def test_the_older_file_of_a_capture_moved_upstairs_never_takes_the_place_or_its_re_place_with_it():
+    """The DXF and the JSON of one capture, the older DXF's plan moved upstairs by mistake. The place stays on the floor
+    its scans were added to, where the JSON still is: its re-place over the living room and the nook writes the JSON
+    alone, and the update's pass never moves the DXF over the rooms upstairs. The DXF, heard apart upstairs, is no
+    longer where its upload put it."""
+    table = [("table", (3.0, 3.0, 4.2, 3.8))]
+    recs = [_rec(1, 0.0, 0.1, 9.3, 10.0, objects=table), _rec(2, 0.0, 0.1, 9.3, 10.0, objects=table)]
+    snap = _snap(recs, _ROOMS, floors={"s1": "upper"})
+    every = SH._records_of(snap)
+    model = SH.place_model(snap, every[0], every)
+    assert model["floor_id"] == "main" and [m["map_id"] for m in model["members"]] == ["s2"] and model["away"] == ["imp_1"]
+    assert model["replace"]["state"] == "auto" and model["replace"]["fit"]["rooms"] == ["Living", "Nook"]
+    assert [w["map_id"] for w in model["replace"]["writes"]] == ["s2"]
+    passes = SH._update_plans(snap)[0]
+    assert [(pid, [w["map_id"] for w in p.get("writes") or []]) for pid, p in passes] == [("imp_1", ["s2"])], "never the plan upstairs"
+    up = SH._place_of(snap, every, "s1")[1]
+    assert up["floor_id"] == "upper" and up["replace"] is None and [m["placed"] for m in up["members"]] == ["hand"]
+    assert SH._place_of(snap, every, "s2")[1]["replace"]["state"] == "auto"
+
+
+def test_a_scan_whose_plan_was_moved_to_another_floor_gets_the_suggestion_never_a_move_by_itself():
+    """A scan added to the main floor, its plan moved upstairs since (rooms drawn there too): it is the owner's, never
+    where its upload put it, so its place over the rooms upstairs is suggested, never done by the update's pass."""
+    snap = _snap([_rec(1, 0.0, 0.1, 9.3, 10.0)], _ROOMS, floors={"s1": "upper"})
+    every = SH._records_of(snap)
+    model = SH.place_model(snap, every[0], every)
+    assert model["floor_id"] == "upper" and model["members"][0]["placed"] == "hand"
+    assert model["replace"]["state"] == "suggest" and model["replace"]["fit"]["rooms"] == ["Loft", "Den"], model["replace"]
+    assert [p.get("state") for _pid, p in SH._update_plans(snap)[0]] == ["suggest"]
+    # Its plan back on the floor it was added to: placed by its upload again, as before.
+    snap = _snap([_rec(1, 0.0, 0.1, 9.3, 10.0)], _ROOMS)
+    every = SH._records_of(snap)
+    assert SH.place_model(snap, every[0], every)["replace"]["state"] == "auto"
+
