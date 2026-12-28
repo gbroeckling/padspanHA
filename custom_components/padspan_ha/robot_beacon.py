@@ -962,7 +962,7 @@ class BeaconEngine:
             return False
         if self.o is not None:
             return self.o.get("how") == MAPPING
-        return (RM.mark(self.vs) or {}).get("how") == MAPPING and RM.padspans(self.vs)
+        return (RM.mark(self.vs) or {}).get("how") == MAPPING and RM.padspans(self.vs, sure=True)
 
     def _cleaning_now(self, job: dict | None, pos: tuple[float, float] | None, lk: dict | None) -> bool:
         """Gate 8 (until the §17 derived status lands: then derived["state"] == "cleaning"): cleaning a clean job (or
@@ -1138,9 +1138,12 @@ class BeaconEngine:
         return list(dict.fromkeys(s["room"] for s in segs if s["room"]))
 
     async def _open_outing(self, job: dict, lk: dict, now: float) -> None:
-        # PadSpan's clean or someone else's: robot_mark's answer (its first Cleaning a schedule's, or a mapping run on a
-        # clean's mark or the other way round, is not PadSpan's: the mark ends on it).
-        mark = RM.mark(self.vs) if RM.padspans(self.vs) else None
+        # PadSpan's clean or someone else's: robot_mark's answer, sure (after a restart only once the same job is shown to
+        # carry on). A clean its own schedule started, or a mapping run on a clean's mark, is someone else's outing.
+        mark = RM.mark(self.vs)
+        if not (RM.padspans(self.vs, sure=True) and job.get("scheduled") is not True
+                and (mark["how"] == MAPPING) == (job.get("kind") == "mapping")):
+            mark = None
         by = "padspan" if mark is not None else "outside"
         how = mark.get("how") if mark is not None else None
         preset = mark.get("preset") if mark is not None else None
@@ -2025,7 +2028,7 @@ class BeaconEngine:
         if not drv.can_pause_resume():                                              # 3
             self._quiet(o, "no_pause_resume")
             return
-        if not (o["by"] == "padspan" and RM.padspans(self.vs)) and not cfg.get("outside"):     # 4: robot_mark
+        if not (o["by"] == "padspan" and RM.padspans(self.vs, sure=True)) and not cfg.get("outside"):   # 4: robot_mark
             self._quiet(o, "outside")
             if self._skip_once(o, "outside"):
                 vi.count_event(hass, "robot_dwell:skip_outside")
@@ -2962,6 +2965,8 @@ class BeaconEngine:
             elif shown:
                 cfg["resume_failed"] = 0                 # two failures in a row turn it off, not two ever
                 vi.count_event(hass, "robot_dwell:resume_after_restart")
+                if isinstance(oo, dict) and oo.get("by") == "padspan":
+                    RM.carried_on(self.vs)               # the rest of that clean is still PadSpan's (§21.5)
                 await self._clear_open(cut="restart")
             else:
                 vi.count_event(hass, "robot_dwell:resume_failed")

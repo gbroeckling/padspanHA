@@ -1085,22 +1085,29 @@ async def test_a_room_buttons_clean_resumed_after_a_restart_keeps_its_rooms(monk
     assert rig.cfg["outing_open"]["rooms"] == ["Kitchen"]
 
 
-async def test_the_rest_of_padspans_clean_after_a_restart_is_padspans_with_no_pause_open(monkeypatch, tmp_path):
-    """Its mark is saved with the store (robot_mark): after a restart in the middle of PadSpan's clean, the rest of it is
-    PadSpan's outing, as home on an error has it, not only where a pause was resumed (review of the week of 2026-12-22,
-    1.2: the program opened it as someone else's)."""
+@pytest.mark.parametrize("kept, area, by", [(None, 7.0, "outside"), ({"area": 5.0, "time": 300.0, "task": "zone_cleaning"}, 7.0,
+                                                "padspan"), ({"area": 5.0, "time": 300.0, "task": "zone_cleaning"}, 0.0, "outside")],
+                         ids=["no-count", "its-count-kept", "its-count-started-again"])
+async def test_after_a_restart_the_rest_is_padspans_for_the_program_only_where_the_same_job_is_shown(monkeypatch, tmp_path,
+                                                                                                    kept, area, by):
+    """The owner, 2026-12-28, "Only when sure", and calibration points never added against his choice: after a restart
+    with no pause open, the rest of PadSpan's clean is PadSpan's outing only where the robovac's count kept over the
+    restart shows the same job carried on (or a pause PadSpan left open was resumed: the tests above). Else it may be a
+    clean begun while Home Assistant was away: someone else's for the program, as before. Home on an error keeps its
+    mark either way."""
     b = {"on": True, "f1": "passed", "outing_open": {
         "id": "bo_0a0b0c0d", "started": "2026-11-30T00:00:00+00:00", "by": "padspan", "how": "zones", "preset": "p_0d1e2f",
         "pauses": [], "pauses_s": 0.0, "cleaning_s": 900.0, "floor_id": "main", "frame": "ok"}}
     rig = Rig(monkeypatch, tmp_path, beacon=b)
     rig.vs.data["robot"][RM.MARK] = {"at": T0 - 1200, "how": "zones", "preset": "p_0d1e2f", "seen": True, "shown": True,
-                                     "job": None}
+                                     "job": kept}
     rig.begin()
+    rig.robot.area, rig.robot.time = area, 400.0 if area else 0.0
     rig.eng.start()
     await rig.drain()
     await rig.tick()
     await rig.drain()
-    assert rig.eng.o["by"] == "padspan" and rig.eng.o["how"] == "zones" and rig.eng.o["preset"] == "p_0d1e2f"
+    assert rig.eng.o["by"] == by and RM.padspans(rig.vs) and RM.padspans(rig.vs, sure=True) is (by == "padspan")
 
 
 @pytest.mark.parametrize("count, app, by", [(True, False, "padspan"), (False, False, "outside"), (True, True, "outside")],

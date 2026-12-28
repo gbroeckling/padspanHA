@@ -37,6 +37,7 @@ class House:
         self.vs, self.t, self.plan, self.on_home = self.rig.vs, 0.0, dict(acts), list(on_home)
         self.status, self.sent, self.error, self.x, self.battery, self.during = "cleaning", [], error, 0.0, 90, None
         self.area = self.time = 0.0
+        self.scheduled = False
         house = self
 
         class Drv(type(self.rig.drv)):
@@ -46,7 +47,8 @@ class House:
                     raise vr.RobotError("unreachable", "x")
                 return {"status": s, "kind": "clean", "error": house.error if s == "error" else None, "battery": house.battery,
                         "active": None if active is None else s not in ("docked", "idle"), "on_power": s == "docked",
-                        "area": house.area if count else None, "time": house.time if count else None, "task": None}
+                        "area": house.area if count else None, "time": house.time if count else None, "task": None,
+                        "scheduled": house.scheduled}
 
             async def pose(self):
                 return {"x": house.x, "y": 0.0, "a": None} if place else None
@@ -512,6 +514,47 @@ async def test_the_mark_is_kept_through_a_restart_on_its_dock(monkeypatch, tmp_p
         del h.vs._mark_known                                                 # a new Home Assistant run
         await h.restart(4300)
         assert len(h.sent) == sends, app
+
+
+async def test_a_restart_in_the_middle_of_padspans_clean_on_a_robovac_with_a_job_flag_is_answered_as_before(monkeypatch, tmp_path):
+    """Its mark read back from the file in a new Home Assistant run: the error after it is sent home once, as 0.38.381
+    did. The Beacon program's sure answer waits for the same job to be shown; home on an error does not."""
+    import json
+    h = House(monkeypatch, tmp_path, {600: "error"}, [HOME])
+    await h.play(300)
+    h.vs.data = json.loads(json.dumps(h.vs.data))
+    del h.vs._mark_known
+    assert await h.restart(1500) == "home" and len(h.sent) == 1
+
+
+@pytest.mark.parametrize("scheduled", [True, False], ids=["reads-scheduled", "not"])
+async def test_the_robovacs_schedule_flag_never_ends_the_mark_of_a_clean_padspan_just_started(monkeypatch, tmp_path, scheduled):
+    """Review of 0.38.382's branch, C-2: a PadSpan clean whose first Cleaning read scheduled_clean True was never sent
+    home, where 0.38.381 sent it. The press is the stronger word; only the Beacon program reads the flag, to open its
+    outing as someone else's (test_a_clean_started_outside_padspan_makes_no_pause_unless_allowed)."""
+    h = House(monkeypatch, tmp_path, {60: "error"}, [HOME])
+    h.scheduled = scheduled
+    assert await h.play() == "home" and len(h.sent) == 1
+
+
+@pytest.mark.parametrize("bad", [{"how": "card", "seen": True}, {"at": "soon", "seen": True, "shown": True, "job": None},
+                                 {"at": T0, "seen": "yes", "shown": True, "job": None},
+                                 {"at": T0, "seen": True, "shown": True, "job": "x"}, "x", True],
+                         ids=["no-at", "at-not-a-number", "seen-not-a-bool", "job-not-a-dict", "a-word", "true"])
+async def test_a_damaged_mark_is_no_mark_and_the_watch_goes_on(monkeypatch, tmp_path, bad):
+    """Review of 0.38.382's branch, C-3: a stored mark with no number for "at" made every step of the watch raise, so
+    nothing was ever sent home and the mark never ended. Not well formed, it is no mark: that watch ends, and the next
+    clean PadSpan starts is watched as ever."""
+    errors = []
+    monkeypatch.setattr(RH, "_quiet_error", errors.append)
+    h = House(monkeypatch, tmp_path, {60: "error"}, [HOME])
+    h.vs.data["robot"]["home_clean"] = {"by": "padspan", "at": T0, "seen": True, "stop": None}
+    h.vs.data["robot"][RM.MARK] = bad
+    assert RM.mark(h.vs) is None and not RM.padspans(h.vs)
+    assert await h.play(start=False) is None and h.sent == [] and "home_clean" not in h.vs.data["robot"] and errors == []
+    h = House(monkeypatch, tmp_path, {60: "error"}, [HOME])
+    h.vs.data["robot"][RM.MARK] = bad
+    assert await h.play() == "home" and len(h.sent) == 1 and errors == []
 
 
 async def test_a_watch_saved_hours_ago_is_not_this_clean(monkeypatch, tmp_path):
