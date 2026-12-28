@@ -28,6 +28,7 @@ from typing import Any
 from custom_components.padspan_ha import robot_beacon as rb
 from custom_components.padspan_ha import robot_beacon_plan as P
 from custom_components.padspan_ha import robot_beacon_store as BS
+from custom_components.padspan_ha import robot_mark as RM
 from custom_components.padspan_ha import vacuum_import as vi
 from custom_components.padspan_ha import vacuum_run as vr
 from custom_components.padspan_ha.const import DATA_FABRIC, DOMAIN
@@ -299,6 +300,7 @@ class Rig:
         monkeypatch.setattr(vr, "driver_for", lambda hass, v: rig.drv)
         monkeypatch.setattr(vr, "robot_base", lambda v: "")         # a robot through Home Assistant: no address
         monkeypatch.setattr(rb, "_now", lambda: rig.t)
+        monkeypatch.setattr(RM, "_now", lambda: rig.t)
         monkeypatch.setattr(rb, "_mono", lambda: rig.m)
         monkeypatch.setattr(rb, "_sleep", self.sleep)
         monkeypatch.setattr(BS, "_now", lambda: rig.t)
