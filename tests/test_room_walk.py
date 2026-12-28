@@ -457,6 +457,22 @@ async def test_the_one_time_default_is_saved_once_calibration_loads():
     assert "await cal_store.async_setup_fast()\n        await _async_once_steps(hass, cal_store)" in getter
 
 
+@pytest.mark.parametrize("pressed", [False, True], ids=["owner_off", "owner_on"])
+def test_the_one_time_default_never_overrides_the_owners_press(pressed):
+    """The once applies only while the setting was never the owner's: a press of Walk a room, on or off, before the
+    once ran (it runs when calibration loads, which can be long after the start) is kept at the next calibration
+    load and every start after it."""
+    from tests.test_settings_refusals import send
+    from custom_components.padspan_ha.settings_store import room_walk_default_stamp
+    # A house from before the default: the switch stored off, the once not run yet.
+    got = send({"calibration_room_walk": pressed},
+               start={"calibration_room_walk": False, "room_walk_default_v1_applied": False})
+    assert not got["error"] and got["written"] and got["written"][-1].get("room_walk_default_v1_applied") is True
+    data = dict(got["data"])
+    room_walk_default_stamp(data, [])            # the next calibration load
+    assert data["calibration_room_walk"] is pressed
+
+
 def test_restore_and_bright_import_keep_the_stamp():
     cc = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
     for name in ("ws_backup.py", "bright_import.py"):
