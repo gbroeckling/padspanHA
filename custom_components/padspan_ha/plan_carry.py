@@ -377,29 +377,30 @@ def snapshot(hass: HomeAssistant) -> SimpleNamespace:
 
 def frame_of(pts: list, rooms: dict[str, list], *, record: Any = None, recorded_map: str | None = None,
              reach: Any = None) -> dict[str, Any]:
-    """A thing's frame: {room, map_id}, the room its place was given in and the plan whose picture it was given on.
-      - A record kept for it (FRAMES_KEY) holds while the thing still stands where the record saw it (within SAME_M)
-        and its room is still there: a thing placed again since (dragged by hand, put back by an Undo) or a room
-        renamed or removed is decided afresh. So no writer of a place needs to keep the record.
-      - Decided afresh, from where it stands (its middle, for a wall or a sub-zone): the room that holds it (_room_of);
-        in no room, the one plan of its floor whose picture holds it (`reach`), none when several do or none.
-      - A thing that carries its own record from when it was placed keeps it (`recorded_map`): a calibration point's
-        map_id, "" for one recorded on no plan (the robovac's own map, a walk), whose place nothing here moves.
-    Things placed before 2026-12-27 have no record: theirs is decided the first time a room or a plan of theirs moves,
-    and stored by write_moves then."""
-    rec = record if isinstance(record, dict) else None
-    try:
-        at = rec.get("at") if rec else None
-        keep = (isinstance(at, list) and len(at) == len(pts) and (rec.get("room") is None or rec.get("room") in rooms)
-                and all(math.dist((float(a[0]), float(a[1])), (float(b[0]), float(b[1]))) < SAME_M for a, b in zip(at, pts)))
-    except (TypeError, ValueError, IndexError):
-        keep = False
-    if keep:
-        room, mid = rec.get("room"), rec.get("map_id")
-    else:
-        mx, my = sum(float(p[0]) for p in pts) / len(pts), sum(float(p[1]) for p in pts) / len(pts)
-        room, mid = _room_of(mx, my, rooms), None
-        if room is None and reach is not None:
+    """A thing's frame at a change: {room, map_id}, the room it stands in just before the change and, in no room, the
+    plan whose picture it was given on.
+      - The room is decided every time from where the thing stands (its middle, for a wall or a sub-zone) against the
+        rooms as they are just before the change (_room_of): a room drawn round a thing later takes it in, and a room
+        drawn inside another (a closet in a bedroom) takes what stands in it (review of 0.38.382, B2: a label kept once
+        left a thing outside a room drawn round it and then narrowed).
+      - In no room: the plan a record kept for it says (FRAMES_KEY), while it still stands where the record saw it
+        (within SAME_M), as that can't be seen from its place once another plan of the floor reaches it too; else the
+        one plan of its floor whose picture holds it (`reach`), none when several do or none.
+      - A thing that carries its own record from when it was placed keeps that plan (`recorded_map`): a calibration
+        point's map_id, "" for one recorded on no plan (the robovac's own map, a walk), whose place nothing here moves."""
+    mx, my = sum(float(p[0]) for p in pts) / len(pts), sum(float(p[1]) for p in pts) / len(pts)
+    room, mid = _room_of(mx, my, rooms), None
+    if room is None:
+        rec = record if isinstance(record, dict) else None
+        try:
+            at = rec.get("at") if rec else None
+            kept = (isinstance(at, list) and len(at) == len(pts) and rec.get("map_id")
+                    and all(math.dist((float(a[0]), float(a[1])), (float(b[0]), float(b[1]))) < SAME_M for a, b in zip(at, pts)))
+        except (TypeError, ValueError, IndexError):
+            kept = False
+        if kept:
+            mid = str(rec["map_id"])
+        elif reach is not None:
             plans = reach(mx, my)
             mid = plans[0] if len(plans) == 1 else None
     if recorded_map is not None:

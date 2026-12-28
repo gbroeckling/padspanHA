@@ -158,6 +158,7 @@ def test_a_frame_record_holds_while_the_thing_stands_where_it_saw_it():
     assert C.frame_of([[0.5, 7]], rooms, record=rec, reach=both) == {"room": None, "map_id": "n1"}, "it remembers the plan it was given on"
     assert C.frame_of([[0.6, 7]], rooms, record=rec, reach=both)["map_id"] is None, "placed again since: decided afresh"
     assert C.frame_of([[2, 2]], rooms, record={"room": "Gone", "map_id": None, "at": [[2, 2]]})["room"] == "Kitchen", "a room since removed"
+    assert C.frame_of([[7, 2]], rooms, record={"room": None, "map_id": "n1", "at": [[7, 2]]})["room"] == "Hall", "a room drawn round it since"
     assert C.frame_of([[2, 2]], rooms, recorded_map="")["map_id"] == "", "a point recorded on no plan keeps that"
     assert C.frame_of([[6.2, 7.3]], rooms)["room"] == "Hall", "just outside a wall: that wall's room"
     assert C.frame_of([[5.5, 0]], rooms)["room"] is None
@@ -332,3 +333,40 @@ def test_an_outline_from_elsewhere_pairs_its_walls_whatever_corner_it_starts_at(
     A, B = _rect(1, 1, 5, 4), _rect(1.3, 1.3, 4.7, 3.7)
     for nb in (B[start:] + B[:start], (B[start:] + B[:start])[::-1]):
         assert C.place_in_room(A, nb, [[2, 2], [4.5, 3.8]]) == [[2.3, 2.3], [4.2, 3.5]], nb
+
+
+# ── Review of 0.38.382, B2: the room a thing is in is decided at each change, from where it stands ───────────────
+
+@pytest.mark.parametrize("case", ("drawn_round", "closet_inside", "drawn_round_then_moved"), ids=["drawn_round", "closet_inside", "moved"])
+def test_review_382_b2_a_room_drawn_round_a_thing_later_takes_it_in(monkeypatch, tmp_path, disk, case):  # noqa: F811
+    """A Save writes every thing's record. A thing that was in no room then (or in the bedroom, before a closet was drawn
+    inside it) belongs to the room drawn round it afterwards, so that room's change takes it along, and it is never left
+    outside a room it stood in."""
+    from tests.test_plan_carry import _house as carry_house
+    h, conn, mdl, ms, cal = carry_house(monkeypatch, tmp_path, disk)
+    fab = h.data[DOMAIN][C.DATA_FABRIC]
+    _run(fab.async_remove_room("Hall"))
+    at = (4.6, 3.6) if case == "closet_inside" else (7.0, 2.0)
+    _run(mdl.async_set_scanner_position_m("RX", *at, 2.4, "main"))
+    assert _call(C.ws_rooms_adjust, h, conn, floor_id="main", rooms={"Kitchen": {"type": "poly", "points_m": _rect(1, 1, 5.2, 4)}})["ok"] is True
+    rec = mdl.data[C.FRAMES_KEY]["receivers"]["RX"]
+    xy = lambda: [mdl.scanner_positions_m()["RX"]["x_m"], mdl.scanner_positions_m()["RX"]["y_m"]]  # noqa: E731
+    if case == "closet_inside":
+        assert rec["room"] == "Kitchen"
+        _run(fab.async_correct_room("main", "Closet", {"type": "poly", "points_m": _rect(4, 3, 5, 4)}))
+        new = _rect(4, 3, 4.5, 4)
+        out = _call(C.ws_rooms_adjust, h, conn, floor_id="main", rooms={"Closet": {"type": "poly", "points_m": new}})
+        assert out["ok"] is True and out["moved"]["receivers"] == 1 and xy() == [4.3, 3.6], xy()
+    else:
+        assert rec["room"] is None
+        _run(fab.async_correct_room("main", "Hall", {"type": "poly", "points_m": _rect(6, 1, 9, 7)}))
+        if case == "drawn_round_then_moved":
+            _run(mdl.async_set_scanner_position_m("RX", 8.5, 2.0, 2.4, "main"))
+        new = _rect(6, 1, 6.8, 7)
+        out = _call(C.ws_rooms_adjust, h, conn, floor_id="main", rooms={"Hall": {"type": "poly", "points_m": new}})
+        # x 7.0: 1 m from the west wall, 2 m from the east; a 0.8 m room is too narrow for 1 m, so a third of the way
+        # across. 8.5: 0.5 m from the east wall, and 0.5 m is more than half the room: five sixths of the way across.
+        want = [6.267, 2.0] if case == "drawn_round" else [6.667, 2.0]
+        assert out["ok"] is True and out["moved"]["receivers"] >= 1 and xy() == want, xy()
+    assert _within(xy(), new)
+    assert mdl.data[C.FRAMES_KEY]["receivers"]["RX"]["room"] == ("Closet" if case == "closet_inside" else "Hall")
