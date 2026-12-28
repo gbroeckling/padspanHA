@@ -446,5 +446,25 @@
 "{n} layout-only rooms stay untouched.": {
 "one": "1 kamer die alleen in de indeling bestaat, blijft onaangeroerd.",
 "other": "{n} kamers die alleen in de indeling bestaan, blijven onaangeroerd."
-}
+},
+"{n} things stand in the rooms you changed. Each moves with its room, keeping its distance to its nearest walls, so none ends up outside.": {
+"one": "In de gewijzigde ruimtes staat 1 ding. Het gaat mee met zijn ruimte en houdt zijn afstand tot de dichtstbijzijnde muren, zodat het binnen blijft.",
+"other": "In de gewijzigde ruimtes staan {n} dingen. Elk gaat mee met zijn ruimte en houdt zijn afstand tot de dichtstbijzijnde muren, zodat geen enkel buiten belandt."
+},
+"This includes {n} calibration points. A backup of calibration is taken first, and the move can be undone.": {
+"one": "Daarbij zit 1 kalibratiepunt. Eerst wordt een back-up van de kalibratie gemaakt, en het verplaatsen kan ongedaan worden gemaakt.",
+"other": "Daarbij zitten {n} kalibratiepunten. Eerst wordt een back-up van de kalibratie gemaakt, en het verplaatsen kan ongedaan worden gemaakt."
+},
+"Save and move them?": "Opslaan en meeverplaatsen?",
+"{n} things moved with their rooms": {
+"one": "1 ding is meegegaan met zijn ruimte",
+"other": "{n} dingen zijn meegegaan met hun ruimtes"
+},
+"The calibration points are back where they were.": "De kalibratiepunten staan weer waar ze stonden.",
+"Not undone: {why}": "Niet ongedaan gemaakt: {why}",
+"Put the {n} calibration points back": {
+"one": "Het kalibratiepunt terugzetten",
+"other": "De {n} kalibratiepunten terugzetten"
+},
+"What would move with the rooms couldn't be worked out. Try again.": "Wat met de ruimtes mee zou gaan, kon niet worden bepaald. Probeer het opnieuw."
 }

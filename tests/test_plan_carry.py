@@ -3,8 +3,10 @@
 A plan's place in the house is corrected now and then, and everything put on it is stored in metres, so it stays where
 the plan used to be (the owner's basement, 2026-11: two receivers 1.1 m off and four devices outside their room, put
 right by hand). Held here: where a plan stood is noted the first time it is moved and never on its first placing; the
-list says what would move and moves nothing; only the kinds asked for move, each to the same spot on the picture, after
-a backup; a dismissal forgets it; nothing of a calibration point but its place changes. No real house data.
+list says what would move and moves nothing; only the kinds asked for move, after a backup, each given on the plan to
+the same spot on the picture (a plan's own move: plan_carry.room_change; the owner's wall rule is for a room's walls
+changed against its picture, tests/test_room_follow.py); a dismissal forgets it; nothing of a calibration point but its
+place changes. No real house data.
 """
 from __future__ import annotations
 
@@ -87,8 +89,8 @@ def test_the_list_says_what_would_move_and_moves_nothing(monkeypatch, tmp_path, 
     assert p["shift_m"] == pytest.approx(2.0, abs=0.01), "the room's far corner: 5 m across goes to 7 m"
     assert json.dumps([mdl.room_geometry_m(), mdl.scanner_positions_m(), mdl.light_positions_m(), cal.data], sort_keys=True, default=str) == before
     plan = C.carry_plan(h, "n1")
-    assert plan["receivers"] == {"AA:BB": _to(2.0, 2.0)} and plan["devices"] == {"light.kitchen": _to(3.0, 3.0)}
-    assert plan["points"] == {"cp_a": _to(2.0, 3.0), "cp_b": _to(4.0, 2.0)}
+    assert plan["receivers"] == {"AA:BB": _to(2.0, 2.0)} == {"AA:BB": [3.4, 2.0]} and plan["devices"] == {"light.kitchen": _to(3.0, 3.0)} == {"light.kitchen": _to(3.0, 3.0)}
+    assert plan["points"] == {"cp_a": _to(2.0, 3.0), "cp_b": _to(4.0, 2.0)} == {"cp_a": [3.4, 3.0], "cp_b": [5.8, 2.0]}
     assert plan["rooms"]["Kitchen"] == [_to(1, 1), _to(5, 1), _to(5, 4), _to(1, 4)]
 
 
@@ -110,7 +112,7 @@ def test_everything_ticked_goes_to_the_same_spot_on_the_picture(monkeypatch, tmp
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     _move(mdl, ms, cal, **_POSE)
     out = _call(C.ws_plan_carry_apply, h, conn, map_id="n1", kinds=list(C.KINDS))
-    assert out["ok"] is True and out["moved"] == {"rooms": 1, "receivers": 1, "points": 2, "devices": 1, "walls": 1, "beacons": 1, "zones": 0}
+    assert out["ok"] is True and out["moved"] == {"rooms": 1, "receivers": 1, "points": 2, "devices": 1, "walls": 1, "beacons": 1, "zones": 0, "furniture": 0}
     bars = {b["name"]: b["points_m"] for b in mdl.rf_barriers_m()}
     assert bars["Kitchen north"] == [_to(1, 1), _to(5, 1)] and bars["Hall wall"] == [[6.0, 1.0], [6.0, 7.0]], "a wall of another room stays"
     bp = mdl.beacon_positions_m()
@@ -125,6 +127,7 @@ def test_everything_ticked_goes_to_the_same_spot_on_the_picture(monkeypatch, tmp
     assert (by["cp_c"]["x_m"], by["cp_c"]["y_m"]) == (7.0, 5.0), "a point recorded on another plan stays"
     assert all(by[k]["scanner_readings"] == {"AA:BB": -60} and by[k]["room"] == "Kitchen" for k in ("cp_a", "cp_b", "cp_c")), "only a point's place changes"
     assert by["cp_a"]["x_frac"] == pytest.approx(0.2, abs=1e-3), "back on the spot of the picture it was clicked on"
+    assert [c["by"] for c in cal.changes()] == ["plan_carry"], "points by the store's one way: its backup and its Undo"
 
 
 def test_a_dismissal_forgets_it_and_a_backup_that_fails_moves_nothing(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -150,24 +153,24 @@ def test_a_dismissal_forgets_it_and_a_backup_that_fails_moves_nothing(monkeypatc
 
 def test_only_what_stood_there_then_and_still_does_is_offered(monkeypatch, tmp_path, disk):  # noqa: F811
     """Review 2026-11-16: a room traced after the move, a receiver put right by hand, a point recorded afterwards and a
-    room Reconcile had already fixed were each offered the move. Only what the note saw, untouched since, is."""
+    room Reconcile had already fixed were each offered the move. Only what the note saw, untouched since, is: every
+    kind by the same check, a calibration point too (review 2026-12-22 B1: before, a point went by when it was
+    recorded, so one moved since by another press was offered a second move)."""
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     fab = h.data[DOMAIN][DATA_FABRIC]
     _move(mdl, ms, cal, **_POSE)
-    assert set(mdl.data[C.MOVED_KEY]["n1"]["stood"]) == {"rooms", "receivers", "devices", "walls", "beacons", "zones"}
+    assert set(mdl.data[C.MOVED_KEY]["n1"]["stood"]) == {"rooms", "receivers", "devices", "walls", "beacons", "zones", "points", "furniture"}
     _run(mdl.async_set_scanner_position_m("AA:BB", 3.4, 2.0, 2.2, "main"))                       # put right by hand
-    _run(fab.async_correct_room("main", "Kitchen", {"type": "poly", "points_m": [[2.2, 1], [7, 1], [7, 4], [2.2, 4]]}))   # fixed since
     ms.get_map("n1")["room_bounds"]["Hall"] = {"type": "poly", "points": [[0.5, 0.1], [0.7, 0.1], [0.7, 0.8], [0.5, 0.8]]}   # traced since
-    cal.data["points"].append({"id": "cp_new", "label": "Phone", "room": "Kitchen", "map_id": "n1", "floor_id": "main", "x_m": 6.0, "y_m": 2.0,
+    cal.data["points"].append({"id": "cp_new", "label": "Phone", "room": "Kitchen", "map_id": "n1", "floor_id": "main", "x_m": 4.5, "y_m": 2.0,
                                "scanner_readings": {"AA:BB": -55}, "collected_at": "2099-01-01T00:00:00+00:00"})
-    cal.data["points"].append({"id": "cp_undated", "label": "Phone", "room": "Kitchen", "map_id": "n1", "floor_id": "main", "x_m": 6.0, "y_m": 3.0,
-                               "scanner_readings": {"AA:BB": -55}})
+    next(p for p in cal.data["points"] if p["id"] == "cp_b")["x_m"] = 4.4                     # moved by another press since
     plan = C.carry_plan(h, "n1")
-    assert plan["rooms"] == {} and plan["receivers"] == {} and set(plan["points"]) == {"cp_a", "cp_b"}, plan
-    assert plan["devices"] == {}, "its room is no longer where the note saw it, so what is in it is not guessed at"
+    assert set(plan["rooms"]) == {"Kitchen"} and plan["receivers"] == {} and set(plan["points"]) == {"cp_a"}, plan
+    _run(fab.async_correct_room("main", "Kitchen", {"type": "poly", "points_m": [[2.2, 1], [7, 1], [7, 4], [2.2, 4]]}))   # fixed since
+    assert C.carry_plan(h, "n1") is None, "its room is no longer where the note saw it, so nothing in it is guessed at"
     # A plan moved with nothing on it (a scan just placed) offers nothing, whatever is put on it afterwards.
     mdl.data[C.MOVED_KEY]["n1"]["stood"] = {"rooms": {}, "receivers": {}, "devices": {}}
-    cal.data["points"] = [p for p in cal.data["points"] if p["id"] in ("cp_new", "cp_undated")]
     assert C.carry_plan(h, "n1") is None
     mdl.data[C.MOVED_KEY]["n1"].pop("stood")                    # a note with no picture of what stood: nothing offered
     assert C.carry_plan(h, "n1") is None
@@ -212,8 +215,8 @@ def _second_plan(mdl, ms) -> None:
 
 def test_a_receiver_in_a_room_only_the_floors_other_plan_traces_stays(monkeypatch, tmp_path, disk):  # noqa: F811
     """Review 2026-12-20: a plan's pins are every receiver of its floor that lands on its picture, so with a second plan
-    of the floor tracing the hall, the hall's receiver was offered the move with n1. A receiver goes only as a light
-    does: standing in a room traced on this plan, or in no room where no other plan of the floor reaches."""
+    of the floor tracing the hall, the hall's receiver was offered the move with n1. A receiver goes as every thing does
+    (frame_of): in a room, with that room; in no room, with the one plan whose picture holds it."""
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     _second_plan(mdl, ms)
     _move(mdl, ms, cal, **_POSE)
@@ -223,15 +226,20 @@ def test_a_receiver_in_a_room_only_the_floors_other_plan_traces_stays(monkeypatc
     out = _call(C.ws_plan_carry_apply, h, conn, map_id="n1", kinds=["receivers"])
     assert out["ok"] is True and out["moved"]["receivers"] == 2
     pos = mdl.scanner_positions_m()
-    assert [pos["AA:BB"]["x_m"], pos["AA:BB"]["y_m"]] == _to(2.0, 2.0), "in its own room: it goes with the plan"
+    assert [pos["AA:BB"]["x_m"], pos["AA:BB"]["y_m"]] == _to(2.0, 2.0), "in its own room, traced on the plan: to its spot on the picture"
     assert [pos["EE:FF"]["x_m"], pos["EE:FF"]["y_m"]] == _to(0.5, 7.0), "in no room, on no other plan: it goes with the plan"
     assert (pos["CC:DD"]["x_m"], pos["CC:DD"]["y_m"]) == (8.0, 6.0), "the hall's receiver stays in the hall"
     assert (pos["GG:HH"]["x_m"], pos["GG:HH"]["y_m"]) == (9.5, 0.5), "in no room but on the other plan too: nothing says it is this one's"
+    # Each thing's frame is kept: the receivers moved with where they now stand, so a later room change knows them.
+    kept = mdl.data[C.FRAMES_KEY]["receivers"]
+    assert kept["AA:BB"] == {"room": "Kitchen", "map_id": None, "at": [_to(2.0, 2.0)]} and kept["EE:FF"]["map_id"] == "n1" and kept["GG:HH"]["map_id"] is None
 
 
-def test_on_a_floor_with_one_plan_a_receiver_in_a_room_drawn_elsewhere_still_goes(monkeypatch, tmp_path, disk):  # noqa: F811
-    """Second review 2026-12-20: the hall is drawn in the house but not traced on n1 (as the robovac import, Layout or
-    Plan AI draw rooms), and no other plan of the floor reaches it: its receiver, pinned on n1, goes with n1 as before."""
+def test_review_b2_a_receiver_in_a_room_drawn_elsewhere_stays_in_its_room(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-22 B2: on a floor with one plan, the hall drawn in the house but not traced on n1 (as the robovac
+    import, Layout or Plan AI draw rooms). n1 widened by a fifth took the hall's receiver from x 8.0 to 10.6, out of the
+    hall, while the hall and its light stayed. Now it stays with its room; and when the hall is traced on n1 and so
+    moves with the picture, the receiver goes to its spot on the picture, inside the hall."""
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     ms.get_map("g1")["floor_id"] = "basement"                          # n1 the floor's one plan
     mdl.data["map_transforms"]["g1"] = {**mdl.data["map_transforms"]["g1"], "floor_id": "basement"}
@@ -239,7 +247,17 @@ def test_on_a_floor_with_one_plan_a_receiver_in_a_room_drawn_elsewhere_still_goe
     assert "CC:DD" in [r["source"] for r in ms.get_map("n1")["receivers"]]
     _move(mdl, ms, cal, **_POSE)
     plan = C.carry_plan(h, "n1")
-    assert plan["receivers"] == {"AA:BB": _to(2.0, 2.0), "CC:DD": _to(8.0, 6.0)}, plan["receivers"]
+    assert plan["receivers"] == {"AA:BB": _to(2.0, 2.0)}, plan["receivers"]
+    assert "light.hall" not in plan["devices"] and "bh" not in plan["beacons"]
+    # The hall traced on n1 too: it moves with the picture (x 6 to 9 m goes to 8.2 to 11.8 m), and so does its receiver.
+    h2, conn2, mdl2, ms2, cal2 = _house(monkeypatch, tmp_path, disk)
+    ms2.get_map("g1")["floor_id"] = "basement"
+    mdl2.data["map_transforms"]["g1"] = {**mdl2.data["map_transforms"]["g1"], "floor_id": "basement"}
+    ms2.get_map("n1")["room_bounds"]["Hall"] = {"type": "poly", "points": [[0.6, 0.125], [0.9, 0.125], [0.9, 0.875], [0.6, 0.875]]}
+    _move(mdl2, ms2, cal2, **_POSE)
+    plan = C.carry_plan(h2, "n1")
+    assert plan["rooms"]["Hall"] == [_to(6, 1), _to(9, 1), _to(9, 7), _to(6, 7)]
+    assert plan["receivers"]["CC:DD"] == _to(8.0, 6.0) == [10.6, 6.0] and 8.2 < 10.6 < 11.8, plan["receivers"]
 
 
 def test_a_sub_zone_in_a_moved_room_goes_with_it_a_circle_by_its_centre(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -273,8 +291,8 @@ def test_the_commands_are_an_administrators_and_registered():
     from custom_components.padspan_ha import websocket as W
     src = (W.__file__ and open(W.__file__, encoding="utf-8").read()) or ""
     assert "from .plan_carry import WS_COMMANDS as _plan_carry_commands" in src
-    assert C.WS_COMMANDS == (C.ws_plan_carry_list, C.ws_plan_carry_apply, C.ws_plan_carry_dismiss)
-    assert DOMAIN and C.KINDS == ("rooms", "receivers", "points", "devices", "walls", "beacons", "zones")
+    assert C.WS_COMMANDS == (C.ws_plan_carry_list, C.ws_plan_carry_apply, C.ws_plan_carry_dismiss, C.ws_rooms_adjust)
+    assert DOMAIN and C.KINDS == ("rooms", "receivers", "points", "devices", "walls", "beacons", "zones", "furniture")
 
 
 def test_suggest_a_fit_answers_through_its_command(monkeypatch, tmp_path, disk):  # noqa: F811

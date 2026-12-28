@@ -237,6 +237,12 @@ export async function startDemo(page){
         model.room_geometry_m[m.room] = { ...m.geometry, floor_id: m.floor_id };
         model.areas = Object.keys(model.room_geometry_m).map(name => ({ id: slug(name), name, floor_id: model.room_geometry_m[name].floor_id }));
         return { ok: true };
+      // The room editor's Save (plan_carry.rooms_adjust): the rooms written; the demo moves nothing standing in them.
+      case "padspan_ha/rooms_adjust":
+        if (m.dry_run) return { ok: true, moves: {}, points_hand: 0, shift_m: 0 };
+        for (const [room, geometry] of Object.entries(m.rooms || {})) model.room_geometry_m[room] = { ...geometry, floor_id: m.floor_id };
+        model.areas = Object.keys(model.room_geometry_m).map(name => ({ id: slug(name), name, floor_id: model.room_geometry_m[name].floor_id }));
+        return { ok: true, rooms: Object.keys(m.rooms || {}), moved: {}, backup_id: null };
       case "padspan_ha/fabric_scanner_position_set":
         model.scanner_positions_m[m.source] = { x_m: m.x_m, y_m: m.y_m, z_m: m.z_m ?? 2.4, floor_id: m.floor_id };
         return { ok: true };

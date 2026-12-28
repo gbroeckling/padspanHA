@@ -12680,7 +12680,7 @@ function _roomsTab(ctx, maps) {
   for (const [fid, label] of floorIds) {
     bar.appendChild(el("button", {
       class: "btn inline" + (fid === floorId ? " primary" : ""),
-      onclick: () => { mapState._roomsFloorId = fid; mapState._roomsDraftFloorId = null; mapState._roomsCarryNote = null; ctx.actions.renderRooms(); },
+      onclick: () => { mapState._roomsFloorId = fid; mapState._roomsDraftFloorId = null; mapState._roomsCarryNote = null; mapState._roomsPointsUndo = null; ctx.actions.renderRooms(); },
     }, label));
   }
   card.appendChild(bar);
@@ -13924,16 +13924,36 @@ ${p.x_m.toFixed(2)}, ${p.y_m.toFixed(2)} m — drag to pin`,
           const btn = e.currentTarget;
           btn.disabled = true; btn.textContent = t("Saving…");
           mapState._roomsCarryNote = null;
-          let ok = 0, fail = 0;
+          mapState._roomsPointsUndo = null;
+          let ok = 0, fail = 0, followed = 0;
           const saved = {};
-          for (const room of changedRooms) {
+          if (changedRooms.length) {
+            // What stands in a changed room goes with it (plan_carry.rooms_adjust, the owner's room rule): on x
+            // and y each keeps its distance to its nearest walls, so none ends up outside its room. Said before the press;
+            // what was dragged by hand in this draft stays where it was put.
+            const rooms = Object.fromEntries(changedRooms.map(r => [r, _geomPayload(draft[r])]));
+            const keep = { receivers: movedScanners, beacons: movedBeacons, walls: movedBarriers.map(i => barDraft[i].id).filter(Boolean) };
+            let seen = null;
+            try { seen = await ctx.actions.wsCall("padspan_ha/rooms_adjust", { floor_id: floorId, rooms, keep, dry_run: true }); }
+            catch (err) { console.warn("rooms_adjust preview failed", err); }
+            // No answer, no save: what would move is said before every save that moves it (review of 0.38.382, C1).
+            if (!seen || seen.ok === false) { ctx.toast(t("Not saved: {why}", { why: (seen && seen.message) || t("What would move with the rooms couldn't be worked out. Try again.") }), true); ctx.actions.renderRooms(); return; }
+            const n = seen && seen.moves ? Object.values(seen.moves).reduce((a, b) => a + (Number(b) || 0), 0) : 0;
+            const pts = (seen && seen.moves && Number(seen.moves.points)) || 0;
+            if (n && !confirm(tn(n, "1 thing stands in the rooms you changed. It moves with its room, keeping its distance to its nearest walls, so it stays inside.",
+              "{n} things stand in the rooms you changed. Each moves with its room, keeping its distance to its nearest walls, so none ends up outside.")
+              + (pts ? " " + tn(pts, "This includes 1 calibration point. A backup of calibration is taken first, and the move can be undone.",
+                "This includes {n} calibration points. A backup of calibration is taken first, and the move can be undone.") : "")
+              + " " + t("Save and move them?"))) { ctx.actions.renderRooms(); return; }
             try {
-              await ctx.actions.wsCall("padspan_ha/fabric_correct_room", {
-                floor_id: floorId, room, geometry: _geomPayload(draft[room]),
-              });
-              ok++;
-              saved[room] = draft[room];
-            } catch (err) { fail++; console.warn("fabric_correct_room failed", room, err); }
+              const res = await ctx.actions.wsCall("padspan_ha/rooms_adjust", { floor_id: floorId, rooms, keep });
+              for (const room of (res && res.ok && res.rooms) || []) { ok++; saved[room] = draft[room]; }
+              fail += changedRooms.length - Object.keys(saved).length;
+              followed = res && res.moved ? Object.values(res.moved).reduce((a, b) => a + (Number(b) || 0), 0) : 0;
+              // The calibration points that went with their room: their Undo is offered under Save (the store keeps it).
+              if (res && res.points_change) mapState._roomsPointsUndo = { id: res.points_change, n: Number(res.moved && res.moved.points) || 0 };
+              if (res && res.ok === false && res.message) console.warn("rooms_adjust refused", res.code, res.message);
+            } catch (err) { fail += changedRooms.length; console.warn("rooms_adjust failed", err); }
           }
           // Live Aboard's doors and windows on the walls of the rooms just saved go with them (on at Pro: _heightsOn).
           const carried = Object.keys(saved).length && _heightsOn(ctx)
@@ -13973,6 +13993,7 @@ ${p.x_m.toFixed(2)}, ${p.y_m.toFixed(2)} m — drag to pin`,
             } catch (err) { fail++; console.warn("fabric_rf_barrier_set failed", b.name, err); }
           }
           ctx.toast((fail ? t("Saved {ok}, failed {bad}", { ok, bad: fail }) : tn(ok, "✔ 1 layout correction saved", "✔ {n} layout corrections saved"))
+            + (followed ? `. ${tn(followed, "1 thing moved with its room", "{n} things moved with their rooms")}` : "")
             + (carried.text ? `. ${carried.text}` : ""), !!fail || carried.bad);
           mapState._roomsCarryNote = carried.text || null;   // stays under Save until the next Save or another floor
           mapState._roomsDraftFloorId = null;   // re-copy from refreshed model
@@ -13995,6 +14016,17 @@ ${p.x_m.toFixed(2)}, ${p.y_m.toFixed(2)} m — drag to pin`,
       }
       card.appendChild(saveRow);
       if (mapState._roomsCarryNote) card.appendChild(el("div", { class: "muted", "data-layout-openings": "", style: "font-size:11px;margin-top:6px" }, mapState._roomsCarryNote));
+      const pu = mapState._roomsPointsUndo;
+      if (pu) card.appendChild(el("button", { class: "btn inline", "data-layout-points-undo": "", style: "margin-top:6px", onclick: async (e) => {
+        e.currentTarget.disabled = true;
+        try {
+          await ctx.actions.wsCall("padspan_ha/calibration_change_undo", { change_id: pu.id });
+          ctx.toast(t("The calibration points are back where they were."));
+        } catch (err) { ctx.toast(t("Not undone: {why}", { why: ctx.helpers.errorText(err) }), true); }
+        mapState._roomsPointsUndo = null;
+        await ctx.actions.modelRefresh();
+        ctx.actions.renderRooms();
+      } }, tn(pu.n, "Put the 1 calibration point back", "Put the {n} calibration points back")));
     } else if (blendStacked) {
       // ── Stacked comparison: look first, average when ready ──────────────
       const sets = _blendLabeledSets();

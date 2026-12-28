@@ -282,9 +282,9 @@ def test_apply_moves_everything_on_the_plan_to_its_same_spot_on_the_picture(monk
     out = _apply(h, conn, outline="rectangle")
     assert out["ok"] is True and out["moved"] == {"rooms": 1, "receivers": 1, "points": 2, "devices": 2, "walls": 1, "beacons": 1, "zones": 2,
                                                   "furniture": 1, "openings": 1}, out
-    bk = _backups(tmp_path)
-    assert bk and bk[-1]["id"] == out["backup_id"] and "from a room scan" in bk[-1]["note"]
-    assert bk[-1]["stores"][MODEL_STORE_KEY]["map_transforms"]["n1"]["scale_x_m"] == 10.0, "a backup first, of the house as it was"
+    bk = {b["id"]: b for b in _backups(tmp_path)}          # calibration's own backup is in its own slot beside it
+    assert out["backup_id"] in bk and "from a room scan" in bk[out["backup_id"]]["note"]
+    assert bk[out["backup_id"]]["stores"][MODEL_STORE_KEY]["map_transforms"]["n1"]["scale_x_m"] == 10.0, "a backup first, of the house as it was"
     t = mdl.map_transform("n1")
     assert [t["scale_x_m"], t["scale_y_m"], t["origin_x_m"], t["origin_y_m"]] == pytest.approx([8.5, 6.4, 0.45, 0.5], abs=0.001)
     assert (t["rotation_rad"], t.get("shear_rad")) == (t0["rotation_rad"], t0.get("shear_rad")), "its turn and lean stay"
@@ -306,6 +306,7 @@ def test_apply_moves_everything_on_the_plan_to_its_same_spot_on_the_picture(monk
     by = {p["id"]: p for p in cal.data["points"]}
     assert _xy(by["cp_a"]) == at(2.0, 3.0) and _xy(by["cp_b"]) == at(4.0, 2.0) and _xy(by["cp_c"]) == [7.0, 5.0]
     assert [by["cp_a"]["x_frac"], by["cp_a"]["y_frac"]] == pytest.approx([0.2, 0.375], abs=1e-3), "back on the spot of the picture it was clicked on"
+    assert [c["by"] for c in cal.changes()] == ["plan_carry"], "the points by the calibration store's one way, its Undo kept"
     for pid in ("cp_a", "cp_b", "cp_c"):
         assert {k: v for k, v in by[pid].items() if k not in ("x_m", "y_m", "x_frac", "y_frac")} == \
                {k: v for k, v in pts0[pid].items() if k not in ("x_m", "y_m", "x_frac", "y_frac")}, "only a point's place changes"
@@ -864,8 +865,8 @@ def test_tie_points_correct_the_plan_with_the_same_backup_carry_and_undo(monkeyp
     out = _hand_apply(h, conn, hand, room="Kitchen", outline="rectangle")
     assert out["ok"] is True and out["moved"] == {"rooms": 1, "receivers": 1, "points": 2, "devices": 2, "walls": 1, "beacons": 1, "zones": 2,
                                                   "furniture": 1, "openings": 1}, out
-    bk = _backups(tmp_path)
-    assert bk and bk[-1]["id"] == out["backup_id"] and bk[-1]["stores"][MODEL_STORE_KEY]["map_transforms"]["n1"]["scale_x_m"] == 10.0
+    bk = {b["id"]: b for b in _backups(tmp_path)}
+    assert out["backup_id"] in bk and bk[out["backup_id"]]["stores"][MODEL_STORE_KEY]["map_transforms"]["n1"]["scale_x_m"] == 10.0
     t = mdl.map_transform("n1")
     assert [t["scale_x_m"], t["scale_y_m"], t["origin_x_m"], t["origin_y_m"]] == pytest.approx([8.5, 6.4, 0.45, 0.5], abs=0.001)
     assert _xy(mdl.scanner_positions_m()["AA:BB"]) == pytest.approx(_to(2.0, 2.0), abs=0.002)

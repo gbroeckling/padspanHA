@@ -82,7 +82,8 @@ def _house(monkeypatch, tmp_path, disk):  # noqa: F811
     t_u1 = mdl.map_transform("u1")
     mdl.data["plans_moved_from"] = {"u1": {**fabric_truth.placement_snapshot(t_u1), "origin_x_m": 0.9, "at": "2026-12-01T00:00:00Z",
                                            "stood": {"rooms": {"Office": copy.deepcopy(office), "Kitchen": copy.deepcopy(mdl.room_geometry_m()["Kitchen"]["points_m"])},
-                                                     "receivers": {"EE:FF": [3.4, 2.0]}, "devices": {}, "walls": {}, "beacons": {}}}}
+                                                     "receivers": {"EE:FF": [3.4, 2.0]}, "devices": {}, "walls": {}, "beacons": {},
+                                                     "points": {"cp_u": [2.4, 2.0]}}}}
     assert _run(house.async_write(H.apply_edit(house.data, {"lights": {"light.office": {"z_m": 2.4, "run": {"pts": [[1.6, 1.2, 2.3], [5.0, 1.2, 2.3]],
                                                                                                          "face": "down", "loop": False}}}})))
     ms.data["maps"].append({"id": "rv", "name": "Robovac map", "floor_id": "upper", "image": {"width": 240, "height": 180, "original_filename": "vacuum_map.png"},
