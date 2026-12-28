@@ -29,7 +29,7 @@ from tests.test_house3d_store import _run
 from tests.test_plan_build import _call
 from tests.test_plan_build_write import _backups
 from tests.test_scan_history import _box
-from tests.test_scan_places import _as_before_this_version, _living_house, _upload_living, _x_span
+from tests.test_scan_places import _as_before_this_version, _living_house, _spans_near, _upload_living, _x_span
 
 
 def _restore(h, tmp_path, conn, backup_id):
@@ -241,7 +241,7 @@ def test_an_undo_cut_short_lays_back_what_it_had_put_back_and_can_be_pressed_aga
     except OSError:
         r = None
     assert r is not None and r.get("ok") is False and r["code"] == "undo_failed", r
-    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(after, abs=0.002), "all or nothing: both stand as the re-place left them"
+    assert _spans_near({s: _x_span(mdl, s) for s in (first, second)}, after), "all or nothing: both stand as the re-place left them"
     monkeypatch.setattr(mdl, "async_put_map_placement", real)
     assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["undo"]["shown"] == shown, "its Undo still offered, unchanged"
     u = _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=shown)
@@ -333,7 +333,7 @@ def test_a_re_place_stopped_between_members_is_in_its_ledger_and_the_next_start_
     assert not entry.get("pending") and not entry.get("undone")
     shown = _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["undo"]["shown"]
     assert _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=shown) == {"ok": True, "put_back": 2}
-    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002)
+    assert _spans_near({s: _x_span(mdl, s) for s in (first, second)}, was)
 
 
 def test_a_re_place_stopped_between_members_can_be_undone_whole(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -341,7 +341,7 @@ def test_a_re_place_stopped_between_members_can_be_undone_whole(monkeypatch, tmp
     shown = _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["undo"]["shown"]
     u = _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=shown)
     assert u == {"ok": True, "put_back": 1}, u
-    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002), "both stand where they stood"
+    assert _spans_near({s: _x_span(mdl, s) for s in (first, second)}, was), "both stand where they stood"
 
 
 # ═══ C: places joined keep each live re-place's Undo ═══════════════════════════

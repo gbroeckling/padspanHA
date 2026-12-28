@@ -276,6 +276,12 @@ def _x_span(mdl, sid):
     return min(xs), max(xs)
 
 
+def _spans_near(got, want, abs_m=0.002):
+    """Every plan's span (_x_span) within abs_m of the one wanted, at both ends, and the same plans: pytest.approx takes
+    no mapping whose values are tuples (pytest 9.2 refuses it; 9.0 compared them only for exact equality)."""
+    return set(got) == set(want) and all(got[k] == pytest.approx(want[k], abs=abs_m) for k in want)
+
+
 def test_the_updates_re_place_runs_once_after_its_backup_with_undo_and_moves_nothing_else(monkeypatch, tmp_path, disk):  # noqa: F811
     from tests.test_house3d_store import _run
     h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)

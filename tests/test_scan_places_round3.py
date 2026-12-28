@@ -30,7 +30,7 @@ from tests.test_house3d_store import _run
 from tests.test_plan_build import _call
 from tests.test_plan_build_write import _backups
 from tests.test_scan_history import _box, _counts, _place_scan, _square
-from tests.test_scan_places import _as_before_this_version, _living_house, _upload_living, _x_span
+from tests.test_scan_places import _as_before_this_version, _living_house, _spans_near, _upload_living, _x_span
 from tests.test_scan_places_replace import _replaced_pair, _restore
 
 
@@ -192,7 +192,7 @@ def test_an_undo_stopped_between_members_is_finished_at_the_next_start(monkeypat
     assert SH._hist(h).data[SH.PLACES][pid]["replaced"][-1].get("undoing"), "marked before any member went back"
     assert _x_span(mdl, first) == pytest.approx(was[first], abs=0.002) and _x_span(mdl, second) != pytest.approx(was[second], abs=0.002)
     _run(SH.async_replace_after_update(h))                      # the next start
-    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002), "finished: both back where they stood"
+    assert _spans_near({s: _x_span(mdl, s) for s in (first, second)}, was), "finished: both back where they stood"
     entry = SH._hist(h).data[SH.PLACES][pid]["replaced"][-1]
     assert entry.get("undone") and not entry.get("undoing")
 
@@ -201,7 +201,7 @@ def test_an_undo_stopped_between_members_can_be_pressed_again(monkeypatch, tmp_p
     h, conn, mdl, pid, first, second, was = _undo_stopped_between_members(monkeypatch, tmp_path, disk)
     shown = _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["undo"]["shown"]
     assert _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=shown) == {"ok": True, "put_back": 1}, "never refused as moved"
-    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002)
+    assert _spans_near({s: _x_span(mdl, s) for s in (first, second)}, was)
 
 
 # ═══ C: a member whose write began is put back too ═════════════════════════════
@@ -236,7 +236,7 @@ def test_a_re_place_failing_after_a_members_placement_went_in_puts_that_member_b
         return await real(map_id, plan)
     monkeypatch.setattr(mdl, "async_rederive_map_fracs", fails_first)
     assert _run(SH.async_replace_after_update(h))["replaced"] == 0
-    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002), "both stand where they stood"
+    assert _spans_near({s: _x_span(mdl, s) for s in (first, second)}, was), "both stand where they stood"
     assert not (SH._hist(h).data[SH.PLACES].get(pid) or {}).get("replaced")
 
 
@@ -254,7 +254,7 @@ def test_an_undo_failing_after_a_members_put_back_went_in_lays_that_member_back(
     monkeypatch.setattr(mdl, "async_rederive_map_fracs", fails_first)
     r = _call(SH.ws_scan_place_replace_undo, h, conn, map_id=first, shown=shown)
     assert r.get("ok") is False and r["code"] == "undo_failed", r
-    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(after, abs=0.002), "all or nothing: both where the re-place had them"
+    assert _spans_near({s: _x_span(mdl, s) for s in (first, second)}, after), "all or nothing: both where the re-place had them"
 
 
 # ═══ C: a failed re-place whose put-back couldn't be saved ═════════════════════
@@ -286,13 +286,13 @@ def test_a_failed_re_place_whose_put_back_couldnt_be_saved_is_never_finished_at_
     monkeypatch.setattr(hs, "async_save", save_fails_after)
     r = _call(SH.ws_scan_place_replace, h, conn, map_id=first, shown=pv["shown"])
     assert r.get("ok") is False and r["code"] == "failed", r
-    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002)
+    assert _spans_near({s: _x_span(mdl, s) for s in (first, second)}, was)
     monkeypatch.setattr(mdl, "async_put_map_placement", real_put)
     monkeypatch.setattr(hs, "async_save", real_save)
     _run(hs.async_load())                                        # a restart: the file still says pending
     assert (hs.data[SH.PLACES][pid]["replaced"] or [{}])[-1].get("pending")
     _run(SH.async_replace_after_update(h))                       # the next start
-    assert {s: _x_span(mdl, s) for s in (first, second)} == pytest.approx(was, abs=0.002), "never finished after the owner was told nothing changed"
+    assert _spans_near({s: _x_span(mdl, s) for s in (first, second)}, was), "never finished after the owner was told nothing changed"
     assert not hs.data[SH.PLACES][pid].get("replaced") and not hs.data[SH.PLACES][pid].get("once")
     assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=first)["replace"]["shown"], "still offered"
 
