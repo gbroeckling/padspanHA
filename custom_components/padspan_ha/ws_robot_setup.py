@@ -116,12 +116,12 @@ async def ws_robot_setup(hass: HomeAssistant, connection, msg) -> None:
             # What it shows before its run: the saved map and the dock's pose, so its new saved map, and whether its
             # run made a new frame, can be told after it (robot_lineup.async_after_mapping).
             before = {"saved_before": drv.saved_map_id(), "pose_before": drv.charger_pose()}
-            rb.note_mapping(hass, vs)
+            marked = rb.note_mapping(hass, vs)
             try:
                 await drv.start_mapping(context=connection.context(msg))
             except (vr.RunRefused, vr.RobotError):
-                if (RM.mark(vs) or {}).get("how") == RM.MAPPING:
-                    RM.end(vs)                            # refused: its mark left for no later clean to take
+                if marked is not None and RM.mark(vs) is marked:
+                    RM.end(vs)                            # refused: the mark it set, left for no later clean to take
                 vs._mapping_run = None
                 raise
             vs._mapping_run = {"at": time.time(), **before}

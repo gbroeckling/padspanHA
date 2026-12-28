@@ -787,6 +787,17 @@ def test_map_this_floor_marks_its_run_for_the_beacon_program_and_a_refusal_takes
     assert RM.mark(vs) is None
 
 
+def test_a_refused_map_this_floor_never_ends_a_mark_it_did_not_set(monkeypatch):
+    """Review of 0.38.382's branch: a refused Map this floor (the robovac off its dock, the Beacon program off as on every
+    house) ended the mark of PadSpan's clean going, so its error later was not sent home. A refusal ends only the mark
+    its own press set."""
+    h, vs, dre, rob = _p10(monkeypatch, on_power=False)
+    RM.start(vs, "card")
+    vs.data["robot"][RM.MARK]["seen"] = True                    # out on PadSpan's clean
+    assert asyncio.run(_wsc(wrs.ws_robot_setup, h, action="map")).error[0] == "not_charging"
+    assert RM.padspans(vs) and RM.mark(vs)["how"] == "card"
+
+
 def test_a_held_mapping_run_reads_paused_so_its_own_start_carries_it_on(monkeypatch):
     """Tasshack's fast_mapping_paused (device.py:9320): its status word can stay fast_mapping, or read idle or standby,
     while Home Assistant says docked; its `paused` and `mapping` attributes say it is held (review, 2026-11-30)."""

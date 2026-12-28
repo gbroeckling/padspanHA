@@ -3668,15 +3668,18 @@ def note_sent(hass, vs, action: str, how: str | None = None, preset_id: str | No
         _quiet_error("robot_beacon:note")
 
 
-def note_mapping(hass, vs) -> None:
+def note_mapping(hass, vs) -> dict | None:
     """Map this floor is about to be pressed (ws_robot_setup.py): its run is PadSpan's mapping run, an outing (MAPPING).
-    Marked only with no outing open: a robot cleaning is refused the mapping anyway, and its clean stays as it is."""
+    Marked only with no outing open and no clean of PadSpan's going (robot_mark.padspans): a robovac cleaning is
+    refused the mapping anyway, and its clean keeps its own mark. The mark set, or None: a refusal ends only that one."""
     try:
         vs = _vs(hass, vs)
-        if vs is not None and beacon_for(vs).o is None:
+        if vs is not None and beacon_for(vs).o is None and not RM.padspans(vs):
             RM.start(vs, MAPPING)
+            return RM.mark(vs)
     except Exception:  # noqa: BLE001 — the mapping is pressed all the same; the program's bookkeeping is never its trouble
         _quiet_error("robot_beacon:note_mapping")
+    return None
 
 
 def _seed_cells(reached: list, seeded: list, tracks: list, to_m: list) -> tuple[set, set]:
