@@ -246,8 +246,8 @@ def test_floor_stacking_hears_one_vote_a_capture():
     from custom_components.padspan_ha import floor_stack as FS
     levels = [{"id": "story_0", "n": 1}, {"id": "story_1", "n": 2}]
     recs = []
-    for i, pad in ((1, 0.0), (2, 0.0)):                        # two files of one capture: the same walls to the millimetre
-        r = _rec(i, pad, at="2026-12-0%dT00:00:00Z")
+    for i, pad in ((1, 0.0), (2, 0.0)):                        # two files of one capture: the same walls to the millimetre,
+        r = _rec(i, pad, at="2026-12-01T00:0%d:00Z")            # added a minute apart (one session's pair)
         r.update(level=levels[0], levels=levels, other_storeys=[{**levels[1], "walls": [[0.0, 0.0, 0.2, 0.0]]}])
         recs.append(r)
     inp = {"floors": [{"id": "main", "name": "Main", "storey": 0}, {"id": "upper", "name": "Upper", "storey": 1}], "rooms": [], "snap": _snap(recs)}

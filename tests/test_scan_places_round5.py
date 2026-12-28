@@ -21,6 +21,31 @@ from tests.test_scan_history import _box, _place_scan, _recs, _square
 from tests.test_scan_places_round3 import _ROOMS, _T12, _rec, _snap
 
 
+# ═══ F2: a capture is one by where its files came from ═════════════════════════
+
+def _captures(recs):
+    snap = _snap(recs, {})
+    (p,) = SH.places_of(snap)
+    return [sorted(c["map_ids"]) for c in p["captures"]]
+
+
+def test_two_good_scans_of_one_room_added_days_apart_are_two_captures_whatever_their_walls_say():
+    """Two scans of one room whose walls lie on each other to the millimetre: added two days apart they are two captures
+    (the later a rescan); added a minute apart, one session's pair, one; the same file twice, one; one added since
+    records were kept and one read from its plan, never one."""
+    def pair(at1, at2, **two):
+        a, b = _rec(1, 0.0, 0.0, 4.0, 3.0), _rec(2, 0.0, 0.0, 4.0, 3.0)
+        a["at"], b["at"] = at1, at2
+        b.update(two)
+        return [a, b]
+    assert _captures(pair("2026-12-21T10:00:00Z", "2026-12-23T10:00:00Z")) == [["s1"], ["s2"]]
+    assert _captures(pair("2026-12-21T10:00:00Z", "2026-12-21T10:01:00Z")) == [["s1", "s2"]]
+    assert _captures(pair("2026-12-21T10:00:00Z", "2026-12-25T10:00:00Z", sha="sha1")) == [["s1", "s2"]], "the same file"
+    a, b = pair(None, "2026-12-28T20:47:00Z")
+    a.update(backfilled=True)
+    assert _captures([a, b]) == [["s1"], ["s2"]], "a rescan is a new capture of a place scanned before records"
+
+
 # ═══ F3: one plan, one file ═════════════════════════════════════════════════════
 
 def test_a_record_read_from_a_plan_never_stands_beside_the_uploads_own_record_of_it():

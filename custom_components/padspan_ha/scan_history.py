@@ -62,6 +62,7 @@ it again). places_now is the one read of it all for every other reader.
 from __future__ import annotations
 
 import asyncio
+import calendar
 import copy
 import functools
 import hashlib
@@ -1574,6 +1575,36 @@ def _centre(P: list) -> tuple[float, float]:
     return (sum(p[0] for p in P) / len(P), sum(p[1] for p in P) / len(P))
 
 
+PAIR_S = 30 * 60           # two files added this near in time may be one capture's (a DXF and the RoomPlan JSON exported
+                           # from one scanning session, added one after the other); added further apart, a scan of the
+                           # place is a new capture, a rescan, whatever its walls say
+
+
+def _when_s(at: Any) -> float | None:
+    """A record's `at` (when it was added, UTC) in seconds, or None where it says none (a scan read from its plan)."""
+    try:
+        return float(calendar.timegm(time.strptime(str(at), "%Y-%m-%dT%H:%M:%SZ"))) if at else None
+    except ValueError:
+        return None
+
+
+def _one_session(a: dict, b: dict) -> bool:
+    """Whether two scans' files may be one capture by where they came from (review 2026-12-28, round 5: by geometry
+    alone, two good scans of one room passed as one, and a rescan counted as no new capture): the same file (its sha)
+    always; two added within PAIR_S of each other; two that say no time (read from their plans, from before records
+    were kept), by their geometry alone, as before; never one that says when it was added with one that doesn't (a
+    scan added since records were kept is a new capture of a place scanned before them). _same_capture's geometry must
+    still confirm it: it never makes one on its own."""
+    if a.get("sha") and a.get("sha") == b.get("sha"):
+        return True
+    ta, tb = _when_s(a.get("at")), _when_s(b.get("at"))
+    if ta is None and tb is None:
+        return True
+    if ta is None or tb is None:
+        return False
+    return abs(ta - tb) <= PAIR_S
+
+
 def _same_capture(A: list, B: list) -> bool:
     """Two scans' walls (lined up) of one capture: the same length within 1 %, and B's lying within SAME_CAPTURE_M of A's
     along SAME_CAPTURE_SHARE of it."""
@@ -1978,6 +2009,7 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
         return (*min(stamp[s] for s, c in capture.items() if c == cap), order.get(cap, len(order)))
     geo: dict[str, dict[str, list]] = {}                # each capture's walls, floors and outlines on the model
     laid: list[list] = []
+    by_id = {sc["id"]: sc for sc in scans}
 
     def say(c: dict) -> None:
         if c["key"] in accepted:
@@ -2020,7 +2052,8 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
         mine = [w["line"] for w in d["walls"]]
         lined_walls[sc["id"]] = mine
         # One capture exported twice: one voice.
-        twin = next((o for o, L in lined_walls.items() if o != sc["id"] and capture.get(o, o) == o and _same_capture(L, mine)
+        twin = next((o for o, L in lined_walls.items() if o != sc["id"] and capture.get(o, o) == o and _one_session(sc, by_id[o])
+                     and _same_capture(L, mine)
                      and not (sc.get("day") and next((x.get("day") for x in scans if x["id"] == o), None) not in (None, sc.get("day")))), None)
         capture[sc["id"]] = twin or sc["id"]
         if twin:
@@ -2423,6 +2456,7 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
         if put is not None and put[1] and _stands(t, put[0]) and not _floor_moved(r, m):
             placed, known = "upload", True                 # where PadSpan's re-place put it, as its record says
         rows.append({"id": r["id"], "name": r.get("name"), "at": r.get("at"), "app": r.get("app"), "file": r.get("file"), "day": r.get("day"),
+                     "sha": r.get("sha"), "backfilled": bool(r.get("backfilled")),
                      "placed": placed, "known": known, "dropped": r["id"] in dropped, "t": t, "map_id": r.get("map_id"),
                      "rooms": list(r.get("rooms") or []), "plan": m.get("plan"), "stale": bool(m.get("stale"))})
     key = json.dumps([pid, [[x["id"], x["placed"], x["known"], x["dropped"], x["t"], x["plan"], x["stale"]] for x in rows], dec, gone, drawn, doors,
