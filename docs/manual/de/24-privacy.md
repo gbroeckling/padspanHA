@@ -88,9 +88,13 @@ wenn sie geändert ist. Jedes Feld steht in der README.
 
 **Nie**: Bluetooth-Adressen, Handy-Schlüssel oder Lizenzschlüssel, den Namen oder die ID eines
 Geräts, Raums, einer Etage oder Entität, IP-Adressen, Koordinaten oder Zeiten genauer als der Tag.
-Vor jedem Senden prüft PadSpan jeden Wert und verweigert den ganzen Bericht, wenn einer wie eine
-Adresse, ein Schlüssel, eine E-Mail-Adresse oder eine Entitäts-ID aussieht oder ein Text länger als
-64 Zeichen ist.
+PadSpan führt eine Liste aller Felder, die der Bericht enthalten darf, und was jedes enthalten darf:
+eine Zahl, ein Ja oder Nein oder ein Wort aus einer festen Liste. Vor jedem Senden, und in der
+Vorschau, lässt es alles im Bericht weg, was nicht auf dieser Liste steht, so kann kein Name und
+kein anderer Text mitgehen. Es lässt auch jeden Wert weg, der wie eine Adresse, ein Schlüssel, eine
+E-Mail-Adresse oder eine Entitäts-ID aussieht, und jeden Text über 64 Zeichen. Der Rest des Berichts
+wird gesendet. Die Vorschau sagt, wie viele Teile weggelassen wurden, und **Diagnose** zeigt einem
+Administrator, welche (nie, was darin stand).
 
 - **Vorschau, was gesendet würde** zeigt den Bericht genau so, wie er gerade ist, vor oder nach der
   Zustimmung.

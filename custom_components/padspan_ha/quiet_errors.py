@@ -134,17 +134,6 @@ def unmark_reported() -> None:
     _REPORTED.update(_REPORTED_BEFORE)
 
 
-def check_report(section: Any) -> None:
-    """Refuse a report section that is anything but site names and counts."""
-    if not isinstance(section, dict) or len(section) > REPORT_SITES + 1:
-        raise ValueError("health.quiet_errors is not a short dict")
-    for k, v in section.items():
-        if k not in SITES and k != REPORT_MORE:
-            raise ValueError(f"unexpected key in health.quiet_errors: {str(k)[:32]}")
-        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
-            raise ValueError(f"not a count in health.quiet_errors.{str(k)[:32]}")
-
-
 def reset() -> None:
     """Forget everything (tests)."""
     COUNTS.clear()
@@ -533,6 +522,7 @@ resolver:status_private_ble
 resolver:status_registry
 resolver:system_irks_file
 resolver:system_irks_scan
+report_schema:rule
 ripple:kept_links
 ripple:kinds
 ripple:links
@@ -876,7 +866,9 @@ telemetry:take_log_counts
 telemetry:take_perf
 telemetry:take_phones
 telemetry:take_resolvers
+telemetry:left_out
 telemetry:temp_fresh_note
+telemetry:unregistered_word
 tell:bump
 tell:phone
 tell:rooms

@@ -152,6 +152,11 @@ def _capped_mac_history(addrs: list) -> list:
     ][:_ALL_ADDR_CAP]
 
 
+# The module word the log counts give PadSpan's own package logger (custom_components.padspan_ha, __init__.py's
+# _LOGGER); every other logger of the package is counted by its module's name (report_schema declares both).
+PACKAGE_LOGGER = "__init__"
+
+
 class _RingLogHandler(logging.Handler):
     """Captures log records into a bounded list for UI display."""
     def __init__(self, maxlen: int = _LOG_BUFFER_SIZE) -> None:
@@ -167,7 +172,7 @@ class _RingLogHandler(logging.Handler):
         mod = record.name[len("custom_components.padspan_ha"):].lstrip(".") \
             if record.name.startswith("custom_components.padspan_ha") else record.name
         if not mod:
-            mod = "__init__"
+            mod = PACKAGE_LOGGER
         entry = {
             "ts": record.created,
             "level": record.levelname,
