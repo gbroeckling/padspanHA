@@ -6,6 +6,8 @@ Held here, each over made-up scans only (no real house's data):
   - a restored PadSpan backup never re-places by itself (the update's pass is done once, a restore says so)
   - a re-place settles a place where it stands: never into the room next door, never a place half on each of two rooms,
     never a move that leaves less than half of it where it stood
+  - a scan whose upload's placement isn't known for certain (no record, its plan keeping no pose of it) only gets a
+    suggestion; one lined up by hand since, told by that pose, too
 """
 from __future__ import annotations
 
@@ -94,3 +96,41 @@ def test_whatever_the_placing_proposes_a_re_place_keeps_half_the_place_where_it_
     assert SH.replace_fit([S], walls, [], drawn, []) is None
     far["origin_x_m"] = 0.4                                     # a settling: most of it stays where it stood
     assert SH.replace_fit([S], walls, [], drawn, [])["shift_m"] == pytest.approx(0.4, abs=0.01)
+
+
+# ═══ A3: a scan whose upload placement isn't known for certain only gets a suggestion ═══
+
+def _without_record(h, ms, sid, pose=None):
+    """The scan as one uploaded before records were kept (or whose record was trimmed past RECORDS_MAX): its plan alone,
+    read as it is (backfilled); `pose`: where its upload left it, as a scan with stairs or lofts keeps it on its plan."""
+    from tests.test_scan_history import _recs
+    for rid in [k for k, r in _recs(h).items() if r["map_id"] == sid]:
+        _recs(h).pop(rid)
+    h.data[SH.DOMAIN][SH.DATA_SCAN_HISTORY].data[SH.PLACES].clear()
+    sc = ms.get_map(sid)["scan"]
+    sc.pop("stairs_pose", None)
+    sc.pop("lofts_pose", None)
+    if pose is not None:
+        sc["stairs_pose"] = pose
+
+
+@pytest.mark.parametrize("case", ["unknown", "hand", "upload"])
+def test_a_scan_with_no_record_is_never_moved_by_itself_unless_its_plan_keeps_where_its_upload_left_it(monkeypatch, tmp_path, disk, case):  # noqa: F811
+    """No record: where its upload put it is known only from its plan's own pose (a scan with stairs or lofts keeps one).
+    None kept: a suggestion. Kept, and the scan moved off it since: lined up by hand, a suggestion. Kept and still there:
+    placed by its upload for certain, re-placed by itself."""
+    from custom_components.padspan_ha import scan_lofts as SL
+    h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)
+    sid = _upload_living(h, conn, room="Living")
+    t = mdl.map_transform(sid)
+    _without_record(h, ms, sid, pose=None if case == "unknown" else SL.pose(t))
+    if case == "hand":                                           # lined up by hand since: 3 cm along
+        mdl.data["map_transforms"][sid] = {**t, "origin_x_m": t["origin_x_m"] + 0.03}
+    lo, hi = _x_span(mdl, sid)
+    got = _run(SH.async_replace_after_update(h))
+    if case == "upload":
+        assert got["replaced"] == 1 and _x_span(mdl, sid)[0] - lo == pytest.approx(1.0, abs=0.08), "placed by its upload for certain"
+        return
+    assert got == {"replaced": 0, "suggested": 1, "looked": 1} and _x_span(mdl, sid) == (lo, hi)
+    rp = _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)["replace"]
+    assert rp["state"] == "suggest" and rp["fit"]["rooms"] == ["Living", "Nook"] and rp["shown"]

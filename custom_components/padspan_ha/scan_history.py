@@ -791,25 +791,36 @@ def build_record(*, raw: bytes, parsed: dict[str, Any], frame: dict[str, Any], m
 
 
 def _backfilled(m: dict, t: Any) -> dict[str, Any]:
-    """A scan added before records were kept, read from its plan's record (as _snapshot copied it): its rooms' outlines
-    stand for its walls."""
+    """A scan added before records were kept (or whose record was trimmed past RECORDS_MAX), read from its plan's record
+    (as _snapshot copied it): its rooms' outlines stand for its walls. Where its upload left it is known only where its
+    plan kept it (stairs_pose or lofts_pose, scan_lofts.pose: a scan with stairs or lofts; carried along by a floor's
+    move as its record would be): then that is its placement as added, and a line-up since is told (_placed);
+    placement_known says so. Else its placement now stands for it, and nothing tells its upload from a hand line-up."""
     sc = m.get("scan") or {}
     outlines = [[[float(p[0]), float(p[1])] for p in r.get("points") or []] for r in sc.get("rooms") or [] if len(r.get("points") or []) >= 3]
     walls = [[P[i - 1][0], P[i - 1][1], P[i][0], P[i][1]] for P in outlines for i in range(len(P))]
     placed = sc.get("placed") if isinstance(sc.get("placed"), dict) else {}
     pick = sc.get("room_pick")
     rooms = [pick] if isinstance(pick, str) else list(pick or []) or list(placed.get("rooms") or []) or ([placed["room"]] if placed.get("room") else [])
+    from .scan_lofts import POSE_KEYS  # noqa: PLC0415
+    pose = sc.get("pose") if isinstance(sc.get("pose"), list) and len(sc["pose"]) == len(POSE_KEYS) else None
     return {"id": "old_" + str(m.get("id")), "map_id": m.get("id"), "at": None, "name": str(m.get("name") or ""), "file": sc.get("source"), "app": None,
             "sha": None, "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID), "level": None, "levels": [], "rooms": rooms,
-            "placement": _placement(t), "walls": walls[:WALLS_MAX],
+            "placement": _placement(dict(zip(POSE_KEYS, pose)) if pose else t), "placement_known": pose is not None, "walls": walls[:WALLS_MAX],
             "doors": [[q["a"][0], q["a"][1], q["b"][0], q["b"][1]] for q in sc.get("passages") or [] if q.get("a") and q.get("b")],
             "outlines": outlines[:OUTLINES_MAX], "rescan_of": None, "corrected": [], "backfilled": True}
 
 
 def _scan_copy(sc: dict) -> dict[str, Any]:
-    """What a scan plan with no record is read from (_backfilled), copied."""
+    """What a scan plan with no record is read from (_backfilled), copied; `pose`: where its upload left it, where the
+    plan kept it (stairs_pose, else lofts_pose), or None."""
     placed = sc.get("placed") if isinstance(sc.get("placed"), dict) else {}
-    return {"rooms": [{"points": [[float(p[0]), float(p[1])] for p in r.get("points") or []]} for r in sc.get("rooms") or [] if isinstance(r, dict)],
+    pose = next((sc[k] for k in ("stairs_pose", "lofts_pose") if isinstance(sc.get(k), list)), None)
+    try:
+        pose = [float(v) for v in pose] if pose is not None else None
+    except (TypeError, ValueError):
+        pose = None
+    return {"pose": pose, "rooms": [{"points": [[float(p[0]), float(p[1])] for p in r.get("points") or []]} for r in sc.get("rooms") or [] if isinstance(r, dict)],
             "passages": [{"a": list(q["a"][:2]), "b": list(q["b"][:2])} for q in sc.get("passages") or [] if isinstance(q, dict) and q.get("a") and q.get("b")],
             "placed": {"rooms": list(placed.get("rooms") or []), "room": placed.get("room")},
             "room_pick": copy.deepcopy(sc.get("room_pick")), "source": sc.get("source")}
@@ -1080,7 +1091,8 @@ async def _replace_at_upload(hass: HomeAssistant, map_id: str) -> None:
     """A later scan joined its place, and the place now wants its re-place (replace_plan: it covers a drawn room it isn't
     placed on, or pokes out of those it is, and a fit over the rooms it covers is clearly better): re-placed by itself
     (the section's words, "At upload"), after a backup, with Undo, where every lined-up scan of it was placed by its
-    upload (replace_plan's "auto": never one lined up by hand, whose card suggests it instead), and never where an
+    upload for certain (replace_plan's "auto": never one lined up by hand, or one whose upload's placement isn't known,
+    whose card suggests it instead), and never where an
     earlier re-place of it was undone (the owner said no to it once). A first scan, and any other upload, stands as its
     upload placed it."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
@@ -2101,7 +2113,8 @@ def _placed(rec: dict, m: dict, t: Any) -> str | bool:
     """How a scan stands: "hand" (its placement is no longer the one it came with, by more than HAND_SAME_M: lined up
     since, by the owner, whatever its upload did), else "upload" (its upload placed it on what the house knew; a scan
     read from its plan counts so too), or False. Asked in that order: a scan its upload fitted and the owner then
-    nudged is the owner's, so only refined near where it stands, never carried or turned round."""
+    nudged is the owner's, so only refined near where it stands, never carried or turned round. Whether "upload" is
+    known for certain is _upload_known's."""
     was = rec.get("placement")
     if fabric_truth.placement_is_readable(t):
         gap = fabric_truth.placement_disagreement_m(t, was) if fabric_truth.placement_is_readable(was) else None
@@ -2110,6 +2123,17 @@ def _placed(rec: dict, m: dict, t: Any) -> str | bool:
     if m.get("fit") or rec.get("backfilled"):
         return "upload"
     return False
+
+
+def _upload_known(rec: dict, m: dict) -> bool:
+    """Whether where a scan's upload put it is known for certain (review 2026-12-27: a scan with no record read its
+    "upload placement" from where it stands now, so one lined up by hand passed as placed by its upload): a record kept
+    at its upload holds it; a scan read from its plan alone (added before records were kept, or its record trimmed past
+    RECORDS_MAX) only where the plan kept its upload's pose and its upload fitted it (_backfilled). Only a place whose
+    every member's is known is re-placed by itself (replace_plan's "auto"); any other gets the suggestion."""
+    if not rec.get("backfilled"):
+        return True
+    return bool(rec.get("placement_known")) and bool(m.get("fit"))
 
 
 def _live_replace(dec: dict) -> dict | None:
@@ -2155,19 +2179,20 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
     for r in scans:
         t = _where_s(snap, r)
         m = snap["maps"].get(r.get("map_id")) or {}
-        placed = _placed(r, m, t)
-        if placed == "hand" and _stands(t, after.get(str(r.get("map_id")))):
-            placed = "upload"
+        placed, known = _placed(r, m, t), _upload_known(r, m)
+        if _stands(t, after.get(str(r.get("map_id")))):
+            placed, known = "upload", True                 # where PadSpan's re-place put it, as its record says
         rows.append({"id": r["id"], "name": r.get("name"), "at": r.get("at"), "app": r.get("app"), "file": r.get("file"), "day": r.get("day"),
-                     "placed": placed, "dropped": r["id"] in dropped, "t": t, "map_id": r.get("map_id"), "rooms": list(r.get("rooms") or []),
-                     "plan": m.get("plan")})
-    key = json.dumps([pid, [[x["id"], x["placed"], x["dropped"], x["t"], x["plan"]] for x in rows], dec, gone, drawn, doors], sort_keys=True, default=str)
+                     "placed": placed, "known": known, "dropped": r["id"] in dropped, "t": t, "map_id": r.get("map_id"),
+                     "rooms": list(r.get("rooms") or []), "plan": m.get("plan")})
+    key = json.dumps([pid, [[x["id"], x["placed"], x["known"], x["dropped"], x["t"], x["plan"]] for x in rows], dec, gone, drawn, doors],
+                     sort_keys=True, default=str)
     cache = snap["cache"]
     with _CACHE_LOCK:
         hit = cache.get(key)
     if hit is not None:
         return hit
-    members = [{k: x[k] for k in ("id", "map_id", "placed", "dropped", "rooms", "t")} for x in rows]
+    members = [{k: x[k] for k in ("id", "map_id", "placed", "known", "dropped", "rooms", "t")} for x in rows]
     for x, r in zip(rows, scans):
         x["details"] = _house_details(r, x.pop("t"), x.pop("plan"))
     model = {"id": pid, **build_place(rows, dec, drawn), "gone": gone, "floor_id": floor, "members": members}
@@ -2207,9 +2232,10 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
 # where it stands) takes it, and every lined-up member follows (its own line-up composed with it), so the files and
 # captures of one place always stand together. Only the scans' plans move: calibration points, receivers, room
 # outlines, sub-zones and the 3D file's pieces are in the house's metres and stay. Done by itself once after the update
-# (async_replace_after_update: every member placed by its upload, none lined up by hand, none to ask about; after a
+# (async_replace_after_update: every member placed by its upload for certain, none lined up by hand, none whose upload's
+# placement isn't known (a scan with no record, its plan keeping no pose of it), none to ask about; after a
 # backup confirmed written; never again by itself, not after an Undo either), or at an upload whose scan makes its place
-# cover more rooms (async_after_upload); a place with a scan lined up by hand gets the suggestion instead, the same
+# cover more rooms (async_after_upload); any other place that wants one gets the suggestion instead, the same
 # re-place on press (replace_press). Each re-place is a ledger entry in scan_places (old and new placements, rooms
 # before and after, when, how), and Undo puts every member back while each still stands as it left it.
 REPLACE_CLEAR = RP.PLACE_CLEAR   # a re-place covers its rooms by this much more than where the place stands: the margin
@@ -2323,8 +2349,9 @@ def _what_undo_writes(pid: str, entry: dict) -> dict[str, Any]:
 def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) -> dict[str, Any]:
     """Pure. A place's re-place as its card, places_now and the update's pass read it (the section's words): {state:
     "replaced" (its last re-place stands: Undo offered, `undo` {shown}), "auto" (it wants one, every lined-up member was
-    placed by its upload and none waits for an answer: the update's pass does it, once), "suggest" (it wants one and a
-    member was lined up by hand, or waits: pressed, it is done), or "fits" (nothing to do); rooms: the drawn rooms it
+    placed by its upload for certain (_upload_known) and none waits for an answer: the update's pass does it, once),
+    "suggest" (it wants one and a member was lined up by hand, or its upload's placement isn't known for certain, or it
+    waits: pressed, it is done), or "fits" (nothing to do); rooms: the drawn rooms it
     covers now; placed_on: the rooms it is placed on (recorded at its last re-place, else its scans' uploads'); pokes:
     the share of its outline outside them (pokes_out); fit (replace_fit's, where worked out); writes [{map_id, before,
     after}]: every lined-up member's placement now and after; shown (the press's token); ledger [{at, how, rooms_before,
@@ -2359,8 +2386,9 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
         if m["id"] not in model["moves"] or not fabric_truth.placement_is_readable(m.get("t")):
             by_upload = False                          # one that won't line up: it waits for the owner
             continue
-        if m["placed"] != "upload" or row.get("ask"):
-            by_upload = False                          # lined up by hand, or a turn to ask about: the owner's to press
+        if m["placed"] != "upload" or not m.get("known") or row.get("ask"):
+            by_upload = False                          # lined up by hand, its upload's placement not known for certain, or a
+                                                       # turn to ask about: the owner's to press
         writes.append({"map_id": m["map_id"], "before": m["t"], "after": compose(compose(m["t"], *model["moves"][m["id"]]), *fit["move"])})
     if not writes:
         return out
