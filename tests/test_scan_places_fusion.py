@@ -10,6 +10,8 @@ held here as a rule over made-up scans (no real house data, no names):
     (details, outlines, the plan's passages) are not used, never drawn at the wrong spots; the walk's frame neither
   - a piece a scan saw through an opening, mostly outside its own floor, is marked beyond: drawn lighter, said on the
     card, never left out, and never what decides a room part's furniture
+  - which capture is the newer is its own time (the file's day where it says, else when it was uploaded), never the
+    order the scans lined up in
 """
 from __future__ import annotations
 
@@ -191,3 +193,30 @@ def test_a_piece_seen_through_an_opening_beyond_the_scanned_room_is_marked_and_n
     m = SH.build_place([mark(old), mark(new), {**nxt, "details": {**nxt["details"], "objects": SH._beyond(nxt["details"]["objects"], [_box(0, 0, 6, 3)])}}])
     table = next(x for x in m["objects"] if x["c"] == "table")
     assert table["captures"] == 2 and not table.get("beyond")
+
+
+# ═══ C: the newer capture by its own time ════════════════════════════════════════
+
+def _rect_walls(x0, x1):
+    P = _box(x0, 0, x1, 3)
+    return [[P[i - 1], P[i]] for i in range(4)]
+
+
+def test_the_newer_capture_is_the_later_captured_not_the_one_that_lined_up_last():
+    """A scans the left room; B, uploaded next, the right room twelve metres off (it meets nothing known yet and waits);
+    C, uploaded last, both rooms and the hall between, so B lines up only after C. B and C both saw the right room whole,
+    its chair 0.5 m apart: C is the newer (uploaded after B), so C's chair stands, never B's for having lined up last.
+    Where C's file says it was made before B, B is the newer and its chair stands."""
+    drawn = {"Left": _box(0, 0, 4, 3), "Right": _box(12, 0, 16, 3)}
+    a = {**_scan(1, _walls(_rect_walls(0, 4)), outlines=[{"poly": _box(0, 0, 4, 3)}], objects=[_chair(1.0)]), "at": "2026-12-01T10:00:00Z"}
+    b = {**_scan(2, _walls(_rect_walls(12, 16)), outlines=[{"poly": _box(12, 0, 16, 3)}], objects=[_chair(14.0)]), "at": "2026-12-10T10:00:00Z"}
+    both = _rect_walls(0, 4) + _rect_walls(12, 16) + [[[4.0, 0.0], [12.0, 0.0]], [[4.0, 3.0], [12.0, 3.0]]]
+    c = {**_scan(3, _walls(both), outlines=[{"poly": _box(0, 0, 16, 3)}], objects=[_chair(1.0), _chair(14.5)]), "at": "2026-12-20T10:00:00Z"}
+    m = SH.build_place([a, b, c], drawn=drawn)
+    assert all(r["lined_up"] for r in m["scans"])
+    right = [x for x in m["objects"] if x["part"] == "Right"]
+    assert [SH._centre(x["poly"])[0] for x in right] == pytest.approx([14.5]) and right[0]["seen_by"] == ["s3"], right
+    assert {"uid": "s2#0", "c": "chair", "part": "Right", "by": "s3"} in m["objects_gone"] and m["rank"] == {"s1": 0, "s2": 1, "s3": 2}
+    m = SH.build_place([a, b, {**c, "day": "2026-12-05"}], drawn=drawn)
+    right = [x for x in m["objects"] if x["part"] == "Right"]
+    assert [SH._centre(x["poly"])[0] for x in right] == pytest.approx([14.0]) and m["rank"]["s2"] > m["rank"]["s3"], right

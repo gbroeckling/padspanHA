@@ -1327,7 +1327,8 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #             answer stays with that detail whatever is left out, put back or pruned since. Furniture is never asked
 #             about (below)
 #   furniture the owner's rule, 2026-12-27: "If they look complete the new one wins". In each room part of the place
-#             (a drawn room it covers, rooms_covered; with none, the place as a whole), the newest capture that looks
+#             (a drawn room it covers, rooms_covered; with none, the place as a whole), the newest capture (by its own
+#             time: the day its file says, else when it was uploaded; never the order it lined up in) that looks
 #             complete there (its walls along COMPLETE_WALLS of the part's fused walls, its floor, else its outline, over
 #             COMPLETE_FLOOR of the part) and holds object data there (a piece of its own in that part: a file with no
 #             furniture never decides any) decides its furniture: its pieces stand, an older piece matching one combined
@@ -1742,10 +1743,11 @@ def _fuse_object(obs: list[dict]) -> dict[str, Any]:
     return {**out, "poly": _box_facing(m(0), m(1), m(2), m(3), m(4), _facing(ref["poly"])), **heights}
 
 
-def _fuse(item: dict, kind: str) -> None:
-    """A detail's fields worked out again from every capture's word on it (item["obs"], {capture id: word}, in the order
-    the captures came): the fusion (the section's words), and seen_by, captures, weight and unsure."""
-    obs = [{**ob, "_w": weight_of(ob), "_n": n} for n, ob in enumerate(item["obs"].values())]
+def _fuse(item: dict, kind: str, when: Any = None) -> None:
+    """A detail's fields worked out again from every capture's word on it (item["obs"], {capture id: word}): the fusion
+    (the section's words), and seen_by, captures, weight and unsure. Which capture is the newer (where two weigh the
+    same) by `when` (build_place's: a capture's own time), else by the order they came."""
+    obs = [{**ob, "_w": weight_of(ob), "_n": when(c) if when else n} for n, (c, ob) in enumerate(item["obs"].items())]
     if kind == "walls":
         item["line"] = _fuse_line([(o["line"], o["_w"]) for o in obs])
         for k in ("foot", "top", "profile"):
@@ -1895,7 +1897,8 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
     drawn room it stands in, or None, and beyond? where every capture saw it through an opening), objects_gone [{uid,
     c, part, by}] (pieces the newest complete capture of their part didn't see), changes [{key, kind, scan, a, b, by_m?,
     to?}], answered (the same, with answer accepted | kept),
-    moves {scan id: (turn, about, shift)} (a scan left out has none), capture {scan id: its capture's id}, anchor (the
+    moves {scan id: (turn, about, shift)} (a scan left out has none), capture {scan id: its capture's id}, rank {capture
+    id: its place by its own time, the oldest 0: the file's day where it says, else when it was uploaded}, anchor (the
     scan lying where it stands, or None), rooms (the drawn rooms it covers, rooms_covered), outlines (every lined-up
     scan's outlines on the model), outside {walls, openings, objects, at, labels} (its details outside every drawn
     room; zeros with none)}."""
@@ -1903,7 +1906,14 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
     accepted, kept = set(dec.get("accepted") or []), set(dec.get("kept") or [])
     model: dict[str, list] = {"walls": [], "openings": [], "objects": [], "floors": [], "sections": [], "doors": [], "passages": []}
     rows, changes, answered, moves, lined_walls, capture = [], [], [], {}, {}, {}
-    order: dict[str, int] = {}                          # each capture by when it came (its first file's turn)
+    order: dict[str, int] = {}                          # each capture by when it was merged (its first file's turn)
+    # A capture's own time (review 2026-12-27: "newest" followed the merge order, so a scan that waited for a later one to
+    # line up counted as newer than scans uploaded after it): the day its file says it was made where one says (day_of),
+    # else the day it was uploaded; then when it was uploaded; the earliest of its files'; the merge order last.
+    stamp = {sc["id"]: (str(sc.get("day") or str(sc.get("at") or "")[:10]), str(sc.get("at") or "")) for sc in scans}
+
+    def when(cap: str) -> tuple:
+        return (*min(stamp[s] for s, c in capture.items() if c == cap), order.get(cap, len(order)))
     geo: dict[str, dict[str, list]] = {}                # each capture's walls, floors and outlines on the model
     laid: list[list] = []
 
@@ -2099,7 +2109,7 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
             else:
                 note(hit, "sections", "labels", False, None)
         for item, kind in touched.values():
-            _fuse(item, kind)
+            _fuse(item, kind, when)
 
     todo = []
     for sc in scans:
@@ -2126,8 +2136,14 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
         todo = waiting
     for x in model["sections"]:
         x["seen_by"], x["captures"] = list(x.get("obs") or {}), len(x.get("obs") or {})
+    # Each piece worked out again with every capture's time as it is now known (a capture's other file, joining later, may
+    # say its day), and the captures ranked by it, the oldest first: the newer of two is the later captured, consistently.
+    for x in model["objects"]:
+        if x.get("obs"):
+            _fuse(x, "objects", when)
+    rank = {c: i for i, c in enumerate(sorted(order, key=when))}
     rooms = RP.rooms_covered(laid, drawn) if drawn and laid else []
-    gone = _furniture_rule(model, geo, order, {n: drawn[n] for n in rooms} if drawn else {}, laid)
+    gone = _furniture_rule(model, geo, rank, {n: drawn[n] for n in rooms} if drawn else {}, laid)
     out_of: dict[str, Any] = {"walls": 0, "openings": 0, "objects": 0, "at": None, "labels": []}
     if drawn:
         spots = []
@@ -2144,20 +2160,20 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
         for x in model[k]:
             x.pop("obs", None)
     return {"scans": rows, **model, "objects_gone": gone, "changes": changes, "answered": answered, "moves": moves, "capture": capture,
-            "anchor": anchor, "rooms": rooms, "outlines": [[list(p) for p in P] for P in laid], "outside": out_of}
+            "rank": rank, "anchor": anchor, "rooms": rooms, "outlines": [[list(p) for p in P] for P in laid], "outside": out_of}
 
 
 def _furniture_rule(model: dict, geo: dict, order: dict, parts: dict[str, list], laid: list) -> list[dict]:
     """The owner's rule for furniture (the section's words: "If they look complete the new one wins"), on model["objects"]
     in place: each piece (stairs aside: a stair moved is asked about) belongs to the room part it stands in (`parts`, the
     drawn rooms the place covers; one standing in none, or a place covering none, to the place as a whole); in each part
-    the newest capture that looks complete there (looks_complete) AND holds object data there (a piece of its own in
-    that part: review 2026-12-27, a DXF or an older scan whose plan has no furniture, or had it dropped by a crop, looked
-    complete from its walls and floor and took every older piece away; a capture that says nothing of furniture there
-    never decides it; nor does a piece it saw only through an opening, beyond what it measured: `beyond`) decides: a
-    piece it saw stands (combined with what older captures said of it, already), and one only captures before it saw is
-    gone; a piece a newer capture saw stands. The pieces gone: [{uid, c, part, by (the
-    deciding capture)}]."""
+    the newest capture (`order`: build_place's rank, by each capture's own time) that looks complete there
+    (looks_complete) AND holds object data there (a piece of its own in that part: review 2026-12-27, a DXF or an older
+    scan whose plan has no furniture, or had it dropped by a crop, looked complete from its walls and floor and took
+    every older piece away; a capture that says nothing of furniture there never decides it; nor does a piece it saw
+    only through an opening, beyond what it measured: `beyond`) decides: a piece it saw stands (combined with what
+    older captures said of it, already), and one only captures before it saw is gone; a piece a newer capture saw
+    stands. The pieces gone: [{uid, c, part, by (the deciding capture)}]."""
     walls = [w["line"] for w in model["walls"]]
     by_part: dict[Any, list[int]] = {}
     for i, x in enumerate(model["objects"]):
@@ -2550,8 +2566,9 @@ def _answers(snap: dict, model: dict) -> dict[str, list[dict]]:
     lie over one another), speaker (the one whose card offers it), with {map_id, n}: the speaker's}. A flight is the
     place's fused stairs piece nearest it (OBJECT_SAME_M: the objects' own matching); a loft the same as another where
     either covers SAME_ROOM of the smaller. Of the plans offering one, the one the owner answered speaks for it (kept,
-    or set aside: his answer stands, the first by when its scan came), else the newest scan's: so two files of one
-    capture, or two captures of one stairwell, offer it once, and a Keep's own "already" checks stay as they are.
+    or set aside: his answer stands, the first by when its scan came), else the newest capture's (by its own time, the
+    model's rank; the later file of one capture): so two files of one capture, or two captures of one stairwell, offer it
+    once, and a Keep's own "already" checks stay as they are.
     {stairs: [...], lofts: [...]}."""
     flights = [(x["id"], x["at"]) for x in _place_now(model).get("stairs") or []] if model.get("objects") else []
     rows: dict[str, list[dict]] = {"stairs": [], "lofts": []}
@@ -2563,7 +2580,8 @@ def _answers(snap: dict, model: dict) -> dict[str, list[dict]]:
         lay = lambda P: [moved(fabric_truth.placement_metres(t, p[0], p[1]), *move) for p in P]  # noqa: E731, B023
         for kind in ("stairs", "lofts"):
             for x in got[kind]:
-                rows[kind].append({"map_id": m["map_id"], "n": x["n"], "state": x["state"], "_P": lay(x["outline"])})
+                rows[kind].append({"map_id": m["map_id"], "n": x["n"], "state": x["state"], "_P": lay(x["outline"]),
+                                   "_r": (model.get("rank") or {}).get((model.get("capture") or {}).get(m["id"]), -1)})
     for x in rows["stairs"]:
         c = _centre(x["_P"])
         near = min(((math.dist(c, at), fid) for fid, at in flights), default=(math.inf, None))
@@ -2573,11 +2591,12 @@ def _answers(snap: dict, model: dict) -> dict[str, list[dict]]:
     for kind, key in (("stairs", "flight"), ("lofts", "loft")):
         for k in dict.fromkeys(x[key] for x in rows[kind]):
             same = [x for x in rows[kind] if x[key] == k]
-            who = next((x for x in same if x["state"] != "open"), same[-1])
+            who = next((x for x in same if x["state"] != "open"), max(reversed(same), key=lambda x: x["_r"]))
             for x in same:
                 x.update(speaker=x is who or x["state"] != "open", **{"with": {"map_id": who["map_id"], "n": who["n"]}})
         for x in rows[kind]:
             x.pop("_P")
+            x.pop("_r")
     return rows
 
 
