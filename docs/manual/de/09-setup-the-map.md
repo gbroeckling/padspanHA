@@ -553,10 +553,11 @@ der älteste zuerst:
   niedrig für jede Wand, Tür, jedes Fenster und Möbel). Eine Wand behält das Meiste, was ein Scan von
   ihr gesehen hat, ihr längstes Stück; eine gemessene Höhe schlägt immer eine, die ein DXF nur geraten
   hat.
-- Zwei Dateien aus einer Aufnahme (ein DXF und das RoomPlan-JSON desselben Scans) sind ein Scan:
-  Ihre Wände liegen fast überall auf den Zentimeter übereinander, was zwei getrennte Scans nie tun.
-  Jedes Detail nimmt, was die Datei gemessen hat (Größen, Höhen und Arten von RoomPlan vor den
-  Schätzungen eines DXF).
+- Zwei Dateien aus einer Aufnahme (ein DXF und das RoomPlan-JSON desselben Scans) sind ein Scan: Sie
+  wurden innerhalb einer halben Stunde hinzugefügt, und ihre Wände liegen fast überall auf den
+  Zentimeter übereinander, was zwei getrennte Scans nie tun. Ein später hinzugefügter Scan ist ein
+  neuer Scan-Durchgang, wie ähnlich seine Wände auch sind. Jedes Detail nimmt, was die Datei gemessen
+  hat (Größen, Höhen und Arten von RoomPlan vor den Schätzungen eines DXF).
 - Möbel folgen dem neuesten Scan (danach, wann er gemacht wurde: an dem Tag, den seine Datei nennt,
   sonst als er hinzugefügt wurde), der einen Raum ganz gesehen hat (seine Wände und seinen Boden) und
   dort Möbel hat: Ein Möbel, das er gesehen hat, bleibt, und eines, das nur ältere Scans in diesem Raum
@@ -577,8 +578,12 @@ Alles, was Scans liest, liest den Ort als eins: **Möbel aus Scans** in Live Abo
 Treppen und Galerien, die ein Scan anbietet (jede einmal je Ort, auf der Zeile eines Scans; die andere
 sagt, welcher), die Größenprüfung eines Grundrisses (eine andere Datei desselben Scans ist keine zweite
 Meinung), die Prüfung der Etagenstapelung und der Nutzungsbericht. Ein Scan, der sich nicht am Rest
-seines Ortes ausrichten lässt, wird für sich gezeigt, wo er steht, ebenso einer, dessen Grundriss du
-auf ein anderes Stockwerk verschoben hast, auf jenem Stockwerk (er wird nie auf die Räume dieses
+seines Ortes ausrichten lässt (die meisten seiner Wände dort liegen auf nichts, was die anderen gesehen
+haben), gehört nicht dazu, bis du ihn ausrichtest: Er wird für sich gezeigt, wo er steht, heller
+gezeichnet, ohne Raumverbindung von ihm. Ein Ort aus einem Scan, dessen Wände dort, wo er steht, nicht
+auf den Räumen des Plans liegen, wird ebenso heller gezeichnet, seine Karte sagt, ihn auszurichten, und
+er wird nie von selbst neu platziert. Ein Scan, dessen Grundriss du auf ein anderes Stockwerk
+verschoben hast, wird auf jenem Stockwerk für sich gezeigt (er wird nie auf die Räume dieses
 Stockwerks gelegt). Ein Scan, dessen Bild du nach dem
 Hinzufügen zuschneidest, drehst oder erweiterst, fällt aus seinem Ort heraus: Was er gesehen hat, läge
 an der falschen Stelle, also wird es nicht genutzt (seine Möbelvorlage geht wie bisher auch).

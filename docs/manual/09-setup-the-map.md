@@ -493,8 +493,10 @@ mostly cover each other), and its scans build on one another, oldest first:
   wall, door, window and piece). A wall keeps the most any scan saw of it, its longest stretch; a
   measured height always beats one a DXF only guessed.
 - Two files exported from one capture (a DXF and the RoomPlan JSON of the same scan) are one scan:
-  their walls line up to the centimetre nearly everywhere, which two separate scans never do. Each
-  detail takes what the file measured (RoomPlan's sizes, heights and kinds before a DXF's guesses).
+  they were added within half an hour of each other, and their walls line up to the centimetre nearly
+  everywhere, which two separate scans never do. A scan added later is a new scanning session, however
+  alike its walls. Each detail takes what the file measured (RoomPlan's sizes, heights and kinds before
+  a DXF's guesses).
 - Furniture follows the newest scan (by when it was made: the day its file says, else when it was
   added) that saw a room whole (its walls and its floor) and has furniture there: a piece it saw
   stands, and a piece only older scans had in that room is gone. A piece two scans saw further apart
@@ -511,9 +513,12 @@ Everything that reads scans reads the place as one: Live Aboard's and the Atlas'
 scans**, Furnish's **Place the scan's guess** and **Size to the scan**, the rooms' connections, the
 stairs and lofts a scan offers (each once a place, on one scan's row; the other says which), a plan's
 size check (another file of the same scan is no second opinion), the floors' stacking check and the
-usage report. A scan that won't line up with the rest of its place is shown where it stands, on its
-own, and so is one whose plan you moved to another floor, on that floor (it is never laid on this
-floor's rooms). A scan whose picture you cut, turn or extend after adding it is left out of its place: what it saw
+usage report. A scan that won't line up with the rest of its place (most of its walls there lie on
+nothing the others saw) takes no part in it until you line it up: it is shown where it stands, on its
+own, drawn lighter, with no room connection from it. A place of one scan whose walls don't lie on the
+plan's rooms where it stands is drawn lighter the same way, its card says to line it up, and it is
+never re-placed by itself. A scan whose plan you moved to another floor is shown on that floor, on its
+own (it is never laid on this floor's rooms). A scan whose picture you cut, turn or extend after adding it is left out of its place: what it saw
 would land in the wrong spot, so it isn't used (its furniture guide goes too, as before).
 
 **The place stands over every room it covers.** The rooms a place covers are worked out from where it
