@@ -13928,7 +13928,7 @@ ${p.x_m.toFixed(2)}, ${p.y_m.toFixed(2)} m — drag to pin`,
           let ok = 0, fail = 0, followed = 0;
           const saved = {};
           if (changedRooms.length) {
-            // What stands in a changed room goes with it (plan_carry.rooms_adjust, the owner's rule of 2026-12-27): on x
+            // What stands in a changed room goes with it (plan_carry.rooms_adjust, the owner's room rule): on x
             // and y each keeps its distance to its nearest walls, so none ends up outside its room. Said before the press;
             // what was dragged by hand in this draft stays where it was put.
             const rooms = Object.fromEntries(changedRooms.map(r => [r, _geomPayload(draft[r])]));
