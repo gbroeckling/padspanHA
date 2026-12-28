@@ -4,6 +4,8 @@ held here as a rule over made-up scans (no real house data, no names):
     first (two captures listing chairs in another order, a DXF listing three chairs backwards)
   - two captures' pieces are averaged only within the scans' error (OBJECT_AGREE_M); a chair moved further is the
     owner's rule's to decide: the newer capture that looks complete there wins, else both stand
+  - a capture decides a room part's furniture only where it holds object data there (a DXF with no furniture, or one
+    whose furniture a crop dropped, never takes the older pieces away)
 """
 from __future__ import annotations
 
@@ -80,3 +82,26 @@ def test_a_chair_moved_further_than_the_scans_error_is_never_drawn_halfway():
     far = [{"c": "stairs", "poly": _box(1, 1, 2, 3), "b": 0.0, "h": 2.6, "_w": 1.0, "_n": 0},
            {"c": "stairs", "poly": _box(1.4, 1, 2.4, 3), "b": 0.0, "h": 2.6, "_w": 0.6, "_n": 1}]
     assert SH._fuse_object(far)["poly"] == _box(1, 1, 2, 3)
+
+
+# ═══ B2: a capture with no furniture there never decides it ═══════════════════
+
+def test_a_newer_complete_capture_with_no_furniture_there_takes_nothing_away():
+    """The older capture saw a sofa and a lamp. A newer one saw the room whole (its walls and its floor) but holds no
+    furniture data: a DXF exported without pieces, or a plan whose furniture a crop dropped. It never decides: both
+    pieces stay. With drawn rooms, a newer capture holding pieces in the back room only decides the back, never the
+    front."""
+    sofa = {"c": "sofa", "poly": _box(0.5, 0.5, 2.5, 1.4), "b": 0.0, "h": 0.8, "q": "high"}
+    lamp = {"c": "storage", "poly": _box(3.0, 2.2, 3.6, 2.7), "b": 0.0, "h": 1.0, "q": "high"}
+    old = _scan(1, _walls(_square()), outlines=_ROOM, objects=[sofa, lamp], day="2026-12-01")
+    bare = _scan(2, _walls(_square()), outlines=_ROOM, objects=[], day="2026-12-20")
+    m = SH.build_place([old, bare])
+    assert sorted(x["c"] for x in m["objects"]) == ["sofa", "storage"] and m["objects_gone"] == []
+    P = _box(0, 0, 7, 3)
+    walls = [[P[i - 1], P[i]] for i in range(4)] + [[[4.0, 0.0], [4.0, 1.0]], [[4.0, 2.2], [4.0, 3.0]]]
+    whole = [{"poly": P}]
+    bed = {"c": "bed", "poly": _box(4.5, 0.5, 6.5, 2.0), "b": 0.0, "h": 0.5}
+    old = _scan(1, _walls(walls), outlines=whole, objects=[sofa, lamp], day="2026-12-01")
+    back = _scan(2, _walls(walls), outlines=whole, objects=[bed], day="2026-12-20")
+    m = SH.build_place([old, back], drawn={"Front": _box(0, 0, 4, 3), "Back": _box(4, 0, 7, 3)})
+    assert sorted(x["c"] for x in m["objects"]) == ["bed", "sofa", "storage"] and m["objects_gone"] == []

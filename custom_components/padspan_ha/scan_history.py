@@ -1298,7 +1298,8 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #   furniture the owner's rule, 2026-12-27: "If they look complete the new one wins". In each room part of the place
 #             (a drawn room it covers, rooms_covered; with none, the place as a whole), the newest capture that looks
 #             complete there (its walls along COMPLETE_WALLS of the part's fused walls, its floor, else its outline, over
-#             COMPLETE_FLOOR of the part) decides its furniture: its pieces stand, an older piece matching one combined
+#             COMPLETE_FLOOR of the part) and holds object data there (a piece of its own in that part: a file with no
+#             furniture never decides any) decides its furniture: its pieces stand, an older piece matching one combined
 #             with it, an older piece it doesn't have gone (it saw that part whole and the piece wasn't there). A newer
 #             capture that doesn't look complete there removes nothing: its pieces are added, the older stay
 #   sessions  two files of one capture (a DXF and the RoomPlan JSON exported from the same OpenPlan3D scan) are one
@@ -2090,9 +2091,12 @@ def _furniture_rule(model: dict, geo: dict, order: dict, parts: dict[str, list],
     """The owner's rule for furniture (the section's words: "If they look complete the new one wins"), on model["objects"]
     in place: each piece (stairs aside: a stair moved is asked about) belongs to the room part it stands in (`parts`, the
     drawn rooms the place covers; one standing in none, or a place covering none, to the place as a whole); in each part
-    the newest capture that looks complete there (looks_complete) decides: a piece it saw stands (combined with what older
-    captures said of it, already), and one only captures before it saw is gone; a piece a newer capture saw stands. The
-    pieces gone: [{uid, c, part, by (the deciding capture)}]."""
+    the newest capture that looks complete there (looks_complete) AND holds object data there (a piece of its own in
+    that part: review 2026-12-27, a DXF or an older scan whose plan has no furniture, or had it dropped by a crop, looked
+    complete from its walls and floor and took every older piece away; a capture that says nothing of furniture there
+    never decides it) decides: a piece it saw stands (combined with what older captures said of it, already), and one
+    only captures before it saw is gone; a piece a newer capture saw stands. The pieces gone: [{uid, c, part, by (the
+    deciding capture)}]."""
     walls = [w["line"] for w in model["walls"]]
     by_part: dict[Any, list[int]] = {}
     for i, x in enumerate(model["objects"]):
@@ -2105,7 +2109,8 @@ def _furniture_rule(model: dict, geo: dict, order: dict, parts: dict[str, list],
     newest_first = sorted(order, key=lambda c: -order[c])
     for part, idx in by_part.items():
         P = parts.get(part) if part is not None else None
-        deciding = next((c for c in newest_first if looks_complete(geo.get(c) or {}, walls, P, laid)), None)
+        said = {c for i in idx for c in model["objects"][i].get("obs") or {}}
+        deciding = next((c for c in newest_first if c in said and looks_complete(geo.get(c) or {}, walls, P, laid)), None)
         if deciding is None:
             continue
         for i in idx:
