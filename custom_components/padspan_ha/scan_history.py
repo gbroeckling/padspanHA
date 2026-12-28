@@ -1344,8 +1344,9 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #             and head, its kind the heaviest's; an object of the same kind (any kind, where one side's kind was only
 #             guessed) whose size agrees within OBJECT_SIZE_AGREE and whose middle within OBJECT_AGREE_M, its middle,
 #             size, base, height and turn, its kind the heaviest's; one whose size or middle doesn't agree (a chair
-#             moved 0.4 m between two captures) is never a mean of two places it stood: it stands where the newest
-#             capture saw it (by its own time: the owner's "the new one wins"), one piece, never two; a floor surface
+#             moved 0.4 m between two captures) is never a mean of two places it stood, and one piece, never two: it
+#             stands where the newest capture that looks complete in its room part saw it (by its own time: the owner's
+#             "If they look complete the new one wins"), else where the oldest did; a floor surface
 #             the union of all, its height their mean. n captures that agree put a wall about 1/sqrt(n) of one scan's
 #             error from where it is, and each fills what another missed. Every detail says which captures saw it
 #             (seen_by, captures), their weight together and whether it is unsure (seen by one capture, weight
@@ -1368,8 +1369,8 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #             COMPLETE_FLOOR of the part) and holds object data there (a piece of its own in that part: a file with no
 #             furniture never decides any) decides its furniture: its pieces stand, an older piece matching one combined
 #             with it, an older piece it doesn't have gone (it saw that part whole and the piece wasn't there). A newer
-#             capture that doesn't look complete there removes nothing: its pieces are added, the older stay (a piece it
-#             saw again stands where it saw it, as every piece two captures saw does: build)
+#             capture that doesn't look complete there removes nothing and moves nothing: its pieces are added, the older
+#             stay where they were seen (build)
 #   sessions  two files of one capture (a DXF and the RoomPlan JSON exported from the same OpenPlan3D scan) are one
 #             capture, not two that agree: after lining up their walls coincide to SAME_CAPTURE_M nearly everywhere (two
 #             separate captures never do: a phone scan repeats to about 5 cm), with the same wall length, and no day
@@ -1423,8 +1424,9 @@ OBJECT_AGREE_M = 0.15       # ...and in place with their middles this near, and 
                             # box to a shape it saw from some sides only, its middle a few centimetres off between two
                             # captures), the same line WALL_MOVED_M draws between a wall seen again and a wall moved.
                             # Further apart (within OBJECT_SAME_M) it is still one piece, standing where the newest
-                            # capture saw it: never a mean, and never drawn twice (review 2026-12-27, round 3: paired only
-                            # within this, a scan's ordinary 20-40 cm scatter drew each piece twice)
+                            # capture that looks complete there saw it, else where the oldest did: never a mean, and
+                            # never drawn twice (review 2026-12-27, round 3: paired only within this, a scan's ordinary
+                            # 20-40 cm scatter drew each piece twice)
 COMPLETE_WALLS = 0.85       # a capture looks complete in a room part with its walls along this share of the part's fused
 COMPLETE_FLOOR = 0.85       # walls, and its floor (else its outline) over this share of the part: a scan that saw the room
                             # whole, leaving a corner behind a wardrobe, and never one that saw half of it
@@ -1753,16 +1755,19 @@ def _box_facing(cx: float, cy: float, w: float, d: float, turn: float, face: flo
     return _box_poly(cx, cy, w, d, turn)
 
 
-def _fuse_object(obs: list[dict]) -> dict[str, Any]:
-    """Several captures' word on one piece (each {poly, c, b, h, g, _w, _n: the capture's own time, the newest largest}):
-    its kind the heaviest's; where every size agrees with the heaviest's within OBJECT_SIZE_AGREE each way and every
-    middle lies within OBJECT_AGREE_M of the heaviest's (the scans' error), its middle, width, depth and turn their
-    weighted means (each box first turned by quarter turns to lie as the heaviest's: a box turned a quarter is the same
-    box with its sides swapped), facing the way the heaviest faces (_box_facing); else never a mean of two places it
-    stood or two sizes it was seen at: the newest capture's own footprint (review 2026-12-27, round 3: the owner's "the
-    new one wins", never the heaviest's, so a chair moved stands where it was seen last). Its base and height from the
-    captures that measured them (2026-12-27: "a guessed DXF height loses to a measured one"): their weighted mean; a
-    guessed height counts only where no capture measured one."""
+def _fuse_object(obs: list[dict], complete: Any = None) -> dict[str, Any]:
+    """Several captures' word on one piece (each {poly, c, b, h, g, _w, _n: the capture's own time, the newest largest,
+    _c: the capture}): its kind the heaviest's; where every size agrees with the heaviest's within OBJECT_SIZE_AGREE each
+    way and every middle lies within OBJECT_AGREE_M of the heaviest's (the scans' error), its middle, width, depth and
+    turn their weighted means (each box first turned by quarter turns to lie as the heaviest's: a box turned a quarter is
+    the same box with its sides swapped), facing the way the heaviest faces (_box_facing); else never a mean of two
+    places it stood or two sizes it was seen at, and the owner's own rule ("If they look complete the new one wins"):
+    the footprint of the newest capture that looks complete in the room part its word on the piece stands in
+    (`complete(capture, its footprint)`: build_place's, looks_complete), else the oldest's (review 2026-12-28, round 4:
+    a newer scan that saw a room in part laid its half-seen 1.4 m sofa over the whole 2.2 m one). With no `complete`
+    (a capture's completeness not known yet, as the scans are merged one by one): the oldest's. Its base and height
+    from the captures that measured them (2026-12-27: "a guessed DXF height loses to a measured one"): their weighted
+    mean; a guessed height counts only where no capture measured one."""
     ref = max(obs, key=lambda o: (o["_w"], o["_n"]))
     out = {"c": ref.get("c"), "g": all(o.get("g") for o in obs)}
     if len(obs) == 1:
@@ -1778,17 +1783,19 @@ def _fuse_object(obs: list[dict]) -> dict[str, Any]:
             w, d = d, w
         boxes.append((x, y, w, d, rt + wrap(t + k * math.pi / 2 - rt), o))
     if not all(_agree(w, rw) and _agree(d, rd) and math.dist((x, y), (rx, ry)) <= OBJECT_AGREE_M + 1e-9 for x, y, w, d, _t, _o in boxes):
-        newest = max(obs, key=lambda o: o["_n"])
-        return {**out, "poly": [list(p) for p in newest["poly"]], **heights}
+        whole = [o for o in obs if complete is not None and complete(o.get("_c"), o["poly"])]
+        src = max(whole, key=lambda o: o["_n"]) if whole else min(obs, key=lambda o: o["_n"])
+        return {**out, "poly": [list(p) for p in src["poly"]], **heights}
     m = lambda i: sum(b[i] * b[5]["_w"] for b in boxes) / sum(b[5]["_w"] for b in boxes)  # noqa: E731
     return {**out, "poly": _box_facing(m(0), m(1), m(2), m(3), m(4), _facing(ref["poly"])), **heights}
 
 
-def _fuse(item: dict, kind: str, when: Any = None) -> None:
+def _fuse(item: dict, kind: str, when: Any = None, complete: Any = None) -> None:
     """A detail's fields worked out again from every capture's word on it (item["obs"], {capture id: word}): the fusion
     (the section's words), and seen_by, captures, weight and unsure. Which capture is the newer (where two weigh the
-    same) by `when` (build_place's: a capture's own time), else by the order they came."""
-    obs = [{**ob, "_w": weight_of(ob), "_n": when(c) if when else n} for n, (c, ob) in enumerate(item["obs"].items())]
+    same) by `when` (build_place's: a capture's own time), else by the order they came; `complete`: which capture looks
+    complete where a piece stands (_fuse_object)."""
+    obs = [{**ob, "_w": weight_of(ob), "_n": when(c) if when else n, "_c": c} for n, (c, ob) in enumerate(item["obs"].items())]
     if kind == "walls":
         item["line"] = _fuse_line([(o["line"], o["_w"]) for o in obs])
         for k in ("foot", "top", "profile"):
@@ -1818,7 +1825,7 @@ def _fuse(item: dict, kind: str, when: Any = None) -> None:
             if v is not None:
                 item[k] = v
     elif kind == "objects":
-        item.update(_fuse_object(obs))
+        item.update(_fuse_object(obs, complete))
         if not item.get("g"):
             item.pop("g", None)
         item.pop("beyond", None)
@@ -1871,7 +1878,8 @@ def _pair_objects(objs: list[dict], known: list[dict], cap: str) -> dict[int, in
     captures, a piece of it within TWIN_SAME_M: one capture says the same pieces again to the centimetre), then every
     pair left, another capture's pieces as much as the other file's (review 2026-12-27, round 3: paired only within
     OBJECT_AGREE_M, a newer capture's ordinary 20-40 cm scatter drew each piece twice). A pair is one piece; where its
-    words agree within the scans' error it is their mean, else where the newest capture saw it (_fuse_object)."""
+    words agree within the scans' error it is their mean, else the owner's rule says which capture's it is
+    (_fuse_object)."""
     pairs = []
     for n, o in enumerate(objs):
         c = _centre(o["poly"])
@@ -2181,13 +2189,24 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
     for x in model["sections"]:
         x["seen_by"], x["captures"] = list(x.get("obs") or {}), len(x.get("obs") or {})
     # Each piece worked out again with every capture's time as it is now known (a capture's other file, joining later, may
-    # say its day), and the captures ranked by it, the oldest first: the newer of two is the later captured, consistently.
+    # say its day), and with which captures look complete where it stands, now every capture is in (the owner's rule for a
+    # piece its captures disagree on: _fuse_object); the captures ranked by time, the oldest first: the newer of two is
+    # the later captured, consistently.
+    rooms = RP.rooms_covered(laid, drawn) if drawn and laid else []
+    parts = {n: drawn[n] for n in rooms} if drawn else {}
+    fused_walls = [w["line"] for w in model["walls"]]
+    seen_whole: dict[tuple, bool] = {}
+
+    def complete(cap: Any, poly: list) -> bool:
+        part = next((n for n, P in parts.items() if RP._inside(list(_centre(poly)), P)), None)  # noqa: SLF001
+        if (cap, part) not in seen_whole:
+            seen_whole[(cap, part)] = looks_complete(geo.get(cap) or {}, fused_walls, parts.get(part) if part is not None else None, laid)
+        return seen_whole[(cap, part)]
     for x in model["objects"]:
         if x.get("obs"):
-            _fuse(x, "objects", when)
+            _fuse(x, "objects", when, complete)
     rank = {c: i for i, c in enumerate(sorted(order, key=when))}
-    rooms = RP.rooms_covered(laid, drawn) if drawn and laid else []
-    gone = _furniture_rule(model, geo, rank, {n: drawn[n] for n in rooms} if drawn else {}, laid)
+    gone = _furniture_rule(model, geo, rank, parts, laid)
     out_of: dict[str, Any] = {"walls": 0, "openings": 0, "objects": 0, "at": None, "labels": []}
     if drawn:
         spots = []

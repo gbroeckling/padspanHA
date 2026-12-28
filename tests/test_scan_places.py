@@ -139,9 +139,14 @@ def test_an_unsure_detail_is_one_captures_low_word_and_a_second_capture_makes_it
     (chair,) = two["objects"]
     assert chair["unsure"] is False and chair["captures"] == 2 and chair["weight"] == 0.9
     assert SH._centre(chair["poly"])[0] == pytest.approx(1.25 + 0.04 * 0.6 / 0.9, abs=0.01), "its middle a weighted mean"
-    big = SH.build_place([_scan(1, _walls_q(_square()), objects=[low], day="2026-12-01"),
-                          _scan(2, _walls_q(_square()), objects=[{**low, "poly": _box(1, 1, 1.9, 1.5), "q": "high"}], day="2026-12-20")])
-    assert big["objects"][0]["poly"] == _box(1, 1, 1.9, 1.5), "sizes 45 % apart: the heaviest's own footprint, never a mean"
+    # Sizes 45 % apart: never a mean. The newer capture's footprint where it looks complete there (it saw the room's
+    # walls and floor), else the older one stays (the owner's rule, "If they look complete the new one wins").
+    room = [{"poly": _box(0, 0, 4, 3)}]
+    for outlines, want in ((room, _box(1, 1, 1.9, 1.5)), (None, _box(1, 1, 1.5, 1.5))):
+        big = SH.build_place([_scan(1, _walls_q(_square()), objects=[low], day="2026-12-01", outlines=room),
+                              _scan(2, _walls_q(_square()), objects=[{**low, "poly": _box(1, 1, 1.9, 1.5), "q": "high"}], day="2026-12-20",
+                                    **({"outlines": outlines} if outlines else {}))])
+        assert big["objects"][0]["poly"] == want, outlines
 
 
 # ═══ furniture: "If they look complete the new one wins" ══════════════════════

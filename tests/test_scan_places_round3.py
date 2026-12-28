@@ -113,7 +113,8 @@ def _chair(x, y=1.0, **kw):
 
 def test_a_newer_capture_not_complete_there_draws_each_piece_once_whatever_its_scatter():
     """The owner's symptom: a newer capture that saw only part of the room, each of its pieces 20 to 40 cm off the
-    older's (a phone scan's ordinary scatter on a box): each piece drawn once, where the newer saw it."""
+    older's (a phone scan's ordinary scatter on a box): each piece drawn once, where the older capture, which saw the
+    room whole, saw it (round 4: the owner's "If they look complete the new one wins")."""
     room = [{"poly": _box(0, 0, 4, 3)}]
     old = SH.build_place([_place_scan(1, _square(), outlines=room, objects=[_chair(0.8), _chair(2.0, 2.0), _chair(3.2)], day="2026-12-01")])
     assert len(old["objects"]) == 3
@@ -121,7 +122,7 @@ def test_a_newer_capture_not_complete_there_draws_each_piece_once_whatever_its_s
                         day="2026-12-20")
     m = SH.build_place([_place_scan(1, _square(), outlines=room, objects=[_chair(0.8), _chair(2.0, 2.0), _chair(3.2)], day="2026-12-01"), newer])
     assert len(m["objects"]) == 3 and all(x["captures"] == 2 for x in m["objects"]), m["objects"]
-    assert sorted(round(SH._centre(x["poly"])[0], 2) for x in m["objects"]) == [1.05, 2.3, 3.5]
+    assert sorted(round(SH._centre(x["poly"])[0], 2) for x in m["objects"]) == [0.8, 2.0, 3.2]
 
 
 # ═══ B-2: a member on another floor ════════════════════════════════════════════

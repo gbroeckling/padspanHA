@@ -138,3 +138,20 @@ def test_a_backup_restored_here_is_never_re_placed_by_itself_after_a_round_trip_
     assert got["replaced"] == 0 and _x_span(mdl, sid) == pytest.approx(lo, abs=0.002), got
     assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)["replace"]["shown"], "its card still offers it"
 
+
+# ═══ C-C: the newer footprint only from a capture that looks complete ═════════
+
+def test_a_partial_newer_scan_never_lays_its_half_seen_sofa_over_the_whole_one():
+    """The older capture saw the room whole and its 2.2 m sofa; the newer saw half the room and 1.4 m of the sofa. The
+    sofa stays the older's whole 2.2 m (the newer doesn't look complete there). Where the newer saw the room whole too,
+    its sofa stands as it saw it (a shorter sofa now): "If they look complete the new one wins"."""
+    room = [{"poly": _box(0, 0, 4, 3)}]
+    sofa = {"c": "sofa", "poly": _box(0.5, 0.5, 2.7, 1.4), "b": 0.0, "h": 0.8, "q": "high"}
+    old = _place_scan(1, _square(), outlines=room, objects=[sofa], day="2026-12-01")
+    half = {**sofa, "poly": _box(0.5, 0.5, 1.9, 1.4)}
+    newer = _place_scan(2, _square()[:2] + [[[0.0, 3.0], [0.0, 0.0]]], outlines=[{"poly": _box(0, 0, 2.0, 3)}], objects=[half], day="2026-12-20")
+    (piece,) = SH.build_place([old, newer])["objects"]
+    assert piece["poly"] == sofa["poly"] and piece["captures"] == 2, piece
+    whole = _place_scan(2, _square(), outlines=room, objects=[half], day="2026-12-20")
+    (piece,) = SH.build_place([old, whole])["objects"]
+    assert piece["poly"] == half["poly"]

@@ -3,7 +3,8 @@ held here as a rule over made-up scans (no real house data, no names):
   - each piece is paired with the NEAREST piece it may be, each known piece once, the other file of its own capture
     first (two captures listing chairs in another order, a DXF listing three chairs backwards)
   - two captures' pieces are averaged only within the scans' error (OBJECT_AGREE_M); a chair moved further (within
-    OBJECT_SAME_M) is one chair, standing where the newest capture saw it (round 3: never two, never halfway)
+    OBJECT_SAME_M) is one chair (round 3: never two, never halfway), standing where the newest capture that looks
+    complete there saw it, else where the older did (round 4: the owner's "If they look complete the new one wins")
   - a capture decides a room part's furniture only where it holds object data there (a DXF with no furniture, or one
     whose furniture a crop dropped, never takes the older pieces away)
   - a scan whose plan's picture was cut, turned or extended since its upload: its record's places on the old picture
@@ -76,33 +77,36 @@ def test_a_dxf_listing_three_chairs_backwards_with_its_json_gives_three_chairs()
 _ROOM = [{"poly": _box(0, 0, 4, 3)}]
 
 
-def test_a_chair_moved_further_than_the_scans_error_is_one_chair_where_the_newest_capture_saw_it():
-    """The chair moved 0.4 m between two captures: one chair, never two and never halfway, where the newer capture saw
-    it, whether that capture saw the room whole or only a corner (review 2026-12-27, round 3: paired only within 15 cm,
-    a newer capture's ordinary 20-40 cm scatter drew every piece twice). The newer by its own time, never the heavier:
-    the older said "high", the newer "low". A few centimetres apart (within OBJECT_AGREE_M): one chair, their weighted
-    mean."""
+def test_a_chair_moved_further_than_the_scans_error_is_one_chair_where_the_newest_complete_capture_saw_it():
+    """The chair moved 0.4 m between two captures: one chair, never two and never halfway (review 2026-12-27, round 3:
+    paired only within 15 cm, a newer capture's ordinary 20-40 cm scatter drew every piece twice). Where the newer
+    capture saw the room whole, where it saw it; where it saw only a corner, where the older did (round 4: the owner's
+    "If they look complete the new one wins"). The newer by its own time, never the heavier: the older said "high", the
+    newer "low". A few centimetres apart (within OBJECT_AGREE_M): one chair, their weighted mean."""
     old = _scan(1, _walls(_square()), outlines=_ROOM, objects=[_chair(1.0, q="high")], day="2026-12-01")
     whole = _scan(2, _walls(_square()), outlines=_ROOM, objects=[_chair(1.4, q="low")], day="2026-12-20")
     m = SH.build_place([old, whole])
     assert _xs(m) == [1.4] and sorted(m["objects"][0]["seen_by"]) == ["s1", "s2"] and m["objects_gone"] == [], m["objects"]
     corner = _scan(2, _walls(_square()[:2]), outlines=[{"poly": _box(2.0, 0, 4, 1.5)}], objects=[_chair(1.4, q="low")], day="2026-12-20")
     m = SH.build_place([old, corner])
-    assert _xs(m) == [1.4] and m["objects"][0]["captures"] == 2, "a newer scan that saw only part removes nothing, and draws a piece once"
+    assert _xs(m) == [1.0] and m["objects"][0]["captures"] == 2, "a newer scan that saw only part moves nothing, and draws a piece once"
     for gap in (0.2, 0.3, 0.55):                             # a scan's ordinary scatter, and as far as a piece is still that piece
-        m = SH.build_place([old, _scan(2, _walls(_square()), outlines=[{"poly": _box(2.0, 0, 4, 1.5)}], objects=[_chair(1.0 + gap)], day="2026-12-20")])
-        assert len(m["objects"]) == 1 and _xs(m) == [round(1.0 + gap, 2)], gap
+        for outlines, want in ((_ROOM, round(1.0 + gap, 2)), ([{"poly": _box(2.0, 0, 4, 1.5)}], 1.0)):
+            m = SH.build_place([old, _scan(2, _walls(_square()), outlines=outlines, objects=[_chair(1.0 + gap)], day="2026-12-20")])
+            assert len(m["objects"]) == 1 and _xs(m) == [want], (gap, want)
     near = _scan(2, _walls(_square()), outlines=_ROOM, objects=[_chair(1.06)], day="2026-12-20")
     (chair,) = SH.build_place([old, near])["objects"]
     assert chair["captures"] == 2 and SH._centre(chair["poly"])[0] == pytest.approx(1.0 + 0.06 * 0.6 / 1.6, abs=0.005)
     # Listed the other way round (the newer first), the newer still wins: by its own time, never the order.
     m = SH.build_place([{**whole, "id": "s1"}, {**old, "id": "s2"}])
     assert _xs(m) == [1.4]
-    # The fusion itself never averages two places further apart than the scans' error: the newest capture's footprint
-    # (a flight of stairs matched further, as stairs are, too).
-    far = [{"c": "stairs", "poly": _box(1, 1, 2, 3), "b": 0.0, "h": 2.6, "_w": 1.0, "_n": 0},
-           {"c": "stairs", "poly": _box(1.4, 1, 2.4, 3), "b": 0.0, "h": 2.6, "_w": 0.6, "_n": 1}]
-    assert SH._fuse_object(far)["poly"] == _box(1.4, 1, 2.4, 3) and SH._fuse_object(far)["c"] == "stairs"
+    # The fusion itself never averages two places further apart than the scans' error (a flight of stairs matched
+    # further, as stairs are, too): the newest footprint of a capture that looks complete there, else the oldest.
+    far = [{"c": "stairs", "poly": _box(1, 1, 2, 3), "b": 0.0, "h": 2.6, "_w": 1.0, "_n": 0, "_c": "a"},
+           {"c": "stairs", "poly": _box(1.4, 1, 2.4, 3), "b": 0.0, "h": 2.6, "_w": 0.6, "_n": 1, "_c": "b"}]
+    assert SH._fuse_object(far)["poly"] == _box(1, 1, 2, 3) and SH._fuse_object(far)["c"] == "stairs"
+    assert SH._fuse_object(far, lambda c, P: True)["poly"] == _box(1.4, 1, 2.4, 3)
+    assert SH._fuse_object(far, lambda c, P: c == "a")["poly"] == _box(1, 1, 2, 3)
 
 
 # ═══ B2: a capture with no furniture there never decides it ═══════════════════
