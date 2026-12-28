@@ -386,6 +386,10 @@
 "living room": "woonkamer",
 "{files} scan files from {captures} captures (scanning sessions): each capture counted once.": "{files} scanbestanden uit {captures} opnames (scansessies): elke opname één keer geteld.",
 "{list} and {last}": "{list} en {last}",
+"{n} pieces of furniture seen through an opening, beyond the scanned room: drawn lighter.": {
+"one": "1 meubelstuk door een opening gezien, voorbij de gescande kamer: lichter getekend.",
+"other": "{n} meubelstukken door een opening gezien, voorbij de gescande kamer: lichter getekend."
+},
 "{n} details seen by one scan only, which was unsure of them: drawn lighter.": {
 "one": "1 detail door maar één scan gezien, die er niet zeker van was: lichter getekend.",
 "other": "{n} details door maar één scan gezien, die er niet zeker van was: lichter getekend."

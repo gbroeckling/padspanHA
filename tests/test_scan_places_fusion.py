@@ -8,6 +8,8 @@ held here as a rule over made-up scans (no real house data, no names):
     whose furniture a crop dropped, never takes the older pieces away)
   - a scan whose plan's picture was cut, turned or extended since its upload: its record's places on the old picture
     (details, outlines, the plan's passages) are not used, never drawn at the wrong spots; the walk's frame neither
+  - a piece a scan saw through an opening, mostly outside its own floor, is marked beyond: drawn lighter, said on the
+    card, never left out, and never what decides a room part's furniture
 """
 from __future__ import annotations
 
@@ -149,3 +151,43 @@ def test_a_scan_whose_picture_was_cropped_since_shows_nothing_at_the_wrong_spot(
     assert next(r for r in _recs(h).values() if r["map_id"] == sid) == rec, "what it saw stays written"
     assert _run(SH.async_arkit_now(h, sid)) is None
     assert not SH.picture_kept(ms.get_map(sid)["scan"]) and SH.picture_kept({"rooms": []})
+
+
+# ═══ F1: a piece seen through an opening, beyond the scanned room ══════════════
+
+def _table(cx, cy=1.5, **kw):
+    return {"c": "table", "poly": SH._box_poly(cx, cy, 1.09, 0.48, 0.0), "b": 0.0, "h": 0.75, "q": "high", **kw}
+
+
+def test_a_piece_seen_through_an_opening_beyond_the_scanned_room_is_marked_and_never_decides():
+    """RoomPlan saw a table through the doorway into the next room: its middle beyond the scan's own floor, one corner
+    of four on it. Marked beyond (drawn lighter, said on the card, never left out); a sofa against the wall, its box 5 cm
+    past the floor, is not. A newer capture that saw the room whole but holds only such a piece never decides the room's
+    furniture: the older lamp stays. A capture that measured the room the table stands in makes it no longer beyond."""
+    from custom_components.padspan_ha import ws_house3d_import as HI
+    floor = [{"poly": _box(0, 0, 4, 3), "h": 0.0, "q": "high"}]
+    sofa = {"c": "sofa", "poly": _box(3.2, 0.5, 4.05, 2.5), "b": 0.0, "h": 0.8, "q": "high"}
+    lamp = {"c": "storage", "poly": _box(0.3, 2.2, 0.8, 2.7), "b": 0.0, "h": 1.0, "q": "high"}
+    one = _scan(1, _walls(_square(), q="high"), floors=floor, objects=[sofa, _table(4.3)], day="2026-12-01")
+    t = {"origin_x_m": 0.0, "origin_y_m": 0.0, "rotation_rad": 0.0, "scale_x_m": 10.0, "scale_y_m": 10.0}
+    rec = {"s3": {"walls": [], "floors": [{"p": [[p[0] / 10, p[1] / 10] for p in floor[0]["poly"]], "h": 0.0}],
+                  "objects": [{"c": o["c"], "p": [[p[0] / 10, p[1] / 10] for p in o["poly"]], "b": 0.0, "h": 0.8} for o in (sofa, _table(4.3))]}}
+    assert [o["beyond"] for o in SH._house_details(rec, t)["objects"]] == [False, True], "each record against its own floor"
+    m = SH.build_place([{**one, "details": {**one["details"], "objects": SH._beyond(one["details"]["objects"], [floor[0]["poly"]])}}])
+    kinds = {x["c"]: x for x in m["objects"]}
+    assert kinds["table"].get("beyond") is True and not kinds["sofa"].get("beyond")
+    entry = SH._place_now({**m, "id": "imp_1", "floor_id": "main", "members": [], "gone": [], "replace": None})
+    assert entry["counts"]["beyond"] == 1 and {o["c"]: o["beyond"] for o in entry["objects"]} == {"sofa": False, "table": True}
+    seen = {p["recipe"]["kind"]: p["scan_seen"] for p in HI.scan_pieces_of([entry]).values()}
+    assert seen["table"].get("beyond") is True and "beyond" not in seen["sofa"]
+    # Never decides: the newer capture saw the room whole, its only piece the table through the doorway.
+    old = _scan(1, _walls(_square()), floors=floor, objects=[lamp], day="2026-12-01")
+    new = _scan(2, _walls(_square()), floors=floor, objects=[_table(4.3)], day="2026-12-20")
+    mark = lambda s: {**s, "details": {**s["details"], "objects": SH._beyond(s["details"]["objects"], [floor[0]["poly"]])}}  # noqa: E731
+    m = SH.build_place([mark(old), mark(new)])
+    assert sorted(x["c"] for x in m["objects"]) == ["storage", "table"] and m["objects_gone"] == []
+    # Seen inside the floor of a capture that measured the next room: no longer beyond.
+    nxt = _scan(3, _walls(_square()), floors=[{"poly": _box(0, 0, 6, 3), "h": 0.0}], objects=[_table(4.31)], day="2026-12-21")
+    m = SH.build_place([mark(old), mark(new), {**nxt, "details": {**nxt["details"], "objects": SH._beyond(nxt["details"]["objects"], [_box(0, 0, 6, 3)])}}])
+    table = next(x for x in m["objects"] if x["c"] == "table")
+    assert table["captures"] == 2 and not table.get("beyond")

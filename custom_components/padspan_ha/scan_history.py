@@ -1341,6 +1341,10 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #             (guessed heights, no confidence), the other filling only what is missing (_one_capture)
 #   outside   a part of the place standing in no drawn room (a room not on the plan) is never drawn as if it fitted:
 #             each detail there more than OUTSIDE_M outside every drawn room of the floor says so (outside)
+#   beyond    a piece a scan saw through an opening, beyond the space it measured (its footprint mostly outside that
+#             scan's own floor, else its outline, past BEYOND_M: review 2026-12-27, a table seen through the doorway into
+#             the next room stood across the wall line), says so (beyond, where every capture that saw it saw it so):
+#             drawn lighter, said on the card, never left out, and never what decides a room part's furniture
 # What is built on the model: the lofts (loft_finder.find_lofts over the place's combined heights, as one scan's are
 # read; a loft seen partly in two scans is found from both) and each room's outline offered (every lined-up scan's
 # outline of that room together, laid on the model: a later scan that missed an alcove doesn't shrink the room). A
@@ -1389,6 +1393,10 @@ COMPLETE_FLOOR = 0.85       # walls, and its floor (else its outline) over this 
 OUTSIDE_M = 0.3             # a detail or an outline this far outside every drawn room is outside them: a wall's thickness
                             # and the scans' placement error, so a wall on a room's edge is in it
 OUTSIDE_SHARE = 0.10        # a place pokes outside the rooms it is placed on along this share of its outline or more
+BEYOND_M = 0.15             # a piece's footprint this far past its scan's own floor (else outline) is still on it: a piece
+                            # against a wall, its box leaning a little past where the floor was traced (the scans' error)
+BEYOND_SHARE = 0.5          # ...and one with less than this share of its footprint on it was seen through an opening,
+                            # beyond the space the scan measured (mostly outside)
 PLACES = "scan_places"      # the records' store: {place id: {dropped: [record ids], accepted: [change keys], kept: [change keys],
                             # rooms: the drawn rooms it covers as last placed, replaced: [the re-place ledger, oldest first],
                             # once: the once-only marker of the re-place after the update (2026-12-27)}}
@@ -1449,7 +1457,8 @@ def _house_details(rec: dict, t: Any, plan: dict | None = None) -> dict[str, lis
     """A record's details in the house's metres through placement `t`, each with its place in the record (`i`) and its
     confidence (`q`) where the file said one, and its rooms' outlines (what the scan saw the inside of). A record from
     before details were kept: its walls, doors and outlines only. `plan` (_plan_copy): the plan's passages, and its
-    furniture for a record that kept no objects."""
+    furniture for a record that kept no objects. Each object says whether it stands beyond what this scan measured
+    (_beyond: on its own floor surfaces, else its outlines)."""
     if not fabric_truth.placement_is_readable(t):
         return {}
     at = lambda f: [round(v, 3) for v in fabric_truth.placement_metres(t, float(f[0]), float(f[1]))]  # noqa: E731
@@ -1463,16 +1472,32 @@ def _house_details(rec: dict, t: Any, plan: dict | None = None) -> dict[str, lis
     if d is None:
         return {"walls": [{"line": line(q), "i": n} for n, q in enumerate(rec.get("walls") or [])],
                 "openings": [{"line": line(q), "kind": "door"} for q in rec.get("doors") or []], "outlines": outlines,
-                "objects": _furniture_objects(plan, t), "passages": passages}
+                "objects": _beyond(_furniture_objects(plan, t), [o["poly"] for o in outlines]), "passages": passages}
     objects = [{"c": x.get("c"), "poly": [at(q) for q in x["p"]], "b": x.get("b"), "h": x.get("h"), "i": n, **keep(x, ("q",))}
                for n, x in enumerate(d.get("objects") or []) if len(x.get("p") or []) >= 3]
+    floors = [{"poly": [at(q) for q in x["p"]], "h": x.get("h"), **keep(x, ("q",))} for x in d.get("floors") or [] if len(x.get("p") or []) >= 3]
     return {"walls": [{"line": line(w["w"]), "i": n, **keep(w, ("foot", "top", "profile", "q"))} for n, w in enumerate(d.get("walls") or [])],
             "doors": [{"line": line(x["w"]), "foot": x.get("foot"), "top": x.get("top"), **keep(x, ("q",))} for x in d.get("doors") or []],
             "openings": [{"line": line(x["w"]), **keep(x, ("kind", "sill", "head", "q"))} for x in d.get("openings") or []],
-            "floors": [{"poly": [at(q) for q in x["p"]], "h": x.get("h"), **keep(x, ("q",))} for x in d.get("floors") or [] if len(x.get("p") or []) >= 3],
-            "objects": objects or _furniture_objects(plan, t),
+            "floors": floors, "objects": _beyond(objects or _furniture_objects(plan, t), [f["poly"] for f in floors] or [o["poly"] for o in outlines]),
             "sections": [{"l": x.get("l"), "at": at(x["at"])} for x in d.get("sections") or [] if x.get("l")], "outlines": outlines,
             "passages": passages}
+
+
+def _beyond(objects: list[dict], floor: list[list]) -> list[dict]:
+    """A scan's pieces, each marked `beyond` where it was seen through an opening, beyond the space the scan measured:
+    less than BEYOND_SHARE of its footprint on the scan's own floor (`floor`: its floor surfaces, else its rooms'
+    outlines, in the same metres), a point within BEYOND_M of it counting as on it. With no floor to tell by, unmarked."""
+    floor = [F for F in floor if len(F) >= 3]
+    if not floor:
+        return objects
+    def on(p: Any) -> bool:
+        return any(RP._inside(list(p), F) or min(RP._seg_gap(p, F[i - 1], F[i]) for i in range(len(F))) <= BEYOND_M for F in floor)  # noqa: SLF001
+    out = []
+    for o in objects:
+        pts = RP._room_samples([tuple(p) for p in o["poly"]]) or [_centre(o["poly"])]  # noqa: SLF001
+        out.append({**o, "beyond": sum(1 for p in pts if on(p)) < BEYOND_SHARE * len(pts)})
+    return out
 
 
 def _move_details(d: dict, move: tuple) -> dict:
@@ -1753,6 +1778,9 @@ def _fuse(item: dict, kind: str) -> None:
         item.update(_fuse_object(obs))
         if not item.get("g"):
             item.pop("g", None)
+        item.pop("beyond", None)
+        if all(o.get("beyond") for o in obs):           # seen through an opening by every capture that saw it
+            item["beyond"] = True
     elif kind == "floors":
         polys = [o["poly"] for o in obs]
         if len(polys) > 1:
@@ -1864,8 +1892,9 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
     {scans [{id, lined_up, left_out?, moved_m, turn_deg, shift_m, ask, flip, doors, same_capture_as, added {kind: n},
     confirmed {kind: n}, dropped}], walls, openings, objects, floors, sections (each detail {..., uid, seen_by [capture
     ids], captures (how many captures saw it), weight (theirs together), unsure, outside?}, an object also part: the
-    drawn room it stands in, or None), objects_gone [{uid, c, part, by}] (pieces the newest complete capture of their
-    part didn't see), changes [{key, kind, scan, a, b, by_m?, to?}], answered (the same, with answer accepted | kept),
+    drawn room it stands in, or None, and beyond? where every capture saw it through an opening), objects_gone [{uid,
+    c, part, by}] (pieces the newest complete capture of their part didn't see), changes [{key, kind, scan, a, b, by_m?,
+    to?}], answered (the same, with answer accepted | kept),
     moves {scan id: (turn, about, shift)} (a scan left out has none), capture {scan id: its capture's id}, anchor (the
     scan lying where it stands, or None), rooms (the drawn rooms it covers, rooms_covered), outlines (every lined-up
     scan's outlines on the model), outside {walls, openings, objects, at, labels} (its details outside every drawn
@@ -2125,8 +2154,9 @@ def _furniture_rule(model: dict, geo: dict, order: dict, parts: dict[str, list],
     the newest capture that looks complete there (looks_complete) AND holds object data there (a piece of its own in
     that part: review 2026-12-27, a DXF or an older scan whose plan has no furniture, or had it dropped by a crop, looked
     complete from its walls and floor and took every older piece away; a capture that says nothing of furniture there
-    never decides it) decides: a piece it saw stands (combined with what older captures said of it, already), and one
-    only captures before it saw is gone; a piece a newer capture saw stands. The pieces gone: [{uid, c, part, by (the
+    never decides it; nor does a piece it saw only through an opening, beyond what it measured: `beyond`) decides: a
+    piece it saw stands (combined with what older captures said of it, already), and one only captures before it saw is
+    gone; a piece a newer capture saw stands. The pieces gone: [{uid, c, part, by (the
     deciding capture)}]."""
     walls = [w["line"] for w in model["walls"]]
     by_part: dict[Any, list[int]] = {}
@@ -2140,7 +2170,7 @@ def _furniture_rule(model: dict, geo: dict, order: dict, parts: dict[str, list],
     newest_first = sorted(order, key=lambda c: -order[c])
     for part, idx in by_part.items():
         P = parts.get(part) if part is not None else None
-        said = {c for i in idx for c in model["objects"][i].get("obs") or {}}
+        said = {c for i in idx for c, w in (model["objects"][i].get("obs") or {}).items() if not w.get("beyond")}
         deciding = next((c for c in newest_first if c in said and looks_complete(geo.get(c) or {}, walls, P, laid)), None)
         if deciding is None:
             continue
@@ -2461,7 +2491,7 @@ def _place_now(model: dict) -> dict[str, Any]:
         cx, cy, w, d, t = (*_centre(P), math.dist(P[0], P[1]), math.dist(P[1], P[2]), face) if face is not None else _box_of(P)
         return {"id": f"{pid}:{x['uid']}", "c": x.get("c"), "poly": [list(p) for p in x["poly"]], "at": [round(cx, 3), round(cy, 3)],
                 "size_m": [round(w, 3), round(d, 3)], "turn_deg": round(math.degrees(t), 1), "b": x.get("b"), "h": x.get("h"),
-                "guessed": bool(x.get("g")), "part": x.get("part"), **seen(x)}
+                "guessed": bool(x.get("g")), "part": x.get("part"), "beyond": bool(x.get("beyond")), **seen(x)}
     lofts = (model.get("lofts_found") or {}).get("lofts") or []
     every = [x for k in ("walls", "openings", "objects", "floors") for x in model.get(k) or []]
     return {"id": pid, "floor_id": model.get("floor_id"), "rooms": list(model.get("rooms") or []),
@@ -2478,7 +2508,8 @@ def _place_now(model: dict) -> dict[str, Any]:
             "replace": {k: v for k, v in (model.get("replace") or {}).items() if k != "writes"} if model.get("replace") else None,
             "counts": {"files": sum(1 for m in members if not m["dropped"]), "captures": len(captures),
                        "twins": sum(1 for m in members if m["same_capture_as"]), "seen_by_2": sum(1 for x in every if (x.get("captures") or 0) >= 2),
-                       "unsure": sum(1 for x in every if x.get("unsure"))},
+                       "unsure": sum(1 for x in every if x.get("unsure")),
+                       "beyond": sum(1 for x in model.get("objects") or [] if x.get("beyond") and x.get("c") != "stairs")},
             "gone": list(model.get("gone") or [])}
 
 
@@ -2585,14 +2616,15 @@ async def places_now(hass: HomeAssistant, floor_id: str | None = None) -> list[d
       objects, stairs   [{id "<place>:<uid>" (stable), c (RoomPlan's kind), poly (from its back left corner along its width
                         first), at, size_m [width, depth], turn_deg (the way it faces: its first side's direction), b, h,
                         guessed (its kind and height guessed: a DXF's, no capture measured it), part (the drawn room it
-                        stands in, or None), ...the same}]
+                        stands in, or None), beyond (seen through an opening, beyond the room the scans measured: drawn
+                        lighter), ...the same}]
       floors            [{poly, h, ...}]; lofts: loft_finder's lofts over the place's heights together
       outside           {walls, openings, objects, at, labels}: what stands outside every drawn room (a room not on the plan)
       objects_gone      [{uid, c, part, by}]: pieces the newest complete capture of their part didn't see
       changes           how many changes wait for the owner (its card answers them)
       replace           replace_plan's answer without its writes: state, rooms, placed_on, pokes, fit, shown, undo,
                         ledger, once
-      counts            {files, captures, twins, seen_by_2, unsure}
+      counts            {files, captures, twins, seen_by_2, unsure, beyond (pieces seen through an opening)}
       gone              the place's scans whose plans are gone (history)
       answers           {stairs, lofts}: each flight and loft its scans' plans offer, and which plan's card speaks for it
                         (_answers: one flight and one loft a place)

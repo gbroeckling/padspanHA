@@ -206,10 +206,11 @@ export function createPieceLayer(ctx){
     g.add(mesh);
     return { g, own: true };
   }
-  // A room scan's piece the scans are unsure of (seen once, with RoomPlan's low confidence) or that stands outside every
-  // drawn room (ws_house3d_import.scan_pieces_of: scan_seen) is drawn lighter, never left out: see-through copies of
+  // A room scan's piece the scans are unsure of (seen once, with RoomPlan's low confidence), that stands outside every
+  // drawn room, or that was seen through an opening beyond the room the scans measured (ws_house3d_import.scan_pieces_of:
+  // scan_seen) is drawn lighter, never left out: see-through copies of
   // its materials, its own, freed with its body (the shared ones it was built with stay shared and untouched).
-  const faint = (p) => !!(p && p.scan_seen && (p.scan_seen.unsure === true || p.scan_seen.outside === true));
+  const faint = (p) => !!(p && p.scan_seen && (p.scan_seen.unsure === true || p.scan_seen.outside === true || p.scan_seen.beyond === true));
   function fade(D){
     const own = new Map();
     D.body.g.traverse((o) => {

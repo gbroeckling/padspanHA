@@ -216,13 +216,15 @@ function replaceBlock(ctx, pv) {
 }
 
 /** What the place's scans say together: its captures and files, the details two scans or more saw, those one scan was
- *  unsure of, and a part outside every drawn room. */
+ *  unsure of, pieces seen through an opening beyond the scanned room, and a part outside every drawn room. */
 function togetherBlock(ctx, pv) {
   const c = pv.counts || {}, out = pv.outside || {}, box = ctx.helpers.el("div", { "data-place": "together", style: "margin:4px 0" });
   if (c.files > c.captures) box.appendChild(MUTED(ctx, t("{files} scan files from {captures} captures (scanning sessions): each capture counted once.", { files: c.files, captures: c.captures })));
   box.appendChild(MUTED(ctx, c.seen_by_2 ? tn(c.seen_by_2, "1 detail seen by two scans or more: placed where they agree.", "{n} details seen by two scans or more: placed where they agree.")
     : t("Each detail seen by one capture so far.")));
   if (c.unsure) box.appendChild(MUTED(ctx, tn(c.unsure, "1 detail seen by one scan only, which was unsure of it: drawn lighter.", "{n} details seen by one scan only, which was unsure of them: drawn lighter.")));
+  if (c.beyond) box.appendChild(MUTED(ctx, tn(c.beyond, "1 piece of furniture seen through an opening, beyond the scanned room: drawn lighter.",
+    "{n} pieces of furniture seen through an opening, beyond the scanned room: drawn lighter.")));
   const n = (out.walls || 0) + (out.openings || 0) + (out.objects || 0);
   if (n) {
     const labels = (out.labels || []).map(labelWord);
