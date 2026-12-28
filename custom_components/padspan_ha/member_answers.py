@@ -26,8 +26,9 @@ list or map), for a screen that walks it. A field declared as a value that holds
 goes only as far as its fields are declared.
 
 What a member never receives, whatever a command holds: a signal reading or distance to a receiver (under any name),
-a device's address, a phone's key, an iBeacon UUID, a device's raw advertisement, and names of Home Assistant notify
-and Companion targets where the alert forms keep them from members. Devices are named for a member by their stand-in,
+a device's address, a phone's key, an iBeacon UUID, a device's raw advertisement, and where an alert or the house's
+alarms go (an e-mail address, a notify or Companion target, its name): an alert reaches a member as its events, its
+rooms and how many places it goes to. Devices are named for a member by their stand-in,
 which the member's screen sends back and the server turns into the real one (ws_common.trim_if_enhanced_security).
 """
 
@@ -406,15 +407,12 @@ test.{use why by moves before after changes_before changes_after}
 {tag_available room_events_enabled nfc_identify_enabled phone_autolink_enabled error}
 followed_tag_mappings.{object_key tag_id label id_known}
 """),
-    "follow_alert_get": shape("configs.*.**      # each alert as its form shows it: the owner's own settings"),
-    "notify_services_list": shape("""
-{services has_send_message suggested waiting mail_targets}
-labels.*
-"""),
-    "notify_test": shape("""
-{ok automatic service}
-results.{target address sent code}
-"""),
+    # The alert forms, read only for a member (the owner's choice, 2026-12-28): each alert's events, rooms, state and
+    # how many places it goes to (ws_follow._counted), never a place: no address, no notify target, no target's name.
+    "follow_alert_get": shape("configs.*.{on_room_change on_arrive on_depart watch_rooms _label _places_state _places_n}"),
+    # What a house not saved yet waits for, by its word alone (ws_notify gives anyone else no names), and no target.
+    # (Its Test, notify_test, is an administrator's while the switch is on, as the save: ws_notify.)
+    "notify_services_list": shape("{has_send_message waiting}"),
     "telemetry_preview": shape("""
 {url enabled problem}
 payload.**                  # the usage report itself, which its own check keeps to counts (telemetry.assert_shareable)

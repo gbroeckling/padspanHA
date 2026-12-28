@@ -232,7 +232,7 @@ An administrator is never trimmed.
 | `companion_discover` | ws_companion | every Companion App phone: `uuid`, `ibeacon_key`, `irk_canonical` (the IRK), `attributes`; a `debug` block with live iBeacons and their RSSI | R A O | open | trimmed |
 | `private_ble_status` | ws_irk | every IRK device: `canonical_id` (the IRK) | A O | open | trimmed |
 | `radio_audit` | ws_radios | every receiver: `source`, its HA device's `macs` and identifiers | L A | open | trimmed |
-| `follow_alert_get` | ws_follow | Follow alerts keyed by object key (with the e-mail or notify target) | A O | open | trimmed (keys; the targets stay, see below) |
+| `follow_alert_get` | ws_follow | Follow alerts keyed by object key (with the e-mail or notify target) | A O | open | trimmed: each alert's events, rooms and how many places it goes to, never a place (see below) |
 | `room_tags` | ws_follow | `room_tag_map` keyed by room, object keys inside | A O | open | trimmed |
 | `house3d_get` | ws_house3d | Live Aboard's house: `devices` keyed by `ble:<MAC>` or a receiver's source | L A | open | trimmed |
 | `maps_list` | ws_maps | plans with `receivers[].source` and `beacons[].key` | L A | open | trimmed |
@@ -255,7 +255,7 @@ look go whole (`**`): the light's settings and state, its MAC as a stand-in.
 | `fabric_truth_candidates` | ws_fabric | room shapes for one floor |
 | `forensics_stats` | ws_forensics | counts only |
 | `bright_import_status`, `house3d_import_preview`, `house3d_library_search`, `house3d_library_get`, `maps_image_urls` | various | files and links |
-| `notify_services_list`, `notify_test` | ws_notify | notify services; Follow's Test finds the device by the stand-in it is sent, and for a trimmed caller its link carries only the stand-in or a saved device's random ID, never the address |
+| `notify_services_list` | ws_notify | notify services; to a trimmed caller only whether the house waits, by its word (no target, no name) |
 | `subzones_list`, `lights_follow_get`, `tell_status`, `tell_send`, `tell_room`, `tell_cancel`, `guests_here` | various | people by name and room (allowed; `guests_here` already gives nobody to a non-admin while the switch is on) |
 | `energy_get`, `power_teams_get`, `power_team_sleep` | energy, power_team | power and lights |
 | `emergency_status`, `emergency_test`, `emergency_force_off`, `emergency_member` | emergency_test | lights |
@@ -269,7 +269,7 @@ look go whole (`**`): the light's settings and state, its MAC as a stand-in.
 
 ### Refused while the switch is on
 
-The 70 commands with `@admin_if_enhanced_security` (`tests/test_enhanced_security.py`, `GATED`) change
+The 79 commands with `@admin_if_enhanced_security` (`tests/test_enhanced_security.py`, `GATED`) change
 the home's shared setup, or read what is an administrator's, and are refused to a non-admin while
 the switch is on. One of them is PadSpan's log, `logs_get`, whose lines can name devices by address
 and say which room they are in. Another is Walk a room's preview, `calibration_room_walk_preview`:
@@ -365,7 +365,10 @@ script or automation a member starts runs as that member, so it is refused too w
 - **Bus events.** `padspan_device_arrived`, `padspan_room_change`, `padspan_nfc_identify_result`
   (with `rssi`) and `padspan_phone_autolinked` carry object keys. Home Assistant lets a non-admin
   subscribe only to its own short list of event types, which these are not on.
-- **Follow alerts' targets.** `follow_alert_get` still sends each alert's e-mail or notify target to
-  any user (the keys are trimmed). They are not radio data, so not part of this trim.
+- **Follow alerts' places.** With the switch on, someone who is not an administrator reads each Follow
+  alert as its events, its rooms and how many places it goes to (`_places_n`), with "An administrator
+  sets where it goes": no e-mail address, no notify target and no target's name, and no Test of its
+  places (`notify_test` is refused to them, as the save is). The owner's choice of 2026-12-28. With the
+  switch off, every user gets the alerts as before.
 - **WLED's own data.** `wled_get` passes WLED's JSON through (its own MAC, IP, Wi-Fi signal and Wi-Fi
   scan). That is the light controller's data, not anyone's whereabouts.

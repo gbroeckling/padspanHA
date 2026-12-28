@@ -2021,7 +2021,11 @@ function _buildNotifications(ctx, el){
   // seen or deleted here.
   // One still waiting for its places (no notify target in Home Assistant at the update) is listed too, to delete, and
   // so is a stored value that is not an alert at all (REC.isAlert): this list is the only place to delete it.
-  const savedEntries = Object.entries(configs).filter(([,c]) => !REC.isAlert(c) || REC.alertRecipients(c).length || c.email || c.notify_service);
+  // Someone sent only how many places each alert goes to (REC.placesN: a member while Enhanced security is on) gets the
+  // alerts that go somewhere or still wait, and reads that count where the places are.
+  const shown = (c) => !(REC.isAlert(c) && typeof c._places_n === "number");
+  const savedEntries = Object.entries(configs).filter(([,c]) => !REC.isAlert(c) || REC.placesN(c) || c.email || c.notify_service
+    || (!shown(c) && REC.waiting(c)));
   const savedCard = el("div",{class:"card"});
   const activeCount = savedEntries.filter(([,c]) => REC.isAlert(c) && c.on_room_change).length;
   savedCard.appendChild(el("div",{class:"row",style:"margin-bottom:6px"},[
@@ -2041,10 +2045,10 @@ function _buildNotifications(ctx, el){
         : t("No alerts configured yet. An administrator can set them up.")
     ));
   } else {
+    const named = savedEntries.every(([,c]) => shown(c));
     const thead = el("thead",{},el("tr",{},[
       el("th",{},t("Device")),
-      el("th",{},t("Email")),
-      el("th",{},t("Service")),
+      ...(named ? [el("th",{},t("Email")), el("th",{},t("Service"))] : [el("th",{},t("Goes to"))]),
       el("th",{},t("Rooms")),
       el("th",{},t("Status")),
       el("th",{style:"width:50px"},""),
@@ -2075,10 +2079,14 @@ function _buildNotifications(ctx, el){
         }
       });
 
+      const n = REC.placesN(cfg);
       tbody.appendChild(el("tr",{},[
         el("td",{style:"font-weight:600;font-size:12px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"},label),
-        el("td",{style:"font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace"},mails || "—"),
-        el("td",{class:"muted",style:"font-size:11px"},svc),
+        ...(named ? [
+          el("td",{style:"font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace"},mails || "—"),
+          el("td",{class:"muted",style:"font-size:11px"},svc),
+        ] : [el("td",{class:"muted",style:"font-size:11px"},
+          REC.waiting(cfg) && !n ? t("Where Auto-detect sent it") : n ? tn(n, "{n} place", "{n} places") : "—")]),
         el("td",{class:"muted",style:"font-size:11px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"},rooms),
         el("td",{},
           active
@@ -2127,28 +2135,27 @@ function _buildNotifications(ctx, el){
     ));
   }
 
-  // Service discovery info + refresh
+  // Service discovery info + refresh: for whoever may set alerts up. Anyone else is sent no target (member_answers.py).
   const _svcList = ctx.state._notifyServices || [];
   const refreshBtn = el("button",{class:"btn tiny",style:"margin-left:8px"}, t("Refresh Services"));
   refreshBtn.addEventListener("click", () => {
     ctx.state._notifyServices = null;
     ctx.actions.renderRooms();
   });
-  if(_svcList.length === 0){
+  if(!may){
+    // nothing: which notification targets the house has is an administrator's
+  } else if(_svcList.length === 0){
     editCard.appendChild(el("div",{style:"background:#1a0a0a;border:1px solid #7f1d1d;border-radius:8px;padding:12px 14px;margin-bottom:12px"},[
       el("div",{style:"display:flex;align-items:center;gap:8px;margin-bottom:4px"},[
         el("div",{style:"font-weight:700;font-size:13px;color:#fca5a5"},t("No notification services found")),
         refreshBtn,
       ]),
-      ...(may ? [
-        el("div",{style:"font-size:12px;color:#fca5a5;line-height:1.5"},
-          t("PadSpan sends alerts via Home Assistant's notify integration. You need to set up a notification provider first:")
-        ),
-        el("div",{style:"font-size:11px;color:#94a3b8;margin-top:6px;line-height:1.6;padding-left:10px"},
-          t("1. Go to HA Settings → Devices & Services → Add Integration\n2. Search for your notification provider (e.g. SMTP, Mobile App, Pushover, Telegram)\n3. Configure it with your email/credentials\n4. Restart HA, then click Refresh Services above")
-        ),
-      ] : [el("div",{style:"font-size:12px;color:#fca5a5;line-height:1.5"},
-        t("PadSpan sends alerts via Home Assistant's notify integration. An administrator can set one up."))]),
+      el("div",{style:"font-size:12px;color:#fca5a5;line-height:1.5"},
+        t("PadSpan sends alerts via Home Assistant's notify integration. You need to set up a notification provider first:")
+      ),
+      el("div",{style:"font-size:11px;color:#94a3b8;margin-top:6px;line-height:1.6;padding-left:10px"},
+        t("1. Go to HA Settings → Devices & Services → Add Integration\n2. Search for your notification provider (e.g. SMTP, Mobile App, Pushover, Telegram)\n3. Configure it with your email/credentials\n4. Restart HA, then click Refresh Services above")
+      ),
     ]));
   } else {
     editCard.appendChild(el("div",{style:"display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap"},[
@@ -2178,7 +2185,7 @@ function _buildNotifications(ctx, el){
     // it is edited, so the list still offers that value's Delete.
     const cfg = REC.alertOf(configs[addr]) || {on_room_change: true};   // each field as the forms read it
     if(!(addr in configs)) configs[addr] = cfg;
-    const isActive = !!(cfg.on_room_change && (REC.alertRecipients(cfg).length || (REC.waiting(cfg) && configs[addr] && cfg.email)));
+    const isActive = !!(cfg.on_room_change && (REC.placesN(cfg) || (REC.waiting(cfg) && configs[addr] && (cfg.email || !shown(cfg)))));
 
     const row = el("div",{style:"padding:10px 12px;border:1px solid " + (isActive ? "#1b4a2e" : "#1b3526") + ";border-radius:8px;background:#0a150e"});
 
@@ -2193,7 +2200,7 @@ function _buildNotifications(ctx, el){
 
     // Where it goes: the places chosen, one row each; nothing is picked when an alert is sent (alert_recipients.py).
     const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
-      rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, savedNow: cfg.saved_now === true, unused: cfg.address_not_used, unusedAs: cfg._unused_one_address, unusedBoxes: cfg._unused_mailboxes, unusedCanMail: cfg._unused_can_mail, reachedBy: cfg._unused_reached_by, mayChange: may, waiting: REC.waiting(cfg), now: cfg._places_now,
+      rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, savedNow: cfg.saved_now === true, unused: cfg.address_not_used, unusedAs: cfg._unused_one_address, unusedBoxes: cfg._unused_mailboxes, unusedCanMail: cfg._unused_can_mail, reachedBy: cfg._unused_reached_by, mayChange: may, count: REC.placesN(cfg), waiting: REC.waiting(cfg), now: cfg._places_now,
       alarms: cfg._alarms_read === false ? [] : cfg.notice_places,   // only what the alarms read (alarms_read)
       // Remove beside that line: the server's answer is the alert as stored, and the form is drawn again from it.
       removeAlarms: may ? (stops) => ctx.actions.wsCall("padspan_ha/follow_alert_alarms_remove", { addr, ...(stops ? { stops } : {}) }) : null,
@@ -2280,7 +2287,8 @@ function _buildNotifications(ctx, el){
       } finally { if(!disabled) testBtn.disabled = false; }
     });
 
-    row.appendChild(el("div",{style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px"},[may ? saveBtn : null, testBtn, saveStatus].filter(Boolean)));
+    // Someone who may not save it reads it, and how many places it goes to, never which: no Test of the places shown.
+    row.appendChild(el("div",{style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px"},[may ? saveBtn : null, may ? testBtn : null, saveStatus].filter(Boolean)));
     list.appendChild(row);
   }
 

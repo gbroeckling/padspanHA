@@ -10,9 +10,6 @@
 "PadSpan picked this when it was updated: it is where these went until then. You can change it.": "PadSpan l’a choisi lors de la mise à jour : c’est là qu’elles partaient jusque-là. Vous pouvez le changer.",
 "{address} was typed here before. It is not among this alert's places.": "{address} avait été saisie ici. Elle ne fait pas partie des destinations de cette alerte.",
 "To send these to it, add it on a row of its own and save.": "Pour qu’elle les reçoive, mettez-la sur une ligne à part et enregistrez.",
-"An administrator can add it on a row of its own.": "Un administrateur peut l’ajouter sur une ligne à part.",
-"Nothing in your Home Assistant can mail it now, so it can't be added on a row of its own until something can.": "Rien dans votre Home Assistant ne peut lui écrire pour l’instant, donc elle ne peut pas être ajoutée sur une ligne à part tant que rien ne le peut.",
-"PadSpan picked this when it was updated: it is where these went until then.": "PadSpan l’a choisi lors de la mise à jour : c’est là qu’elles partaient jusque-là.",
 "{address} was typed here before, but it is not one email address, so it never got these.": "{address} avait été saisi ici, mais ce n’est pas une seule adresse e-mail, donc rien n’y a jamais été envoyé.",
 "Where alarms go": "Où vont les alarmes",
 "Nobody is chosen, so they show only in Home Assistant's own notifications. Pick where to send them.": "Personne n’est choisi, donc elles n’apparaissent que dans les notifications de Home Assistant. Choisissez où les envoyer.",
@@ -92,7 +89,10 @@
 "PadSpan picked this when it was updated: {places}. Until Home Assistant is restarted, alarms go there too.": "PadSpan l’a choisi lors de la mise à jour : {places}. Jusqu’au redémarrage de Home Assistant, les alarmes y vont aussi.",
 "PadSpan saved this when an administrator pressed Save now: what it could pick at that moment.": "PadSpan l’a enregistré quand un administrateur a pressé Enregistrer maintenant : ce qu’il pouvait choisir à ce moment.",
 "Nothing in your Home Assistant can mail it now, so that save is refused until something can.": "Rien dans votre Home Assistant ne peut lui écrire pour l’instant, donc cet enregistrement est refusé tant que rien ne le peut.",
-"Nobody gets these alerts. An administrator can pick where to send them.": "Personne ne reçoit ces alertes. Un administrateur peut choisir où les envoyer.",
 "An administrator can pick this alert's places: they are used at once.": "Un administrateur peut choisir les destinations de cette alerte : elles s’appliquent tout de suite.",
-"Its room changes were never sent: nobody to tell for them.": "Ses changements de pièce n’ont jamais été envoyés : personne à prévenir pour eux."
+"Goes to {n} places. An administrator sets where it goes.": {
+"one": "Envoyée à {n} destination. Un administrateur choisit où elle part.",
+"other": "Envoyée à {n} destinations. Un administrateur choisit où elle part."
+},
+"An administrator has not picked where it goes yet.": "Un administrateur n’a pas encore choisi où elle part."
 }

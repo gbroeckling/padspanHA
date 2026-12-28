@@ -97,7 +97,9 @@ states and counts. PadSpan keeps one list for each screen of what it may send th
 everything else, so something added to PadSpan later stays hidden from them until it is put on a list.
 That leaves out signal strengths, receiver-by-receiver readings and distances (whatever they are
 called), raw broadcasts, iBeacon UUIDs, phone keys, each receiver's own signal adjustment, and where
-alarms go. A device goes by a code instead of its address: `HIDDEN-` (`hidden-` for a phone key or an
+alarms go. Their Follow alerts are read only: they see each alert's events and rooms and how many places
+it goes to, with "An administrator sets where it goes", but never an email address, a phone or another
+notification target, and they can't send a test. A device goes by a code instead of its address: `HIDDEN-` (`hidden-` for a phone key or an
 iBeacon UUID) and a code, the same code everywhere and after a restart, which their screen sends back
 when they follow or pick that device. The screens that list raw signals say they are for an
 administrator.

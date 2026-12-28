@@ -261,6 +261,56 @@ async def test_no_declaration_touches_an_administrator_or_a_house_with_it_off(on
     assert admin or not (hung or silent), (hung, silent)
 
 
+# Two alerts as the house stores them (made-up places): one to a phone and a mailbox, one to a mailbox, one to nobody.
+_ALERTS = {
+    "ble:AA:BB:CC:00:11:22": {"on_arrive": True, "watch_rooms": ["Kitchen"], "notify_service": "mobile_app_sams_phone",
+                              "email": "sam@example.test", "recipients_of": ["mobile_app_sams_phone", "sam@example.test"],
+                              "recipients": [["notify.mobile_app_sams_phone", ""], ["notify.smtp", "sam@example.test"]]},
+    "ble:AA:BB:CC:00:11:33": {"on_room_change": True, "notify_service": "notify.smtp", "email": "alex@example.test",
+                              "recipients": [["notify.smtp", "alex@example.test"]],
+                              "recipients_of": ["notify.smtp", "alex@example.test"]},
+    "ble:AA:BB:CC:00:11:44": {"on_depart": True, "notify_service": "", "email": "", "recipients": [],
+                              "recipients_of": ["", ""]},
+}
+_PLACE_WORDS = ("sam@example.test", "alex@example.test", "mobile_app_sams_phone", "notify.smtp", "smtp")
+
+
+@pytest.mark.parametrize("on,admin", [(True, False), (False, False), (True, True)],
+                         ids=["a member with the switch on", "a member with it off", "an administrator with it on"])
+async def test_a_member_reads_an_alert_and_how_many_places_never_which(on, admin, monkeypatch):
+    """Review A1, the owner's choice of 2026-12-28: with Enhanced security on, someone who is not an administrator
+    gets each Follow alert read only: its events, rooms and how many places it goes to, never an address, a notify
+    target or its name, in follow_alert_get or the notify targets' list; and a Test, which tests places, is refused
+    them as a save is. An administrator and every house with the switch off get the answers as before."""
+    from types import SimpleNamespace
+
+    from custom_components.padspan_ha.const import DATA_ALERTS
+    from tests.test_phone_keys_admin_only import FakeConnection, call, registered
+    hass = _house(on)
+    alerts = json.loads(json.dumps(_ALERTS))
+    hass.data[DOMAIN][DATA_ALERTS] = SimpleNamespace(all=lambda: dict(alerts), data=alerts, get_config=alerts.get)
+    table = registered(hass, monkeypatch)
+    sent = {}
+    for i, (cmd, extra) in enumerate([("follow_alert_get", {}), ("notify_services_list", {}),
+                                      ("notify_test", {"recipients": [["notify.smtp", "sam@example.test"]],
+                                                       "key": "ble:AA:BB:CC:00:11:22"})]):
+        conn = FakeConnection(admin=admin)
+        assert await call(hass, table[f"{DOMAIN}/{cmd}"][0], conn, {"id": 10 + i, "type": f"{DOMAIN}/{cmd}", **extra})
+        sent[cmd] = json.loads(conn.sent[-1])
+    configs = sent["follow_alert_get"]["result"]["configs"]
+    if on and not admin:
+        text = json.dumps(sent)
+        assert not [w for w in _PLACE_WORDS if w in text], text
+        assert [c["_places_n"] for c in configs.values()] == [2, 1, 0]
+        assert configs[next(iter(configs))] == {"on_arrive": True, "watch_rooms": ["Kitchen"], "_places_n": 2}
+        assert set(sent["notify_services_list"]["result"]) <= {"has_send_message", "waiting"}
+        assert sent["notify_test"]["error"]["code"] == C.ENHANCED_SECURITY_CODE, sent["notify_test"]
+    else:
+        assert all("_places_n" not in c for c in configs.values())
+        assert {k: {f: c[f] for f in _ALERTS[k]} for k, c in configs.items()} == _ALERTS
+        assert (sent["notify_test"].get("error") or {}).get("code") != C.ENHANCED_SECURITY_CODE, sent["notify_test"]
+
+
 @pytest.mark.parametrize("on", [False, True], ids=["switch off", "switch on"])
 async def test_the_guard_keeps_nothing_once_a_call_is_answered(on):
     """Review B1 (2026-12-27): the guard of a member's connection kept one entry per command their page sent, until the

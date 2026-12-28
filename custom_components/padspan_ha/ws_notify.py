@@ -17,6 +17,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 from .const import refusal
 from .quiet_errors import note as _quiet_error
+from .ws_common import admin_if_enhanced_security
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -156,6 +157,7 @@ async def ws_notify_services_list(hass: HomeAssistant, connection, msg) -> None:
     }
 )
 @websocket_api.async_response
+@admin_if_enhanced_security
 async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     """Send a test notification exactly as a Follow alert is sent
     (presence_coordinator.async_send_follow_alert): to each recipient the form shows, (target, address), and to
@@ -164,7 +166,8 @@ async def ws_notify_test(hass: HomeAssistant, connection, msg) -> None:
     passes is an alert that arrives, to exactly those. With nobody to send to, it is refused in the words a save is
     (alert_recipients.problem), a suggestion with them. A page from before 0.38.375 sends one target (service) and its
     address: tested as ever, its errors in their words; one that sends none was on Auto-detect, which no longer picks:
-    asked to reload.
+    asked to reload. With Enhanced security on, refused to anyone but an administrator, as the save is: their alert
+    form is read only, with no place on it to test (the owner's choice, 2026-12-28; member_answers.py).
     """
     from .alert_link import follow_page  # noqa: PLC0415
     from .alert_recipients import OLD_PAGE, clean, problem, send_problem  # noqa: PLC0415
