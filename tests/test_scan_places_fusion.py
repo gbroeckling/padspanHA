@@ -6,13 +6,19 @@ held here as a rule over made-up scans (no real house data, no names):
     owner's rule's to decide: the newer capture that looks complete there wins, else both stand
   - a capture decides a room part's furniture only where it holds object data there (a DXF with no furniture, or one
     whose furniture a crop dropped, never takes the older pieces away)
+  - a scan whose plan's picture was cut, turned or extended since its upload: its record's places on the old picture
+    (details, outlines, the plan's passages) are not used, never drawn at the wrong spots; the walk's frame neither
 """
 from __future__ import annotations
+
+import base64
+import copy
 
 import pytest
 
 from custom_components.padspan_ha import scan_history as SH
-from tests.test_scan_history import _box, _place_scan, _square
+from tests.test_house3d_edit import disk  # noqa: F401  (the on-disk store fixture)
+from tests.test_scan_history import _box, _house, _place_scan, _recs, _square
 
 
 def _walls(lines, **heights):
@@ -105,3 +111,41 @@ def test_a_newer_complete_capture_with_no_furniture_there_takes_nothing_away():
     back = _scan(2, _walls(walls), outlines=whole, objects=[bed], day="2026-12-20")
     m = SH.build_place([old, back], drawn={"Front": _box(0, 0, 4, 3), "Back": _box(4, 0, 7, 3)})
     assert sorted(x["c"] for x in m["objects"]) == ["bed", "sofa", "storage"] and m["objects_gone"] == []
+
+
+# ═══ B3: a plan whose picture was cut, turned or extended ═════════════════════
+
+def _places(h, floor=None):
+    from tests.test_house3d_store import _run
+    return _run(SH.places_now(h, floor))
+
+
+def test_a_scan_whose_picture_was_cropped_since_shows_nothing_at_the_wrong_spot(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The kitchen scan's table stands where it was scanned. Its plan's picture is then cropped (the left quarter cut
+    away): the placement now lays the new picture, so the record's details, fractions of the old one, would land a
+    metre off. They are not used, as the plan's own furniture and rooms are dropped: no table drawn at the wrong spot,
+    no wall, no passage; the record itself is kept as it was written; and the phone walk's frame is refused, never
+    laid wrong."""
+    from custom_components.padspan_ha import ws_maps as WM
+    from tests.test_house3d_store import _run
+    from tests.test_plan_build import _call
+    from tests.test_scan_history import _scan as kitchen_scan
+    from tests.test_scan_history import _upload
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    sid = _upload(h, conn, kitchen_scan())["map"]["id"]
+    (p,) = _places(h)
+    (table,) = p["objects"]
+    assert p["walls"] and _run(SH.async_arkit_now(h, sid)) is not None
+    rec = copy.deepcopy(next(r for r in _recs(h).values() if r["map_id"] == sid))
+    img = ms.get_map(sid)["image"]
+    monkeypatch.setattr(ms, "image_file", lambda name, must_exist: tmp_path / name)     # the picture written beside the test
+    png = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"cropped").decode()
+    out = _call(WM.ws_maps_replace_image, h, conn, map_id=sid, width=round(img["width"] * 0.75), height=img["height"], png_base64=png,
+                crop={"fx0": 0.25, "fy0": 0.0, "fx1": 1.0, "fy1": 1.0})
+    assert out.get("map"), out
+    assert "rooms" not in ms.get_map(sid)["scan"], "the crop dropped the plan's rooms (maps_store._scan_stale)"
+    (p,) = _places(h)
+    assert p["objects"] == [] and p["walls"] == [] and p["passages"] == [], (table["at"], p["objects"][:1])
+    assert next(r for r in _recs(h).values() if r["map_id"] == sid) == rec, "what it saw stays written"
+    assert _run(SH.async_arkit_now(h, sid)) is None
+    assert not SH.picture_kept(ms.get_map(sid)["scan"]) and SH.picture_kept({"rooms": []})

@@ -409,12 +409,13 @@ async def async_arkit_now(hass: HomeAssistant, map_id: str) -> dict[str, Any] | 
     """A scan plan's arkit as its plan stands now, for a walk (lidar_walk.py) and the app's own read of it: with map_id,
     floor_id, placed (_placed: "hand", "upload" or False), top_m, the top of its highest wall over its floor, rooms,
     the house's rooms it was added to (the record's), and outlines_m, its own rooms' outlines in house metres where it
-    stands now. None: no such scan plan, or one with no world of its own (arkit)."""
+    stands now. None: no such scan plan, one with no world of its own (arkit), or one whose picture was cut, turned or
+    extended since its upload (picture_kept: its record's frame is the old picture's, and would lay a pose wrong)."""
     hs = await async_get_store(hass)
     ms, mdl, _fab = _stores(hass)
     m = ms.get_map(map_id) if ms is not None else None
     rec = record_of(hass, map_id) if hs is not None else None
-    if not isinstance(m, dict) or m.get("kind") != "scan" or rec is None or mdl is None:
+    if not isinstance(m, dict) or m.get("kind") != "scan" or rec is None or mdl is None or not picture_kept(m.get("scan")):
         return None
     t = mdl.map_transform(map_id)
     got = arkit(rec, t)
@@ -812,12 +813,34 @@ def _scan_copy(sc: dict) -> dict[str, Any]:
             "room_pick": copy.deepcopy(sc.get("room_pick")), "source": sc.get("source")}
 
 
+def picture_kept(sc: Any) -> bool:
+    """Whether a scan plan's picture is still the one its scan was drawn on (review 2026-12-27). A crop, turn or extend of
+    it (maps_store._scan_stale: async_replace_image, async_extend_canvas, async_revert_extend) drops its rooms, and every
+    scan plan was given them at its upload (ws_maps_scan_create, since scans were first read): once they are gone, the
+    plan's placement lays the NEW picture, and every place kept on the old one (its record's details and outlines, its
+    passages, flights and lofts: fractions of that picture) would land at the wrong spot through it. Those are not used
+    then, as the plan's own furniture and rooms are dropped: the place is built from the rest, never wrong."""
+    return isinstance(sc, dict) and "rooms" in sc
+
+
+PICTURE_KEYS = ("outlines", "s3", "walls", "doors", "other_storeys")   # what a record keeps in its picture's fractions
+
+
+def _unpictured(rec: dict) -> dict[str, Any]:
+    """A record whose plan's picture is no longer the one it was made on (picture_kept), as every reader takes it: its
+    places on the old picture (PICTURE_KEYS) left out, so it shows nothing it saw. A copy: what it saw stays written."""
+    return {k: v for k, v in rec.items() if k not in PICTURE_KEYS}
+
+
 def _plan_copy(sc: dict) -> dict[str, Any]:
     """What a place's model reads from a scan's plan itself, copied (2026-12-27): its passages (the doorways its outline
     was closed across, plan_file_import._outline: one link of the rooms a place, never one a file) and its furniture,
     read for a record that kept no objects (a DXF's pieces, kind and height guessed from their footprints; a scan whose
-    heights couldn't be read). From the plan, so a crop or extend of it drops what it drops today and the place is built
-    from what is left."""
+    heights couldn't be read). Nothing from a plan whose picture was cut, turned or extended since its upload
+    (picture_kept): that drops its furniture, and its passages, places on the old picture too, would land at the wrong
+    spots."""
+    if not picture_kept(sc):
+        return {"passages": [], "furniture": []}
     pas = [{"a": [float(q["a"][0]), float(q["a"][1])], "b": [float(q["b"][0]), float(q["b"][1])], "confirm": q.get("confirm") is True,
             **({"pocket": True} if q.get("pocket") else {})}
            for q in sc.get("passages") or [] if isinstance(q, dict) and q.get("a") and q.get("b")]
@@ -834,7 +857,11 @@ def _plan_copy(sc: dict) -> dict[str, Any]:
 def _answers_copy(sc: dict) -> dict[str, Any]:
     """A scan plan's flights and lofts with the owner's answer to each (scan_stairs, scan_lofts: kept on the plan, as
     that card answers them), copied for places_of's one flight and one loft a place (_answers). Never part of what a
-    place's model is built from (its cache key): a Keep changes no model."""
+    place's model is built from (its cache key): a Keep changes no model. None from a plan whose picture was cut, turned
+    or extended since (picture_kept): their outlines are places on the old picture."""
+    if not picture_kept(sc):
+        return {"stairs": [], "lofts": []}
+
     def rows(key: str) -> list[dict]:
         return [{"n": x.get("n"), "state": x.get("state") or "open", "outline": [[float(p[0]), float(p[1])] for p in x.get("outline") or []]}
                 for x in sc.get(key) or [] if isinstance(x, dict) and len(x.get("outline") or []) >= 3]
@@ -854,8 +881,9 @@ def _snapshot(hass: HomeAssistant, rooms: bool = False) -> dict[str, Any]:
     """On the event loop: everything the records and the places are read from, copied, so the work on them runs off the
     loop and never reads a store being changed (a record's details are written once and never edited: a shallow copy
     of it is its copy). {stored, places, maps {id: {kind, name, floor_id, fit, traced, lofts, scan, plan (a scan plan's:
-    _plan_copy)}}, t {map id: placement}, cache, rooms? {name: {floor, points}}, doors? {floor id: [[a, b], ...]: the
-    house's own drawn doors and windows, Live Aboard's}}."""
+    _plan_copy), stale? (its picture cut, turned or extended since its upload: picture_kept)}}, t {map id: placement},
+    cache, rooms? {name: {floor, points}}, doors? {floor id: [[a, b], ...]: the house's own drawn doors and windows,
+    Live Aboard's}}."""
     ms, mdl, _fab = _stores(hass)
     hs = _hist(hass)
     stored = {k: dict(r) for k, r in _stored(hs).items()}
@@ -871,7 +899,8 @@ def _snapshot(hass: HomeAssistant, rooms: bool = False) -> dict[str, Any]:
         maps[m["id"]] = {"id": m["id"], "kind": m.get("kind"), "name": str(m.get("name") or ""), "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID),
                          "fit": bool(placed.get("fit")), "traced": list(rb), "lofts": len(sc.get("lofts") or []),
                          "scan": _scan_copy(sc) if m.get("kind") == "scan" and m["id"] not in have else None,
-                         **({"plan": _plan_copy(sc), "answers": _answers_copy(sc)} if m.get("kind") == "scan" else {})}
+                         **({"plan": _plan_copy(sc), "answers": _answers_copy(sc)} if m.get("kind") == "scan" else {}),
+                         **({"stale": True} if m.get("kind") == "scan" and not picture_kept(sc) else {})}
         tr = mdl.map_transform(m["id"]) if mdl is not None else None
         if isinstance(tr, dict):
             t[m["id"]] = dict(tr)
@@ -899,12 +928,14 @@ def _where_s(snap: dict, rec: dict) -> Any:
 
 def _records_of(snap: dict) -> list[dict[str, Any]]:
     """Pure. Every scan's record, the oldest first: those kept, and one read from each scan plan that has none (each
-    with its place: _linked)."""
+    with its place: _linked). A record whose plan's picture was cut, turned or extended since (the snapshot's stale:
+    picture_kept) is read without its places on the old picture (_unpictured), by every reader alike."""
     order = {mid: i for i, mid in enumerate(snap["maps"])}
     old = [_backfilled(m, snap["t"].get(mid)) for mid, m in snap["maps"].items() if m.get("kind") == "scan" and m.get("scan") is not None]
     # The ones read from their plans first, in the plans' order; then the kept ones as they were added (a stable sort by
     # their time keeps two added in the same second in that order).
     every = sorted(old, key=lambda r: order.get(r.get("map_id"), 10 ** 6)) + sorted(snap["stored"].values(), key=lambda r: str(r.get("at") or ""))
+    every = [_unpictured(r) if (snap["maps"].get(r.get("map_id")) or {}).get("stale") else r for r in every]
     for r in every:                                    # a scan read from its plan: its place, by the rule a new scan's is found
         if r.get("backfilled") and "place" not in r:
             hits = _linked(every, r, snap)
@@ -2214,8 +2245,9 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
             placed = "upload"
         rows.append({"id": r["id"], "name": r.get("name"), "at": r.get("at"), "app": r.get("app"), "file": r.get("file"), "day": r.get("day"),
                      "placed": placed, "dropped": r["id"] in dropped, "t": t, "map_id": r.get("map_id"), "rooms": list(r.get("rooms") or []),
-                     "plan": m.get("plan")})
-    key = json.dumps([pid, [[x["id"], x["placed"], x["dropped"], x["t"], x["plan"]] for x in rows], dec, gone, drawn, doors], sort_keys=True, default=str)
+                     "plan": m.get("plan"), "stale": bool(m.get("stale"))})
+    key = json.dumps([pid, [[x["id"], x["placed"], x["dropped"], x["t"], x["plan"], x["stale"]] for x in rows], dec, gone, drawn, doors],
+                     sort_keys=True, default=str)
     cache = snap["cache"]
     with _CACHE_LOCK:
         hit = cache.get(key)
