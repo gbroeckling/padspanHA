@@ -16,10 +16,11 @@ on; never a battery number). One started anywhere else only with robot.home_on_e
 on (ws_vacuum.ws_vacuum_robot_home_set): such a clean is over once the robot is at rest with no word that its job goes on
 (the next Cleaning opens anew), or LIMIT_S old. So on a robovac that can't say, an error after its own clean went back
 to its dock is answered only with robot.home_on_error_all on: what follows can't be told from a clean started in its
-maker's app (Home Assistant never sees the app's start), and unknown is never PadSpan's; after a restart, too, only
-where its count kept over it shows the same job (robot_mark.home_answers: "Only when sure", the owner, 2026-12-28). A
-robovac that reports its job is answered after a restart as before. A stop already being answered
-is answered to its end. A room location run sends its robot home itself.
+maker's app (Home Assistant never sees the app's start), and unknown is never PadSpan's. After a restart such a clean is
+still watched, but sent home only once what the robovac reports has shown it is the same job (robot_mark.home_answers:
+"Only when sure", the owner, 2026-12-28); a stop before that is said to stand. A robovac that reports its job is
+answered after a restart as before. A stop already being answered is answered to its end. A room location run sends its
+robot home itself.
 
 This stop. The first error while it is out on that clean, until it cleans, docks or is on its way. It lasts
 ERROR_WAIT_S (most errors of a second go by themselves; one that turns into a robot standing paused has not gone), then
@@ -266,11 +267,11 @@ class HomeWatch:
             self._over()
 
     def _ours(self, c: dict, s: str | None, j: dict) -> bool:
-        """Is the clean it watches still going? PadSpan's: as long as robot_mark.home_answers says it is PadSpan's (on a
-        robovac that doesn't report its job, only when sure). Someone else's (robot.home_on_error_all): until it is at
+        """Is the clean it watches still going? PadSpan's: as long as it carries robot_mark's mark (whether it may be sent
+        home is _answer's question, robot_mark.home_answers). Someone else's (robot.home_on_error_all): until it is at
         rest with no word that its job goes on; the next Cleaning opens anew."""
         if c["by"] == "padspan":
-            return RM.home_answers(self.vs)
+            return RM.padspans(self.vs)
         at_rest = s in ("docked", "idle") or j.get("on_power") is True
         return not (c["seen"] and at_rest and j.get("active") is not True)
 
@@ -304,7 +305,12 @@ class HomeWatch:
             vi.count_event(self.hass, "robot_home:error_seen")
         if not stop["sent"]:
             if not stop["left"] and s != "returning" and not (c["by"] != "padspan" and not self.all_on) and self._allowed():
-                await self._send(stop, now)
+                if self.all_on or RM.home_answers(self.vs):
+                    await self._send(stop, now)
+                else:
+                    stop["left"] = True                   # not sure it is PadSpan's clean (after a restart): never sent
+                    self._tell("stands", stop)
+                    self._save()
         elif not stop["going"]:
             await self._shows(stop, s, now)
         elif s in ("error", "paused", "idle"):

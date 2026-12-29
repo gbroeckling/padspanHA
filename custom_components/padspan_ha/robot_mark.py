@@ -9,15 +9,15 @@ when sure": PadSpan sends home only a clean it knows is its own, nothing in the 
 
     start(vs, how, preset)   PadSpan's own start (robot_beacon.note_sent, note_mapping): the clean it starts carries the mark
     fold(vs, job)            one reading of the robovac (robot_home's watch, the Beacon program): may end the mark
-    padspans(vs)             THE answer: the clean carries PadSpan's mark, within its time
-    padspans(vs, sure=True)  and, after a restart, the same job is shown to have carried on over it (a count the robovac
-                             kept, or carried_on(): a pause PadSpan left open and resumed). The Beacon program's, which
-                             adds calibration points: it pauses only in such a clean (or any, with its own switch for
-                             cleans started elsewhere on)
-    home_answers(vs)         home on an error's (robot_home; or any clean, with the owner's switch for all cleans on): on a
-                             robovac that reports its job (its job flag read in this clean), padspans(vs), as 0.38.381
-                             had it, so PadSpan's clean that errors goes home at once; on one that doesn't, only when
-                             sure, padspans(vs, sure=True)
+    padspans(vs)             the clean carries PadSpan's mark, within its time: so long, it is watched as PadSpan's
+    padspans(vs, sure=True)  THE answer for acting on it: and no restart since the start that is not decided yet, or not
+                             shown to be the same job (same_job at its first Cleaning since, or carried_on(): a pause
+                             PadSpan left open and resumed). The Beacon program's, which adds calibration points: it
+                             pauses only in such a clean (or any, with its own switch for cleans started elsewhere on)
+    home_answers(vs)         may home on an error send it (robot_home; or any clean, with the owner's switch for all
+                             cleans on): on a robovac that reports its job (its job flag read in this clean), padspans(vs),
+                             as 0.38.381 had it, so PadSpan's clean that errors goes home at once; on one that doesn't,
+                             only when sure, padspans(vs, sure=True). Keeping the watch asks padspans(vs)
     end(vs)                  a start refused (Map this floor, only the mark its own press set)
 
 The mark is robot.clean_mark in the vacuum store, saved with it, so a Home Assistant restart in the middle of a clean
@@ -31,7 +31,9 @@ keeps it; one not well formed (a damaged file) is no mark. It ends at the first 
   same job carried on (its area and time not started again, its task the same);
 - cleaning on such a robovac with its count started again or its task changed: it switched to another clean;
 - LIMIT_S after the start, whatever it says; and RESTART_S, read first after a restart (what it did while Home
-  Assistant was away is not known).
+  Assistant was away is not known);
+- after a restart, on a robovac that doesn't say whether its job goes on, its first Cleaning not shown to be the same job
+  (same_job): nothing could show it later, so it is unknown. One that says it keeps the mark, never sure again.
 The robovac's own schedule flag (scheduled) never ends it: a clean PadSpan's press just started is PadSpan's, the press
 the stronger word. The Beacon program opens an outing on a scheduled first Cleaning as someone else's, as it always did.
 A robovac that says its job goes on (active True: Dreame's started, Valetudo's while cleaning, paused, returning,
@@ -53,8 +55,8 @@ START_S = 300.0                # a start the robovac has not shown within this w
 LIMIT_S = 12 * 3600.0          # no clean lasts this long
 RESTART_S = 3 * 3600.0         # started longer ago than this before a restart: it can't be told from another one by now
 OUT = ("cleaning", "moving", "returning", "paused", "manual_control")
-# Its count is saved at most this often while it cleans (as the Beacon program saves a clean so far, SAVE_EVERY_S): a
-# clean begun while Home Assistant was away counts from 0, so it reads as the same job only past PadSpan's count by then.
+# Its count is saved at most this often while it cleans (as the Beacon program saves a clean so far, SAVE_EVERY_S), with
+# when it was read, so the count kept over a restart can be this much older than the last one read (same_job).
 COUNT_SAVE_S = 180.0
 
 
@@ -80,6 +82,19 @@ def continued(before: dict | None, after: dict | None) -> bool | None:
     return True
 
 
+def same_job(before: dict | None, after: dict | None, now: float) -> bool:
+    """After a restart: is the job the robovac reports now the one PadSpan read before it (before: the count kept with
+    the mark, and "at", when it was read)? Only where what it reports shows it: continued(), and its own time longer
+    than the time since that reading. A clean's own time never runs faster than the clock, so such a job was already
+    going when PadSpan read its count, and the job going then was PadSpan's. A clean begun while Home Assistant was away
+    has less; a count kept from before the restart can't tell the two apart by itself, once the other's count has passed
+    it (review of 0.38.382, C-new-8). A clean's time stands still on its dock while the clock runs, so a restart during a
+    stay there is never shown (not sure)."""
+    b, a = before or {}, after or {}
+    return (continued(before, after) is True and _num(b.get("at")) and _num(a.get("time"))
+            and a["time"] > now - b["at"])
+
+
 def _robot(vs: Any) -> dict:
     return vs.data.setdefault("robot", {"url": ""})
 
@@ -88,12 +103,18 @@ def _num(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
+# Every key start() writes, and what it must be: fold and the Beacon program read them by key. The ones added later
+# (flag, restart, rest, rooms) are read with get, so a mark is whole without them.
+_FORM = {"at": _num, "how": lambda v: isinstance(v, str), "preset": lambda v: v is None or isinstance(v, str),
+         "seen": lambda v: isinstance(v, bool), "shown": lambda v: isinstance(v, bool),
+         "job": lambda v: v is None or isinstance(v, dict)}
+
+
 def mark(vs: Any) -> dict | None:
     """The mark as kept (how, preset, rooms: what PadSpan started), whether or not its time is up; padspans() says.
-    Only a well-formed one: anything else (a damaged file) is no mark."""
+    Only a well-formed one, every key of _FORM there and as it must be: anything else (a damaged file) is no mark."""
     m = (vs.data.get("robot") or {}).get(MARK)
-    if not (isinstance(m, dict) and _num(m.get("at")) and isinstance(m.get("seen"), bool)
-            and isinstance(m.get("shown"), bool) and (m.get("job") is None or isinstance(m.get("job"), dict))
+    if not (isinstance(m, dict) and all(k in m and ok(m[k]) for k, ok in _FORM.items())
             and isinstance(m.get("flag", False), bool)):
         return None
     return m
@@ -116,24 +137,26 @@ def end(vs: Any) -> None:
 
 
 def padspans(vs: Any, sure: bool = False) -> bool:
-    """Is the clean going PadSpan's? Only with its mark, within its time. sure: and, after a restart, not shown to be
-    another (its first Cleaning since decides, fold: until then, at rest or standing, it is still waited for)."""
+    """Is the clean going PadSpan's? Only with its mark, within its time: so long, it is still waited for. sure: and no
+    restart since its start that is not decided yet ("check": its first Cleaning since decides, fold) or not shown to
+    be the same job ("unproven"). Not sure is never acted on as PadSpan's."""
     m, now = mark(vs), _now()
     return (m is not None and now - float(m["at"]) < LIMIT_S and (m["seen"] or now - float(m["at"]) < START_S)
-            and not (sure and m.get("restart") == "unproven"))
+            and not (sure and m.get("restart")))
 
 
 def home_answers(vs: Any) -> bool:
-    """Is the clean going one home on an error answers as PadSpan's (the owner, 2026-12-28, "Only when sure", with his
+    """May home on an error send the clean going home as PadSpan's (the owner, 2026-12-28, "Only when sure", with his
     standing rule that PadSpan's clean that errors goes home at once)? A robovac that reports its job says so itself
-    over a restart, as 0.38.381 read it: the mark as it stands. One that doesn't: only when sure."""
+    over a restart, as 0.38.381 read it: the mark as it stands. One that doesn't: only when sure, so not after a
+    restart until its first Cleaning since has shown the same job."""
     m = mark(vs)
     return padspans(vs, sure=not (m is not None and m.get("flag") is True))
 
 
 def _first_look(vs: Any, m: dict) -> bool:
     """The first look in this Home Assistant run at a mark saved before it: too old, ended (False); else kept, the
-    same job to be shown over the restart ("check", decided at its first Cleaning)."""
+    same job to be shown over the restart ("check", not sure until its first Cleaning decides it, fold)."""
     if getattr(vs, "_mark_known", False):
         return True
     vs._mark_known = True
@@ -178,16 +201,18 @@ def fold(vs: Any, job: dict) -> None:
         if not m["seen"]:
             m["seen"] = changed = True
         if s == "cleaning":
-            same = continued(m["job"], job)
             if m.get("restart") == "check":
-                # Its first Cleaning since the restart: its count kept over it shows the same job, else unknown.
-                m["restart"], changed = (None if same is True else "unproven"), True
-            if a is None and same is False:
+                # Its first Cleaning since the restart: what it reports shows the same job (same_job), else unknown.
+                m["restart"], changed = (None if same_job(m["job"], job, _now()) else "unproven"), True
+                if m["restart"] and not m.get("flag"):
+                    end(vs)                              # nothing it says could show it later: never PadSpan's
+                    return
+            if a is None and continued(m["job"], job) is False:
                 end(vs)                                  # its count started again, or another task: another clean
                 return
             area, t = job.get("area"), job.get("time")
             if _num(area) and _num(t):
-                m["job"] = {"area": area, "time": t, "task": job.get("task")}
+                m["job"] = {"area": area, "time": t, "task": job.get("task"), "at": _now()}
                 last = getattr(vs, "_mark_count_t", None)
                 if last is None or t < last or t - last >= COUNT_SAVE_S:
                     vs._mark_count_t, changed = t, True
