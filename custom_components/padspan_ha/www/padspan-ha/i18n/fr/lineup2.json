@@ -57,5 +57,6 @@
 "There is no correction from a scan to undo on this plan.": "Il n’y a aucune correction à partir d’un scan à annuler sur ce plan.",
 "This plan was moved or measured again since it was corrected, so it can't be undone here. Restore the backup made before the correction instead (Manage, Data, Backup & Restore).": "Ce plan a été déplacé ou mesuré à nouveau depuis sa correction, elle ne peut donc pas être annulée ici. Restaurez plutôt la sauvegarde faite avant la correction (Gérer, Données, Sauvegarde et restauration).",
 "That plan isn't there any more.": "Ce plan n’existe plus.",
-"Nothing was changed.": "Rien n’a été modifié."
+"Nothing was changed.": "Rien n’a été modifié.",
+"This scan could lie more than one way round in the room, and nothing says which. Pick the way it lies first: compare its walls and doors with the plan's.": "Ce scan pourrait être placé de plusieurs façons dans la pièce, et rien n’indique laquelle. Choisissez d’abord dans quel sens il est : comparez ses murs et ses portes avec ceux du plan."
 }

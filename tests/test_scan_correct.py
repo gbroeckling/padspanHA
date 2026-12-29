@@ -104,8 +104,24 @@ def _preview(h, conn, **kw):
     return _call(S.ws_scan_correct_preview, h, conn, scan_id="s1", **kw)
 
 
+def _laid_as_offered(h, conn, kw: dict) -> dict:
+    """A correction's answer to "which way round does the scan lie" where it is laid afresh and ways tie (scan_correct's
+    which_lay): the LAST way offered, never the one that covers the room most (what the fit would take on its own), so
+    a test of something else can't pass because his pick is ignored (review 2026-12-29 A1). The question itself is
+    tests/test_scan_correct_rooms.py's ("Where a scan lies")."""
+    if "lay" in kw or kw.get("hand") is not None:
+        return kw
+    p = _call(S.ws_scan_correct_preview, h, conn, **{k: v for k, v in kw.items() if k != "accept_warning"})
+    return {**kw, "lay": p["lays"][-1]["lay"]} if p.get("which_lay") else kw
+
+
+def _apply_any(h, conn, **kw):
+    """ws_scan_correct_apply, the way round the scan lies answered as offered (_laid_as_offered)."""
+    return _call(S.ws_scan_correct_apply, h, conn, **_laid_as_offered(h, conn, kw))
+
+
 def _apply(h, conn, **kw):
-    return _call(S.ws_scan_correct_apply, h, conn, **{"scan_id": "s1", "map_id": "n1", "room": "Kitchen", **kw})
+    return _apply_any(h, conn, **{"scan_id": "s1", "map_id": "n1", "room": "Kitchen", **kw})
 
 
 def _near(P: list, Q: list, tol: float) -> bool:
@@ -279,7 +295,7 @@ def test_apply_moves_everything_on_the_plan_to_its_same_spot_on_the_picture(monk
     dom = h.data[DOMAIN]
     t0, pts0 = copy.deepcopy(mdl.map_transform("n1")), copy.deepcopy({p["id"]: p for p in cal.data["points"]})
     assert _apply(h, conn)["code"] == "pick_outline", "nothing is done until the outline is chosen"
-    out = _apply(h, conn, outline="rectangle")
+    out = _apply(h, conn, outline="rectangle", lay=0)          # the scan laid with its bay where the plan's picture has it
     assert out["ok"] is True and out["moved"] == {"rooms": 1, "receivers": 1, "points": 2, "devices": 2, "walls": 1, "beacons": 1, "zones": 2,
                                                   "furniture": 1, "openings": 1}, out
     bk = {b["id"]: b for b in _backups(tmp_path)}          # calibration's own backup is in its own slot beside it

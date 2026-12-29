@@ -433,7 +433,6 @@
 "Those rooms don't touch, so one scan can't cover them all. Pick rooms side by side, or let PadSpan work it out.": "Ces pièces ne se touchent pas, un seul scan ne peut donc pas toutes les couvrir. Choisissez des pièces côte à côte, ou laissez PadSpan le trouver.",
 "Corrected: {plan} is now {w} by {h}.": "Corrigé : {plan} fait maintenant {w} sur {h}.",
 "Each plan is corrected by its own rooms in the scan.": "Chaque plan est corrigé d'après ses propres pièces dans le scan.",
-"Some of the scan's rooms reach over two plans, so the plans are corrected together, as one floor.": "Certaines pièces du scan s'étendent sur deux plans, les plans sont donc corrigés ensemble, comme un seul étage.",
 "The scan has one outline round rooms on several plans, so it can't tell them apart: the plans are corrected together, as one floor.": "Le scan a un seul contour autour de pièces de plusieurs plans, il ne peut donc pas les distinguer : les plans sont corrigés ensemble, comme un seul étage.",
 "It lies turned on the floor, so it takes the floor's size with one scale both ways, not its stretch.": "Il est tourné sur l'étage : il prend donc la taille de l'étage avec une seule échelle dans les deux sens, pas son étirement.",
 "Left as it is.": "Laissé tel quel.",

@@ -273,13 +273,14 @@ def test_tie_points_an_overlay_and_a_placing_are_counted_by_how(monkeypatch, tmp
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     assert _hand_apply(h, conn, {"with": "n1", "pairs": _tie(*_CORNERS)}, room="Kitchen", outline="rectangle")["ok"] is True
     got = _ours(h, "scan_correct:")
-    # The scan's bay lies outside the rectangle traced: it shares 85-95 % of it.
-    assert got == {"applied_points": 1, "size_15_30": 1, "stretch_3_10": 1, "match_85_95": 1, "miss_lt10": 1}, got
+    # The scan's bay lies outside the rectangle traced: 8.16 of its 8.56 m2, just over 95 % (taken to the micrometre,
+    # never a float's noise off a grid line: review 2026-12-29 B1).
+    assert got == {"applied_points": 1, "size_15_30": 1, "stretch_3_10": 1, "match_gt95": 1, "miss_lt10": 1}, got
     assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
     ms.get_map("n1")["room_bounds"] = {}
     assert _hand_apply(h, conn, {"with": "n1", "overlay": {"factor": [0.85, 0.8], "turn_rad": 0.0, "at": [0.3, 0.3125]}})["ok"] is True
     got = _ours(h, "scan_correct:")
-    assert got["applied_overlay"] == 1 and got["size_15_30"] == 2 and got["match_85_95"] == 1, "no room traced: no match to band"
+    assert got["applied_overlay"] == 1 and got["size_15_30"] == 2 and got["match_gt95"] == 1, "no room traced: no match to band"
     assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
     _measured_maps(h, mdl, ms)
     true = lambda x, y: (1.3 + x * math.cos(0.1) - y * math.sin(0.1), 1.3 + x * math.sin(0.1) + y * math.cos(0.1))  # noqa: E731

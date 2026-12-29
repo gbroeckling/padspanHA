@@ -22,7 +22,8 @@ What is stored where, and what a correction changes:
                          readings never touched); sub-zones; Live Aboard's furniture and drawn doors and windows. Each
                          is moved to where its spot on the picture now is (plan_carry.moves_between: carry-along's
                          own arithmetic and its own writers).
-  the scan's own plan    placed on the room (its placement's origin and turn).
+  the scan's own plan    carried with the plan where it already lies (its turn kept), laid on the room only where it
+                         doesn't yet; other scans used carried, or left where not placed (the section "Where a scan lies").
 What stays: the calibration points the robovac recorded (a run's or a clean's stops, the walker's accepted points). Their
 places never came from a click on this picture: each is where the robovac's own map, in its lidar's true metres, said it
 stood, carried into the house by its link (vacuum_import: a turn and a shift, no scale; vacuum_use.stop_point stores
@@ -249,8 +250,12 @@ def outline_kind(P: list, R: dict) -> dict[str, Any]:
 
 
 def overlap(A: list, B: list) -> float:
-    """How much two outlines (metres) cover each other: the area in both over the area in either, on a 10 cm grid."""
-    a, b = RP._fill([[list(p[:2]) for p in A]]), RP._fill([[list(p[:2]) for p in B]])  # noqa: SLF001
+    """How much two outlines (metres) cover each other: the area in both over the area in either, on a 10 cm grid. Each
+    corner taken to the micrometre: a corner a float's rounding off a grid line is on it, so one outline laid two ways
+    that are the same (a rectangle and its half turn) covers the same cells, and their tie is seen as one (review
+    2026-12-29 B1: a half turn's 1e-15 off a line dropped a row, 4 %, and the fit took the first way unasked)."""
+    um = lambda P: [[round(float(p[0]), 6), round(float(p[1]), 6)] for p in P]  # noqa: E731
+    a, b = RP._fill([um(A)]), RP._fill([um(B)])  # noqa: SLF001
     either = a | b
     return len(a & b) / len(either) if either else 0.0
 
@@ -274,7 +279,8 @@ def _settle(ax: float, ay: float, r0: float) -> tuple[float, float, str]:
 
 
 def fit_plan(drawn: list, t: dict, img: tuple[int, int], scan: list, size: tuple[float, float] | None = None,
-             turn: bool = False, orient: int | None = None, factor: tuple | None = None, onto: dict | None = None) -> dict[str, Any] | None:
+             turn: bool = False, orient: int | None = None, factor: tuple | None = None, onto: dict | None = None,
+             lay: int | None = None) -> dict[str, Any] | None:
     """Pure. A scanned room (`scan`, its outline in its own metres) laid on a room traced on a plan (`drawn`, fractions
     of its picture, `img` px wide and high) whose placement is `t`: the plan's corrected placement and where the scan
     goes. `size`: the room's true size (along the drawn room's across and down), typed by the owner; else the scan's.
@@ -283,7 +289,8 @@ def fit_plan(drawn: list, t: dict, img: tuple[int, int], scan: list, size: tuple
     Several rooms (the section of that name below): `orient` lays the scan one way round whatever this room alone
     prefers (0: its sides as they are along the drawn room's, 1: turned a quarter); `factor` (ax, ay, how, why_one) gives
     the plan the factors several rooms say together, the plan still keeping this room's middle where it is; `onto` gives
-    the plan's whole new placement (another room's correction), this room only laid and matched on it.
+    the plan's whole new placement (another room's correction), this room only laid and matched on it. `lay`: the owner's
+    pick among ways that lay the scan on the drawn room about as well (`lays`), else ignored.
 
     Which way round the scan lies on the drawn room (its sides along the drawn room's, as they are or turned a quarter):
     the way that leaves a metre the closest to the same share of the picture both ways, as on a drawing to scale. The
@@ -299,7 +306,9 @@ def fit_plan(drawn: list, t: dict, img: tuple[int, int], scan: list, size: tuple
     outline: how the scan stands to its rectangle; scan_placement: {origin_x_m, origin_y_m, rotation_rad}; match: how
     much of their area the placed scan and the drawn room share; both_ways: the scan could also lie turned a quarter
     (turned: it does, as asked); doubt: None, "match" (below MATCH) or "stretch" (a metre left `lopsided` more of the
-    picture one way, beyond STRETCH): the scan can't correct this room; fits_both_ways; shapes_m: {drawn, scanned,
+    picture one way, beyond STRETCH): the scan can't correct this room; fits_both_ways: another way lays the scan on the
+    drawn room within TIE as well; lays: those ways where there are several ([{lay, match, scan_placement, scanned: its
+    outline so laid, house metres}], the best first; else []); shapes_m: {drawn, scanned,
     rectangle} in house metres; orient: the way round it lies (0 or 1, as `orient`); orients: the ways it could lie
     (the one it prefers first, the other where both_ways); own: this room's own say as it lies, {factor: its two
     factors before they are taken as square or as kept, how: "measured" or "one", lengths: its true size across and
@@ -438,9 +447,17 @@ def fit_plan(drawn: list, t: dict, img: tuple[int, int], scan: list, size: tuple
         placed = [[centre[0] + q[0], centre[1] + q[1]] for q in (_turned((p[0] - rs["cx"], p[1] - rs["cy"]), a) for p in S)]
         tries.append((overlap(placed, D), k, a, placed))
     tries.sort(key=lambda x: -x[0])
-    best = tries[0]
+    # Ways that cover the drawn room within TIE of the best are a tie: the owner's to pick (`lay`, one of them), never
+    # the fit's (the section "Where a scan lies").
+    tied = [x for x in tries if x[0] >= tries[0][0] - TIE]
+    best = next((x for x in tries if x[1] == lay), tries[0])
+
+    def placement_of(x: tuple) -> dict[str, float]:
+        a = math.atan2(math.sin(x[2]), math.cos(x[2]))
+        o = _turned((rs["cx"], rs["cy"]), a)
+        return {"origin_x_m": round(centre[0] - o[0], 4), "origin_y_m": round(centre[1] - o[1], 4), "rotation_rad": round(a, 6)}
+
     a = math.atan2(math.sin(best[2]), math.cos(best[2]))
-    o = _turned((rs["cx"], rs["cy"]), a)
     rw, rh = (tw, th) if abs(rd["w"] - tw) + abs(rd["h"] - th) <= abs(rd["w"] - th) + abs(rd["h"] - tw) else (th, tw)
     rect = [[centre[0] + q[0], centre[1] + q[1]] for q in (_turned((dx * rw / 2, dy * rh / 2), rd["angle"])
                                                             for dx, dy in ((-1, -1), (1, -1), (1, 1), (-1, 1)))]
@@ -455,9 +472,13 @@ def fit_plan(drawn: list, t: dict, img: tuple[int, int], scan: list, size: tuple
             "plan_m": {"now": [round(Sx, 3), round(Sy, 3)], "new": [new_t["scale_x_m"], new_t["scale_y_m"]]},
             "room_m": {"scan": [round(tw, 3), round(th, 3)], "plan": [round(w0, 3), round(h0, 3)]},
             "scan_rect": [round(sw, 3), round(sh, 3)], "outline": kind,
-            "scan_placement": {"origin_x_m": round(centre[0] - o[0], 4), "origin_y_m": round(centre[1] - o[1], 4), "rotation_rad": round(a, 6)},
+            "scan_placement": placement_of(best),
+            "lays": [{"lay": x[1], "match": round(x[0], 3), "scan_placement": placement_of(x), "scanned": [[round(p, 3) for p in q] for q in x[3]]}
+                     for x in tied] if len(tied) > 1 else [],
+            "tries": [{"lay": x[1], "match": round(x[0], 3), "scan_placement": placement_of(x), "scanned": [[round(p, 3) for p in q] for q in x[3]]}
+                      for x in tries],
             "match": round(match, 3), "both_ways": both, "turned": pick is not fits[0], "doubt": doubt,
-            "lopsided": round(_lopsided(r0 * ay / ax), 3), "fits_both_ways": len(tries) > 1 and tries[1][0] >= best[0] - TIE,
+            "lopsided": round(_lopsided(r0 * ay / ax), 3), "fits_both_ways": len(tied) > 1,
             "shapes_m": {"drawn": [[round(x, 3), round(y, 3)] for x, y in D], "scanned": [[round(x, 3), round(y, 3)] for x, y in best[3]],
                          "rectangle": [[round(x, 3), round(y, 3)] for x, y in rect]}}
 
@@ -783,6 +804,8 @@ WORDS: dict[str, str] = {
     "pick_room": "Pick the room the scan is of.",
     "which_way": "This room could lie either way round on the traced one, and each way gives the plan another size. Pick which way "
                  "it lies first.",
+    "which_lay": "This scan could lie more than one way round in the room, and nothing says which. Pick the way it lies first: "
+                 "compare its walls and doors with the plan's.",
     "pick_outline": "Choose the room's outline first: the rectangle, as scanned, or as drawn.",
     "nothing_to_undo": "There is no correction from a scan to undo on this plan.",
     "moved_since": "This plan was moved or measured again since it was corrected, so it can't be undone here. Restore the backup "
@@ -988,7 +1011,7 @@ def _candidates(hass: HomeAssistant, scan_id: str) -> list[dict[str, Any]]:
     rs = rect_of(S)
     ar_s = max(rs["w"], rs["h"]) / min(rs["w"], rs["h"]) if rs else None
     st_t = mdl.map_transform(scan_id) or {}
-    placed = bool(st_t.get("rotation_rad") or st_t.get("origin_x_m") or st_t.get("origin_y_m"))
+    placed = _is_placed(st_t)
     mid = None
     if placed:
         cx = sum(p[0] for p in S) / len(S) / float(st_t["scale_x_m"])
@@ -1121,7 +1144,7 @@ def _bearing(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm:
         if anchor is None and len(pick) == 1 and len(grooms) == 1 and pick[0] in drawn and pick[0] not in taken:
             anchor, aroom = gbig, pick[0]
         st2 = mdl.map_transform(oid) or {}
-        placed = bool(st2.get("rotation_rad") or st2.get("origin_x_m") or st2.get("origin_y_m"))
+        placed = _is_placed(st2)
         if anchor is None and placed:
             Sx2, Sy2 = float(st2["scale_x_m"]), float(st2["scale_y_m"])
             Q = [fabric_truth.placement_metres(st2, x / Sx2, y / Sy2) for x, y in grooms[gbig][1]]
@@ -1770,22 +1793,31 @@ def _prepare_hand(hass: HomeAssistant, sm: dict, S: list, floor: str, rooms: lis
         chosen = outline if outline in options else ("rectangle" if kind == "rectangle" else "drawn" if kind == "shaped" else None)
     plan = _moves(hass, o["id"], t, fit, room, chosen)
     already = max(abs(fit["factor"][0] - 1), abs(fit["factor"][1] - 1)) < ALREADY and (plan or {}).get("shift_m", 0.0) < 0.01
+    # The owner's line-up decides where the scan lies (the section "Where a scan lies"): it goes where he lined it up.
+    lined = {k: fit["scan_placement"][k] for k in ("origin_x_m", "origin_y_m", "rotation_rad")}
+    placing = {"scans": {str(sm["id"]): {"placement": lined, "why": "lined up", "name": str(sm.get("name") or ""), "moved_m": None}}, "left": []}
     return {**base, "fit": fit, "misses": rel.get("misses"), "options": options if pts else [], "chosen": chosen, "plan": plan,
-            "already": already, "overlay_now": _overlay_of(t, fit, S), "hand_in": h}
+            "already": already, "overlay_now": _overlay_of(t, fit, S), "hand_in": h, "placing": placing}
 
 
 def _joint(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm: dict, srooms: list, big: int, room: str,
            turn: bool | None, leave_out: Any, pts: list | None = None, unsure: bool = False, own: tuple | None = None,
-           voices: dict | None = None, bearing: tuple | None = None) -> dict[str, Any] | None:
+           voices: dict | None = None, bearing: tuple | None = None, lay: int | None = None, placed_way: int | None = None
+           ) -> dict[str, Any] | None:
     """The correction several rooms say together (the section "Several rooms"), the owner's room (`room`, this scan's)
     first; None when no other room bears on the plan, and the one room's own correction stands as it always has.
     `leave_out`: the rooms (traced names) the owner unticked; `pts`: his room as the fit reads it; `unsure`: its way
     round asked whatever the rooms say (_turn_unsure); `own`: several rooms picked for this scan (_bearing's). {fit: the
     owner's room laid on the plan as the rooms correct it, ways / which_way / turn as one room's (the rooms together leaving his room's way open), rooms_used: each
-    room as it says, joint: {rooms, agree, worst, disagree}, places: {scan: where it goes}, the scans whose rooms are
-    used}. `voices`: who speaks for each scan (_bearing's); `bearing`: _bearing's answer, where the caller has it
-    already."""
-    found, lay, said, _unplaced = bearing or _bearing(hass, map_id, m, t, img, sm, srooms, big, room, pts, own, voices)
+    room as it says, joint: {rooms, agree, worst, disagree}, places: {this scan: where the fit lays it}, others: [(scan
+    id, name)] each other scan whose rooms are used (carried with the plan or left: _where_scans_go), own_rooms: this
+    scan's rooms matched (two or more: they say how it lies)}. `voices`: who speaks for each scan (_bearing's); `bearing`:
+    _bearing's answer, where the caller has it already; `lay`: the owner's pick of how his scan lies (fit_plan's);
+    `placed_way`: the way round his scan already lies on his room (_way_lies), the answer where the rooms together leave
+    it open and he hasn't said (`turn_placed`)."""
+    # `lay` is the owner's pick of how his scan lies, and stays his: what the scans' own rooms' layout makes clear is
+    # another thing (`layout_ways`), read only for which way round each scan's rooms lie (review 2026-12-29 A1).
+    found, layout_ways, said, _unplaced = bearing or _bearing(hass, map_id, m, t, img, sm, srooms, big, room, pts, own, voices)
     if len(found) < 2:
         return None
     leave = {str(x) for x in (leave_out or ())}
@@ -1795,7 +1827,7 @@ def _joint(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm: d
     if len(entries) < 2 or (entries[0]["group"], entries[0]["room"]) != (primary, room):
         return None
     r0 = (float(img[0]) / float(t["scale_x_m"])) / (float(img[1]) / float(t["scale_y_m"]))
-    base = solve_rooms(entries, primary, said, lay, ask=unsure)
+    base = solve_rooms(entries, primary, said, layout_ways, ask=unsure)
     if base is None:
         raise Refused("no_rooms_used", "tick_room")
     head = entries[0]
@@ -1807,32 +1839,36 @@ def _joint(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm: d
         else:
             ax = ay = sol["one"]
             how, why = "one", head["reading"]["by"][head["reading"]["orients"][0]]["why_one"] or "unclear"
-        f = fit_plan(head["pts"], t, img, head["S"], orient=sol["assign"][primary], factor=(ax, ay, how, why))
+        f = fit_plan(head["pts"], t, img, head["S"], orient=sol["assign"][primary], factor=(ax, ay, how, why), lay=lay)
         if f is not None:
             f["said_by"] = {"rooms": sol["n"], "agree": sol["agree"]}
         return f
 
-    sol, ways = base, None
+    sol, ways, placed = base, None, False
     if base["open"]:
         ways = []
         for o in base["opts"][primary]:
-            s_o = solve_rooms(entries, primary, {**said, primary: o}, lay, ask=unsure)
+            s_o = solve_rooms(entries, primary, {**said, primary: o}, layout_ways, ask=unsure)
             ways.append((s_o, fit_of(s_o)))
         if any(f is None for _, f in ways):
             return None
+        placed = turn is None and placed_way in base["opts"][primary]
+        if placed:                                   # the way his scan already lies: the section "Where a scan lies"
+            turn = base["opts"][primary].index(placed_way) == 1
         if turn is not None:
             sol = ways[1 if turn else 0][0]
     fit = fit_of(sol)
     if fit is None:
         return None
-    places: dict[str, dict] = {}
+    # The owner's scan as the fit lays it (where it is laid at all: _where_scans_go), its rooms laid on theirs together;
+    # each other scan used, to be carried with the plan or left (never laid again: the section "Where a scan lies").
+    mine = [e for e in entries if e["group"] == primary]
+    places = {primary: _group_placement(fit, mine[0]["S"], [(e["S"], e["pts"]) for e in mine], fit["transform"])}
+    others = []
     for g in dict.fromkeys(e["group"] for e in entries):
         members = [e for e in entries if e["group"] == g]
-        if g != primary and (not any(e["used"] for e in members) or g in sol["open_groups"]):
-            continue                                 # a scan not used, or whose way round can't be told, stays where it is
-        f = fit if g == primary else fit_plan(members[0]["pts"], t, img, members[0]["S"], orient=sol["assign"][g], onto=fit["transform"])
-        if f is not None:
-            places[g] = _group_placement(f, members[0]["S"], [(e["S"], e["pts"]) for e in members], fit["transform"])
+        if g != primary and any(e["used"] for e in members) and g not in sol["open_groups"]:
+            others.append((g, members[0]["scan"]))   # a scan not used, or whose way round can't be told, is not written
     by = {x["room"]: x for x in sol["rooms"]}
     used = []
     for e in entries:
@@ -1842,8 +1878,160 @@ def _joint(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm: d
                      "size": size_said(x["own"]["factor"]), "stretch": x["stretch"], "open": x["open"], "disagrees": x["disagrees"],
                      "apart_pct": [None if v is None else round(v * 100, 1) for v in x["apart"]] if x["apart"] else None})
     return {"fit": fit, "ways": [f for _, f in ways] if ways else None, "which_way": bool(ways) and turn is None, "turn": turn if ways else None,
-            "rooms_used": used, "places": places,
+            "turn_placed": bool(ways) and placed,
+            "rooms_used": used, "places": places, "others": others, "own_rooms": len(mine),
             "joint": {"rooms": sol["n"], "agree": sol["agree"], "worst": sol["worst"], "disagree": [x["room"] for x in sol["rooms"] if x["disagrees"]]}}
+
+
+# ══ Where a scan lies (review 2026-12-29: the Laundry's correction laid the living room's scan again, half round) ══
+# Where a scan lies is decided once: by its upload's placing, or by the owner's own line-up. A correction never decides
+# it again. Every placed scan a correction writes is CARRIED: its turn kept exactly, moved only as the corrected plan
+# moves the spot of its picture under the scan's middle (plan_carry's "its plan moved": the same spot on the picture, the
+# rule for everything given on a plan). A scan is LAID afresh by the fit only where the owner pressed it and it does not
+# yet lie on the room he pressed it for (unplaced, or lying on another room): then ways that lay it about as well
+# (fit_plan's `lays`, within TIE) are shown and asked, never picked. Another scan used for the plan's size but not placed
+# (tied to its room only by its upload's pick) is LEFT where it is, for its own press, and named on the card. The ledger
+# keeps which of these happened to each scan (`why` on its placement; `left`), so Undo and the scan's card can say it.
+# One place decides it for every correction (_where_scans_go); "placed" and "lies on" are one rule each (_is_placed,
+# _lies_on, ROOM_MATCH: the evidence that joins a placed scan to a room by where it lies, _bearing).
+# Review 2026-12-29 of the fix: a scan lying on its room also says which way round it lies (_way_lies): where both ways
+# fit, that is the answer (said, not asked: `turn_placed`); the owner's other answer is his press, and the scan turns with
+# it (laid), so the plan and the scan never disagree; a scan a quarter turn off its long room doesn't lie on it. The
+# owner's pick of how a laid scan lies (`lay`) is the one value every later step reads. What the card draws of the scan,
+# and the outline a room takes from it, are the scan where it goes (_as_placed). A whole floor reads one placement for
+# everything (_floor_geometry). Placing a scan is its own act (_placed_alone): with no plan left to correct, the scan
+# pressed is still laid on its room, or put where the owner lined it up, with its own backup, ledger and Undo.
+
+def _is_placed(st: Any) -> bool:
+    """A scan placed in the house (by its upload, a line-up or a correction): a placement off where a new one starts."""
+    st = st if isinstance(st, dict) else {}
+    return bool(st.get("rotation_rad") or st.get("origin_x_m") or st.get("origin_y_m"))
+
+
+def _in_house(st: dict, S: list) -> list[tuple[float, float]]:
+    """A scan's outline (its own metres) where its placement `st` lays it in the house."""
+    Sx, Sy = float(st["scale_x_m"]), float(st["scale_y_m"])
+    return [fabric_truth.placement_metres(st, float(x) / Sx, float(y) / Sy) for x, y, *_ in S]
+
+
+def _lies_on(st: Any, S: list, room_m: list) -> bool:
+    """Pure. A scan placed (_is_placed) with its outline `S` over the room `room_m` (house metres), ROOM_MATCH of their
+    area shared: it lies on that room."""
+    return _is_placed(st) and fabric_truth.placement_is_readable(st) and overlap(_in_house(st, S), room_m) >= ROOM_MATCH
+
+
+def _way_lies(drawn: list, t: dict, scan: list, st: Any) -> int | None:
+    """Pure. Which way round (fit_plan's `orient`) a scan placed by `st` lies on a room traced on a plan placed by `t`
+    (`drawn`, fractions of its picture): 0, the scan's sides as they are along the traced room's (rect_of's `w` along
+    `w`), 1 turned a quarter. None where either outline can't be read as a rectangle. A placed scan lying on its room
+    already says which way round it lies: the answer fit_plan's both ways would otherwise ask."""
+    try:
+        Sx, Sy = float(t["scale_x_m"]), float(t["scale_y_m"])
+        rho, sig = float(t.get("rotation_rad") or 0.0), float(t.get("shear_rad") or 0.0)
+    except (KeyError, TypeError, ValueError):
+        return None
+    rd = rect_of([[float(f[0]) * Sx - float(f[1]) * Sy * math.sin(sig), float(f[1]) * Sy * math.cos(sig)] for f in drawn])
+    rs = rect_of([[float(p[0]), float(p[1])] for p in scan])
+    if rd is None or rs is None:
+        return None
+    return int(round((float(st.get("rotation_rad") or 0.0) + rs["angle"] - rho - rd["angle"]) / (math.pi / 2))) % 2
+
+
+def _plan_move(t: dict, new_t: dict) -> Any:
+    """A plan's move as a correction makes it: a spot of the house to where the spot of the picture under it goes."""
+    return lambda p: fabric_truth.placement_metres(new_t, *_frac(t, p))
+
+
+def _carried(st: dict, S: list, move: Any) -> dict[str, float]:
+    """Pure. A placed scan carried by a plan's move (`move`, _plan_move's): its turn exactly as it is, shifted as the move
+    takes the middle of its outline `S`."""
+    mid = _middle(_in_house(st, S))
+    to = move(mid)
+    return {"origin_x_m": round(float(st.get("origin_x_m") or 0.0) + to[0] - mid[0], 4),
+            "origin_y_m": round(float(st.get("origin_y_m") or 0.0) + to[1] - mid[1], 4), "rotation_rad": float(st.get("rotation_rad") or 0.0)}
+
+
+def _where_scans_go(mdl: Any, ms: Any, scan_id: str, S: list, lies: bool, fresh: dict, move: Any, others: list) -> dict[str, Any]:
+    """THE one place a correction decides where each scan it writes goes (the section "Where a scan lies"). The pressed
+    scan (`scan_id`, its outline `S`): carried by the plan's `move` where it already lies on the room it was pressed for
+    (`lies`), else laid where the fit lays it (`fresh`). Each other scan whose rooms the correction uses (`others`:
+    [(scan id, name)]): carried where it is placed, else left as it is. {scans: {id: {placement, why: "carried" |
+    "laid", name, moved_m: how far its middle moves, None where it was not placed}}, left: [{scan_id, scan}]}."""
+    todo = [(scan_id, str((ms.get_map(scan_id) or {}).get("name") or ""), S, lies)]
+    left: list[dict] = []
+    for oid, name in others:
+        if not _is_placed(mdl.map_transform(oid)):
+            left.append({"scan_id": oid, "scan": name})
+            continue
+        try:
+            _sm, rooms, big = _scan_rooms(ms, mdl, oid)
+        except Refused:
+            continue
+        todo.append((oid, name, rooms[big][1], True))
+    out: dict[str, dict] = {}
+    for sid, name, P, carry in todo:
+        st = mdl.map_transform(sid) or {}
+        sp = _carried(st, P, move) if carry else {k: fresh[k] for k in ("origin_x_m", "origin_y_m", "rotation_rad")}
+        was = _is_placed(st) and fabric_truth.placement_is_readable(st)
+        out[sid] = {"placement": sp, "why": "carried" if carry else "laid", "name": name,
+                    "moved_m": round(math.dist(_middle(_in_house(st, P)), _middle(_in_house({**st, **sp}, P))), 3) if was else None,
+                    "turned_deg": round(math.degrees(math.atan2(math.sin(float(sp["rotation_rad"]) - float(st.get("rotation_rad") or 0.0)),
+                                                                math.cos(float(sp["rotation_rad"]) - float(st.get("rotation_rad") or 0.0)))), 1) if was else None}
+    return {"scans": out, "left": left}
+
+
+def _as_placed(fit: dict, to: dict) -> dict[str, Any]:
+    """Pure. A fit with its shapes of the scan ("scanned", "rectangle": house metres) moved with the scan from where the
+    fit laid it (its scan_placement) to where it goes (`to`, _where_scans_go's), and that placement as its own: what the
+    card draws and what the room's outline takes is the scan as it is written, never the fit's own try (review
+    2026-12-29 B3: a carried scan drawn, and its room given, its bay on the other wall)."""
+    at = fit["scan_placement"]
+    to = {k: to[k] for k in ("origin_x_m", "origin_y_m", "rotation_rad")}
+    moved = lambda P: [[round(v, 3) for v in _laid(to, [_unlaid(at, p)])[0]] for p in P]  # noqa: E731
+    return {**fit, "scan_placement": to, "shapes_m": {**fit["shapes_m"], **{k: moved(fit["shapes_m"][k]) for k in ("scanned", "rectangle") if k in fit["shapes_m"]}}}
+
+
+def _placed_alone(p: dict, now: Any) -> dict[str, Any] | None:
+    """Where a correction with no plan to correct (`already`: the plan has the size the scan says) still places the scan
+    pressed: laid on its room (not lying on it yet: unplaced, or on another room) or lined up by the owner, somewhere it
+    doesn't stand now. Placing a scan is its own act, never a size correction (review 2026-12-29 B5: a scan left by
+    another room's correction, its "Place it" refused as "already the size"). {scan_placement, why, moved_m: how far its
+    middle moves (None where it wasn't placed), turned_deg}, or None: nothing to place. `now`: its placement now."""
+    own = ((p.get("placing") or {}).get("scans") or {}).get(str(p["scan"]["id"]))
+    if not own or own["why"] not in ("laid", "lined up"):
+        return None
+    now = now if isinstance(now, dict) else {}
+    sp = own["placement"]
+    turned = math.degrees(math.atan2(math.sin(float(sp["rotation_rad"]) - float(now.get("rotation_rad") or 0.0)),
+                                     math.cos(float(sp["rotation_rad"]) - float(now.get("rotation_rad") or 0.0))))
+    moved = own["moved_m"]
+    if moved is None and _is_placed(now) and fabric_truth.placement_is_readable(now):     # a line-up says none: its picture's middle
+        moved = round(math.dist(fabric_truth.placement_metres(now, 0.5, 0.5), fabric_truth.placement_metres({**now, **sp}, 0.5, 0.5)), 3)
+    if moved is not None and moved < 0.01 and abs(turned) < 0.1:
+        return None
+    return {"scan_placement": dict(sp), "why": own["why"], "moved_m": moved, "turned_deg": round(turned, 1)}
+
+
+def _placing_said(p: dict) -> dict[str, Any] | None:
+    """The card's part of where the scans go: {scan: {why, moved_m} (the pressed one), others: [{scan_id, scan, moved_m}]
+    (carried with the plan), left: [{scan_id, scan}] (not placed yet: left for their own press)}."""
+    pl = p.get("placing")
+    if not pl:
+        return None
+    sid = str(p["scan"]["id"])
+    own = pl["scans"].get(sid) or {}
+    return {"scan": {"why": own.get("why"), "moved_m": own.get("moved_m"), "turned_deg": own.get("turned_deg")},
+            "others": [{"scan_id": k, "scan": v["name"], "moved_m": v["moved_m"]} for k, v in pl["scans"].items() if k != sid],
+            "left": list(pl["left"])}
+
+
+def _lay_asked(lays: list, lay: int | None) -> dict[str, Any]:
+    """A scan laid afresh whose ways tie (fit_plan's `lays`, two or more): {lays, which_lay: until `lay` names one of
+    them, lay: the one named}. Nothing to ask: {lays: []}."""
+    if len(lays) < 2:
+        return {"lays": [], "which_lay": False, "lay": None}
+    named = lay in [x["lay"] for x in lays]
+    return {"lays": lays, "which_lay": not named, "lay": lay if named else None}
 
 
 # ══ A whole floor (owner, 2026-12-21: "Add it now") ═════════════════════════════
@@ -1881,7 +2069,7 @@ def _scan_in_house(mdl: Any, sm: dict, srooms: list) -> list | None:
     """The scan's rooms' outlines where its placement lays them in the house (each apart: what they cover together is
     their cells together, no outline drawn round them), or None while it isn't placed."""
     st = mdl.map_transform(str(sm["id"])) or {}
-    if not (st.get("rotation_rad") or st.get("origin_x_m") or st.get("origin_y_m")):
+    if not _is_placed(st):
         return None
     Sx, Sy = float(st["scale_x_m"]), float(st["scale_y_m"])
     return [[list(fabric_truth.placement_metres(st, float(x) / Sx, float(y) / Sy)) for x, y in r] for _j, r in srooms]
@@ -1973,16 +2161,24 @@ def _unlaid(sp: dict, p: tuple[float, float]) -> tuple[float, float]:
     return _turned((p[0] - float(sp["origin_x_m"]), p[1] - float(sp["origin_y_m"])), -a)
 
 
-def _floor_geometry(plans: list[dict], srooms: list, big: int, turn: bool = False, turns: dict | None = None) -> dict[str, Any] | None:
+def _floor_geometry(plans: list[dict], srooms: list, big: int, turn: bool | None = False, turns: dict | None = None,
+                    now: dict | None = None, lay: int | None = None) -> dict[str, Any] | None:
     """Pure, and run in the executor: a whole floor's fit (_prepare_floor's), from each plan's {map_id, t, img, traced
-    (its rooms' outlines, fractions), used}. {mode, why, sp: the scan's placement, whole: the rooms together's fit,
+    (its rooms' outlines, fractions), used}. {mode, why, sp: where the scan is written, whole: the rooms together's fit,
     both_ways: the rooms together ("together") could lie either way round (fit_plan's both_ways; `turn` lays them the
-    other way), or a plan's own rooms ("each") could, plans: {map_id: {pts, fit, own (its rooms' own fit, "each"), ways
-    ("each", where its own rooms could lie either way: its fit as laid and turned), match, turned ("together": one
-    scale, turned or leaning on the floor)}}}, or {"no_union": map_id} where a plan's rooms make no one outline, or None
-    where the scan and the rooms are too different. "each": each plan's way round is its own answer, `turns` {map_id:
-    True (turned) | False}, never another plan's (review 2026-12-22 B3: "turned" means "not the way this plan's own fit
-    prefers", which says nothing of another plan; one answer for all set the second plan 6 % wrong each way)."""
+    other way, None: as the scan lies, `turn_placed`, else as fitted), or a plan's own rooms ("each") could, with nothing
+    of the scan to say which, plans: {map_id: {pts, fit, own (its rooms' own fit, "each"), ways ("each", only where
+    nothing of the scan says its way round: its fit as laid and turned), match, turned ("together": one scale, turned or
+    leaning on the floor)}}}, or {"no_union": map_id} where a plan's rooms make no one outline, or None where the scan and
+    the rooms are too different. A plan asked its own way round answers in `turns` {map_id: True (turned) | False}, never
+    another plan's (review 2026-12-22 B3).
+    Where the scan lies decides the floor (the section "Where a scan lies", review 2026-12-29 B1): `now`, its placement
+    where it is placed. Lying on the rooms together (_lies_on, the way round they are corrected), that placement; else
+    where the rooms together's fit lays it, its ties `lays` (fit_plan's, `lay` the owner's pick), never decided for him.
+    Which scanned room is which plan's, each plan's way round, where each plan goes and where the scan is written all
+    read that one placement, never a plan's own fit's try (two assignments of the scan's rooms to the plans, one of them
+    12 % off, decided by where the phone started). The scan is carried where it lies (`lies`, by `move` at the outline
+    `S`: the floor's mapping, "together"; the first plan's move at its own part of the scan, "each", review B2)."""
     out: dict[str, dict] = {}
     for q in plans:
         pts = _plan_union(q["t"], q["traced"])
@@ -1992,21 +2188,49 @@ def _floor_geometry(plans: list[dict], srooms: list, big: int, turn: bool = Fals
     S_all = RP.union_outline([r for _, r in srooms], FLOOR_CLOSE, largest=True) if len(srooms) > 1 else srooms[big][1]
     U = RP.union_outline([P for g in out.values() for P in g["house"]], FLOOR_CLOSE, largest=True)
     one_t = {"origin_x_m": 0.0, "origin_y_m": 0.0, "scale_x_m": 1.0, "scale_y_m": 1.0, "rotation_rad": 0.0}
-    whole = fit_plan([list(p) for p in U], one_t, (1, 1), S_all, turn=turn) if U and S_all else None
+    if not (U and S_all):
+        return None
+    Um = [list(p) for p in U]
+    on = now is not None and _lies_on(now, S_all, Um)
+    way_now = _way_lies(Um, one_t, S_all, now) if on else None
+    whole = fit_plan(Um, one_t, (1, 1), S_all, turn=bool(turn), lay=lay)
     if whole is None:
         return None
+    placed_turn = turn is None and way_now is not None and whole["both_ways"]
+    if placed_turn and whole["orient"] != way_now:   # the rooms together's way round as the scan lies on them
+        whole = fit_plan(Um, one_t, (1, 1), S_all, turn=True, lay=lay) or whole
+        placed_turn = whole["orient"] == way_now
+    lies = on and (whole["own"]["how"] != "measured" or way_now is None or whole["orient"] == way_now)
+    # The ways the rooms together fit alike (their half turn, or quarter turns) say which scanned room is which plan's, so
+    # they are shown whether the scan is placed or not (recheck 2026-12-29 A-1: a scan placed half round put its rooms on
+    # the wrong plans, 3.5-6 % off, unseen). Placed, its own way is pre-picked (`lay_placed`), the B4 rule; the owner's
+    # other pick lays the scan that way, the plans following.
+    # Re-check B-1: tie or not. Placed, every way the rooms together could take the scan is shown, the way it lies marked
+    # (`placed`): pre-picked where it fits about as well as the best (within TIE, fit_plan's own measure), else asked,
+    # the best marked too (`best`): a clear fit preference never overrides a placed scan unseen, nor the scan the fit.
+    lays, lay_placed = whole.get("lays") or [], None
+    tries = whole.get("tries") or []
+    if lies and len(tries) > 1:
+        r_now = float(now.get("rotation_rad") or 0.0)
+        mine = max(tries, key=lambda x: math.cos(float(x["scan_placement"]["rotation_rad"]) - r_now))
+        agree = mine["match"] >= tries[0]["match"] - TIE
+        lays = [{**x, **({"placed": True} if x is mine else {}), **({"best": True} if x is tries[0] and not agree else {})} for x in tries]
+        lay_placed = mine["lay"] if agree else None
+        lies = lay is None or lay == mine["lay"]
     K = (float(whole["factor"][0]), float(whole["factor"][1]))
-    R = (_extent if whole["outline"]["kind"] == "shaped" else rect_of)([list(p) for p in U]) or _extent([list(p) for p in U])
+    R = (_extent if whole["outline"]["kind"] == "shaped" else rect_of)(Um) or _extent(Um)
     c = (R["cx"], R["cy"])                           # the middle the rooms together's fit keeps where it is
     floor_map = lambda p: (c[0] + K[0] * (p[0] - c[0]), c[1] + K[1] * (p[1] - c[1]))  # noqa: E731
-    # "each" where the scan holds its rooms apart and each falls on one plan's rooms (as the floor's mapping lays them).
+    # The one placement, and the plans' frame it is in: the scan's own, the plans as they are; or the fit's, the floor
+    # as the rooms together correct it.
+    place, frame = (now, lambda p: p) if lies else (whole["scan_placement"], floor_map)
+    # "each" where the scan holds its rooms apart and each falls on one plan's rooms, where that placement lays them.
     mode, why, mine = "together", "one_outline" if len(srooms) < 2 else "mixed", {}
     if len(srooms) >= 2:
-        sp0 = whole["scan_placement"]
-        drawn = [(mid, RP._fill([[list(floor_map(p)) for p in P]])) for mid, g in out.items() for P in g["house"]]  # noqa: SLF001
+        drawn = [(mid, RP._fill([[list(frame(p)) for p in P]])) for mid, g in out.items() for P in g["house"]]  # noqa: SLF001
         clean = True
         for _j, P in srooms:
-            cells = RP._fill([[list(p) for p in _laid(sp0, P)]])  # noqa: SLF001
+            cells = RP._fill([[list(p) for p in _laid(place, P)]])  # noqa: SLF001
             by: dict[str, int] = {}
             for mid, D in drawn:
                 by[mid] = by.get(mid, 0) + len(cells & D)
@@ -2017,31 +2241,52 @@ def _floor_geometry(plans: list[dict], srooms: list, big: int, turn: bool = Fals
         if clean and all(mine.get(q["map_id"]) for q in plans if q["used"]):
             mode, why = "each", None
     used = [q for q in plans if q["used"]]
+    move, S_moved, pos = floor_map, S_all, None
     if mode == "each":
         for q in used:
-            S_q = RP.union_outline(mine[q["map_id"]], FLOOR_CLOSE, largest=True) if len(mine[q["map_id"]]) > 1 else mine[q["map_id"]][0]
-            mine_turn = bool((turns or {}).get(q["map_id"], False))
-            own = fit_plan(out[q["map_id"]]["pts"], q["t"], q["img"], S_q, turn=mine_turn) if S_q else None
-            if own is None:
-                return {"no_fit": q["map_id"]}
-            out[q["map_id"]]["own"] = own
-            if own["both_ways"]:                     # both its ways, to ask: as laid first, then turned
-                other = fit_plan(out[q["map_id"]]["pts"], q["t"], q["img"], S_q, turn=not mine_turn)
+            mid = q["map_id"]
+            S_q = RP.union_outline(mine[mid], FLOOR_CLOSE, largest=True) if len(mine[mid]) > 1 else mine[mid][0]
+            if not S_q:
+                return {"no_fit": mid}
+            out[mid]["S"] = S_q
+            # Its way round as the scan lies on it; asked only where nothing of the scan says it, or where he said it.
+            way = _way_lies(out[mid]["pts"], q["t"], S_q, place)      # one rigid scan: never turned for one plan (re-check C-f)
+            own = fit_plan(out[mid]["pts"], q["t"], q["img"], S_q, orient=way) if way is not None else None
+            if own is not None and own["both_ways"]:     # shown, as the scan lays it (pre-picked), the other his to pick
+                other = fit_plan(out[mid]["pts"], q["t"], q["img"], S_q, orient=1 - way)
                 if other is not None:
-                    out[q["map_id"]]["ways"] = [other, own] if mine_turn else [own, other]
-        sp = out[used[0]["map_id"]]["own"]["scan_placement"]
-    else:
-        sp = whole["scan_placement"]
+                    out[mid].update(ways=[other, own] if own["turned"] else [own, other], turn=bool(own["turned"]), turn_placed=True)
+            if own is None:
+                mine_turn = bool((turns or {}).get(mid, False))
+                own = fit_plan(out[mid]["pts"], q["t"], q["img"], S_q, turn=mine_turn)
+                if own is None:
+                    return {"no_fit": mid}
+                if own["both_ways"]:                 # both its ways, to ask: as laid first, then turned
+                    other = fit_plan(out[mid]["pts"], q["t"], q["img"], S_q, turn=not mine_turn)
+                    if other is not None:
+                        out[mid]["ways"] = [other, own] if mine_turn else [own, other]
+            out[mid]["own"] = own
+        # Every plan goes where the one placement lays its part of the scan, the first plan keeping its rooms' middle
+        # where its own fit has it (`pos`); the scan is written carried by the first plan's move at its own part, or laid
+        # as the one placement turns it, its first part on the first plan's rooms.
+        q1, g1 = used[0], out[used[0]["map_id"]]
+        at1 = fabric_truth.placement_metres(g1["own"]["transform"], *_frac(q1["t"], _middle([p for P in g1["house"] for p in P])))
+        m1 = _unlaid(g1["own"]["scan_placement"], at1)
+        put = _turned(m1, float(place["rotation_rad"]))
+        pos = {"origin_x_m": at1[0] - put[0], "origin_y_m": at1[1] - put[1], "rotation_rad": float(place["rotation_rad"])}
+        move, S_moved = _plan_move(q1["t"], g1["own"]["transform"]), g1["S"]
+    sp = _carried(now, S_moved, move) if lies else pos or whole["scan_placement"]
+    sp = {k: round(float(sp[k]), 6 if k == "rotation_rad" else 4) for k in ("origin_x_m", "origin_y_m", "rotation_rad")}
     for q in used:
         t, g = q["t"], out[q["map_id"]]
         mid_m = _middle([p for P in g["house"] for p in P])
         if mode == "each":
             own = g["own"]
             k = (float(own["factor"][0]), float(own["factor"][1]))
-            # Where its own fit lays its rooms' middle, the scan's spot there, and where the shared placement lays that.
+            # Where its own fit lays its rooms' middle, the scan's spot there, and where the one placement lays that.
             at = fabric_truth.placement_metres(own["transform"], *_frac(t, mid_m))
-            to = _laid(sp, [_unlaid(own["scan_placement"], at)])[0]
-            base = own
+            to = _laid(pos, [_unlaid(own["scan_placement"], at)])[0]
+            base = _as_placed(own, sp)
         else:
             rho = float(t.get("rotation_rad") or 0.0)
             quarter = round(rho / (math.pi / 2))
@@ -2050,7 +2295,7 @@ def _floor_geometry(plans: list[dict], srooms: list, big: int, turn: bool = Fals
             to = floor_map(mid_m)
             W, H = (float(v or 0) for v in q["img"])
             r0 = (W / float(t["scale_x_m"])) / (H / float(t["scale_y_m"])) if W > 0 and H > 0 else 1.0
-            base = {**whole, "how": "one" if turned else whole["how"], "why_one": "turned" if turned else whole["why_one"],
+            base = {**_as_placed(whole, sp), "how": "one" if turned else whole["how"], "why_one": "turned" if turned else whole["why_one"],
                     "doubt": "match" if whole["match"] < MATCH else "stretch" if _bends(r0, *k) else None,
                     "lopsided": round(_lopsided(r0 * k[1] / k[0]), 3)}
             g["turned"] = turned
@@ -2062,24 +2307,30 @@ def _floor_geometry(plans: list[dict], srooms: list, big: int, turn: bool = Fals
         area = RP._fill([_on_plan(new_t, P) for P in q["traced"]])  # noqa: SLF001
         cells = RP._fill([[list(p) for p in _laid(sp, S_all)]])  # noqa: SLF001
         g["match"] = round(len(area & cells) / len(area), 3) if area else None
-    # Either way round: the rooms together ("together"), or a plan's own rooms ("each", review C6: never decided silently;
-    # each plan asked its own, B3).
-    both = bool(whole["both_ways"]) if mode == "together" else any(out[q["map_id"]].get("ways") for q in used)
-    return {"mode": mode, "why": why, "sp": sp, "whole": whole, "plans": out, "both_ways": both}
+    # Either way round: the rooms together ("together"), or a plan's own rooms that nothing of the scan says ("each",
+    # review C6: never decided silently; each plan asked its own, B3).
+    both = bool(whole["both_ways"]) if mode == "together" else any(out[q["map_id"]].get("ways") and not out[q["map_id"]].get("turn_placed") for q in used)
+    return {"mode": mode, "why": why, "sp": sp, "whole": whole, "plans": out, "both_ways": both, "lies": lies, "move": move, "S": S_moved,
+            "lays": lays, "lay_placed": lay_placed if lay is None else None, "turn": bool(whole["turned"]),
+            "turn_placed": bool(placed_turn) and mode == "together"}
 
 
 async def _prepare_floor(hass: HomeAssistant, sm: dict, srooms: list, big: int, floor: str, groups: dict[str, list[str]], label: str,
-                         rooms: list, maps: list, leave_plans: Any, turn: bool | None = None, turns: dict | None = None) -> dict[str, Any]:
+                         rooms: list, maps: list, leave_plans: Any, turn: bool | None = None, turns: dict | None = None,
+                         lay: int | None = None) -> dict[str, Any]:
     """_prepare for a whole floor's scan (the section "A whole floor"): the first plan ticked is the card's (`map_id`,
     its fit `fit`, its moves `plan`), and `floor` says every plan's: {mode: "each" | "together", why: "one_outline" |
     "mixed" (together, and why), plans: [{map_id, map, t, img, rooms, pts, used, fit, own, match, moves, turned}]}. The
     geometry is _floor_geometry's, and each plan's moves, in the executor (review 2026-12-21 C5), from a copy of the
     stores taken here (B3). Rooms together that could lie either way round (review B3: a near-square floor fitted 0.854
     both ways) are asked as one room is (_prepare): `ways`, each the fit that way of the first plan ticked that could
-    (`way_map`), and `which_way` until `turn` says which. "each": every plan ticked whose own rooms could lie either way
-    (C6) is asked its own (review 2026-12-22 B3): its `ways` on its own entry of `floor`, its answer in `turns`
-    ({map_id: bool}), and `which_way` until each is said. A warning is the first plan ticked whose own picture the
-    correction would stretch (C3), or the scan's poor match."""
+    (`way_map`), and `which_way` until `turn` says which, or the scan lying on them says it (`turn_placed`). "each":
+    every plan ticked whose own rooms could lie either way with nothing of the scan to say which (C6) is asked its own
+    (review 2026-12-22 B3): its `ways` on its own entry of `floor`, its answer in `turns` ({map_id: bool}), and
+    `which_way` until each is said; where the scan lies, or the rooms together lay it, its way round on each plan is
+    that (the section "Where a scan lies"). A warning is the first plan ticked whose own picture the
+    correction would stretch (C3), or the scan's poor match. Where the scan goes is _where_scans_go's (`placing`), from
+    the geometry's `lies` and `move`; laid afresh, its ties are asked (`lays`, `which_lay` until `lay`)."""
     st = _stores(hass)
     mdl, ms = st["model"], st["maps"]
     leave = {str(x) for x in (leave_plans or ())}
@@ -2096,7 +2347,9 @@ async def _prepare_floor(hass: HomeAssistant, sm: dict, srooms: list, big: int, 
     plans.sort(key=lambda q: q["map_id"] != first)   # the first plan ticked first: "each" lays the scan by it
     args = ([{k: q[k] for k in ("map_id", "t", "img", "traced", "used")} for q in plans], copy.deepcopy(srooms), big)
     turns = {str(k): bool(v) for k, v in (turns or {}).items()}
-    geo = await hass.async_add_executor_job(_floor_geometry, *args, bool(turn), turns)
+    now = mdl.map_transform(str(sm["id"]))
+    now = copy.deepcopy(now) if _is_placed(now) and fabric_truth.placement_is_readable(now) else None
+    geo = await hass.async_add_executor_job(_floor_geometry, *args, turn, turns, now, lay)
     named = lambda mid: next(_name(q["map"].get("name"), "a_plan") for q in plans if q["map_id"] == mid)  # noqa: E731
     if geo is None:
         raise Refused("no_fit", "rooms_too_different", {"rooms": label}, **where)
@@ -2106,16 +2359,16 @@ async def _prepare_floor(hass: HomeAssistant, sm: dict, srooms: list, big: int, 
         raise Refused("no_fit", "plan_rooms_too_different", {"plan": named(geo["no_fit"])}, **where)
     ways, way_map, asked = None, first, []
     if geo.get("both_ways") and geo["mode"] == "together":   # the other way round too, both said, neither taken for him
-        other = await hass.async_add_executor_job(_floor_geometry, *args, not turn, turns)
+        other = await hass.async_add_executor_job(_floor_geometry, *args, not geo["turn"], turns, now, lay)
         if other and other.get("both_ways"):
-            ways = [g["plans"][way_map]["fit"] for g in ((other, geo) if turn else (geo, other))]
+            ways = [g["plans"][way_map]["fit"] for g in ((other, geo) if geo["turn"] else (geo, other))]
     for q in plans:
         q.update(geo["plans"][q["map_id"]])
     used = [q for q in plans if q["used"]]
     if geo["mode"] == "each":                        # each plan its own way round: asked, never borrowed
-        asked = [q["map_id"] for q in used if q.get("ways")]
+        asked = [q["map_id"] for q in used if q.get("ways") and not q.get("turn_placed")]
         for q in used:
-            q["turn"] = turns.get(q["map_id"]) if q.get("ways") else None
+            q["turn"] = turns.get(q["map_id"]) if q.get("ways") and not q.get("turn_placed") else q.get("turn") if q.get("ways") else None
     moves = await hass.async_add_executor_job(_floor_moves, PC.snapshot(hass), [(q["map_id"], q["t"], q["fit"]) for q in used])
     for q in plans:
         q["moves"] = moves.get(q["map_id"])
@@ -2133,12 +2386,15 @@ async def _prepare_floor(hass: HomeAssistant, sm: dict, srooms: list, big: int, 
                        **({"picked": True} if picks else {})}, *({**c, "suggested": False} for c in rooms)],
             "maps": maps, "map_id": first, "room": label, "floor_id": floor, "map": pm, "scan": sm, "t": head["t"], "img": head["img"],
             "fit": fit, "pts": head["pts"], "options": ["drawn"], "chosen": "drawn", "plan": head["moves"], "already": already, "ways": ways,
-            "which_way": (bool(ways) and turn is None) or any(mid not in turns for mid in asked),
-            "turn": turn if ways else None, "way_map": way_map if ways else None,
+            "which_way": (bool(ways) and turn is None and not geo["turn_placed"]) or any(mid not in turns for mid in asked),
+            "turn": geo["turn"] if ways and (turn is not None or geo["turn_placed"]) else None, "turn_placed": bool(ways) and geo["turn_placed"],
+            "way_map": way_map if ways else None,
             "turns": {mid: turns[mid] for mid in asked if mid in turns} if asked else None,
             "warning": warning, "joint": None, "check": None,
             "pick": {"room": label, "state": "traced"} if picks else None, "pick_rooms": picks or None,
-            "floor": {"mode": geo["mode"], "why": geo["why"], "plans": plans}}
+            "floor": {"mode": geo["mode"], "why": geo["why"], "plans": plans},
+            "placing": _where_scans_go(mdl, ms, str(sm["id"]), geo["S"], geo["lies"], geo["sp"], geo["move"], []),
+            **_lay_asked(geo["lays"], lay if lay is not None else geo["lay_placed"]), "lay_placed": lay is None and geo["lay_placed"] is not None}
 
 
 def _floor_moves(hass: Any, wanted: list[tuple[str, dict, dict]]) -> dict[str, Any]:
@@ -2159,7 +2415,8 @@ def _floor_said(p: dict) -> dict[str, Any]:
         asks = p["floor"]["mode"] == "each" and q["used"] and q.get("ways")   # its own way round, asked on its own row
         out.append({"map_id": q["map_id"], "plan": str(q["map"].get("name") or ""), "rooms": q["rooms"], "used": q["used"],
                     **({"turned": True} if f and q.get("turned") else {}),
-                    **({"ways": _ways_said(q["t"], q["pts"], q["ways"]), "turn": q.get("turn")} if asks else {}),
+                    **({"ways": _ways_said(q["t"], q["pts"], q["ways"]), "turn": q.get("turn"), **({"turn_placed": True} if q.get("turn_placed") else {})}
+                       if asks else {}),
                     **({"now": f["plan_m"]["now"], "new": f["plan_m"]["new"], "factor": f["factor"], "size": size_said(f["factor"]),
                         "match": q.get("match"), "shift_m": (q.get("moves") or {}).get("shift_m", 0.0),
                         "changes": {k: len((q.get("moves") or {}).get(k) or {}) for k in (*PC.KINDS, *PC.MORE_KINDS)}} if f else {})})
@@ -2187,7 +2444,7 @@ def _check(mdl: Any, ms: Any, map_id: str, scan_id: str, fit: dict, voices: dict
 
 async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: str | None, outline: str | None,
                    across: Any, down: Any, turn: bool | None = None, hand: Any = None, leave_out: Any = None,
-                   leave_plans: Any = None, turns: dict | None = None) -> dict[str, Any]:
+                   leave_plans: Any = None, turns: dict | None = None, lay: int | None = None) -> dict[str, Any]:
     """The one reading preview and apply share: the room (the one asked for, else the suggested one), the fit, the
     outline chosen and everything that would move. {rooms, map_id: None} when no room is asked for or suggested.
     Refused, with the rooms the scan could be, only when it can't be the room at all (no_fit: beyond FACTOR, or no
@@ -2198,7 +2455,9 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
     picked for the scan at its upload (_picked) is the one asked for when none is, and `pick` says how it was found.
     A whole floor's scan, its rooms on several plans: _prepare_floor (`leave_plans`, the plans the owner unticked).
     Rooms drawn together as one outline (roomplan_import.union_outline, drawn on a fine grid) are worked out in the
-    executor, never on the event loop (review 2026-12-21: a floor of them took seconds)."""
+    executor, never on the event loop (review 2026-12-21: a floor of them took seconds).
+    Where each scan it writes goes is _where_scans_go's (`placing`): the scan pressed laid afresh only where it does not
+    yet lie on the room, and then ways that lay it about as well are `lays`, `which_lay` until `lay` says which."""
     st = _stores(hass)
     mdl, ms = st["model"], st["maps"]
     if mdl is None or ms is None:
@@ -2230,7 +2489,7 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
     if groups is not None:                           # a whole floor's scan, its rooms on several plans: each plan corrected
         label = ROOMS_JOIN.join(n for names_ in groups.values() for n in names_)
         if not map_id or not room or room == label:
-            return await _prepare_floor(hass, sm, srooms, big, floor, groups, label, rooms, maps, leave_plans, turn, turns)
+            return await _prepare_floor(hass, sm, srooms, big, floor, groups, label, rooms, maps, leave_plans, turn, turns, lay)
     live = picked if picked and not picked["gone"] and picked["map_id"] else None
     if live:                                         # the room picked at upload first, the others still to pick from
         pm = ms.get_map(live["map_id"]) or {}
@@ -2264,10 +2523,10 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
         S = await hass.async_add_executor_job(RP.union_outline, [r for _, r in srooms]) or S
     unsure = _turn_unsure(sm) and len(srooms) == 1
     img = ((m.get("image") or {}).get("width"), (m.get("image") or {}).get("height"))
-    fit = fit_plan(pts, t, img, S, turn=bool(turn))
+    fit = fit_plan(pts, t, img, S, turn=bool(turn), lay=lay)
     size = _size(hass, across, down, fit) if fit else None
     if size:
-        fit = fit_plan(pts, t, img, S, size)
+        fit = fit_plan(pts, t, img, S, size, lay=lay)
     where = {"rooms": rooms, "maps": maps, "map_id": map_id, "room": room, "plan": str(m.get("name") or "")}
     if fit is None:
         raise Refused("no_fit", "room_too_different", **where)
@@ -2276,20 +2535,32 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
     # took the wrong one). Where both are plausible neither is taken for the owner: he says which, unless other
     # scanned rooms of the plan say it (_joint).
     # The upload found the scan's turn in its room unsure (_turn_unsure): both ways shown, whatever the fit thinks.
+    # A scan already lying on the room says which way round it lies (the section "Where a scan lies"): that is the answer
+    # where both ways fit and the owner hasn't said (`turn_placed`), never where the upload itself found it unsure. His
+    # answer otherwise is his press: the scan turns with it (laid afresh, below), so the plan and the scan agree.
     voices = await _voices(hass, floor)
     own = (S, names) if names else None
+    now = mdl.map_transform(scan_id)
+    on = _lies_on(now, S, _on_plan(t, pts))
+    way_now = _way_lies(pts, t, S, now) if on else None
+    placed_way = None if unsure or size else way_now
+    placed_turn = False
     bearing = None if size else _bearing(hass, map_id, m, t, img, sm, srooms, big, room, pts, own, voices)
-    joint = None if size else _joint(hass, map_id, m, t, img, sm, srooms, big, room, turn, leave_out, pts, unsure, own, voices, bearing)
+    joint = None if size else _joint(hass, map_id, m, t, img, sm, srooms, big, room, turn, leave_out, pts, unsure, own, voices, bearing, lay,
+                                     placed_way)
     if joint:
-        fit, ways, which, turned = joint["fit"], joint["ways"], joint["which_way"], joint["turn"]
+        fit, ways, which, turned, placed_turn = joint["fit"], joint["ways"], joint["which_way"], joint["turn"], joint["turn_placed"]
     else:
-        ways = [fit_plan(pts, t, img, S, turn=w) for w in (False, True)] if fit["both_ways"] and not size else None
+        ways = [fit_plan(pts, t, img, S, turn=w, lay=lay) for w in (False, True)] if fit["both_ways"] and not size else None
         if unsure and not ways and not size:
-            first = fit_plan(pts, t, img, S)
-            other = fit_plan(pts, t, img, S, orient=1 - first["orient"])
+            first = fit_plan(pts, t, img, S, lay=lay)
+            other = fit_plan(pts, t, img, S, orient=1 - first["orient"], lay=lay)
             if other is not None:
                 ways = [first, other]
                 fit = other if turn else first
+        if ways and turn is None and placed_way is not None and placed_way in [w["orient"] for w in ways]:
+            turn, placed_turn = ways[1]["orient"] == placed_way, True
+            fit = ways[1 if turn else 0]
         which, turned = bool(ways) and turn is None, turn if ways else None
     warning = None
     if fit["doubt"]:
@@ -2300,13 +2571,26 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
     if names:                                        # rooms together: each keeps its own outline (no one room takes the scan's)
         options = ["drawn"]
     chosen = outline if outline in options else "drawn" if names else ("rectangle" if kind == "rectangle" else "drawn" if kind == "shaped" else None)
+    # Where each scan goes (the section "Where a scan lies"): this scan carried where it already lies on the room the way
+    # round the plan is corrected (a typed size, or one scale both ways, takes no way round from it), else laid, and a
+    # tie in how it lies asked, unless its own rooms laid on theirs say how (two or more matched). What the card draws of
+    # it, and the outline the room takes from it, are the scan where it goes (_as_placed), each way round's too.
+    lies_for = lambda f: on and (bool(size) or f["own"]["how"] != "measured" or way_now is None or f["orient"] == way_now)  # noqa: E731
+    goes = lambda f, fresh, others=(): _where_scans_go(mdl, ms, scan_id, S, lies_for(f), fresh, _plan_move(t, f["transform"]), list(others))  # noqa: E731
+    lies = lies_for(fit)
+    placing = goes(fit, (joint or {}).get("places", {}).get(scan_id) or fit["scan_placement"], (joint or {}).get("others") or [])
+    fit = _as_placed(fit, placing["scans"][scan_id]["placement"])
+    if ways:
+        ways = [_as_placed(w, goes(w, w["scan_placement"])["scans"][scan_id]["placement"]) for w in ways]
+    lays = [] if lies or (joint or {}).get("own_rooms", 1) > 1 else fit.get("lays") or []
     plan = _moves(hass, map_id, t, fit, room, chosen)
     already = max(abs(fit["factor"][0] - 1), abs(fit["factor"][1] - 1)) < ALREADY and (plan or {}).get("shift_m", 0.0) < 0.01
     return {"rooms": rooms, "maps": maps, "map_id": map_id, "room": room, "floor_id": floor, "map": m, "scan": sm, "t": t, "img": img,
             "fit": fit, "pts": pts, "options": options, "chosen": chosen, "plan": plan, "already": already, "ways": ways,
-            "which_way": which, "turn": turned, "warning": warning, "joint": joint, "check": _check(mdl, ms, map_id, scan_id, fit, voices),
+            "which_way": which, "turn": turned, "turn_placed": placed_turn, "warning": warning, "joint": joint,
+            "check": _check(mdl, ms, map_id, scan_id, fit, voices),
             "pick": _pick_said(picked, room, m), "pick_rooms": names if names and not live.get("found") else None,
-            "unplaced": bearing[3] if bearing else []}
+            "unplaced": bearing[3] if bearing else [], "placing": placing, **_lay_asked(lays, lay)}
 
 
 async def _voices(hass: HomeAssistant, floor: str) -> dict[str, dict]:
@@ -2377,9 +2661,23 @@ def _ways_said(t: dict, pts: list | None, fits: list) -> list[dict[str, Any]]:
             for w, f in zip((False, True), fits)]
 
 
+def _lays_said(t: dict, pts: list | None, fit: dict, lays: list, scan_t: dict) -> list[dict[str, Any]]:
+    """The ways a scan laid afresh could lie that tie (fit_plan's `lays`), as the card shows them: each its quarter turn
+    (`lay`, sent back as the owner's pick), how much of the room it covers, and drawn on the plan's picture as the ways
+    round are (_drawn_over), with `picture`: where the scan's own picture (its walls and doors) would lie, its corners
+    at its top left, top right and bottom left in fractions of the plan's picture, so he can tell the ways apart."""
+    out = []
+    for x in lays:
+        at = {**scan_t, **x["scan_placement"]}
+        corners = [[round(v, 4) for v in _frac(t, fabric_truth.placement_metres(at, *c))] for c in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0))]
+        out.append({"lay": x["lay"], "match": x["match"], **{k: True for k in ("placed", "best") if x.get(k)}, "overlay": {**_drawn_over(t, pts, {**fit, "shapes_m": {**fit["shapes_m"], "scanned": x["scanned"]}}),
+                                                                       "picture": corners}})
+    return out
+
+
 async def preview(hass: HomeAssistant, scan_id: str, map_id: str | None = None, room: str | None = None, outline: str | None = None,
                   across: Any = None, down: Any = None, turn: bool | None = None, hand: Any = None, leave_out: Any = None,
-                  leave_plans: Any = None, turns: dict | None = None) -> dict[str, Any]:
+                  leave_plans: Any = None, turns: dict | None = None, lay: int | None = None) -> dict[str, Any]:
     """What a correction from this scan would do; nothing is written. {ok, rooms (candidates), maps (floor_maps),
     map_id, room, fit, outline: {kind, options, chosen}, changes: {kind: n}, shift_m, overlay: fractions of the plan's
     picture, undo; warning: {code, message} (a poor match or a stretch: said, and to be accepted to correct); ways:
@@ -2389,10 +2687,12 @@ async def preview(hass: HomeAssistant, scan_id: str, map_id: str | None = None, 
     size and stretch, whether it is ticked, how far it is from the rest) and `joint` ({rooms that say the stretch,
     agree, worst, disagree}); `leave_out` the rooms unticked. A plan corrected before from other scans: `check`. A whole
     floor's scan: `floor` (_floor_said), each plan's say, `leave_plans` the plans unticked, `turns` each plan's own way
-    round where it is asked ({map_id: bool})."""
+    round where it is asked ({map_id: bool}). Where the scans go (_placing_said): `placing`; the scan laid afresh with ways
+    that tie: `lays` (each said and drawn, with the scan's picture where it would lie), `which_lay` until `lay` says
+    which."""
     st = _stores(hass)
     try:
-        p = await _prepare(hass, scan_id, map_id, room, outline, across, down, turn, hand, leave_out, leave_plans, turns)
+        p = await _prepare(hass, scan_id, map_id, room, outline, across, down, turn, hand, leave_out, leave_plans, turns, lay)
     except Refused as err:
         # A refused check still says the last correction from this scan, so its Undo stays on the card (review
         # 2026-12-20: corrected by hand after a "not traced" refusal, the card lost its Undo).
@@ -2426,7 +2726,7 @@ async def preview(hass: HomeAssistant, scan_id: str, map_id: str | None = None, 
     if p.get("ways"):
         on = next((q for q in (p.get("floor") or {}).get("plans", []) if q["map_id"] == p.get("way_map")), p)   # the plan asked about
         extra.update(which_way=p["which_way"], turn=p["turn"], **({"ways_map_id": on["map_id"]} if p.get("way_map") else {}),
-                     ways=_ways_said(on["t"], on["pts"], p["ways"]))
+                     ways=_ways_said(on["t"], on["pts"], p["ways"]), **({"turn_placed": True} if p.get("turn_placed") else {}))
     elif p.get("turns") is not None:                 # a whole floor "each": each plan's ways on its own row (_floor_said)
         extra.update(which_way=p["which_way"], turns=p["turns"])
     if p.get("warning"):
@@ -2439,6 +2739,11 @@ async def preview(hass: HomeAssistant, scan_id: str, map_id: str | None = None, 
         extra["pick"] = p["pick"]
     if p.get("unplaced"):                            # scans nothing ties to a room: offered to place, never joined
         extra["unplaced"] = p["unplaced"]
+    if p.get("placing"):
+        extra["placing"] = _placing_said(p)
+    if p.get("lays"):                                # how the scan lies, a tie: both said and drawn, his to pick
+        extra.update(which_lay=p["which_lay"], lay=p["lay"], lays=_lays_said(p["t"], p["pts"], fit, p["lays"], st["model"].map_transform(scan_id)),
+                     **({"lay_placed": True} if p.get("lay_placed") else {}))
     return {"ok": True, "rooms": p["rooms"], "map_id": p["map_id"], "plan": str(p["map"].get("name") or ""), "room": p["room"],
             "floor_id": p["floor_id"], "fit": {**{k: v for k, v in fit.items() if k not in ("transform", "shapes_m", "said_by")},
                                                "size": size_said(fit["factor"], **fit.get("said_by", {}))},
@@ -2519,7 +2824,8 @@ def _moves(hass: HomeAssistant, map_id: str, t: dict, fit: dict, room: str, outl
 
 def _undo_info(mdl: Any, ms: Any, scan_id: str, hass: HomeAssistant | None = None) -> dict[str, Any] | None:
     """The correction this scan made that can still be undone, the latest of them: {map_id, plan, room, at}; a line-up
-    of the scan alone with a measured map (keyed by the scan itself) also says that map: `lined_up_with`."""
+    of the scan alone with a measured map (keyed by the scan itself) also says that map: `lined_up_with`; the scan placed
+    alone on its room of a plan that had its size already (_placed_alone) says that room: `placed_on`."""
     best = None
     for map_id, led in ((mdl.data.get(LEDGER) or {}) if mdl is not None else {}).items():
         mine = isinstance(led, dict) and not led.get("with") and (scan_id in (led.get("scan_id"), led.get("floor_scan"))
@@ -2529,10 +2835,12 @@ def _undo_info(mdl: Any, ms: Any, scan_id: str, hass: HomeAssistant | None = Non
     if best is None:
         return None
     map_id, led = best
-    names = [str((ms.get_map(m) or {}).get("name") or "") for m in ((led.get("floor") or {}).get("plans") or [map_id])]
+    names = [str((ms.get_map(m) or {}).get("name") or "") for m in ((led.get("floor") or {}).get("plans") or [led.get("on") or map_id])]
     out = {"map_id": map_id, "plan": ", ".join(names), "room": led.get("room"), "at": led.get("at")}
     if map_id == scan_id and (led.get("hand") or {}).get("with"):
         out["lined_up_with"] = str((ms.get_map(led["hand"]["with"]) or {}).get("name") or "")
+    elif map_id == scan_id and led.get("on"):
+        out["placed_on"] = str(led.get("room") or out["plan"])
     if isinstance(led.get("hand"), dict):
         out["hand"] = dict(led["hand"])
         was = led["hand"].get("map")
@@ -2543,6 +2851,12 @@ def _undo_info(mdl: Any, ms: Any, scan_id: str, hass: HomeAssistant | None = Non
     for k in ("turn", "accepted"):
         if k in led:
             out[k] = led[k]
+    # What the correction did with this scan (the section "Where a scan lies"): "laid", "carried", "lined up", or "left".
+    pl = led.get("placements") if isinstance(led.get("placements"), dict) else {}
+    key = "plan" if map_id == scan_id else "scan" if scan_id in (led.get("scan_id"), led.get("floor_scan")) else "scan:" + scan_id
+    why = pl[key].get("why") if isinstance(pl.get(key), dict) else None
+    if why or scan_id in (led.get("left") or []):
+        out["placed"] = why or "left"
     return out
 
 
@@ -2687,18 +3001,24 @@ async def _load_more(hass: HomeAssistant) -> None:
         _quiet_error("scan_correct:load_more")
 
 
-async def _apply_place(hass: HomeAssistant, scan_id: str, p: dict) -> dict[str, Any]:
-    """The scan alone turned and moved onto a measured map ("place" mode), after a backup, with its own Undo (the
-    ledger keyed by the scan: its placement is the one record of a placement that changes). Nothing else moves; no
-    size changes, neither the scan's nor the map's."""
+async def _apply_place(hass: HomeAssistant, scan_id: str, p: dict, hand: Any = None, accepted: bool = False) -> dict[str, Any]:
+    """The scan alone turned and moved, after a backup, with its own Undo (the ledger keyed by the scan: its placement is
+    the one record of a placement that changes): onto a measured map ("place" mode), or onto its room on a plan that
+    already has the size it says (`already`; _placed_alone: placing a scan is its own act, never a size correction,
+    review 2026-12-29 B5). Nothing else moves; no size changes, neither the scan's nor the map's."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
-    if p["already"]:
+    measured = p.get("mode") == "place"
+    if measured and p["already"]:
         raise Refused("already", "already_lies")
     st = _stores(hass)
     mdl, ms, cal = st["model"], st["maps"], st["cal"]
-    sm, fit = p["scan"], p["fit"]
-    backup_id = await _auto_backup(hass, "Before lining up the room scan '" + str(sm.get("name") or "") + "' with '" + p["with"]["name"] + "'",
-                                   [MODEL_STORE_KEY, MAPS_STORE_KEY, CALIBRATION_STORE_KEY])
+    alone = None if measured else _placed_alone(p, mdl.map_transform(scan_id))
+    if not measured and alone is None:
+        raise Refused("already", "already_size")
+    sm, fit = p["scan"], (p["fit"] if measured else {**p["fit"], **alone})
+    onto = p["with"]["name"] if measured else (p["room"] or str(p["map"].get("name") or ""))
+    backup_id = await _auto_backup(hass, ("Before lining up the room scan '" if measured else "Before placing the room scan '") + str(sm.get("name") or "")
+                                   + ("' with '" if measured else "' on '") + onto + "'", [MODEL_STORE_KEY, MAPS_STORE_KEY, CALIBRATION_STORE_KEY])
     if not backup_id:
         raise Refused("backup_failed", "backup_failed")
     points = [str(q.get("id")) for q in ((getattr(cal, "data", None) or {}).get("points") or [])
@@ -2722,11 +3042,12 @@ async def _apply_place(hass: HomeAssistant, scan_id: str, p: dict) -> dict[str, 
         for b in before:
             s = st.get(b["store"])
             items.append({**b, "after": _fp(_get(getattr(s, "data", None), b["path"]) if s is not None else _GONE)})
+        said = ({"hand": {"with": p["with"]["id"], "via": "points", "map": p["ident"], "pairs": [[list(a), list(b), on] for a, b, on in p["pairs"]]}}
+                if measured else {**_said_with(p, hand, accepted), "on": p["map_id"]})
         mdl.data.setdefault(LEDGER, {})[scan_id] = {
-            "scan_id": scan_id, "room": None, "outline": None, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "backup_id": backup_id,
-            "items": items, "hand": {"with": p["with"]["id"], "via": "points", "map": p["ident"],
-                                     "pairs": [[list(a), list(b), on] for a, b, on in p["pairs"]]},
-            "placements": {"plan": {**place, "after": _fp(mdl.map_transform(scan_id))}}}
+            "scan_id": scan_id, "room": None if measured else p["room"], "outline": None, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "backup_id": backup_id, "items": items, **said,
+            "placements": {"plan": {**place, "after": _fp(mdl.map_transform(scan_id)), "why": "lined up" if measured else alone["why"]}}}
         await mdl.store.async_save(mdl.data)
     except Exception:
         _LOGGER.exception("PadSpan: lining up a room scan with a measured map failed; putting everything back")
@@ -2734,9 +3055,10 @@ async def _apply_place(hass: HomeAssistant, scan_id: str, p: dict) -> dict[str, 
         await mdl.async_put_map_placement(scan_id, place["before"], place["note"], exact=True)
         raise Refused("failed", "lineup_failed") from None
     _invalidate(hass)
-    _report(hass, lambda: report_words(p, True, False))
-    return {"ok": True, "moved": {}, "backup_id": backup_id, "map_id": scan_id, "room": None, "placed": {"with": p["with"]["name"],
-            "moved_m": fit["moved_m"], "turned_deg": fit["turned_deg"]}}
+    _report(hass, lambda: report_words(p, True, False) if measured else ["placed"])
+    return {"ok": True, "moved": {}, "backup_id": backup_id, "map_id": scan_id, "room": None if measured else p["room"],
+            "placed": {"with": p["with"]["name"] if measured else str(p["map"].get("name") or ""), "moved_m": fit["moved_m"],
+                       "turned_deg": fit["turned_deg"], **({} if measured else {"room": onto})}}
 
 
 # ── The usage report (telemetry.SCAN_CORRECT_SERVER; owner, 2026-12-20: "track there use and success") ──────────────
@@ -2806,10 +3128,12 @@ def _said_with(p: dict, hand: Any, accepted: bool) -> dict[str, Any]:
     """What the owner said for a correction, kept in its ledger so the card can open it again: the way round he picked,
     the warning he accepted, his line-up (the map, the tie points with which were used, or the overlay)."""
     out: dict[str, Any] = {}
-    if p.get("turn") is not None:
+    if p.get("turn") is not None and not p.get("turn_placed"):    # his answer, not the way the scan already lay
         out["turn"] = bool(p["turn"])
     if p.get("turns"):
         out["turns"] = dict(p["turns"])
+    if p.get("lay") is not None and not p.get("lay_placed"):      # his pick, not the way the scan already lay
+        out["lay"] = int(p["lay"])
     if accepted and p.get("warning"):
         out["accepted"] = p["warning"]["code"]
     if hand is not None:
@@ -2868,7 +3192,8 @@ async def _apply_floor(hass: HomeAssistant, scan_id: str, p: dict, accepted: boo
                 moved[k] = moved.get(k, 0) + int(n or 0)
         for q in used:
             await mdl.async_rederive_map_fracs(q["map_id"], q["map"])
-        await mdl.async_put_map_placement(scan_id, {**place["scan"]["before"], **p["fit"]["scan_placement"], "origin_anchored": True}, place["scan"]["note"])
+        await mdl.async_put_map_placement(scan_id, {**place["scan"]["before"], **p["placing"]["scans"][scan_id]["placement"], "origin_anchored": True},
+                                          place["scan"]["note"])
         await mdl.async_rederive_map_fracs(scan_id, sm)
         if cal is not None:
             for mid in (*ids, scan_id):
@@ -2886,7 +3211,8 @@ async def _apply_floor(hass: HomeAssistant, scan_id: str, p: dict, accepted: boo
         led[first] = {"floor_scan": scan_id, "room": p["room"], "outline": "drawn", "at": at, "backup_id": backup_id, "items": items,
                       **_said_with(p, None, accepted),
                       "floor": {"mode": p["floor"]["mode"], "plans": ids},
-                      "placements": {k: {**v, "after": _fp(mdl.map_transform(scan_id if k == "scan" else k[5:]))} for k, v in place.items()}}
+                      "placements": {k: {**v, "after": _fp(mdl.map_transform(scan_id if k == "scan" else k[5:])),
+                                         **({"why": p["placing"]["scans"][scan_id]["why"]} if k == "scan" else {})} for k, v in place.items()}}
         for mid in ids[1:]:
             led[mid] = {"with": first, "room": p["room"], "at": at}
         await mdl.store.async_save(mdl.data)
@@ -2905,16 +3231,19 @@ async def _apply_floor(hass: HomeAssistant, scan_id: str, p: dict, accepted: boo
 
 async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str | None, outline: str | None, across: Any = None, down: Any = None,
                 turn: bool | None = None, hand: Any = None, accept_warning: bool = False, leave_out: Any = None,
-                leave_plans: Any = None, turns: dict | None = None) -> dict[str, Any]:
+                leave_plans: Any = None, turns: dict | None = None, lay: int | None = None) -> dict[str, Any]:
     """Correct the plan from the scan, after a backup: {ok, moved: {kind: n}, backup_id, plan_m}. Refused while a room
     that could lie either way round has no `turn` said (which_way), and while a warning (a poor match, a stretch) is not
     accepted (`accept_warning`). `hand`: as the owner lined it up (_prepare_hand) instead of the fit; the same backup,
     carry-along, ledger and Undo. Where several rooms say it (_joint, `leave_out` the rooms unticked): one correction,
-    one ledger keeping the rooms it was learnt from, and each other scan whose rooms are used laid on its rooms too. A
-    whole floor's scan: every plan ticked at once (_apply_floor), `leave_plans` the plans left as they are."""
+    one ledger keeping the rooms it was learnt from. Each scan goes where _where_scans_go says (the section "Where a scan
+    lies": carried with the plan, laid, or left), refused while a tie in how the scan is laid has no `lay` said
+    (which_lay); the ledger keeps why for each. A whole floor's scan: every plan ticked at once (_apply_floor),
+    `leave_plans` the plans left as they are. A plan that already has the size the scan says: the scan alone placed, where
+    it isn't yet (_apply_place, _placed_alone), else refused (already_size)."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     await _load_more(hass)
-    p = await _prepare(hass, scan_id, map_id, room, outline, across, down, turn, hand, leave_out, leave_plans, turns)
+    p = await _prepare(hass, scan_id, map_id, room, outline, across, down, turn, hand, leave_out, leave_plans, turns, lay)
     if hand is not None:
         if p.get("fit") is None:
             raise Refused("hand_empty", "lineup_empty")
@@ -2925,11 +3254,13 @@ async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str | None
         raise Refused("no_room", "pick_room")
     if p.get("which_way"):
         raise Refused("which_way", "which_way")
+    if p.get("which_lay"):
+        raise Refused("which_way", "which_lay")
     if p.get("warning") and not accept_warning:
         raise Refused(p["warning"]["code"], p["warning"]["why"], p["warning"]["args"], needs="accept_warning")
     chosen = p["chosen"]
-    if p["already"]:
-        raise Refused("already", "already_size")
+    if p["already"]:                                 # no plan to correct: the scan may still be placed (_placed_alone)
+        return await _apply_place(hass, scan_id, p, hand, accept_warning)
     if chosen is None or (outline and outline != chosen):
         raise Refused("pick_outline", "pick_outline")
     if p.get("floor"):
@@ -2937,7 +3268,7 @@ async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str | None
     st = _stores(hass)
     mdl, ms, cal = st["model"], st["maps"], st["cal"]
     m, sm, t, fit, plan = p["map"], p["scan"], p["t"], p["fit"], p["plan"]
-    places = (p.get("joint") or {}).get("places") or {}
+    places = p["placing"]["scans"]                   # where each scan goes, and why (_where_scans_go)
     others = [o for o in places if o != scan_id]
     backup_id = await _auto_backup(hass, "Before correcting '" + (str(m.get("name") or "") or "a plan") + "' from a room scan",
                                    [MODEL_STORE_KEY, FABRIC_STORE_KEY, MAPS_STORE_KEY, CALIBRATION_STORE_KEY, SUBZONES_STORE_KEY, HOUSE3D_STORE_KEY])
@@ -2957,8 +3288,7 @@ async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str | None
              **{"scan:" + o: {"before": copy.deepcopy(mdl.map_transform(o)), "note": copy.deepcopy(moved_notes.get(o))} for o in others}}
     new_t = {**fit["transform"], "reference_measurements": [*(t.get("reference_measurements") or []),
                                                              *_measured(fit, p["img"], time.strftime("%Y-%m-%d", time.gmtime()))]}
-    sp = places.get(scan_id) or fit["scan_placement"]
-    new_s = {**place["scan"]["before"], **sp, "origin_anchored": True}
+    new_s = {**place["scan"]["before"], **places[scan_id]["placement"], "origin_anchored": True}
     try:
         # The plan's scale first, then everything on it to its spot on the picture, the room's outline if chosen, the
         # pictures' own copies of where things are, and the scan on the room.
@@ -2971,8 +3301,8 @@ async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str | None
         await mdl.async_rederive_map_fracs(map_id, m)
         await mdl.async_put_map_placement(scan_id, new_s, place["scan"]["note"])
         await mdl.async_rederive_map_fracs(scan_id, sm)
-        for o in others:                             # each other scan whose rooms are used, on its rooms
-            await mdl.async_put_map_placement(o, {**place["scan:" + o]["before"], **places[o], "origin_anchored": True}, place["scan:" + o]["note"])
+        for o in others:                             # each other scan whose rooms are used, carried with the plan
+            await mdl.async_put_map_placement(o, {**place["scan:" + o]["before"], **places[o]["placement"], "origin_anchored": True}, place["scan:" + o]["note"])
             await mdl.async_rederive_map_fracs(o, ms.get_map(o))
         if cal is not None:
             for mid in (map_id, scan_id, *others):
@@ -2988,9 +3318,10 @@ async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str | None
         led[map_id] = {"scan_id": scan_id, "room": room, "outline": chosen, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                        "backup_id": backup_id, "items": items, **_said_with(p, hand, accept_warning),
                        **({"rooms": [{k: r[k] for k in ("scan_id", "room", "j", "orient", "used")} for r in p["joint"]["rooms_used"]]} if p.get("joint") else {}),
-                       "placements": {k: {**v, "after": _fp(mdl.map_transform(i))} for k, v, i in
+                       "placements": {k: {**v, "after": _fp(mdl.map_transform(i)), **({"why": places[i]["why"]} if i in places else {})} for k, v, i in
                                       (("plan", place["plan"], map_id), ("scan", place["scan"], scan_id),
-                                       *(("scan:" + o, place["scan:" + o], o) for o in others))}}
+                                       *(("scan:" + o, place["scan:" + o], o) for o in others))},
+                       **({"left": [u["scan_id"] for u in p["placing"]["left"]]} if p["placing"]["left"] else {})}
         await mdl.store.async_save(mdl.data)
     except Exception:
         _LOGGER.exception("PadSpan: a plan's correction from a room scan failed; putting everything back")
@@ -3067,13 +3398,14 @@ def _invalidate(hass: HomeAssistant) -> None:
 _LEAVE_OUT = vol.All([vol.All(str, vol.Length(max=200))], vol.Length(max=ROOMS_MAX))
 _LEAVE_PLANS = vol.All([vol.All(str, vol.Length(max=64))], vol.Length(max=40))
 _TURNS = vol.All({vol.All(str, vol.Length(max=64)): bool}, vol.Length(max=40))    # a whole floor "each": each plan's own way round
+_LAY = vol.All(int, vol.Range(min=0, max=3))      # how the scan lies on its room, of the ways that tie (fit_plan's quarter turns)
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/scan_correct_preview", vol.Required("scan_id"): str, vol.Optional("map_id"): str,
                                   vol.Optional("room"): str, vol.Optional("outline"): vol.In(OUTLINES),
                                   vol.Optional("across"): vol.All(str, vol.Length(max=40)), vol.Optional("down"): vol.All(str, vol.Length(max=40)),
                                   vol.Optional("turn"): bool, vol.Optional("hand"): dict, vol.Optional("leave_out"): _LEAVE_OUT,
-                                  vol.Optional("leave_plans"): _LEAVE_PLANS, vol.Optional("turns"): _TURNS})
+                                  vol.Optional("leave_plans"): _LEAVE_PLANS, vol.Optional("turns"): _TURNS, vol.Optional("lay"): _LAY})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_scan_correct_preview(hass: HomeAssistant, connection, msg) -> None:
@@ -3083,7 +3415,7 @@ async def ws_scan_correct_preview(hass: HomeAssistant, connection, msg) -> None:
     await _load_more(hass)
     try:
         res = await preview(hass, msg["scan_id"], msg.get("map_id"), msg.get("room"), msg.get("outline"), msg.get("across"), msg.get("down"),
-                            msg.get("turn"), msg.get("hand"), msg.get("leave_out"), msg.get("leave_plans"), msg.get("turns"))
+                            msg.get("turn"), msg.get("hand"), msg.get("leave_out"), msg.get("leave_plans"), msg.get("turns"), msg.get("lay"))
     except Refused as err:
         res = err.answer()
     connection.send_result(msg["id"], res)
@@ -3093,17 +3425,19 @@ async def ws_scan_correct_preview(hass: HomeAssistant, connection, msg) -> None:
                                   vol.Optional("room"): str, vol.Optional("outline"): vol.In(OUTLINES),
                                   vol.Optional("across"): vol.All(str, vol.Length(max=40)), vol.Optional("down"): vol.All(str, vol.Length(max=40)),
                                   vol.Optional("turn"): bool, vol.Optional("hand"): dict, vol.Optional("accept_warning"): bool,
-                                  vol.Optional("leave_out"): _LEAVE_OUT, vol.Optional("leave_plans"): _LEAVE_PLANS, vol.Optional("turns"): _TURNS})
+                                  vol.Optional("leave_out"): _LEAVE_OUT, vol.Optional("leave_plans"): _LEAVE_PLANS, vol.Optional("turns"): _TURNS,
+                                  vol.Optional("lay"): _LAY})
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_scan_correct_apply(hass: HomeAssistant, connection, msg) -> None:
     """Correct the plan from the room scan, after a backup; everything on it stays on its spot of the picture. `turn`:
     which way round, said (needed where the room could lie either way); `accept_warning`: corrected despite a warning;
-    `hand`: as the owner lined it up; the room is then the one traced on that plan, if any."""
+    `hand`: as the owner lined it up; the room is then the one traced on that plan, if any; `lay`: how the scan lies, where
+    ways tie."""
     try:
         res = await apply(hass, msg["scan_id"], msg["map_id"], msg.get("room"), msg.get("outline"), msg.get("across"), msg.get("down"),
                           msg.get("turn"), msg.get("hand"), bool(msg.get("accept_warning")), msg.get("leave_out"), msg.get("leave_plans"),
-                          msg.get("turns"))
+                          msg.get("turns"), msg.get("lay"))
     except Refused as err:
         res = err.answer()
     connection.send_result(msg["id"], res)

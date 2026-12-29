@@ -115,12 +115,18 @@ function preview(p, h) {
     return { ...base, map_id: other.id, room: null, plan: other.name, fit: { how: "placed", moved_m: 0.4, turned_deg: 5.7, factor: [1, 1], scan_placement: {} },
       changes: {}, shift_m: 0.4, already: false, kept: { robovac_points: 0 }, hand };
   }
+  if (h.already) {      // the plan has the size his line-up says already: only the scan may still go there (scan_correct._placed_alone)
+    return { ...base, map_id: other.id, room: p.room || null, plan: other.name, fit: { ...fit(p), factor: [1, 1], size: SIZE([1, 1]) },
+      outline: { kind: "rectangle", options: p.room ? ["drawn", "rectangle"] : [], chosen: p.outline || null }, changes: {}, shift_m: 0, already: true,
+      kept: { robovac_points: 0 }, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN, rectangle: KITCHEN }, hand,
+      placing: { scan: { why: "lined up", moved_m: null }, others: [], left: [] } };
+  }
   return { ...base, map_id: other.id, room: p.room || null, plan: other.name, fit: fit(p), outline: { kind: "rectangle", options: p.room ? ["drawn", "rectangle"] : [], chosen: p.outline || null },
     changes: { rooms: 1, receivers: 1, points: 2 }, shift_m: 0.98, already: false, kept: { robovac_points: 2 }, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN, rectangle: KITCHEN }, hand };
 }
 
 function house(o = {}) {
-  const calls = [], h = { calls, saved: o.saved || null, misses: o.misses, told: [], box: !!o.box };
+  const calls = [], h = { calls, saved: o.saved || null, misses: o.misses, told: [], box: !!o.box, already: !!o.already };
   const state = {
     complexity: "advanced", mapsTab: "library", dataMode: "live", view: "maps", kioskMode: false, settings: { setup_progress: {} }, _mapsLoaded: true, _modelLoaded: true,
     calibration: { points: [] }, maps: { list: JSON.parse(JSON.stringify([N1, S1, RV, S2])) },
@@ -129,7 +135,8 @@ function house(o = {}) {
   h.state = state;
   const server = {
     "padspan_ha/scan_correct_preview": (p) => preview(p, h),
-    "padspan_ha/scan_correct_apply": (p) => (p.hand && p.hand.with === "rv1"
+    "padspan_ha/scan_correct_apply": (p) => (h.already ? { ok: true, moved: {}, backup_id: "bk_1", map_id: "s1", room: "Kitchen", placed: { with: "Main plan", room: "Kitchen", moved_m: 0.3, turned_deg: 90 } }
+      : p.hand && p.hand.with === "rv1"
       ? { ok: true, moved: {}, backup_id: "bk_1", map_id: "s1", room: null, placed: { with: "Robovac map", moved_m: 0.4, turned_deg: 5.7 } }
       : { ok: true, moved: { rooms: 1, receivers: 1 }, backup_id: "bk_1", plan_m: { now: [10, 8], new: [8.5, 6.4] }, map_id: p.map_id, room: p.room || null }),
     "padspan_ha/plan_carry_list": () => ({ plans: [] }),
@@ -229,6 +236,21 @@ async function opened(h) {
   const card = (q(root, '[data-scanfix="card"]') || {}).textContent || "";
   check("Overlay: corrected, said, the line-up closed and the check read again", card.includes("Corrected: the plan is now 8.5 m by 6.4 m.") && !q(root, '[data-lineup="section"]')
     && last(h, "padspan_ha/scan_correct_preview").hand === undefined, card);
+}
+
+// ── A line-up on a plan that already has its size (review 2026-12-29 B5): said, and the scan alone placed there ──
+{
+  const h = house({ already: true });
+  let root = await opened(h);
+  root = await press(h, '[data-lineup="turn90"]');
+  const text = (q(root, '[data-lineup="section"]') || {}).textContent || "", go = q(root, '[data-lineup="apply"]');
+  check("Already: said, and the scan offered to go where he lined it up", text.includes("Lined up like this, the plan already has this size.") && !!go && !go.disabled
+    && go.textContent === "Place the scan there", text);
+  root = await press(h, '[data-lineup="apply"]');
+  const ap = sent(h, "padspan_ha/scan_correct_apply");
+  check("Already: the press sends his line-up", ap.length === 1 && !!ap[0].hand && !!ap[0].hand.overlay, ap);
+  const card = (q(root, '[data-scanfix="card"]') || {}).textContent || "";
+  check("Already: placed, said", card.includes("The scan now lies on Kitchen."), card);
 }
 
 // ── The drag on a stage wider than tall: drawn by its height, the scan moves at finger speed both ways ──

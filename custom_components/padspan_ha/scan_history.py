@@ -1622,7 +1622,7 @@ def _ledger_rows(mdl: Any, ms: Any, map_id: str) -> list[dict[str, Any]]:
     from .scan_correct import LEDGER  # noqa: PLC0415
     out = []
     for pid, led in ((mdl.data.get(LEDGER) or {}) if mdl is not None else {}).items():
-        if not isinstance(led, dict) or led.get("with"):
+        if not isinstance(led, dict) or led.get("with") or pid == map_id:   # keyed by the scan itself: placed, no plan corrected
             continue
         rows = led.get("rooms") if isinstance(led.get("rooms"), list) else []
         # A plan's own correction names its scan (scan_id); a whole floor's names it as floor_scan (scan_correct._apply_floor).

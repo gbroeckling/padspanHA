@@ -433,7 +433,6 @@
 "Those rooms don't touch, so one scan can't cover them all. Pick rooms side by side, or let PadSpan work it out.": "Die kamers grenzen niet aan elkaar, dus één scan kan ze niet allemaal omvatten. Kies kamers naast elkaar, of laat PadSpan het uitzoeken.",
 "Corrected: {plan} is now {w} by {h}.": "Gecorrigeerd: {plan} is nu {w} bij {h}.",
 "Each plan is corrected by its own rooms in the scan.": "Elke plattegrond wordt gecorrigeerd naar zijn eigen kamers in de scan.",
-"Some of the scan's rooms reach over two plans, so the plans are corrected together, as one floor.": "Sommige kamers van de scan lopen over twee plattegronden, dus de plattegronden worden samen gecorrigeerd, als één verdieping.",
 "The scan has one outline round rooms on several plans, so it can't tell them apart: the plans are corrected together, as one floor.": "De scan heeft één omtrek rond kamers op meerdere plattegronden, dus hij kan ze niet uit elkaar houden: de plattegronden worden samen gecorrigeerd, als één verdieping.",
 "It lies turned on the floor, so it takes the floor's size with one scale both ways, not its stretch.": "Hij ligt gedraaid op de verdieping, dus hij krijgt de grootte van de verdieping met één schaal in beide richtingen, niet de uitrekking.",
 "Left as it is.": "Blijft zoals hij is.",

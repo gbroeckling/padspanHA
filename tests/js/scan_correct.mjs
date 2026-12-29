@@ -76,17 +76,43 @@ function withRooms(pv, p, o) {
   return { ...pv, rooms_used: used, joint: { rooms: n, agree: !dis, worst: null, disagree: dis ? ["Kitchen", "Den"] : [] },
     fit: { ...pv.fit, size: { ...SIZE(pv.fit.factor, n), agree: !dis } } };
 }
+// The den's scan, left by the kitchen's correction, opened by Place it (scan_correct._placed_alone): the plan already has
+// its size, the scan not on its room yet; two ways of laying it tie; placed, it is carried and its Undo says where.
+function placeAlonePreview(p, h) {
+  const placed = !!h.placedAlone;
+  const way = (lay, pic) => ({ lay, match: 0.97, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN, picture: pic } });
+  return { ok: true, rooms: [{ map_id: "n1", plan: "Main plan", room: "Den", score: null, suggested: true }], maps: FLOOR_MAPS, map_id: "n1", plan: "Main plan",
+    room: "Den", floor_id: "main", fit: { factor: [1, 1], size: SIZE([1, 1]), how: "measured", why_one: null, room_m: { scan: [3, 2], plan: [3, 2] }, scan_rect: [3, 2], match: 0.97 },
+    outline: { kind: "rectangle", options: ["drawn", "rectangle"], chosen: "rectangle" }, changes: {}, shift_m: 0, already: true, kept: { robovac_points: 0 },
+    overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, rectangle: KITCHEN, scanned: KITCHEN },
+    placing: { scan: { why: placed ? "carried" : "laid", moved_m: placed ? 0 : null }, others: [], left: [] },
+    ...(placed ? {} : { lays: [way(0, [[0.13, 0.155], [0.47, 0.155], [0.13, 0.505]]), way(2, [[0.47, 0.455], [0.13, 0.455], [0.47, 0.105]])],
+      which_lay: p.lay === undefined, lay: p.lay === undefined ? null : p.lay }),
+    undo: placed ? { map_id: "s2", plan: "Main plan", room: "Den", at: "2026-12-29T10:00:00Z", placed: "laid", placed_on: "Den" } : null };
+}
 function preview(p, o, h) {
+  if (o.placeAlone && p.scan_id === "s2") return placeAlonePreview(p, h);
   const pv = previewOne(p, o, h);
   if (pv.ok !== false && pv.fit) {
     if (o.check) pv.check = { agrees: true, off_pct: 1.5, size: SIZE([1, 0.985]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
     if (o.checkOff) pv.check = { agrees: false, off_pct: 6.2, size: SIZE([1, 0.94]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
     if (o.pick) pv.pick = { room: "Kitchen", state: o.pick };
     if (o.unplaced && p.scan_id === "s1") pv.unplaced = [{ scan_id: "s9", scan: "Den closet" }];
+    // Where the scans go (scan_correct._placing_said): the lounge's scan carried with the plan, the den's left, not placed.
+    if (o.placing && p.scan_id === "s1") {
+      pv.placing = { scan: { why: "laid", moved_m: o.placedElsewhere ? 2.4 : null, turned_deg: o.placedElsewhere ? -90 : null }, others: [{ scan_id: "s3", scan: "Lounge scan", moved_m: 0.11 }], left: [{ scan_id: "s2", scan: "Den scan" }] };
+    }
+    // The scan laid afresh, two ways of laying it tying (scan_correct._lays_said): each drawn, with its own picture.
+    if (o.lays && !h.applied) {
+      const way = (lay, pic) => ({ lay, match: 0.97, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN, picture: pic } });
+      pv.lays = [way(0, [[0.13, 0.155], [0.47, 0.155], [0.13, 0.505]]), way(2, [[0.47, 0.455], [0.13, 0.455], [0.47, 0.105]])];
+      pv.which_lay = p.lay === undefined;
+      pv.lay = p.lay === undefined ? null : p.lay;
+    }
     // A whole floor's scan (scan_correct._floor_said): its plans, each ticked unless left out (`leave_plans`).
     if (o.floor) {
       const out = new Set(p.leave_plans || []);
-      pv.floor = { mode: "together", why: "one_outline", plans: [
+      pv.floor = { mode: "together", why: o.floorMixed ? "mixed" : "one_outline", plans: [
         { map_id: "n1", plan: "Main plan", rooms: ["Kitchen"], used: !out.has("n1"), now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.97 },
         { map_id: "b1", plan: "Bare plan", rooms: ["Dining"], used: !out.has("b1"), now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.95,
           ...(o.floorTurned ? { turned: true } : {}) }] };
@@ -95,10 +121,22 @@ function preview(p, o, h) {
     // each plan's ways on its own row, its answer its own (`turns`).
     if (o.floorEach) {
       const turns = p.turns || {}, ask = { n1: SQUARE, b1: SQUARE };
+      // Placed (recheck 2026-12-29 A-1): each plan's way as the scan lays it, picked and shown (turn_placed).
       pv.floor = { mode: "each", why: null, plans: ["n1", "b1"].map(mid => ({ map_id: mid, plan: mid === "n1" ? "Main plan" : "Bare plan", rooms: [mid === "n1" ? "Kitchen" : "Dining"],
-        used: true, now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.96, ways: ask[mid], turn: mid in turns ? turns[mid] : null })) };
-      pv.which_way = !("n1" in turns && "b1" in turns);
+        used: true, now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.96, ways: ask[mid],
+        turn: mid in turns ? turns[mid] : o.floorPlaced ? mid === "b1" : null, ...(o.floorPlaced && !(mid in turns) ? { turn_placed: true } : {}) })) };
+      pv.which_way = !o.floorPlaced && !("n1" in turns && "b1" in turns);
       pv.turns = turns;
+    }
+    // The floor's half turn, the placed scan's own way picked (lay_placed); his other pick asked again as his.
+    if (o.floorPlaced && !h.applied) {
+      const way = (lay, pic) => ({ lay, match: 0.97, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN, picture: pic } });
+      // Re-check B-1: the way it lies marked; where the fit prefers another (o.floorDiffers), that marked too, nothing picked.
+      pv.lays = [{ ...way(0, [[0.13, 0.155], [0.47, 0.155], [0.13, 0.505]]), ...(o.floorDiffers ? { best: true } : {}) },
+        { ...way(2, [[0.47, 0.455], [0.13, 0.455], [0.47, 0.105]]), placed: true }];
+      pv.which_lay = !!o.floorDiffers && p.lay === undefined;
+      pv.lay = p.lay === undefined ? (o.floorDiffers ? null : 2) : p.lay;
+      if (p.lay === undefined && !o.floorDiffers) pv.lay_placed = true;
     }
     return withRooms(pv, p, o);
   }
@@ -119,7 +157,8 @@ function previewOne(p, o, h) {
   return {
     ...(warned ? { warning: { code: "poor_match", message: "This scan and Kitchen as traced share only 59% of their area once fitted (85% is usual for the same room), so the size it gives may be wrong." },
       rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }, PANTRY] } : {}),
-    ...(o.square && !done ? { ways: SQUARE, which_way: p.turn === undefined, turn: p.turn === undefined ? null : p.turn } : {}),
+    ...(o.square && !done ? { ways: SQUARE, which_way: p.turn === undefined && !o.placedWay, turn: p.turn === undefined ? (o.placedWay ? true : null) : p.turn,
+      ...(o.placedWay && p.turn === undefined ? { turn_placed: true } : {}) } : {}),
     maps: FLOOR_MAPS,
     ok: true, rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }, ...(warned ? [PANTRY] : [])], map_id: "n1", plan: "Main plan", room: p.room || "Kitchen", floor_id: "main",
     fit: done ? { factor: [1, 1], size: SIZE([1, 1]), how: "measured", why_one: null, room_m: { scan: [3.4, 2.4], plan: [3.4, 2.4] }, scan_rect: [3.4, 2.4] }
@@ -132,7 +171,7 @@ function previewOne(p, o, h) {
     already: !!done, kept: { robovac_points: 3 },
     overlay: { crop: [0.05, 0.08, 0.55, 0.55], drawn: KITCHEN, rectangle: [[0.13, 0.155], [0.47, 0.155], [0.47, 0.455], [0.13, 0.455]],
       scanned: [[0.13, 0.155], [0.47, 0.155], [0.47, 0.455], [0.35, 0.455], [0.35, 0.505], [0.25, 0.505], [0.25, 0.455], [0.13, 0.455]] },
-    undo: done ? { map_id: "n1", plan: "Main plan", room: "Kitchen", at: "2026-12-20T10:00:00Z" } : null,
+    undo: done ? { map_id: "n1", plan: "Main plan", room: "Kitchen", at: "2026-12-20T10:00:00Z", ...(o.placing ? { placed: "carried" } : {}) } : null,
   };
 }
 
@@ -149,6 +188,10 @@ function house(o = {}) {
     "padspan_ha/scan_correct_preview": (p) => preview(p, o, h),
     "padspan_ha/scan_correct_apply": (p) => {
       if (o.applyFails) return { ok: false, code: "backup_failed", message: "The safety backup couldn't be made, so nothing was changed." };
+      if (o.placeAlone && p.scan_id === "s2") {
+        h.placedAlone = true;
+        return { ok: true, moved: {}, backup_id: "bk_3", map_id: "s2", room: "Den", placed: { with: "Main plan", room: "Den", moved_m: null, turned_deg: 0 } };
+      }
       h.applied = true;
       return { ok: true, moved: { rooms: 1, receivers: 1, points: 2, devices: 2, walls: 1, beacons: 1, zones: 2, furniture: 1, openings: 1 }, backup_id: "bk_1",
         plan_m: { now: [10, 8], new: [8.5, 6.4] }, map_id: p.map_id, room: p.room };
@@ -276,6 +319,33 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
   root = await render(h);
   const text = (q(root, '[data-scanfix="card"]') || {}).textContent || "";
   check("No room: said plainly, no button to press", text.includes("No plan of this floor has a room traced that this scan could be.") && !q(root, '[data-scanfix="apply"]'), text);
+}
+
+// ── The scan placed on its room already says which way round it lies (scan_correct.py turn_placed, review 2026-12-29 B4):
+// that way shown picked and said so, nothing waits; his other pick is sent as his answer, and the scan turns with it ──
+{
+  const h = house({ square: true, placedWay: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  let card = q(root, '[data-scanfix="card"]');
+  check("Placed way: the way the scan lies shown picked, and said", q(card, '[data-scanfix="way-1"]').checked && !q(card, '[data-scanfix="way-0"]').checked
+    && card.textContent.includes("Picked as the scan lies on the room now. If it lies the other way, pick that: the scan turns with it."), card.textContent);
+  const r0 = q(card, '[data-scanfix="outline-rectangle"]');
+  r0.checked = true; r0.dispatchEvent(new Event("change"));
+  await settle(); root = await render(h); card = q(root, '[data-scanfix="card"]');
+  check("Placed way: nothing waits for a pick", !q(card, '[data-scanfix="apply"]').disabled && !card.textContent.includes("Pick which way the room lies first."));
+  const w0 = q(card, '[data-scanfix="way-0"]');
+  w0.checked = true; w0.dispatchEvent(new Event("change"));
+  await settle(); root = await render(h); card = q(root, '[data-scanfix="card"]');
+  const pv = sent(h, "padspan_ha/scan_correct_preview");
+  check("Placed way: his other pick asked as his answer", pv[pv.length - 1].turn === false && q(card, '[data-scanfix="way-0"]').checked
+    && !card.textContent.includes("Picked as the scan lies on the room now."), pv[pv.length - 1]);
+  q(card, '[data-scanfix="apply"]').click();
+  await settle();
+  const ap = sent(h, "padspan_ha/scan_correct_apply");
+  check("Placed way: apply sends his answer", ap.length === 1 && ap[0].turn === false, ap);
 }
 
 // ── A room that could lie either way round: both said and drawn, neither picked; the correction waits for the pick ──
@@ -465,6 +535,105 @@ for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to mat
   check("Unplaced: Pick its room opens that scan's own check", JSON.stringify(pv[pv.length - 1]) === JSON.stringify(
     { type: "padspan_ha/scan_correct_preview", scan_id: "s9" }), pv);
 }
+// Where the scans go (scan_correct.py "Where a scan lies", 2026-12-29): a placed scan carried with the plan, said with how
+// far it moves, its turn kept; a scan used but not placed left as it is, named with a way to place it (its own check);
+// beside the Undo, what the correction did with this scan.
+{
+  const h = house({ placing: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const card = q(root, '[data-scanfix="card"]');
+  const moved = q(card, '[data-scanfix="placing-carried"]'), left = q(card, '[data-scanfix="placing-left"]');
+  check("Placing: a placed scan said carried with the plan, how far, its turn kept", !!moved && moved.textContent === "Lounge scan moves 11 cm with the plan, its turn kept.",
+    moved && moved.textContent);
+  check("Placing: a scan not placed said left as it is, with a way to place it", !!left
+    && left.textContent === "Den scan isn't placed in the house yet, so this correction leaves it where it is.Place it", left && left.textContent);
+  check("Placing: nothing said of the scan pressed, laid on its room", !q(card, '[data-scanfix="placing-own"]'));
+  q(left, '[data-scanfix="placing-open"]').click();
+  await settle();
+  const pv = sent(h, "padspan_ha/scan_correct_preview");
+  check("Placing: Place it opens that scan's own check", JSON.stringify(pv[pv.length - 1]) === JSON.stringify({ type: "padspan_ha/scan_correct_preview", scan_id: "s2" }), pv);
+}
+{
+  const h = house({ placing: true });
+  h.applied = true;
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const said = q(root, '[data-scanfix="undo-placed"]');
+  check("Placing: beside the Undo, what the correction did with this scan", !!said && said.textContent === "It moved with the plan, its turn kept.", said && said.textContent);
+}
+{
+  const h = house({ placing: true, placedElsewhere: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const own = q(root, '[data-scanfix="placing-own"]');
+  check("Placing: a placed scan laid on this room said, with how far it moves", !!own
+    && own.textContent === "This scan is laid afresh: turned 90°, moved 2.4 m.", own && own.textContent);
+}
+// Place it, the whole way (review 2026-12-29 B5): the left scan's own check, the plan right already, offers to place it
+// alone; the way it lies asked first; pressed, only the scan is placed, said, and its Undo says where.
+{
+  const S2 = { ...S1, id: "s2", name: "Den scan", created: "2026-12-19" };
+  const h = house({ placing: true, placeAlone: true, maps: [N1, S1, S2, UP, BARE], tfs: { ...TFS, s2: { scale_x_m: 3.0, scale_y_m: 2.0 } } });
+  let root = await render(h);
+  q(rowOf(root, "Kitchen scan"), '[data-scanfix="open"]').click();
+  await settle(); root = await render(h);
+  q(q(root, '[data-scanfix="placing-left"]'), '[data-scanfix="placing-open"]').click();
+  await settle(); root = await render(h);
+  let card = q(rowOf(root, "Den scan"), '[data-scanfix="card"]');
+  check("Place it: the left scan's check opens on its own row", !!card && all(root, '[data-scanfix="card"]').length === 1);
+  let alone = card && q(card, '[data-scanfix="place-alone"]'), go = alone && q(alone, '[data-scanfix="place-alone-go"]');
+  if (!card) card = q(root, '[data-scanfix="card"]') || el("div", {});           // said above; the rest still run
+  check("Place it: the left scan's check offers to place it, the plan being right already", !!alone && card.textContent.includes("This plan already has the size this scan says.")
+    && alone.textContent.startsWith("This scan isn't on Den yet. Place it there: only the scan moves, the plan stays as it is.") && !!go && go.textContent === "Place the scan on Den",
+    card.textContent);
+  check("Place it: the way it lies asked first, the button waiting", !!q(card, '[data-scanfix="lays"]') && !!go && go.disabled === true && alone.textContent.includes("Pick which way the scan lies first."));
+  const r2 = q(card, '[data-scanfix="lay-1"]') || el("input", {});
+  r2.checked = true; r2.dispatchEvent(new Event("change")); await settle(); root = await render(h); card = q(rowOf(root, "Den scan"), '[data-scanfix="card"]') || el("div", {});
+  go = q(card, '[data-scanfix="place-alone-go"]');
+  check("Place it: picked, the button is ready", !!go && !go.disabled);
+  if (go) go.click();
+  await settle(); root = await render(h); card = q(rowOf(root, "Den scan"), '[data-scanfix="card"]') || el("div", {});
+  const ap = sent(h, "padspan_ha/scan_correct_apply");
+  check("Place it: the press sends the scan, its room and his pick", ap.length === 1 && ap[0].scan_id === "s2" && ap[0].map_id === "n1" && ap[0].room === "Den" && ap[0].lay === 2, ap);
+  check("Place it: placed, said, and its Undo says where", card.textContent.includes("The scan now lies on Den.") && card.textContent.includes("This scan was placed on Den.")
+    && !q(card, '[data-scanfix="place-alone"]'), card.textContent);
+}
+// The scan laid afresh where two ways of laying it tie: both drawn, each with the scan's own picture where it would lie,
+// neither picked; the correction waits for his pick, which is sent as he made it.
+{
+  const h = house({ lays: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  let card = q(root, '[data-scanfix="card"]');
+  const box = q(card, '[data-scanfix="lays"]');
+  const pics = box ? all(box, '[data-scanfix="scan-picture"]') : [];
+  check("Lays: both ways drawn, each with the scan's own picture laid where it would lie", !!box && all(box, '[data-scanfix="drawing"]').length === 2 && pics.length === 2
+    && pics[0].getAttribute("transform") === "matrix(340.00 0.00 0.00 280.00 130.00 124.00)", pics.map(x => x.getAttribute("transform")));
+  check("Lays: neither picked, asked plainly", !all(box, 'input[type="radio"]').some(r => r.checked)
+    && box.textContent.startsWith("This scan covers the room about as well more than one way round, so PadSpan can't tell which way it lies."), box && box.textContent);
+  const o = q(card, '[data-scanfix="outline-rectangle"]');
+  o.checked = true; o.dispatchEvent(new Event("change")); await settle(); root = await render(h); card = q(root, '[data-scanfix="card"]');
+  check("Lays: the button waits for his pick", q(card, '[data-scanfix="apply"]').disabled === true && card.textContent.includes("Pick which way the scan lies first."), card.textContent);
+  check("Report: the way round asked", h.told.includes("scan_correct:way_asked"), h.told);
+  const r2 = q(card, '[data-scanfix="lay-1"]');
+  r2.checked = true; r2.dispatchEvent(new Event("change")); await settle(); root = await render(h); card = q(root, '[data-scanfix="card"]');
+  const pv = sent(h, "padspan_ha/scan_correct_preview");
+  check("Lays: his pick asked again as he made it", pv[pv.length - 1].lay === 2, pv[pv.length - 1]);
+  const go = q(card, '[data-scanfix="apply"]');
+  check("Lays: picked, the button is ready", !!go && !go.disabled);
+  go.click(); await settle();
+  const ap = sent(h, "padspan_ha/scan_correct_apply");
+  check("Lays: apply sends his pick", ap.length === 1 && ap[0].lay === 2, ap);
+}
 for (const [name, o, said] of [["agrees", { check: true }, "Checked against the plan's correction: this scan agrees within 2%."],
   ["still off", { checkOff: true }, "Checked against the plan's correction: this scan says the plan is still 6% too tall."]]) {
   const h = house(o);
@@ -642,6 +811,44 @@ for (const [name, o, said] of [["not on this plan", { pick: "not_here" }, "Kitch
   const r = q(root, '[data-scanfix="outline-rectangle"]'); if (r) { r.checked = true; r.dispatchEvent(new Event("change")); await settle(); root = await render(h); }
   q(root, '[data-scanfix="apply"]').click(); await settle();
   check("Each plan's way: the correction sends each plan's own answer", JSON.stringify(sent(h, "padspan_ha/scan_correct_apply").pop().turns) === JSON.stringify({ n1: false, b1: true }), h.calls);
+}
+
+// ── A whole floor "each" whose scan is placed (recheck 2026-12-29 A-1): each plan's way and the scan's half turn shown,
+//    the scan's own picked and said; nothing waits; applying sends nothing he didn't pick; his other pick is sent ──
+{
+  const h = house({ floorEach: true, floorPlaced: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click(); await settle(); root = await render(h);
+  const b = q(root, '[data-scanfix="ways-b1"]'), lays = q(root, '[data-scanfix="lays"]');
+  check("Floor placed: each plan's way drawn as the scan lays it, picked, not a pick of its own (C-f)", !!b && q(root, '[data-scanfix="way-b1-1"]').checked && q(root, '[data-scanfix="way-n1-0"]').checked
+    && q(root, '[data-scanfix="way-b1-0"]').disabled === true && b.textContent.startsWith("Bare plan: its way round follows the scan, the one it lies in drawn picked."), b && b.textContent);
+  check("Floor placed: the scan's half turn shown, its own way picked, marked and said", !!lays && q(lays, '[data-scanfix="lay-1"]').checked && !q(lays, '[data-scanfix="lay-0"]').checked
+    && lays.textContent.startsWith("The scan could lie on these rooms more than one way round. Where it lies now is marked and picked first.") && lays.textContent.includes("Way 2: where it lies now"),
+    lays && lays.textContent);
+  const r = q(root, '[data-scanfix="outline-rectangle"]'); if (r) { r.checked = true; r.dispatchEvent(new Event("change")); await settle(); root = await render(h); }
+  const go = q(root, '[data-scanfix="apply"]');
+  check("Floor placed: nothing waits", !!go && !go.disabled);
+  const l0 = q(root, '[data-scanfix="lay-0"]'); l0.checked = true; l0.dispatchEvent(new Event("change")); await settle(); root = await render(h);
+  check("Floor placed: his other pick asked again as his", sent(h, "padspan_ha/scan_correct_preview").pop().lay === 0 && q(root, '[data-scanfix="lay-0"]').checked);
+  q(root, '[data-scanfix="apply"]').click(); await settle();
+  const ap = sent(h, "padspan_ha/scan_correct_apply").pop() || {};
+  check("Floor placed: apply sends his pick, and no plan's way he didn't pick", ap.lay === 0 && ap.turns === undefined, ap);
+}
+{
+  const h = house({ floorEach: true, floorPlaced: true, floorDiffers: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click(); await settle(); root = await render(h);
+  const lays = q(root, '[data-scanfix="lays"]');
+  check("Floor placed, the fit preferring another way (B-1): both marked, none picked, asked", !!lays && !all(lays, 'input[type="radio"]').some(r => r.checked)
+    && lays.textContent.startsWith("Where the scan lies now is not the way it fits these rooms best") && lays.textContent.includes("Way 1: fits the rooms best")
+    && lays.textContent.includes("Way 2: where it lies now") && q(root, '[data-scanfix="apply"]').disabled === true, lays && lays.textContent);
+}
+{
+  const h = house({ floor: true, floorMixed: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click(); await settle(); root = await render(h);
+  const said = (q(root, '[data-scanfix="floor"]') || {}).textContent || "";
+  check("Floor: the plans together said as the scan lies, never as fact", said.startsWith("As the scan lies here, some of its rooms reach over two plans, so the plans are corrected together, as one floor."), said);
 }
 
 // ── The usage report (telemetry.SCAN_CORRECT_JS): words only, once per check opened; a correction and an Undo the server's ──

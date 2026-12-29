@@ -454,8 +454,12 @@ export function section(ctx, s, scanMap, maps, opts, parts, done) {
     if (f.hand && f.hand.why_one === "two_points") box.appendChild(MUTED(ctx, t("Two pairs give one scale both ways. Tap a third and more, spread across and down, to give each direction its own.")));
     if (Number(f.lopsided) > 0.15) box.appendChild(MUTED(ctx, t("Lined up like this, a metre would take {pct}% more of the picture one way than the other. If the plan isn't stretched, check the points.", { pct: Math.round(f.lopsided * 100) })));
     if (hv.overlay) box.appendChild(parts.drawing(planMap, hv.overlay, h.outline || "scanned"));
-    if (hv.already) box.appendChild(P(ctx, t("Lined up like this, the plan already has this size."), "color:#52b788"));
-    else {
+    if (hv.already) {
+      box.appendChild(P(ctx, t("Lined up like this, the plan already has this size."), "color:#52b788"));
+      // The scan may still go where he lined it up: placing it is its own act (scan_correct._placed_alone, 2026-12-29 B5).
+      if (hv.placing) box.appendChild(row(ctx, [btn(ctx, h.busy ? t("Working…") : t("Place the scan there"), () => { if (!h.busy) apply(ctx, s, done, parts.tell); },
+        { primary: true, disabled: h.busy, attrs: { "data-lineup": "apply" } }), close]));
+    } else {
       const ol = hv.outline || {};
       if (Array.isArray(ol.options) && ol.options.length > 1) {
         box.appendChild(parts.outline(hv, h.outline, h.busy, (k) => { h.outline = k; ask(ctx, s); }, "lineup-outline-"));
