@@ -549,7 +549,7 @@ der älteste zuerst:
   Scan, den eine Korrektur nur verschoben hat, als sie die Räume eines anderen Scans auf ihre legte, ist
   deiner zum Verschieben, aber nie der erste (wo eine Korrektur jeden Scan eines Ortes verschoben hat, ist
   es sein ältester, und nichts wird auf ihn gelegt außer auf deinen Knopfdruck); er wird weiter gesucht,
-  am Ort ausgerichtet, und seine Karte bietet an, ihn dorthin zurückzulegen. Zwei Scans werden nur dort
+  und wo er sich am Ort ausrichten lässt, bietet seine Karte an, ihn dorthin zurückzulegen. Zwei Scans werden nur dort
   aufeinandergelegt, wo die Wände keines von beiden den Boden durchschneiden, den der andere frei gesehen
   hat: mehr als ein Meter Wand, zusammengerechnet, quer über diesen Boden von einer Seite zur anderen
   (durch eine Türöffnung, eine T-Kreuzung oder eine Ecke, an der sich Wände kreuzen) oder rund um einen Teil

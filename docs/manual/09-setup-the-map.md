@@ -488,7 +488,7 @@ mostly cover each other), and its scans build on one another, oldest first:
   this version, a Take), the newest; else the oldest no correction only moved. A scan a correction only
   moved, laying another scan's rooms on theirs, is yours to move but never the first (where a correction
   moved every scan of a place, its oldest is, and nothing is laid on it but on your press); it is looked
-  for further, lined up on the place, and its card offers to lay it back there. Two scans are laid on
+  for further and, where it lines up on the place, its card offers to lay it back there. Two scans are laid on
   each other only where neither's walls cut the floor the other saw open: more than a metre of wall, all
   told, running across that floor from one side to another (through a doorway, a T-junction or a corner
   where walls cross), or round part of it (inside its outline, over 0.6 m from its walls and its
