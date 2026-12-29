@@ -553,10 +553,10 @@ der älteste zuerst:
   aufeinandergelegt, wo die Wände keines von beiden den Boden durchschneiden, den der andere frei gesehen
   hat: mehr als ein Meter Wand, zusammengerechnet, quer über diesen Boden von einer Seite zur anderen
   (durch eine Türöffnung, eine Lücke bis 0,9 m zwischen zwei Wänden auf einer Linie, eine T-Kreuzung oder
-  eine Ecke, an der sich Wände kreuzen) oder rund um mindestens 0,8 m² davon (innerhalb seines Umrisses,
+  eine Ecke, an der sich Wände kreuzen) oder rund um etwa einen Quadratmeter davon (innerhalb seines Umrisses,
   mehr als 0,6 m von seinen Wänden und den Rändern seines Umrisses entfernt), verhindert das Ausrichten, wie
   nah die übrigen Wände auch liegen. Eine Wand, die nur von einer Seite in diesen Boden hineinreicht oder frei
-  darin steht, mit welchen Rücksprüngen, Ecken oder T-Kreuzungen auch immer (Glas, eine halbhohe Wand oder ein
+  darin steht, auch mit ihren eigenen Rücksprüngen, Ecken oder T-Kreuzungen (Glas, eine halbhohe Wand oder ein
   Geländer, das mehr als 0,6 m vor den anderen Wänden endet), eine Wand 0,5 m oder mehr über dem Boden (das Geländer einer Galerie) und eine Linie, an
   der der Umriss eines älteren Scans nur über eine Öffnung geschlossen wurde, zählen nicht; und ein Scan,
   den du selbst platziert hast, wird genommen, wo du ihn hingelegt hast (ein wenig nachgerückt), nie
