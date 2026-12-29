@@ -429,6 +429,52 @@ def test_an_unplaced_scan_of_another_room_is_left_for_its_own_press_and_listed(m
     assert q["undo"]["placed"] == "left" and q["placing"]["scan"]["why"] == "laid", "its own press lays it"
 
 
+def _lounge_records(h, mdl, ids: tuple) -> None:
+    """Each lounge scan's record (scan_history), as its upload kept it: its walls and outline (the L) in fractions of its
+    picture, its placement as added, one place (the first's). Two captures (one 4 cm off along a wall)."""
+    from custom_components.padspan_ha import scan_history as SH
+    from custom_components.padspan_ha.const import DATA_SCAN_HISTORY, DOMAIN
+    recs = {}
+    for i, sid in enumerate(ids):
+        t = mdl.map_transform(sid)
+        f = lambda x, y, t=t: [round(x / t["scale_x_m"], 5), round(y / t["scale_y_m"], 5)]  # noqa: E731
+        P = [(x, y + (0.04 if i and y == 0 else 0.0)) for x, y in _LOUNGE_AND_HALL]
+        walls = [{"w": f(*P[j - 1]) + f(*P[j]), "foot": 0.0, "top": 2.5, "q": "high"} for j in range(len(P))]
+        recs[f"imp_{sid}"] = {"id": f"imp_{sid}", "map_id": sid, "at": f"2026-12-2{i}T00:00:00Z", "name": sid, "file": "json", "app": "RoomPlan",
+                              "sha": f"sha_{sid}", "floor_id": "main", "level": None, "levels": [], "rooms": ["Lounge"],
+                              "placement": {k: t[k] for k in ("origin_x_m", "origin_y_m", "scale_x_m", "scale_y_m", "rotation_rad")},
+                              "outlines": [[f(*p) for p in P]], "s3": {"walls": walls, "doors": [], "openings": [], "floors": [], "sections": [], "objects": []},
+                              "rescan_of": None, "corrected": [], "place": f"imp_{ids[0]}"}
+    hs = SH.ScanHistoryStore(h)
+    hs.data = {SH.KEY: recs, "scan_places": {}}
+    h.data[DOMAIN][DATA_SCAN_HISTORY] = hs
+
+
+@pytest.mark.parametrize("k", [0, 2], ids=["as_laid", "half"])
+def test_scans_of_one_place_keep_their_place_when_one_is_carried(monkeypatch, tmp_path, disk, k):  # noqa: F811
+    """Two captures of the lounge, one place (scan_history's), both placed on the traced lounge. The kitchen's correction
+    hears the place's newest that matches a room and carries it with the plan, the other left as it stood: the place still
+    holds both, each lined up on the other, none heard apart (a scan laid again half round would stand apart from its
+    place's other scan)."""
+    from custom_components.padspan_ha import scan_history as SH
+    from tests.test_house3d_store import _run
+    h, conn, mdl, ms, cal = _lounge_house(monkeypatch, tmp_path, disk, k)
+    _scan(ms, mdl, "s4", "Lounge and hall scan, again", [(None, _LOUNGE_AND_HALL)], created="2026-12-18")
+    mdl.data["map_transforms"]["s4"].update({kk: mdl.map_transform("s3")[kk] for kk in ("origin_x_m", "origin_y_m", "rotation_rad")})
+    _lounge_records(h, mdl, ("s4", "s3"))
+    lounge = lambda: [q for q in _run(SH.places_now(h, "main")) if {m["map_id"] for m in q["members"]} & {"s3", "s4"}]  # noqa: E731
+    (place,) = lounge()
+    assert sorted(m["map_id"] for m in place["members"]) == ["s3", "s4"] and all(m["lined_up"] for m in place["members"]), place["members"]
+    p = _preview(h, conn)
+    joined = [r["scan_id"] for r in p["rooms_used"] if r["scan_id"] in ("s3", "s4")]
+    assert len(joined) == 1, "one lounge scan bears on the plan"
+    assert _apply(h, conn, outline="rectangle", accept_warning=True)["ok"] is True
+    assert mdl.data[S.LEDGER]["n1"]["placements"]["scan:" + joined[0]]["why"] == "carried"
+    places = lounge()
+    assert [sorted(m["map_id"] for m in q["members"]) for q in places] == [["s3", "s4"]] and not any(q.get("apart_of") for q in places), places
+    assert all(m["lined_up"] and not m.get("left_out") for m in places[0]["members"]), places[0]["members"]
+
+
 # ═══ a whole floor, after review (2026-12-21) ═══════════════════════════════════
 # The floor fixture of tests/test_scan_open_outline.py (n1 traces the kitchen, g1 the dining room beside it; one scan),
 # imported where it is used: that file imports this one.
@@ -498,6 +544,30 @@ def test_a_floor_corrected_together_judges_each_plans_stretch_on_its_own_picture
     ms.get_map("n1")["image"]["width"], ms.get_map("g1")["image"]["width"] = 1308, 837
     p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
     assert p["ok"] is True and p["fit"]["factor"] == pytest.approx([0.85, 0.65], abs=0.01) and "warning" not in p, p.get("warning")
+
+
+@pytest.mark.parametrize("k", [0, 2], ids=["as_laid", "half"])
+def test_a_whole_floors_placed_scan_is_carried_with_the_floor_its_turn_kept(monkeypatch, tmp_path, disk, k):  # noqa: F811
+    """A scan round the kitchen and the dining room (on two plans), nothing picked, placed where it truly lies: its rooms
+    are found by where it lies, and the floor's correction carries it (its middle to the plans' same picture spot), its
+    turn kept, either way round its upload laid it; never laid again on the rooms, nothing asked."""
+    h, conn, mdl, ms, cal = _floor_house(monkeypatch, tmp_path, disk)
+    ms.get_map("s3")["scan"]["room_pick"] = None
+    mid = (1.525 + 5.95 / 2, 1.3 + 2.4 / 2)
+    _placed(mdl, "s3", k * math.pi / 2, (5.95 / 2, 2.4 / 2), mid)
+    before = json.loads(_everything(h, mdl, ms, cal))
+    turn0, mid0 = mdl.map_transform("s3")["rotation_rad"], _middle_m(ms, mdl, "s3")
+    spot = S._frac(mdl.map_transform("n1"), mid0)  # noqa: SLF001
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
+    assert p["ok"] is True and p["floor"]["mode"] == "together" and "which_lay" not in p and p["placing"]["scan"]["why"] == "carried", p
+    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room=p["room"], outline="drawn", accept_warning=True)
+    assert out["ok"] is True, out
+    assert _same_turn(mdl.map_transform("s3")["rotation_rad"], turn0), "its turn is kept"
+    assert _middle_m(ms, mdl, "s3") == pytest.approx(FT.placement_metres(mdl.map_transform("n1"), *spot), abs=0.002), "carried with the floor"
+    assert mdl.data[S.LEDGER]["n1"]["placements"]["scan"]["why"] == "carried"
+    assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
+    now = json.loads(_everything(h, mdl, ms, cal))
+    assert now == before, [k for k in before if now[k] != before[k]]
 
 
 def _floor_plans(g1_turn_deg: float) -> list[dict]:
