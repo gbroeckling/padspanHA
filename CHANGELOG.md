@@ -4,6 +4,17 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.386 — A plan's correction keeps each room scan where it lies (2026-12-29)
+
+### Fixed
+- **Correcting a plan from one room's scan no longer turns another scan round.** Every other scan that helped work out the plan's size used to be laid on its room again, whichever way round covered the room most. A scan of two rooms in one outline could end up half round and metres away. Now a scan that is already placed only moves with the plan, by the same small amount as everything else on it, and keeps its turn. A scan that isn't placed in the house yet stays where it is, and the card names it with a Place it button. The card says how far each scan moves, and Undo still puts every scan back. A scan an earlier correction turned is not changed on its own: line it up by hand, or undo that correction.
+- **The scan you correct from keeps the way it lies.** If it is already placed on its room, it keeps its turn and moves with the plan, and the card draws it, and gives the room its outline, exactly where it ends up. Only a scan not yet placed on its room is laid on it. If it fits as well more than one way round, the card shows each way with the scan's own walls and doors drawn faintly, and waits for you to pick one. Your pick is the way it is laid, also when other scans help with the plan's size.
+- **A placed scan says which way round its room lies.** Where a nearly square room could lie either way, and each way gives the plan another size, the way the scan already lies is picked for you, and the card shows both ways and says so. On a whole floor each plan's way round follows the scan, so you change it by picking another way for the scan. Pick the other way and the scan turns with it, so the plan and the scan always agree.
+- **A whole floor is corrected from where its scan lies.** Which scanned room belongs to which plan, and so each plan's size, used to depend on where the phone started the scan: the same walls could give both plans right, or one 12% too small and the other 13% too big. Now the card shows each way a placed scan could lie on the rooms, with where it lies now marked. Where that fits as well as any other way it is picked for you; where the rooms fit another way better, both are marked and the card asks. Pick the other way and the plans get their true size and the scan turns with it. Each plan's way round follows the scan. A scan not placed yet is laid by the rooms together, and if it fits as well either way, the card asks which way it lies.
+- **Place it works.** Once the plan has the right size, a scan that isn't on its room yet can still be placed there with its own button: only the scan moves, with a backup and its own Undo. The same goes for a scan you line up by hand on a plan that already has its size.
+
+---
+
 ## 0.38.385 — Every open screen shows the house as it was last saved; Two scans of the same room make one better model (2026-12-29)
 
 ### New
