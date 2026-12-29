@@ -1967,6 +1967,17 @@ def _where_scans_go(mdl: Any, ms: Any, scan_id: str, S: list, lies: bool, fresh:
     return {"scans": out, "left": left}
 
 
+def _as_placed(fit: dict, to: dict) -> dict[str, Any]:
+    """Pure. A fit with its shapes of the scan ("scanned", "rectangle": house metres) moved with the scan from where the
+    fit laid it (its scan_placement) to where it goes (`to`, _where_scans_go's), and that placement as its own: what the
+    card draws and what the room's outline takes is the scan as it is written, never the fit's own try (review
+    2026-12-29 B3: a carried scan drawn, and its room given, its bay on the other wall)."""
+    at = fit["scan_placement"]
+    to = {k: to[k] for k in ("origin_x_m", "origin_y_m", "rotation_rad")}
+    moved = lambda P: [[round(v, 3) for v in _laid(to, [_unlaid(at, p)])[0]] for p in P]  # noqa: E731
+    return {**fit, "scan_placement": to, "shapes_m": {**fit["shapes_m"], **{k: moved(fit["shapes_m"][k]) for k in ("scanned", "rectangle") if k in fit["shapes_m"]}}}
+
+
 def _placing_said(p: dict) -> dict[str, Any] | None:
     """The card's part of where the scans go: {scan: {why, moved_m} (the pressed one), others: [{scan_id, scan, moved_m}]
     (carried with the plan), left: [{scan_id, scan}] (not placed yet: left for their own press)}."""
@@ -2470,15 +2481,20 @@ async def _prepare(hass: HomeAssistant, scan_id: str, map_id: str | None, room: 
     if names:                                        # rooms together: each keeps its own outline (no one room takes the scan's)
         options = ["drawn"]
     chosen = outline if outline in options else "drawn" if names else ("rectangle" if kind == "rectangle" else "drawn" if kind == "shaped" else None)
-    plan = _moves(hass, map_id, t, fit, room, chosen)
-    already = max(abs(fit["factor"][0] - 1), abs(fit["factor"][1] - 1)) < ALREADY and (plan or {}).get("shift_m", 0.0) < 0.01
     # Where each scan goes (the section "Where a scan lies"): this scan carried where it already lies on the room the way
     # round the plan is corrected (a typed size, or one scale both ways, takes no way round from it), else laid, and a
-    # tie in how it lies asked, unless its own rooms laid on theirs say how (two or more matched).
-    lies = on and (bool(size) or fit["own"]["how"] != "measured" or way_now is None or fit["orient"] == way_now)
-    placing = _where_scans_go(mdl, ms, scan_id, S, lies, (joint or {}).get("places", {}).get(scan_id) or fit["scan_placement"],
-                              _plan_move(t, fit["transform"]), (joint or {}).get("others") or [])
+    # tie in how it lies asked, unless its own rooms laid on theirs say how (two or more matched). What the card draws of
+    # it, and the outline the room takes from it, are the scan where it goes (_as_placed), each way round's too.
+    lies_for = lambda f: on and (bool(size) or f["own"]["how"] != "measured" or way_now is None or f["orient"] == way_now)  # noqa: E731
+    goes = lambda f, fresh, others=(): _where_scans_go(mdl, ms, scan_id, S, lies_for(f), fresh, _plan_move(t, f["transform"]), list(others))  # noqa: E731
+    lies = lies_for(fit)
+    placing = goes(fit, (joint or {}).get("places", {}).get(scan_id) or fit["scan_placement"], (joint or {}).get("others") or [])
+    fit = _as_placed(fit, placing["scans"][scan_id]["placement"])
+    if ways:
+        ways = [_as_placed(w, goes(w, w["scan_placement"])["scans"][scan_id]["placement"]) for w in ways]
     lays = [] if lies or (joint or {}).get("own_rooms", 1) > 1 else fit.get("lays") or []
+    plan = _moves(hass, map_id, t, fit, room, chosen)
+    already = max(abs(fit["factor"][0] - 1), abs(fit["factor"][1] - 1)) < ALREADY and (plan or {}).get("shift_m", 0.0) < 0.01
     return {"rooms": rooms, "maps": maps, "map_id": map_id, "room": room, "floor_id": floor, "map": m, "scan": sm, "t": t, "img": img,
             "fit": fit, "pts": pts, "options": options, "chosen": chosen, "plan": plan, "already": already, "ways": ways,
             "which_way": which, "turn": turned, "turn_placed": placed_turn, "warning": warning, "joint": joint,

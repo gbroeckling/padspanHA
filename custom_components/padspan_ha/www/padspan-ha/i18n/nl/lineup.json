@@ -418,5 +418,6 @@
 "It moved with the plan, its turn kept.": "Hij schoof mee met de plattegrond, zijn draaiing bleef.",
 "It wasn't placed in the house yet, so it was left where it was.": "Hij was nog niet in het huis geplaatst, dus hij bleef waar hij was.",
 "Pick which way the scan lies first.": "Kies eerst hoe de scan ligt.",
-"Picked as the scan lies on the room now. If it lies the other way, pick that: the scan turns with it.": "Gekozen zoals de scan nu op de kamer ligt. Ligt hij andersom, kies dat: de scan draait mee."
+"Picked as the scan lies on the room now. If it lies the other way, pick that: the scan turns with it.": "Gekozen zoals de scan nu op de kamer ligt. Ligt hij andersom, kies dat: de scan draait mee.",
+"This scan isn't on this room yet, so it is laid on it: it moves {d}.": "Deze scan ligt nog niet op deze kamer, dus wordt hij erop gelegd: hij verschuift {d}."
 }

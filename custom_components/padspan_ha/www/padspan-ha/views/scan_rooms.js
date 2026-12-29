@@ -141,6 +141,8 @@ export function placingBlock(ctx, pv, openScan) {
   const { el } = ctx.helpers, L = (m) => PM.shortLengthText(m, PM.feetOn(ctx)), rows = [], own = pl.scan || {};
   if (own.why === "carried" && own.moved_m != null) {
     rows.push(el("div", { "data-scanfix": "placing-own" }, t("This scan moves {d} with the plan, its turn kept.", { d: L(own.moved_m) })));
+  } else if (own.why === "laid" && own.moved_m != null) {        // placed, but not on this room yet: laid on it, and how far
+    rows.push(el("div", { "data-scanfix": "placing-own" }, t("This scan isn't on this room yet, so it is laid on it: it moves {d}.", { d: L(own.moved_m) })));
   }
   for (const o of pl.others || []) {
     rows.push(el("div", { "data-scanfix": "placing-carried" }, t("{scan} moves {d} with the plan, its turn kept.", { scan: o.scan || o.scan_id, d: L(o.moved_m || 0) })));

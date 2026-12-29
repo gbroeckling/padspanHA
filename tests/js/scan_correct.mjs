@@ -85,7 +85,7 @@ function preview(p, o, h) {
     if (o.unplaced && p.scan_id === "s1") pv.unplaced = [{ scan_id: "s9", scan: "Den closet" }];
     // Where the scans go (scan_correct._placing_said): the lounge's scan carried with the plan, the den's left, not placed.
     if (o.placing && p.scan_id === "s1") {
-      pv.placing = { scan: { why: "laid", moved_m: null }, others: [{ scan_id: "s3", scan: "Lounge scan", moved_m: 0.11 }], left: [{ scan_id: "s2", scan: "Den scan" }] };
+      pv.placing = { scan: { why: "laid", moved_m: o.placedElsewhere ? 2.4 : null }, others: [{ scan_id: "s3", scan: "Lounge scan", moved_m: 0.11 }], left: [{ scan_id: "s2", scan: "Den scan" }] };
     }
     // The scan laid afresh, two ways of laying it tying (scan_correct._lays_said): each drawn, with its own picture.
     if (o.lays && !h.applied) {
@@ -534,6 +534,16 @@ for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to mat
   root = await render(h);
   const said = q(root, '[data-scanfix="undo-placed"]');
   check("Placing: beside the Undo, what the correction did with this scan", !!said && said.textContent === "It moved with the plan, its turn kept.", said && said.textContent);
+}
+{
+  const h = house({ placing: true, placedElsewhere: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const own = q(root, '[data-scanfix="placing-own"]');
+  check("Placing: a placed scan laid on this room said, with how far it moves", !!own
+    && own.textContent === "This scan isn't on this room yet, so it is laid on it: it moves 2.4 m.", own && own.textContent);
 }
 // The scan laid afresh where two ways of laying it tie: both drawn, each with the scan's own picture where it would lie,
 // neither picked; the correction waits for his pick, which is sent as he made it.

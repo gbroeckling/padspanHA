@@ -441,6 +441,35 @@ def test_a_scan_a_quarter_off_its_long_room_is_not_carried_off_it(monkeypatch, t
     assert S.overlap(_scan_m(mdl, "s1", _RECT(3.4, 2.4)), _room_m(ms, mdl)) > 0.95, "the scan and the corrected room agree"
 
 
+def _bay_mid(P: list) -> tuple:
+    """The middle of a bay's outer edge: the two corners furthest from the outline's middle."""
+    c = S._middle(P)  # noqa: SLF001
+    far = sorted(P, key=lambda q: -math.dist(q, c))[:2]
+    return ((far[0][0] + far[1][0]) / 2, (far[0][1] + far[1][1]) / 2)
+
+
+@pytest.mark.parametrize("outline", ["scanned", "rectangle"])
+@pytest.mark.parametrize("k", [0, 2], ids=["as_laid", "half"])
+def test_a_carried_scan_is_drawn_and_given_to_its_room_where_it_is_written(monkeypatch, tmp_path, disk, k, outline):  # noqa: F811
+    """Review 2026-12-29 B3: the kitchen's scan, its bay on one long wall, placed on its room by its upload with the bay
+    north or south: carried, it keeps that wall. The card draws it there, and the room's outline taken from it ("as
+    scanned", or its rectangle) is the scan where it is written, never the fit's own try with the bay on the other wall."""
+    from tests.test_scan_correct import _BAY
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _placed(mdl, "s1", k * math.pi / 2, (1.7, 1.2), (3.0, 2.5))
+    t0 = dict(mdl.map_transform("n1"))
+    p = _preview(h, conn, map_id="n1", room="Kitchen", outline=outline)
+    assert p["placing"]["scan"]["why"] == "carried"
+    bay0 = _bay_mid(_scan_m(mdl, "s1", _BAY))
+    drawn = [FT.placement_metres(t0, *f) for f in p["overlay"]["scanned"]]
+    assert math.dist(_bay_mid(drawn), bay0) < 0.2, "the card draws the bay where the scan has it"
+    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s1", map_id="n1", room="Kitchen", outline=outline)["ok"] is True
+    scan, room = _scan_m(mdl, "s1", _BAY), _room_m(ms, mdl)
+    if outline == "scanned":
+        assert math.dist(_bay_mid(room), _bay_mid(scan)) < 0.02, "the room takes its bay from the scan as written"
+    assert S.overlap(scan, room) > (0.98 if outline == "scanned" else 0.9), "the room's outline is the scan where it lies"
+
+
 def _room_m(ms, mdl, room: str = "Kitchen", plan: str = "n1") -> list:
     return S._on_plan(mdl.map_transform(plan), ms.get_map(plan)["room_bounds"][room]["points"])  # noqa: SLF001
 
