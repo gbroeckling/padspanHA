@@ -160,7 +160,9 @@ async function refreshHouse(ctx) {
 /** After a correction (the check's own, or a line-up's): what it did, said; the house read again; the check again. */
 async function corrected(ctx, r) {
   const s = st(ctx);
-  if (r.placed) {
+  if (r.placed && r.placed.room) {                  // the scan placed alone on its room (scan_correct._placed_alone)
+    s.msg = ROOMS.placedOnWords(r.placed.room) + " " + t("A backup from just before is in Manage → Data → Backup & Restore.");
+  } else if (r.placed) {
     s.msg = t("The scan now lies where {map} has it: turned {deg}°, moved {d}.", { map: r.placed.with, deg: r.placed.turned_deg, d: L(ctx, r.placed.moved_m) }) + " "
       + t("A backup from just before is in Manage → Data → Backup & Restore.");
   } else {
@@ -181,7 +183,8 @@ async function corrected(ctx, r) {
 async function apply(ctx) {
   const s = st(ctx), pv = s.pv || {};
   s.busy = true; s.msg = ""; ctx.actions.renderRooms();
-  const q = { type: "padspan_ha/scan_correct_apply", scan_id: s.open, map_id: s.map_id, room: s.room, outline: s.outline };
+  const q = { type: "padspan_ha/scan_correct_apply", scan_id: s.open, map_id: s.map_id, room: s.room };
+  if (s.outline) q.outline = s.outline;               // none to choose where the scan is only placed (placeAlone)
   if (s.turnPicked) q.turn = !!s.turn;
   if (s.turns && Object.keys(s.turns).length) q.turns = { ...s.turns };
   if (s.lay != null) q.lay = s.lay;
@@ -415,7 +418,8 @@ function card(ctx, scan, maps, opts) {
     if (pv.undo && pv.undo.map_id) {
       const u = pv.undo;
       box.appendChild(row(ctx, [
-        el("span", { style: "font-size:12px;color:#94a3b8" }, u.lined_up_with ? t("This scan was lined up with {map}.", { map: u.lined_up_with }) : t("This scan corrected {plan}.", { plan: u.plan || "" })),
+        el("span", { style: "font-size:12px;color:#94a3b8" }, u.lined_up_with ? t("This scan was lined up with {map}.", { map: u.lined_up_with })
+          : u.placed_on ? ROOMS.placedOnUndo(u.placed_on) : t("This scan corrected {plan}.", { plan: u.plan || "" })),
         ...(ROOMS.placedWords(u.placed) ? [el("span", { "data-scanfix": "undo-placed", style: "font-size:12px;color:#94a3b8" }, ROOMS.placedWords(u.placed))] : []),
         ...(u.hand && u.hand.changed ? [el("span", { "data-scanfix": "hand-changed", style: "font-size:12px;color:#f59e0b" }, LINEUP.changedWords())] : []),
         btn(ctx, t("Undo"), () => { if (!s.busy) undo(ctx, u.map_id); }, { disabled: s.busy, attrs: { "data-scanfix": "undo" } }),
@@ -455,7 +459,8 @@ function card(ctx, scan, maps, opts) {
   { const k = ROOMS.pickLine(ctx, pv); if (k) box.appendChild(k); }
   const ways = Array.isArray(pv.ways) && pv.ways.length === 2 && !pv.already;
   const planWays = !pv.already && !!pv.floor && (pv.floor.plans || []).some(q => q.used && Array.isArray(q.ways));   // each plan asked its own
-  const lays = !pv.which_way && !pv.already && Array.isArray(pv.lays) && pv.lays.length > 1;   // how the scan lies, a tie: his to pick
+  const placeAlone = ROOMS.placeAlone(ctx, s, pv, () => apply(ctx));   // the plan right already, the scan still to place
+  const lays = !pv.which_way && (!pv.already || !!placeAlone) && Array.isArray(pv.lays) && pv.lays.length > 1;   // how the scan lies, a tie: his to pick
   const question = !!pv.warning || ways || planWays || lays;
   tell(ctx, "previewed");
   if (pv.warning) tell(ctx, "warning_" + pv.warning.code);
@@ -477,8 +482,9 @@ function card(ctx, scan, maps, opts) {
     box.appendChild(ROOMS.laysBlock(ctx, s, pv, (ov) => drawing(ctx, plan, ov, s.outline || "scanned", 150, scan),
       { lay: s.lay, set: (v) => { s.lay = v; load(ctx); } }));
   }
-  { const b = ROOMS.unplacedBlock(ctx, pv, (id) => { if (!s.busy) open(ctx, id, s.row); }); if (b) box.appendChild(b); }
-  { const b = ROOMS.placingBlock(ctx, pv, (id) => { if (!s.busy) open(ctx, id, s.row); }); if (b) box.appendChild(b); }
+  // Another scan's own check opens on its own row (a plan's row shows its floor's first scan's card only: line()).
+  { const b = ROOMS.unplacedBlock(ctx, pv, (id) => { if (!s.busy) open(ctx, id, id); }); if (b) box.appendChild(b); }
+  { const b = ROOMS.placingBlock(ctx, pv, (id) => { if (!s.busy) open(ctx, id, id); }); if (b) box.appendChild(b); }
   { const b = floorBlock(ctx, s, pv, maps); if (b) box.appendChild(b); }
   if (rm.scan && rm.plan) {
     box.appendChild(P(ctx, t("The room by the scan: {a} by {b}. As the plan has it now: {c} by {d}.",
@@ -499,6 +505,7 @@ function card(ctx, scan, maps, opts) {
   { const o = LINEUP.opener(ctx, s, pv, !question); if (o) box.appendChild(o); }
   if (pv.already) {
     box.appendChild(P(ctx, t("This plan already has the size this scan says."), "color:#52b788"));
+    if (placeAlone) box.appendChild(placeAlone);
   } else {
     if (options.length > 1) box.appendChild(outlineBlock(ctx, pv, s.outline, s.busy, (k) => { s.outline = k; load(ctx); }));
     for (const b of movesBlocks(ctx, pv)) box.appendChild(b);

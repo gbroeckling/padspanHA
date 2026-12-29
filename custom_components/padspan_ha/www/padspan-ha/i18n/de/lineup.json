@@ -419,5 +419,9 @@
 "It wasn't placed in the house yet, so it was left where it was.": "Er war noch nicht im Haus platziert, darum blieb er, wo er war.",
 "Pick which way the scan lies first.": "Wähle zuerst, wie herum der Scan liegt.",
 "Picked as the scan lies on the room now. If it lies the other way, pick that: the scan turns with it.": "Gewählt, wie der Scan jetzt auf dem Raum liegt. Liegt er andersherum, wähle das: Der Scan dreht sich mit.",
-"This scan isn't on this room yet, so it is laid on it: it moves {d}.": "Dieser Scan liegt noch nicht auf diesem Raum, darum wird er darauf gelegt: Er rückt {d}."
+"This scan isn't on this room yet, so it is laid on it: it moves {d}.": "Dieser Scan liegt noch nicht auf diesem Raum, darum wird er darauf gelegt: Er rückt {d}.",
+"This scan isn't on {room} yet. Place it there: only the scan moves, the plan stays as it is.": "Dieser Scan liegt noch nicht auf {room}. Lege ihn dorthin: Nur der Scan rückt, der Grundriss bleibt, wie er ist.",
+"Place the scan on {room}": "Scan auf {room} legen",
+"The scan now lies on {room}.": "Der Scan liegt jetzt auf {room}.",
+"This scan was placed on {room}.": "Dieser Scan wurde auf {room} gelegt."
 }

@@ -1980,6 +1980,24 @@ def _as_placed(fit: dict, to: dict) -> dict[str, Any]:
     return {**fit, "scan_placement": to, "shapes_m": {**fit["shapes_m"], **{k: moved(fit["shapes_m"][k]) for k in ("scanned", "rectangle") if k in fit["shapes_m"]}}}
 
 
+def _placed_alone(p: dict, now: Any) -> dict[str, Any] | None:
+    """Where a correction with no plan to correct (`already`: the plan has the size the scan says) still places the scan
+    pressed: laid on its room (not lying on it yet: unplaced, or on another room) or lined up by the owner, somewhere it
+    doesn't stand now. Placing a scan is its own act, never a size correction (review 2026-12-29 B5: a scan left by
+    another room's correction, its "Place it" refused as "already the size"). {scan_placement, why, moved_m: how far its
+    middle moves (None where it wasn't placed), turned_deg}, or None: nothing to place. `now`: its placement now."""
+    own = ((p.get("placing") or {}).get("scans") or {}).get(str(p["scan"]["id"]))
+    if not own or own["why"] not in ("laid", "lined up"):
+        return None
+    now = now if isinstance(now, dict) else {}
+    sp = own["placement"]
+    turned = math.degrees(math.atan2(math.sin(float(sp["rotation_rad"]) - float(now.get("rotation_rad") or 0.0)),
+                                     math.cos(float(sp["rotation_rad"]) - float(now.get("rotation_rad") or 0.0))))
+    if own["moved_m"] is not None and own["moved_m"] < 0.01 and abs(turned) < 0.1:
+        return None
+    return {"scan_placement": dict(sp), "why": own["why"], "moved_m": own["moved_m"], "turned_deg": round(turned, 1)}
+
+
 def _placing_said(p: dict) -> dict[str, Any] | None:
     """The card's part of where the scans go: {scan: {why, moved_m} (the pressed one), others: [{scan_id, scan, moved_m}]
     (carried with the plan), left: [{scan_id, scan}] (not placed yet: left for their own press)}."""
@@ -2769,7 +2787,8 @@ def _moves(hass: HomeAssistant, map_id: str, t: dict, fit: dict, room: str, outl
 
 def _undo_info(mdl: Any, ms: Any, scan_id: str, hass: HomeAssistant | None = None) -> dict[str, Any] | None:
     """The correction this scan made that can still be undone, the latest of them: {map_id, plan, room, at}; a line-up
-    of the scan alone with a measured map (keyed by the scan itself) also says that map: `lined_up_with`."""
+    of the scan alone with a measured map (keyed by the scan itself) also says that map: `lined_up_with`; the scan placed
+    alone on its room of a plan that had its size already (_placed_alone) says that room: `placed_on`."""
     best = None
     for map_id, led in ((mdl.data.get(LEDGER) or {}) if mdl is not None else {}).items():
         mine = isinstance(led, dict) and not led.get("with") and (scan_id in (led.get("scan_id"), led.get("floor_scan"))
@@ -2779,10 +2798,12 @@ def _undo_info(mdl: Any, ms: Any, scan_id: str, hass: HomeAssistant | None = Non
     if best is None:
         return None
     map_id, led = best
-    names = [str((ms.get_map(m) or {}).get("name") or "") for m in ((led.get("floor") or {}).get("plans") or [map_id])]
+    names = [str((ms.get_map(m) or {}).get("name") or "") for m in ((led.get("floor") or {}).get("plans") or [led.get("on") or map_id])]
     out = {"map_id": map_id, "plan": ", ".join(names), "room": led.get("room"), "at": led.get("at")}
     if map_id == scan_id and (led.get("hand") or {}).get("with"):
         out["lined_up_with"] = str((ms.get_map(led["hand"]["with"]) or {}).get("name") or "")
+    elif map_id == scan_id and led.get("on"):
+        out["placed_on"] = str(led.get("room") or out["plan"])
     if isinstance(led.get("hand"), dict):
         out["hand"] = dict(led["hand"])
         was = led["hand"].get("map")
@@ -2943,18 +2964,24 @@ async def _load_more(hass: HomeAssistant) -> None:
         _quiet_error("scan_correct:load_more")
 
 
-async def _apply_place(hass: HomeAssistant, scan_id: str, p: dict) -> dict[str, Any]:
-    """The scan alone turned and moved onto a measured map ("place" mode), after a backup, with its own Undo (the
-    ledger keyed by the scan: its placement is the one record of a placement that changes). Nothing else moves; no
-    size changes, neither the scan's nor the map's."""
+async def _apply_place(hass: HomeAssistant, scan_id: str, p: dict, hand: Any = None, accepted: bool = False) -> dict[str, Any]:
+    """The scan alone turned and moved, after a backup, with its own Undo (the ledger keyed by the scan: its placement is
+    the one record of a placement that changes): onto a measured map ("place" mode), or onto its room on a plan that
+    already has the size it says (`already`; _placed_alone: placing a scan is its own act, never a size correction,
+    review 2026-12-29 B5). Nothing else moves; no size changes, neither the scan's nor the map's."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
-    if p["already"]:
+    measured = p.get("mode") == "place"
+    if measured and p["already"]:
         raise Refused("already", "already_lies")
     st = _stores(hass)
     mdl, ms, cal = st["model"], st["maps"], st["cal"]
-    sm, fit = p["scan"], p["fit"]
-    backup_id = await _auto_backup(hass, "Before lining up the room scan '" + str(sm.get("name") or "") + "' with '" + p["with"]["name"] + "'",
-                                   [MODEL_STORE_KEY, MAPS_STORE_KEY, CALIBRATION_STORE_KEY])
+    alone = None if measured else _placed_alone(p, mdl.map_transform(scan_id))
+    if not measured and alone is None:
+        raise Refused("already", "already_size")
+    sm, fit = p["scan"], (p["fit"] if measured else {**p["fit"], **alone})
+    onto = p["with"]["name"] if measured else (p["room"] or str(p["map"].get("name") or ""))
+    backup_id = await _auto_backup(hass, ("Before lining up the room scan '" if measured else "Before placing the room scan '") + str(sm.get("name") or "")
+                                   + ("' with '" if measured else "' on '") + onto + "'", [MODEL_STORE_KEY, MAPS_STORE_KEY, CALIBRATION_STORE_KEY])
     if not backup_id:
         raise Refused("backup_failed", "backup_failed")
     points = [str(q.get("id")) for q in ((getattr(cal, "data", None) or {}).get("points") or [])
@@ -2978,11 +3005,12 @@ async def _apply_place(hass: HomeAssistant, scan_id: str, p: dict) -> dict[str, 
         for b in before:
             s = st.get(b["store"])
             items.append({**b, "after": _fp(_get(getattr(s, "data", None), b["path"]) if s is not None else _GONE)})
+        said = ({"hand": {"with": p["with"]["id"], "via": "points", "map": p["ident"], "pairs": [[list(a), list(b), on] for a, b, on in p["pairs"]]}}
+                if measured else {**_said_with(p, hand, accepted), "on": p["map_id"]})
         mdl.data.setdefault(LEDGER, {})[scan_id] = {
-            "scan_id": scan_id, "room": None, "outline": None, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "backup_id": backup_id,
-            "items": items, "hand": {"with": p["with"]["id"], "via": "points", "map": p["ident"],
-                                     "pairs": [[list(a), list(b), on] for a, b, on in p["pairs"]]},
-            "placements": {"plan": {**place, "after": _fp(mdl.map_transform(scan_id)), "why": "lined up"}}}
+            "scan_id": scan_id, "room": None if measured else p["room"], "outline": None, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "backup_id": backup_id, "items": items, **said,
+            "placements": {"plan": {**place, "after": _fp(mdl.map_transform(scan_id)), "why": "lined up" if measured else alone["why"]}}}
         await mdl.store.async_save(mdl.data)
     except Exception:
         _LOGGER.exception("PadSpan: lining up a room scan with a measured map failed; putting everything back")
@@ -2990,9 +3018,10 @@ async def _apply_place(hass: HomeAssistant, scan_id: str, p: dict) -> dict[str, 
         await mdl.async_put_map_placement(scan_id, place["before"], place["note"], exact=True)
         raise Refused("failed", "lineup_failed") from None
     _invalidate(hass)
-    _report(hass, lambda: report_words(p, True, False))
-    return {"ok": True, "moved": {}, "backup_id": backup_id, "map_id": scan_id, "room": None, "placed": {"with": p["with"]["name"],
-            "moved_m": fit["moved_m"], "turned_deg": fit["turned_deg"]}}
+    _report(hass, lambda: report_words(p, True, False) if measured else ["placed"])
+    return {"ok": True, "moved": {}, "backup_id": backup_id, "map_id": scan_id, "room": None if measured else p["room"],
+            "placed": {"with": p["with"]["name"] if measured else str(p["map"].get("name") or ""), "moved_m": fit["moved_m"],
+                       "turned_deg": fit["turned_deg"], **({} if measured else {"room": p["room"]})}}
 
 
 # ── The usage report (telemetry.SCAN_CORRECT_SERVER; owner, 2026-12-20: "track there use and success") ──────────────
@@ -3192,8 +3221,8 @@ async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str | None
     if p.get("warning") and not accept_warning:
         raise Refused(p["warning"]["code"], p["warning"]["why"], p["warning"]["args"], needs="accept_warning")
     chosen = p["chosen"]
-    if p["already"]:
-        raise Refused("already", "already_size")
+    if p["already"]:                                 # no plan to correct: the scan may still be placed (_placed_alone)
+        return await _apply_place(hass, scan_id, p, hand, accept_warning)
     if chosen is None or (outline and outline != chosen):
         raise Refused("pick_outline", "pick_outline")
     if p.get("floor"):

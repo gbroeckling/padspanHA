@@ -76,7 +76,22 @@ function withRooms(pv, p, o) {
   return { ...pv, rooms_used: used, joint: { rooms: n, agree: !dis, worst: null, disagree: dis ? ["Kitchen", "Den"] : [] },
     fit: { ...pv.fit, size: { ...SIZE(pv.fit.factor, n), agree: !dis } } };
 }
+// The den's scan, left by the kitchen's correction, opened by Place it (scan_correct._placed_alone): the plan already has
+// its size, the scan not on its room yet; two ways of laying it tie; placed, it is carried and its Undo says where.
+function placeAlonePreview(p, h) {
+  const placed = !!h.placedAlone;
+  const way = (lay, pic) => ({ lay, match: 0.97, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN, picture: pic } });
+  return { ok: true, rooms: [{ map_id: "n1", plan: "Main plan", room: "Den", score: null, suggested: true }], maps: FLOOR_MAPS, map_id: "n1", plan: "Main plan",
+    room: "Den", floor_id: "main", fit: { factor: [1, 1], size: SIZE([1, 1]), how: "measured", why_one: null, room_m: { scan: [3, 2], plan: [3, 2] }, scan_rect: [3, 2], match: 0.97 },
+    outline: { kind: "rectangle", options: ["drawn", "rectangle"], chosen: "rectangle" }, changes: {}, shift_m: 0, already: true, kept: { robovac_points: 0 },
+    overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, rectangle: KITCHEN, scanned: KITCHEN },
+    placing: { scan: { why: placed ? "carried" : "laid", moved_m: placed ? 0 : null }, others: [], left: [] },
+    ...(placed ? {} : { lays: [way(0, [[0.13, 0.155], [0.47, 0.155], [0.13, 0.505]]), way(2, [[0.47, 0.455], [0.13, 0.455], [0.47, 0.105]])],
+      which_lay: p.lay === undefined, lay: p.lay === undefined ? null : p.lay }),
+    undo: placed ? { map_id: "s2", plan: "Main plan", room: "Den", at: "2026-12-29T10:00:00Z", placed: "laid", placed_on: "Den" } : null };
+}
 function preview(p, o, h) {
+  if (o.placeAlone && p.scan_id === "s2") return placeAlonePreview(p, h);
   const pv = previewOne(p, o, h);
   if (pv.ok !== false && pv.fit) {
     if (o.check) pv.check = { agrees: true, off_pct: 1.5, size: SIZE([1, 0.985]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
@@ -161,6 +176,10 @@ function house(o = {}) {
     "padspan_ha/scan_correct_preview": (p) => preview(p, o, h),
     "padspan_ha/scan_correct_apply": (p) => {
       if (o.applyFails) return { ok: false, code: "backup_failed", message: "The safety backup couldn't be made, so nothing was changed." };
+      if (o.placeAlone && p.scan_id === "s2") {
+        h.placedAlone = true;
+        return { ok: true, moved: {}, backup_id: "bk_3", map_id: "s2", room: "Den", placed: { with: "Main plan", room: "Den", moved_m: null, turned_deg: 0 } };
+      }
       h.applied = true;
       return { ok: true, moved: { rooms: 1, receivers: 1, points: 2, devices: 2, walls: 1, beacons: 1, zones: 2, furniture: 1, openings: 1 }, backup_id: "bk_1",
         plan_m: { now: [10, 8], new: [8.5, 6.4] }, map_id: p.map_id, room: p.room };
@@ -544,6 +563,35 @@ for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to mat
   const own = q(root, '[data-scanfix="placing-own"]');
   check("Placing: a placed scan laid on this room said, with how far it moves", !!own
     && own.textContent === "This scan isn't on this room yet, so it is laid on it: it moves 2.4 m.", own && own.textContent);
+}
+// Place it, the whole way (review 2026-12-29 B5): the left scan's own check, the plan right already, offers to place it
+// alone; the way it lies asked first; pressed, only the scan is placed, said, and its Undo says where.
+{
+  const S2 = { ...S1, id: "s2", name: "Den scan", created: "2026-12-19" };
+  const h = house({ placing: true, placeAlone: true, maps: [N1, S1, S2, UP, BARE], tfs: { ...TFS, s2: { scale_x_m: 3.0, scale_y_m: 2.0 } } });
+  let root = await render(h);
+  q(rowOf(root, "Kitchen scan"), '[data-scanfix="open"]').click();
+  await settle(); root = await render(h);
+  q(q(root, '[data-scanfix="placing-left"]'), '[data-scanfix="placing-open"]').click();
+  await settle(); root = await render(h);
+  let card = q(rowOf(root, "Den scan"), '[data-scanfix="card"]');
+  check("Place it: the left scan's check opens on its own row", !!card && all(root, '[data-scanfix="card"]').length === 1);
+  let alone = card && q(card, '[data-scanfix="place-alone"]'), go = alone && q(alone, '[data-scanfix="place-alone-go"]');
+  if (!card) card = q(root, '[data-scanfix="card"]') || el("div", {});           // said above; the rest still run
+  check("Place it: the left scan's check offers to place it, the plan being right already", !!alone && card.textContent.includes("This plan already has the size this scan says.")
+    && alone.textContent.startsWith("This scan isn't on Den yet. Place it there: only the scan moves, the plan stays as it is.") && !!go && go.textContent === "Place the scan on Den",
+    card.textContent);
+  check("Place it: the way it lies asked first, the button waiting", !!q(card, '[data-scanfix="lays"]') && !!go && go.disabled === true && alone.textContent.includes("Pick which way the scan lies first."));
+  const r2 = q(card, '[data-scanfix="lay-1"]') || el("input", {});
+  r2.checked = true; r2.dispatchEvent(new Event("change")); await settle(); root = await render(h); card = q(rowOf(root, "Den scan"), '[data-scanfix="card"]') || el("div", {});
+  go = q(card, '[data-scanfix="place-alone-go"]');
+  check("Place it: picked, the button is ready", !!go && !go.disabled);
+  if (go) go.click();
+  await settle(); root = await render(h); card = q(rowOf(root, "Den scan"), '[data-scanfix="card"]') || el("div", {});
+  const ap = sent(h, "padspan_ha/scan_correct_apply");
+  check("Place it: the press sends the scan, its room and his pick", ap.length === 1 && ap[0].scan_id === "s2" && ap[0].map_id === "n1" && ap[0].room === "Den" && ap[0].lay === 2, ap);
+  check("Place it: placed, said, and its Undo says where", card.textContent.includes("The scan now lies on Den.") && card.textContent.includes("This scan was placed on Den.")
+    && !q(card, '[data-scanfix="place-alone"]'), card.textContent);
 }
 // The scan laid afresh where two ways of laying it tie: both drawn, each with the scan's own picture where it would lie,
 // neither picked; the correction waits for his pick, which is sent as he made it.

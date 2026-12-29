@@ -540,7 +540,39 @@ def test_an_unplaced_scan_of_another_room_is_left_for_its_own_press_and_listed(m
     assert json.dumps(mdl.map_transform("s2"), sort_keys=True) == den0 and led["left"] == ["s2"]
     assert {k: v.get("why") for k, v in led["placements"].items()} == {"plan": None, "scan": "laid", "scan:s3": "carried"}
     q = _call(S.ws_scan_correct_preview, h, conn, scan_id="s2")
-    assert q["undo"]["placed"] == "left" and q["placing"]["scan"]["why"] == "laid", "its own press lays it"
+    assert q["undo"]["placed"] == "left" and q["placing"]["scan"]["why"] == "laid"
+    out = _apply_any(h, conn, scan_id="s2", map_id="n1", room="Den")
+    assert out["ok"] is True and out["placed"]["room"] == "Den", ("its own press lays it", out)
+
+
+def test_a_left_scan_is_placed_by_its_own_press_once_the_plan_is_right(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-29 B5: the den's scan, left by the kitchen's correction, could not be placed: once the plan was
+    right its own press was refused as "already the size". Placing a scan is its own act, never a size correction: its
+    tie in how it lies is asked, then only the scan moves, laid on the den, with its own backup, ledger and Undo; the plan
+    and everything on it stay. Placed, a second press has nothing to do."""
+    h, conn, mdl, ms, cal = _two_rooms(monkeypatch, tmp_path, disk)
+    assert _apply(h, conn, outline="rectangle")["ok"] is True and mdl.data[S.LEDGER]["n1"]["left"] == ["s2"]
+    before = json.loads(_everything(h, mdl, ms, cal))
+    q = _call(S.ws_scan_correct_preview, h, conn, scan_id="s2")
+    assert q["already"] is True and q["placing"]["scan"]["why"] == "laid" and q["which_lay"] is True, q.get("placing")
+    kw = {"scan_id": "s2", "map_id": "n1", "room": "Den"}
+    out = _call(S.ws_scan_correct_apply, h, conn, **kw)
+    assert out["code"] == "which_way" and out["why"] == "which_lay" and json.loads(_everything(h, mdl, ms, cal)) == before, out
+    way = q["lays"][-1]
+    out = _call(S.ws_scan_correct_apply, h, conn, **kw, lay=way["lay"])
+    assert out["ok"] is True and out["moved"] == {} and out["placed"]["room"] == "Den" and out["placed"]["moved_m"] is None, out
+    now = json.loads(_everything(h, mdl, ms, cal))
+    assert now["model"]["map_transforms"]["n1"] == before["model"]["map_transforms"]["n1"], "the plan stays"
+    assert {k: v for k, v in now["cal"].items()} == before["cal"] and now["fabric"] == before["fabric"], "nothing else moves"
+    den = S._on_plan(mdl.map_transform("n1"), ms.get_map("n1")["room_bounds"]["Den"]["points"])  # noqa: SLF001
+    assert S.overlap(_scan_m(mdl, "s2", _RECT(3.0, 2.0)), den) > 0.95, "laid on the den"
+    led = mdl.data[S.LEDGER]["s2"]
+    assert led["placements"]["plan"]["why"] == "laid" and led["on"] == "n1" and led["room"] == "Den" and led["lay"] == way["lay"]
+    q2 = _call(S.ws_scan_correct_preview, h, conn, scan_id="s2")
+    assert q2["undo"]["placed_on"] == "Den" and q2["undo"]["placed"] == "laid" and q2["placing"]["scan"]["why"] == "carried"
+    assert _call(S.ws_scan_correct_apply, h, conn, **kw)["code"] == "already", "placed: nothing more to do"
+    assert _call(S.ws_scan_correct_undo, h, conn, map_id=q2["undo"]["map_id"])["ok"] is True
+    assert json.loads(_everything(h, mdl, ms, cal)) == before
 
 
 def _lounge_records(h, mdl, ids: tuple) -> None:

@@ -189,5 +189,22 @@ export function placedWords(placed) {
  *  picked, and the other is his to pick, the scan turned with it. */
 export const placedWayHint = (ctx) => PM.MUTED(ctx, t("Picked as the scan lies on the room now. If it lies the other way, pick that: the scan turns with it."));
 
+/** A plan that already has the size this scan says, the scan not on its room yet (the server's `placing.scan.why`
+ *  "laid", with `already`): placing it is its own act (scan_correct._placed_alone, review 2026-12-29 B5), offered with
+ *  its own button, `go()` its press; the way it lies asked first where ways tie (laysBlock). null otherwise. */
+export function placeAlone(ctx, s, pv, go) {
+  const own = (pv && pv.placing && pv.placing.scan) || {};
+  if (!pv || !pv.already || own.why !== "laid") return null;
+  const { el } = ctx.helpers, room = pv.room || "", ready = !pv.which_lay && !s.busy;
+  return el("div", { "data-scanfix": "place-alone", style: "margin:6px 0" }, [
+    el("div", { style: "font-size:13px;line-height:1.5;color:#cbd5e1" }, t("This scan isn't on {room} yet. Place it there: only the scan moves, the plan stays as it is.", { room })),
+    PM.row(ctx, [PM.btn(ctx, t("Place the scan on {room}", { room }), () => { if (ready) go(); }, { primary: true, disabled: !ready, attrs: { "data-scanfix": "place-alone-go" } })]),
+    ...(pv.which_lay ? [layHint(ctx)] : [])]);
+}
+
+/** After a scan was placed alone on its room (the server's `placed.room`), and beside its Undo (`undo.placed_on`). */
+export const placedOnWords = (room) => t("The scan now lies on {room}.", { room });
+export const placedOnUndo = (room) => t("This scan was placed on {room}.", { room });
+
 /** The hint under the button while the scan's way round is still to pick. */
 export const layHint = (ctx) => PM.MUTED(ctx, t("Pick which way the scan lies first."));
