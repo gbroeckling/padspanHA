@@ -57,5 +57,6 @@
 "There is no correction from a scan to undo on this plan.": "Er is op deze plattegrond geen correctie vanuit een scan om ongedaan te maken.",
 "This plan was moved or measured again since it was corrected, so it can't be undone here. Restore the backup made before the correction instead (Manage, Data, Backup & Restore).": "Deze plattegrond is sinds de correctie verplaatst of opnieuw gemeten, dus die kan hier niet ongedaan worden gemaakt. Zet in plaats daarvan de back-up van vóór de correctie terug (Beheren, Gegevens, Back-up en herstel).",
 "That plan isn't there any more.": "Die plattegrond is er niet meer.",
-"Nothing was changed.": "Er is niets veranderd."
+"Nothing was changed.": "Er is niets veranderd.",
+"This scan could lie more than one way round in the room, and nothing says which. Pick the way it lies first: compare its walls and doors with the plan's.": "Deze scan kan op meer dan één manier in de kamer liggen, en niets zegt welke. Kies eerst hoe hij ligt: vergelijk zijn muren en deuren met die van de plattegrond."
 }

@@ -86,6 +86,7 @@ const WORDS = (a) => ({
   lineup_empty: t("Line the scan up first: drag it over the plan, or tie two points or more."),
   pick_room: t("Pick the room the scan is of."),
   which_way: t("This room could lie either way round on the traced one, and each way gives the plan another size. Pick which way it lies first."),
+  which_lay: t("This scan could lie more than one way round in the room, and nothing says which. Pick the way it lies first: compare its walls and doors with the plan's."),
   pick_outline: t("Choose the room's outline first: the rectangle, as scanned, or as drawn."),
   nothing_to_undo: t("There is no correction from a scan to undo on this plan."),
   moved_since: t("This plan was moved or measured again since it was corrected, so it can't be undone here. Restore the backup made before the correction instead (Manage, Data, Backup & Restore)."),

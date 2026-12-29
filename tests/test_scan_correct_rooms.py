@@ -21,7 +21,7 @@ from custom_components.padspan_ha import fabric_truth as FT
 from custom_components.padspan_ha import scan_correct as S
 from tests.test_house3d_edit import _DOOR, disk  # noqa: F401  (the on-disk store fixture)
 from tests.test_plan_build import _call
-from tests.test_scan_correct import _apply, _everything, _house, _preview
+from tests.test_scan_correct import _apply, _apply_any, _everything, _house, _preview
 
 _RECT = lambda a, b: [[0, 0], [a, 0], [a, b], [0, b]]  # noqa: E731
 
@@ -68,6 +68,7 @@ def test_two_rooms_that_agree_confirm_the_stretch_and_correct_together(monkeypat
     p = _preview(h, conn)
     assert [(r["room"], r["scan_id"], r["primary"], r["used"]) for r in p["rooms_used"]] == [("Kitchen", "s1", True, True), ("Den", "s2", False, True)]
     assert p["joint"] == {"rooms": 2, "agree": True, "worst": None, "disagree": []}
+    assert p["placing"]["left"] == [{"scan_id": "s2", "scan": "Den scan"}] and p["placing"]["others"] == [], "named on the card: not placed yet"
     assert p["fit"]["factor"] == pytest.approx([0.85, 0.8], abs=1e-3) and p["fit"]["how"] == "measured"
     assert p["fit"]["size"]["rooms"] == 2 and p["fit"]["size"]["agree"] is True and p["fit"]["size"]["stretch"] == pytest.approx(1.0625, abs=1e-3), \
         "drawn 6 % too tall for its width: confirmed by two rooms"
@@ -79,11 +80,12 @@ def test_two_rooms_that_agree_confirm_the_stretch_and_correct_together(monkeypat
     led = mdl.data[S.LEDGER]["n1"]
     assert [(r["scan_id"], r["room"], r["used"]) for r in led["rooms"]] == [("s1", "Kitchen", True), ("s2", "Den", True)], "one ledger, both rooms"
     s2 = mdl.map_transform("s2")
-    assert (s2["origin_x_m"], s2["origin_y_m"], s2["scale_x_m"], s2["scale_y_m"]) == pytest.approx((0.45 + 8.5 * 0.55, 0.5 + 6.4 * 0.6, 3.0, 2.0), abs=0.005), \
-        "the den's scan laid on the den, its size its own"
-    assert math.cos(s2["rotation_rad"]) > 0.999
+    assert (s2["origin_x_m"], s2["origin_y_m"], s2["rotation_rad"], s2["scale_x_m"], s2["scale_y_m"]) == (0.0, 0.0, 0.0, 3.0, 2.0), \
+        "the den's scan, placed nowhere and tied to the den only by its pick, is left for its own press (never laid by the kitchen's)"
+    assert led["left"] == ["s2"] and "scan:s2" not in led["placements"]
     assert _preview(h, conn)["already"] is True
-    assert _call(S.ws_scan_correct_preview, h, conn, scan_id="s2")["undo"]["map_id"] == "n1", "the den's scan says it corrected the plan too"
+    u = _call(S.ws_scan_correct_preview, h, conn, scan_id="s2")["undo"]
+    assert u["map_id"] == "n1" and u["placed"] == "left", "the den's scan says it corrected the plan too, and was left where it was"
     back = _call(S.ws_scan_correct_undo, h, conn, map_id="n1")
     assert back["ok"] is True and back["left_as_is"] == 0, back
     now = json.loads(_everything(h, mdl, ms, cal))
@@ -207,7 +209,7 @@ def test_a_later_scan_checks_a_correction_already_made(monkeypatch, tmp_path, di
     assert [(r["room"], r["scan_id"]) for r in p["rooms_used"]] == [("Den", "s2"), ("Kitchen", "s1")], "the kitchen, from the plan's correction"
     assert p["already"] is False and p["joint"]["agree"] is True
     assert p["fit"]["factor"] == pytest.approx([0.997, 0.997], abs=0.001), "together 0.6 % apart across and down: one scale, a little smaller"
-    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s2", map_id="n1", room="Den", outline="rectangle")
+    out = _apply_any(h, conn, scan_id="s2", map_id="n1", room="Den", outline="rectangle")
     assert out["ok"] is True, out
     assert {r["scan_id"] for r in mdl.data[S.LEDGER]["n1"]["rooms"]} == {"s1", "s2"}
     assert "check" not in _call(S.ws_scan_correct_preview, h, conn, scan_id="s2"), "a correction it made is not checked against itself"
@@ -278,6 +280,155 @@ def test_a_scan_placed_in_a_room_joins_whatever_its_name(monkeypatch, tmp_path, 
     assert p["joint"]["agree"] is True and p["fit"]["factor"] == pytest.approx([0.85, 0.8], abs=1e-3) and "unplaced" not in p
 
 
+# ═══ where a scan lies (review 2026-12-29: another room's correction laid a placed scan again, half round) ═══════
+# Where a scan lies is decided once, by its upload's placing or the owner's line-up: a correction carries a placed scan
+# with the plan (its turn kept, its middle to where the plan now puts the picture's spot under it), lays afresh only the
+# scan pressed where it does not yet lie on its room (a tie in how it lies asked, never picked), and leaves an unplaced
+# scan of another room for its own press. The ledger says which, for each scan; one Undo puts every one back.
+
+# A lounge beside n1's kitchen, truly 3.6 x 5.2 m, traced at n1's wrong scale (10 x 8 m given, 8.5 x 6.4 true).
+_LOUNGE = (0.54, 0.1, 0.54 + 3.6 / 0.85 / 10, 0.1 + 5.2 / 0.8 / 8)
+# One outline round the lounge and a 1.4 x 2.6 m strip of hall: an L, bigger than the traced lounge (the shape of a
+# living room and kitchen scanned as one outline, matched to one traced room).
+_LOUNGE_AND_HALL = [[0, 0], [5.0, 0], [5.0, 5.2], [1.4, 5.2], [1.4, 2.6], [0, 2.6]]
+_TURNS = [0, 1, 2, 3]
+_TURN_IDS = ["as_laid", "quarter", "half", "three_quarters"]
+
+
+def _placed(mdl, sid: str, turn: float, at_own: tuple, at_house: tuple) -> None:
+    """A scan as its upload placed it: the spot `at_own` of its own metres at `at_house`, turned `turn`."""
+    st, c, s = mdl.map_transform(sid), math.cos(turn), math.sin(turn)
+    st.update(origin_x_m=at_house[0] - (at_own[0] * c - at_own[1] * s), origin_y_m=at_house[1] - (at_own[0] * s + at_own[1] * c),
+              rotation_rad=turn)
+
+
+def _middle_m(ms, mdl, sid: str) -> tuple:
+    """The middle of a scan's room outline where it lies in the house."""
+    _, rooms, big = S._scan_rooms(ms, mdl, sid)  # noqa: SLF001
+    t = mdl.map_transform(sid)
+    return S._middle([FT.placement_metres(t, x / t["scale_x_m"], y / t["scale_y_m"]) for x, y in rooms[big][1]])  # noqa: SLF001
+
+
+def _same_turn(a: float, b: float) -> bool:
+    return math.cos(a - b) > math.cos(math.radians(0.01))
+
+
+def _lounge_house(monkeypatch, tmp_path, disk, k: int):  # noqa: F811
+    """The kitchen's house, the lounge traced beside it, and its scan (the L) placed by its upload with its lounge part on
+    the traced lounge, turned k quarter turns."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    _trace(ms, "Lounge", *_LOUNGE)
+    _scan(ms, mdl, "s3", "Lounge and hall scan", [(None, _LOUNGE_AND_HALL)])
+    x0, y0, x1, y1 = _LOUNGE
+    _placed(mdl, "s3", k * math.pi / 2, (1.4 + 1.8, 2.6), ((x0 + x1) * 5, (y0 + y1) * 4))
+    return h, conn, mdl, ms, cal
+
+
+@pytest.mark.parametrize("k", _TURNS, ids=_TURN_IDS)
+def test_another_rooms_correction_carries_a_placed_scan_and_never_lays_it_again(monkeypatch, tmp_path, disk, k):  # noqa: F811
+    """A scan that bears on the plan by where it lies keeps where it lies: the kitchen's correction carries it with the
+    plan (its middle to where the plan now puts the spot of the picture under it), its turn kept exactly, at every
+    quarter turn its upload laid it. Never turned, never centred on a room it only partly covers (the owner's house,
+    2026-12-27: a scan of the living room and kitchen in one outline, joined to the Laundry's correction, was laid half
+    round and 15 m off). The ledger says it was carried, and one Undo puts every record back."""
+    h, conn, mdl, ms, cal = _lounge_house(monkeypatch, tmp_path, disk, k)
+    before = json.loads(_everything(h, mdl, ms, cal))
+    turn0, mid0 = mdl.map_transform("s3")["rotation_rad"], _middle_m(ms, mdl, "s3")
+    spot = S._frac(mdl.map_transform("n1"), mid0)  # noqa: SLF001
+    p = _preview(h, conn)
+    assert "s3" in [r["scan_id"] for r in p["rooms_used"]], "it bears on the plan, by where it lies"
+    assert _apply(h, conn, outline="rectangle", accept_warning=True)["ok"] is True
+    st = mdl.map_transform("s3")
+    assert _same_turn(st["rotation_rad"], turn0), "its turn is kept"
+    to = FT.placement_metres(mdl.map_transform("n1"), *spot)
+    assert _middle_m(ms, mdl, "s3") == pytest.approx(to, abs=0.002), "carried with the plan, not laid again"
+    assert math.dist(mid0, to) > 0.05, "the plan moved under it: carried, not merely left"
+    led = mdl.data[S.LEDGER]["n1"]
+    assert led["placements"]["scan:s3"]["why"] == "carried" and led["placements"]["scan"]["why"] == "laid"
+    said = [o for o in p["placing"]["others"] if o["scan_id"] == "s3"]
+    assert said and said[0]["moved_m"] == pytest.approx(math.dist(mid0, to), abs=0.002), "the card says how far it moves"
+    assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
+    now = json.loads(_everything(h, mdl, ms, cal))
+    assert now == before, [k for k in before if now[k] != before[k]]
+
+
+@pytest.mark.parametrize("k", _TURNS, ids=_TURN_IDS)
+def test_the_pressed_scan_keeps_the_way_its_upload_laid_it(monkeypatch, tmp_path, disk, k):  # noqa: F811
+    """A rectangle fits its room either way round alike. Its upload laid it on its room one way (by the house's doors,
+    or the owner's answer); the correction changes the plan's size, never which wall the scan's door is on: it is
+    carried, its turn kept, and nothing is asked."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, scan=_RECT(3.4, 2.4))
+    _placed(mdl, "s1", k * math.pi / 2, (1.7, 1.2), (3.0, 2.5))
+    mid0 = _middle_m(ms, mdl, "s1")
+    spot = S._frac(mdl.map_transform("n1"), mid0)  # noqa: SLF001
+    p = _preview(h, conn)
+    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s1", map_id="n1", room="Kitchen", outline="rectangle")["ok"] is True, \
+        "nothing asked: no way round to pick"
+    assert _same_turn(mdl.map_transform("s1")["rotation_rad"], k * math.pi / 2), "its turn is kept"
+    assert _middle_m(ms, mdl, "s1") == pytest.approx(FT.placement_metres(mdl.map_transform("n1"), *spot), abs=0.002), "carried with the plan"
+    assert "which_lay" not in p and p["placing"]["scan"]["why"] == "carried", p.get("placing")
+    assert mdl.data[S.LEDGER]["n1"]["placements"]["scan"]["why"] == "carried"
+    assert _call(S.ws_scan_correct_preview, h, conn, scan_id="s1")["undo"]["placed"] == "carried"
+
+
+def test_a_scan_laid_afresh_asks_which_way_round_where_ways_tie(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Not placed, the scan pressed is laid on its room by the fit. A rectangle covers it as well either way round, so
+    the fit can't say which wall its door is on: both ways are shown (each drawn, with where the scan's own picture
+    would lie) and the correction waits for the owner's pick, which it then takes."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, scan=_RECT(3.4, 2.4))
+    before = json.loads(_everything(h, mdl, ms, cal))
+    p = _preview(h, conn, map_id="n1", room="Kitchen", outline="rectangle")
+    assert p["which_lay"] is True and p["lay"] is None and p["placing"]["scan"]["why"] == "laid"
+    assert [w["lay"] for w in p["lays"]] == [0, 2] and all(w["match"] >= p["lays"][0]["match"] - S.TIE for w in p["lays"])
+    for w in p["lays"]:
+        ov = w["overlay"]
+        assert len(ov["drawn"]) == 4 and len(ov["scanned"]) == 4 and len(ov["picture"]) == 3, ov
+    tl = [w["overlay"]["picture"][0] for w in p["lays"]]
+    assert math.dist(*tl) > 0.2, "the scan's picture lies another way round in each"
+    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s1", map_id="n1", room="Kitchen", outline="rectangle")
+    assert out["ok"] is False and out["code"] == "which_way" and out["why"] == "which_lay", out
+    assert json.loads(_everything(h, mdl, ms, cal)) == before, "nothing done until he picks"
+    assert _preview(h, conn, map_id="n1", room="Kitchen", outline="rectangle", lay=2)["which_lay"] is False
+    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s1", map_id="n1", room="Kitchen", outline="rectangle", lay=2)["ok"] is True
+    st = mdl.map_transform("s1")
+    assert math.cos(st["rotation_rad"]) < -0.9999 and (st["origin_x_m"], st["origin_y_m"]) == pytest.approx((4.7, 3.7), abs=0.002), \
+        "laid the way he picked: half round, on the room"
+    led = mdl.data[S.LEDGER]["n1"]
+    assert led["placements"]["scan"]["why"] == "laid" and led["lay"] == 2
+    assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
+    assert json.loads(_everything(h, mdl, ms, cal)) == before
+
+
+def test_a_scan_whose_shape_says_how_it_lies_is_laid_with_no_question(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The kitchen traced with its bay, as the scan has it: only one way round covers it, so nothing is asked."""
+    from tests.test_scan_correct import _BAY
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    ms.get_map("n1")["room_bounds"]["Kitchen"]["points"] = [[round(0.1 + x / 0.85 / 10, 5), round(0.125 + y / 0.8 / 8, 5)] for x, y in _BAY]
+    p = _preview(h, conn, map_id="n1", room="Kitchen", outline="scanned")
+    assert "which_lay" not in p and "lays" not in p and p["placing"]["scan"]["why"] == "laid", p.get("lays")
+
+
+def test_an_unplaced_scan_of_another_room_is_left_for_its_own_press_and_listed(monkeypatch, tmp_path, disk):  # noqa: F811
+    """The den's scan, its room picked at its upload but placed nowhere, says the den's size, and the kitchen's
+    correction uses it; it never lays it (nor decides its way round): it is left where it is, named on the card as not
+    placed yet, and its own press then lays it. A placed scan beside it is carried; each is said and kept in the ledger."""
+    h, conn, mdl, ms, cal = _two_rooms(monkeypatch, tmp_path, disk)
+    _trace(ms, "Lounge", *_LOUNGE)
+    _scan(ms, mdl, "s3", "Lounge and hall scan", [(None, _LOUNGE_AND_HALL)])
+    x0, y0, x1, y1 = _LOUNGE
+    _placed(mdl, "s3", 0.0, (3.2, 2.6), ((x0 + x1) * 5, (y0 + y1) * 4))
+    den0 = json.dumps(mdl.map_transform("s2"), sort_keys=True)
+    p = _preview(h, conn)
+    assert p["placing"]["left"] == [{"scan_id": "s2", "scan": "Den scan"}]
+    assert [o["scan_id"] for o in p["placing"]["others"]] == ["s3"]
+    assert _apply(h, conn, outline="rectangle", accept_warning=True)["ok"] is True
+    led = mdl.data[S.LEDGER]["n1"]
+    assert json.dumps(mdl.map_transform("s2"), sort_keys=True) == den0 and led["left"] == ["s2"]
+    assert {k: v.get("why") for k, v in led["placements"].items()} == {"plan": None, "scan": "laid", "scan:s3": "carried"}
+    q = _call(S.ws_scan_correct_preview, h, conn, scan_id="s2")
+    assert q["undo"]["placed"] == "left" and q["placing"]["scan"]["why"] == "laid", "its own press lays it"
+
+
 # ═══ a whole floor, after review (2026-12-21) ═══════════════════════════════════
 # The floor fixture of tests/test_scan_open_outline.py (n1 traces the kitchen, g1 the dining room beside it; one scan),
 # imported where it is used: that file imports this one.
@@ -312,13 +463,13 @@ def test_a_near_square_floor_is_asked_which_way_round_as_one_room_is(monkeypatch
     laid, turned = p["ways"]
     assert laid["factor"] == pytest.approx([0.897, 0.897], abs=0.002) and turned["factor"] == pytest.approx([0.85, 0.947], abs=0.002)
     assert all(w["overlay"]["drawn"] and w["overlay"]["scanned"] for w in p["ways"]), "each way drawn on the first plan's picture"
-    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")
+    out = _apply_any(h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")
     assert out["code"] == "which_way" and json.loads(_everything(h, mdl, ms, cal)) == before, out
     q = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3", turn=True)
     assert q["which_way"] is False and q["turn"] is True and q["fit"]["factor"] == pytest.approx([0.85, 0.947], abs=0.002)
     by = {r["map_id"]: r for r in q["floor"]["plans"]}
     assert by["g1"]["factor"] == pytest.approx([0.85, 0.947], abs=0.002), "the way picked, every plan"
-    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", turn=True)
+    out = _apply_any(h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", turn=True)
     assert out["ok"] is True, out
     t = mdl.map_transform("n1")
     assert [t["scale_x_m"], t["scale_y_m"]] == pytest.approx([8.5, 8.0 * 3.6 / 3.8], abs=0.02)

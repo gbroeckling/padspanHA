@@ -104,8 +104,23 @@ def _preview(h, conn, **kw):
     return _call(S.ws_scan_correct_preview, h, conn, scan_id="s1", **kw)
 
 
+def _laid_as_offered(h, conn, kw: dict) -> dict:
+    """A correction's answer to "which way round does the scan lie" where it is laid afresh and ways tie (scan_correct's
+    which_lay): the first way offered, the one that covers the room most (what the fit took before it asked). A test
+    of something else answers it so; the question itself is tests/test_scan_correct_rooms.py's ("Where a scan lies")."""
+    if "lay" in kw or kw.get("hand") is not None:
+        return kw
+    p = _call(S.ws_scan_correct_preview, h, conn, **{k: v for k, v in kw.items() if k != "accept_warning"})
+    return {**kw, "lay": p["lays"][0]["lay"]} if p.get("which_lay") else kw
+
+
+def _apply_any(h, conn, **kw):
+    """ws_scan_correct_apply, the way round the scan lies answered as offered (_laid_as_offered)."""
+    return _call(S.ws_scan_correct_apply, h, conn, **_laid_as_offered(h, conn, kw))
+
+
 def _apply(h, conn, **kw):
-    return _call(S.ws_scan_correct_apply, h, conn, **{"scan_id": "s1", "map_id": "n1", "room": "Kitchen", **kw})
+    return _apply_any(h, conn, **{"scan_id": "s1", "map_id": "n1", "room": "Kitchen", **kw})
 
 
 def _near(P: list, Q: list, tol: float) -> bool:

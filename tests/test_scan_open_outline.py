@@ -34,7 +34,7 @@ from tests.test_house3d_store import _run
 from tests.test_plan_build import _call
 from tests.test_plan_file_import import _b64, _door, _dxf, _ln, _pl
 from tests.test_scale_nudge import _house as _upload_house
-from tests.test_scan_correct import _CORNERS, _everything, _hand_apply, _hand_preview, _house, _tie
+from tests.test_scan_correct import _CORNERS, _apply_any, _everything, _hand_apply, _hand_preview, _house, _tie
 from tests.test_scan_correct_pick import _room
 from tests.test_scan_correct_rooms import _RECT, _scan, _trace
 
@@ -495,7 +495,7 @@ def test_a_correction_fits_the_rooms_picked_together_on_their_plan(monkeypatch, 
     assert p["pick"] == {"room": "Kitchen + Dining", "state": "traced"} and p["rooms"][0]["picked"] is True
     assert p["fit"]["factor"] == pytest.approx([0.85, 0.8], abs=0.01) and p["fit"]["match"] > 0.95 and "warning" not in p
     assert p["outline"]["options"] == ["drawn"] and p["outline"]["chosen"] == "drawn", "each room keeps its own outline"
-    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")
+    out = _apply_any(h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")
     assert out["ok"] is True and out["room"] == "Kitchen + Dining", out
     t = mdl.map_transform("n1")
     assert [t["scale_x_m"], t["scale_y_m"]] == pytest.approx([8.5, 6.4], abs=0.08)
@@ -594,7 +594,7 @@ def test_a_whole_floor_scan_corrects_each_plan_in_one_go_and_one_undo_puts_both_
     assert set(by) == {"n1", "g1"} and by["n1"]["rooms"] == ["Kitchen"] and by["g1"]["rooms"] == ["Dining"] and all(q["used"] for q in by.values())
     assert by["n1"]["new"] == pytest.approx([8.5, 6.4], abs=0.02) and by["g1"]["new"] == pytest.approx([5.44, 3.84], abs=0.02)
     assert by["n1"]["now"] == [10.0, 8.0] and by["g1"]["match"] > 0.9 and by["n1"]["match"] > 0.9
-    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")
+    out = _apply_any(h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")
     assert out["ok"] is True and [q["map_id"] for q in out["plans"]] == ["n1", "g1"], out
     assert _scales(mdl, "n1") == pytest.approx([8.5, 6.4, 0.675, 0.5], abs=0.01)
     assert _scales(mdl, "g1") == pytest.approx([5.44, 3.84, 4.925, 0.5], abs=0.01)
@@ -624,7 +624,7 @@ def test_a_plan_unticked_is_left_as_it_is(monkeypatch, tmp_path, disk):  # noqa:
     p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3", leave_plans=["g1"])
     by = {q["map_id"]: q for q in p["floor"]["plans"]}
     assert by["g1"]["used"] is False and by["n1"]["used"] is True and by["n1"]["new"] == pytest.approx([8.5, 6.4], abs=0.02)
-    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", leave_plans=["g1"])
+    out = _apply_any(h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", leave_plans=["g1"])
     assert out["ok"] is True and [q["map_id"] for q in out["plans"]] == ["n1"]
     assert mdl.map_transform("g1") == g1 and "g1" not in mdl.data[S.LEDGER], "left as it is"
     assert _scales(mdl, "n1") == pytest.approx([8.5, 6.4, 0.675, 0.5], abs=0.01)
@@ -654,7 +654,7 @@ def test_a_plan_whose_own_rooms_could_lie_either_way_is_asked_which_way(monkeypa
     assert [(w["turn"], w["factor"]) for w in rows["g1"]["ways"]] == [(False, pytest.approx([0.85, 0.8], abs=0.01)), (True, pytest.approx([0.8, 0.85], abs=0.01))]
     assert all(w["overlay"]["drawn"] for w in rows["g1"]["ways"]), "each way drawn on g1's picture"
     for said in ({}, {"turn": True}, {"turns": {"n1": True}}):
-        out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", **said)
+        out = _apply_any(h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", **said)
         assert out["code"] == "which_way" and json.loads(_everything(h, mdl, ms, cal)) == before, (said, out)
     q = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3", turns={"g1": True})
     by = {r["map_id"]: r["factor"] for r in q["floor"]["plans"]}
@@ -798,7 +798,7 @@ def test_plans_corrected_together_keep_meeting_whatever_their_turn_or_distance(m
     was = seam()
     p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
     assert p["ok"] is True and p["floor"]["mode"] == "together", p
-    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", accept_warning=True)
+    out = _apply_any(h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", accept_warning=True)
     assert out["ok"] is True, out
     # As far apart as they were, the floor a little smaller: never more than the turned plan's one scale moves a corner.
     assert seam() < was + 0.05, (deg, far, was, seam())
@@ -810,7 +810,7 @@ def test_plans_corrected_each_by_their_own_rooms_stay_together(monkeypatch, tmp_
     h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk, rooms=[(None, _RECT(3.4, 2.4)), (None, [[3.4, 0], [5.95, 0], [5.95, 2.4], [3.4, 2.4]])])
     p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
     assert p["floor"]["mode"] == "each" and all(q["match"] > 0.95 for q in p["floor"]["plans"]), p["floor"]
-    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", turns={"g1": False})["ok"] is True
+    assert _apply_any(h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", turns={"g1": False})["ok"] is True
     k = S._on_plan(mdl.map_transform("n1"), ms.get_map("n1")["room_bounds"]["Kitchen"]["points"])  # noqa: SLF001
     d = S._on_plan(mdl.map_transform("g1"), ms.get_map("g1")["room_bounds"]["Dining"]["points"])  # noqa: SLF001
     assert math.dist(k[1], d[0]) < 0.03 and math.dist(k[2], d[3]) < 0.03, (k, d)
@@ -821,7 +821,7 @@ def test_a_stale_pointer_undoes_nothing(monkeypatch, tmp_path, disk):  # noqa: F
     """Review C1: the other plan's pointer is followed only where the correction it points at lists that plan; a plan's
     correction written over drops what pointed at it."""
     h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk)
-    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")["ok"] is True
+    assert _apply_any(h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")["ok"] is True
     led = mdl.data[S.LEDGER]
     led["n1"] = {**led["n1"], "floor": {"mode": "together", "plans": ["n1"]}}      # a correction no longer listing g1
     assert S._led_head(led, "g1") == ("g1", None)  # noqa: SLF001
