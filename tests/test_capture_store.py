@@ -23,6 +23,7 @@ from custom_components.padspan_ha.capture_store import (
 )
 
 from tests.conftest import MockHass, MockStore
+from tests.loop_io_guard import on_the_loop
 
 # Retention is measured against the wall clock: a session stamped further back
 # than the retention window is evicted the instant it is written. Every
@@ -450,9 +451,32 @@ async def test_pruning_evicts_by_age_then_count_and_unlinks_the_files(tmp_path) 
     cap._seg_dir.mkdir(parents=True, exist_ok=True)
     for sid in ("s1", "orphan"):
         cap._path(sid).write_text("{}\n", encoding="utf-8")
-    cap._delete_files_sync(cap._orphans())
+    cap._delete_files_sync(cap._orphans(cap._known()))
     assert cap._path("s1").exists(), "a live session's file was deleted"
     assert not cap._path("orphan").exists(), "an evicted session leaked its file"
+
+
+class _ThreadedHass(MockHass):
+    """Executor jobs on a worker thread, as Home Assistant runs them (MockHass runs them on the loop's thread)."""
+
+    async def async_add_executor_job(self, func, *args):
+        import asyncio  # noqa: PLC0415
+        return await asyncio.get_running_loop().run_in_executor(None, func, *args)
+
+
+async def test_stopping_lists_the_folder_off_the_event_loop(tmp_path) -> None:
+    """Stop finds the files whose session is gone (the folder listed) in the executor, never on the event loop, where
+    Home Assistant logs it as a blocking call."""
+    cap = CaptureStore(_ThreadedHass(tmp_path))
+    cap.store = MockStore()
+    await cap.async_load()
+    sid = await _start(cap, ["S1"])
+    cap._path("orphan").write_text("{}\n", encoding="utf-8")
+    with on_the_loop() as blocking:
+        await cap.async_stop("manual", now=T0 + 10)
+    assert blocking == [], blocking
+    assert cap._path(sid).exists(), "the stopped session's own file was deleted"
+    assert not cap._path("orphan").exists(), "a file whose session is gone was kept"
 
 
 async def test_clearing_removes_the_files_not_just_the_index(tmp_path) -> None:
