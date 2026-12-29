@@ -28,8 +28,10 @@ Two facts run through the whole table:
 
 **Before** is the gate as it was before this change: *admin* (`require_admin`), *switch*
 (`@admin_if_enhanced_security`: refused to a non-admin only while Enhanced security is on) or
-*open*. **Now** is what a non-admin gets while Enhanced security is on: *trimmed* (the command
-carries `@trim_if_enhanced_security`), *refused* (switch), or *as before*.
+*open*. **Now** is what a non-admin gets while Enhanced security is on: *trimmed* (its answer goes by its
+declaration in `member_answers.py`, and the stand-ins in its message are turned back by
+`@trim_if_enhanced_security`), *declared* (its answer goes by its declaration; it takes no stand-ins back), or
+*refused* (switch).
 
 With Enhanced security **off**, every answer is exactly what it was before this change, but for a phone's key.
 
@@ -55,16 +57,25 @@ names any automation or script still waiting for one.
 
 ## The trim
 
-While Enhanced security is on, an answer to someone who is not an administrator is copied and:
+While Enhanced security is on, every answer and update to someone who is not an administrator leaves through one
+place, the guard every `padspan_ha/*` command is registered behind (`ws_common._KeyGuard`, the same guard as the
+phone-key rule), and goes as its command's declaration in `member_answers.py` lets it (`ws_common.member_view`):
 
-- every key containing `rssi` is removed, except four that are settings or a confidence
-  (`rssi_margin_confidence`, `rssi_capture_enabled`, `rssi_capture_retention_days`, `scanner_min_rssi`),
-  and so are `tx_power`, `wifi_signal`, `distance` (but not `by_type.distance`, a count),
-  `espresense_distance`, `spatial_debug`, `irk_hex`, `uuid`, `ibeacon_uuid`, `ibeacon_major`,
-  `ibeacon_minor`, `transmitting_id`, `espresense_id` and `_dedup_reason`;
-- `sources`, `scanner_readings`, `per_scanner`, `scanner_best`, `fingerprints`, `advertisements`,
-  `source_distances_m`, `manufacturer_data`, `service_data`, `knn_diag`, `debug` and `attributes`
-  become empty (a list stays a list, a map a map, so a screen that walks them still works);
+- only the fields the declaration names go, each in the place it names (a declaration is lines of paths:
+  `objects.list.{key room x_m}`, `rooms.*.{floor_id}` for a map keyed by data, `plan.**` for a drawing the owner
+  makes, which goes whole). Every other field is left out, whatever it is called, so a field added to an answer
+  later is hidden from members until someone declares it, and a reading is never let through by a name no rule
+  thought of (until December 2026 the trim searched for keys and spellings to drop, and each review found one
+  more). A list or map a screen walks (`sources`, `scanner_readings`, `fingerprints`, `advertisements`, ...) may be
+  declared empty: it goes as an empty one;
+- a command no declaration names answers a member with Enhanced security's refusal, and an update it pushes is not
+  sent. Every command a member can call is declared, or refused by its decorator (`require_admin`,
+  `@admin_if_enhanced_security`): `tests/test_member_answers.py` walks every registered command, and fails on one
+  that is neither, and on a setting in `DEFAULT_SETTINGS` that is neither declared for members nor withheld
+  (`member_answers.SETTINGS_WITHHELD`: each receiver's signal offset and threshold, where alarms go, the backend's
+  own). A declaration says why it lets a whole value through (`**`) or a whole answer (`Nothing(reason)`);
+- over what may go, a second net turns addresses, keys and IDs in its text into stand-ins (below). It only ever
+  hides more, and it never decides that a field may go;
 - every MAC becomes `HIDDEN-` and 12 hex digits (upper case, as screens compare addresses): written
   with colons (`AA:BB:CC:DD:EE:FF`), with dashes (BlueZ's `AA-BB-CC-DD-EE-FF`), or as twelve hex digits
   with no separator when that is the whole value or follows a colon (ESPresense's `D0C050D1E9C4`, an
@@ -96,7 +107,10 @@ While Enhanced security is on, an answer to someone who is not an administrator 
   key's part (after a colon, a bracket or a quote, up to the end, a space, punctuation or a quote:
   "No device ble:202612210040.", "(202612210040)"), twelve digits are hidden letters or not;
 - the Entities audit (`ha_entities_audit`) sends no state for a distance sensor (`distance`,
-  `scanner_distance`): that state is a reading. The entity and its type are sent.
+  `scanner_distance`): that state is a reading. The entity and its type are sent, and no `unique_id`: a
+  receiver's distance sensor spells the receiver's address in both its entity id and its unique id, and the
+  unique id's address went out as its stand-in, so the row told a member which stand-in that receiver is on every
+  other screen.
 
 Each stand-in is an HMAC with this install's own secret, made once and kept in PadSpan's internal
 store `.storage/padspan_ha.enhanced_security`. It is no setting: nothing in Settings shows or changes
@@ -164,7 +178,7 @@ A stand-in not remembered is looked for among everything the house knows (its se
 the live snapshot); one still not found is refused with `not_found`, "That device is no longer known
 here: reload the page", and changes nothing.
 
-Every screen polling the same snapshot build gets one trimmed copy (one slot for the slim copy, one
+Every member's screen polling the same snapshot build gets one copy made by its declaration (one slot for the slim copy, one
 for the full one), and each address's stand-in is worked out once, so the trim is not repeated per
 screen. A new search for a stand-in not remembered starts at most every 10 seconds, whoever asks, and
 once per snapshot build: one still not found stays unknown until the next build. A request arriving
@@ -178,9 +192,9 @@ showing them after the switch went off, or after its user was made an administra
 PadSpan ID does share a `ps_` one, but only a remembered stand-in is turned back, so administrators'
 real IDs, and their answers, do not change.
 
-A refusal sent to a trimmed caller, and the text of an exception that escapes a trimmed command (which
-Home Assistant sends as the error), have their addresses and worked-out PadSpan IDs hidden the same
-way: a HomeAssistantError is replaced by a new one of its kind with hidden words and placeholders (its
+A refusal sent to a trimmed caller, and the text of an exception that escapes a command (which Home Assistant
+sends as the error), have their addresses and worked-out PadSpan IDs hidden the same way, by the guard, for every
+command: a HomeAssistantError is replaced by a new one of its kind with hidden words and placeholders (its
 text is kept once read), and each error of a schema error is hidden in place.
 
 An administrator is never trimmed.
@@ -218,16 +232,19 @@ An administrator is never trimmed.
 | `companion_discover` | ws_companion | every Companion App phone: `uuid`, `ibeacon_key`, `irk_canonical` (the IRK), `attributes`; a `debug` block with live iBeacons and their RSSI | R A O | open | trimmed |
 | `private_ble_status` | ws_irk | every IRK device: `canonical_id` (the IRK) | A O | open | trimmed |
 | `radio_audit` | ws_radios | every receiver: `source`, its HA device's `macs` and identifiers | L A | open | trimmed |
-| `follow_alert_get` | ws_follow | Follow alerts keyed by object key (with the e-mail or notify target) | A O | open | trimmed (keys; the targets stay, see below) |
+| `follow_alert_get` | ws_follow | Follow alerts keyed by object key (with the e-mail or notify target) | A O | open | trimmed: each alert's events, rooms and how many places it goes to, never a place (see below) |
 | `room_tags` | ws_follow | `room_tag_map` keyed by room, object keys inside | A O | open | trimmed |
 | `house3d_get` | ws_house3d | Live Aboard's house: `devices` keyed by `ble:<MAC>` or a receiver's source | L A | open | trimmed |
 | `maps_list` | ws_maps | plans with `receivers[].source` and `beacons[].key` | L A | open | trimmed |
 | `setup_phones` | setup_checks | phones followed: a nameless one shows its `irk:<hex>` or iBeacon key | A | open | trimmed |
 | `occupancy_estimate` | ws_occupancy | people by name and room; a thing seen and not counted is named by its key when it has no name | A | open | trimmed |
 
-### Carry none of it: as before
+### Declared, taking no stand-ins back
 
-Counts, names, rooms, lights, entity ids or the caller's own input only.
+Counts, names, rooms, lights, entity ids or the caller's own input. Until December 2026 these went to a member as
+they were; each now goes by its declaration in `member_answers.py` too, so a field added to one later is hidden
+until it is declared. The light controller's own JSON (`wled_get`, `wled_state`) and PadSpan's record of a light's
+look go whole (`**`): the light's settings and state, its MAC as a stand-in.
 
 | Command(s) | Module | Note |
 |---|---|---|
@@ -238,7 +255,7 @@ Counts, names, rooms, lights, entity ids or the caller's own input only.
 | `fabric_truth_candidates` | ws_fabric | room shapes for one floor |
 | `forensics_stats` | ws_forensics | counts only |
 | `bright_import_status`, `house3d_import_preview`, `house3d_library_search`, `house3d_library_get`, `maps_image_urls` | various | files and links |
-| `notify_services_list`, `notify_test` | ws_notify | notify services; Follow's Test finds the device by the stand-in it is sent, and for a trimmed caller its link carries only the stand-in or a saved device's random ID, never the address |
+| `notify_services_list` | ws_notify | notify services; to a trimmed caller only whether the house waits, by its word (no target, no name) |
 | `subzones_list`, `lights_follow_get`, `tell_status`, `tell_send`, `tell_room`, `tell_cancel`, `guests_here` | various | people by name and room (allowed; `guests_here` already gives nobody to a non-admin while the switch is on) |
 | `energy_get`, `power_teams_get`, `power_team_sleep` | energy, power_team | power and lights |
 | `emergency_status`, `emergency_test`, `emergency_force_off`, `emergency_member` | emergency_test | lights |
@@ -252,7 +269,7 @@ Counts, names, rooms, lights, entity ids or the caller's own input only.
 
 ### Refused while the switch is on
 
-The 70 commands with `@admin_if_enhanced_security` (`tests/test_enhanced_security.py`, `GATED`) change
+The 79 commands with `@admin_if_enhanced_security` (`tests/test_enhanced_security.py`, `GATED`) change
 the home's shared setup, or read what is an administrator's, and are refused to a non-admin while
 the switch is on. One of them is PadSpan's log, `logs_get`, whose lines can name devices by address
 and say which room they are in. Another is Walk a room's preview, `calibration_room_walk_preview`:
@@ -348,7 +365,10 @@ script or automation a member starts runs as that member, so it is refused too w
 - **Bus events.** `padspan_device_arrived`, `padspan_room_change`, `padspan_nfc_identify_result`
   (with `rssi`) and `padspan_phone_autolinked` carry object keys. Home Assistant lets a non-admin
   subscribe only to its own short list of event types, which these are not on.
-- **Follow alerts' targets.** `follow_alert_get` still sends each alert's e-mail or notify target to
-  any user (the keys are trimmed). They are not radio data, so not part of this trim.
+- **Follow alerts' places.** With the switch on, someone who is not an administrator reads each Follow
+  alert as its events, its rooms and how many places it goes to (`_places_n`), with "An administrator
+  sets where it goes": no e-mail address, no notify target and no target's name, and no Test of its
+  places (`notify_test` is refused to them, as the save is). The owner's choice of 2026-12-28. With the
+  switch off, every user gets the alerts as before.
 - **WLED's own data.** `wled_get` passes WLED's JSON through (its own MAC, IP, Wi-Fi signal and Wi-Fi
   scan). That is the light controller's data, not anyone's whereabouts.

@@ -24,8 +24,8 @@ from homeassistant.core import HomeAssistant
 
 from .const import DATA_SETTINGS, DOMAIN
 from .telemetry import (
-    ATLAS_CTL_BATCH_MAX, ATLAS_CTL_EVENTS, ATLAS_CTL_N_MAX, STATS_URL, TELEMETRY_URL, assert_shareable, build_payload, bump, enabled,
-    ensure_hw, ensure_plan_ai, ensure_ripple, ensure_scan_places, ensure_snapshot, send_now,
+    ATLAS_CTL_BATCH_MAX, ATLAS_CTL_EVENTS, ATLAS_CTL_N_MAX, STATS_URL, TELEMETRY_URL, build_payload, bump, enabled,
+    ensure_hw, ensure_plan_ai, ensure_ripple, ensure_scan_places, ensure_snapshot, make_shareable, send_now, size_problem,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -46,25 +46,20 @@ def count_batch(hass: HomeAssistant, counts: dict) -> bool:
 @websocket_api.async_response
 async def ws_telemetry_preview(hass: HomeAssistant, connection, msg) -> None:
     """The report as it stands right now — same fields, same values as a send
-    made this second would carry — shown before anyone opts in."""
+    made this second would carry — shown before anyone opts in: what is not on
+    the report's list already left out (make_shareable), and how many parts that
+    is (`left_out`), never what they held."""
     await ensure_snapshot(hass)          # preview the real numbers, not zeros
     await ensure_hw(hass)
     await ensure_plan_ai(hass)
     await ensure_ripple(hass)
     await ensure_scan_places(hass)
-    payload = build_payload(hass, consume=False)
+    payload, left = make_shareable(build_payload(hass, consume=False))
+    problem = size_problem(payload)
     if not payload.get("install_id"):
         payload["install_id"] = "(minted when you opt in)"
-    problem = ""
-    try:
-        check = dict(payload)
-        if check["install_id"].startswith("("):
-            check["install_id"] = ""
-        assert_shareable(check)
-    except ValueError as err:
-        problem = str(err)
-    connection.send_result(msg["id"], {"payload": payload, "url": TELEMETRY_URL,
-                                       "enabled": enabled(hass), "problem": problem})
+    connection.send_result(msg["id"], {"payload": payload, "url": TELEMETRY_URL, "enabled": enabled(hass),
+                                       "problem": problem, "left_out": len(left)})
 
 
 @websocket_api.websocket_command({

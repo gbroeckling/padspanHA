@@ -184,8 +184,9 @@ def test_the_accent_stays_the_accent_at_any_strength():
 def test_a_palette_name_from_anywhere_is_checked():
     from custom_components.padspan_ha import ws_settings
     src = Path(ws_settings.__file__).read_text(encoding="utf-8")
-    assert 'payload["theme_palette"] = _pal if _pal in ("graphite", "ocean", "dusk", "contrast") else ""' in src
-    assert _js("m.PALETTES") == ["graphite", "ocean", "dusk", "contrast"]
+    assert 'payload["theme_palette"] = _pal if _pal in THEME_PALETTES else ""' in src
+    assert ws_settings.THEME_PALETTES == ("graphite", "ocean", "dusk", "contrast")
+    assert _js("m.PALETTES") == list(ws_settings.THEME_PALETTES)
 
 
 def test_seven_theme_choices_and_light_is_still_the_inversion():

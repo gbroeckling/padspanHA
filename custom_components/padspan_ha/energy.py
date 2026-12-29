@@ -1097,16 +1097,10 @@ def report(hass: Any, settings: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def report_ok(sec: Any) -> bool:
-    """Whether env.energy holds only REPORT_KEYS: two yes/noes and three counts, and on True."""
-    if not isinstance(sec, dict) or set(sec) - set(REPORT_KEYS) or sec.get("on") is not True:
-        return False
-    for k, v in sec.items():
-        if k in ("on", "house", "spikes"):
-            if not isinstance(v, bool):
-                return False
-        elif not (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= REPORT_CAP):
-            return False
-    return True
+    """Whether env.energy is as the report declares it (report_schema: REPORT_KEYS, two yes/noes and three counts
+    up to REPORT_CAP, and on True)."""
+    from .report_schema import fits  # noqa: PLC0415
+    return fits("env.energy", sec)
 
 
 # ── the commands ────────────────────────────────────────────────────────────

@@ -296,6 +296,10 @@ CHANGERS: dict[str, tuple[str, str]] = {
     "ws_calibration.py:ws_calibration_move_points:async_change_points": (ONE_WAY, "the verifier moves its checks"),
     "ws_calibration.py:ws_calibration_remove_checks:async_change_points": (ONE_WAY, "the verifier removes its checks"),
     "ws_calibration.py:ws_calibration_change_undo:async_undo_change": (ONE_WAY, "that change's Undo"),
+    # What stands in a room or on a plan, moved with it (plan_carry.write_moves: carry-along, a room adjusted in
+    # Mapping, a room scan's correction, a floor moved): the one way, before anything else is written.
+    "plan_carry.py:write_moves:async_change_points": (ONE_WAY, "points moved with their room or plan, by the press "
+                                                      "that moved it"),
     # Calibration's own backup (async_backup_first, BACKUP_SLOT), taken at the press.
     "ws_calibration.py:ws_calibration_swap_radio:direct": (BACKUP, "async_backup_first: a receiver's readings given to another"),
     "ws_calibration.py:ws_calibration_relearn_radio:direct": (BACKUP, "async_backup_first: a receiver's readings shifted"),
@@ -340,8 +344,6 @@ CHANGERS: dict[str, tuple[str, str]] = {
     "scan_correct.py:_save:direct": (CALLER, "the stores a room scan's correction or its Undo changed, after their "
                                      "_auto_backup"),
     "scan_correct.py:undo:direct": (BACKUP, "a room scan correction's Undo: _auto_backup before it"),
-    "plan_carry.py:write_moves:async_move_points": (CALLER, "carry_apply's _auto_backup, a floor move's or a room "
-                                                     "scan's correction's"),
     "area_rename.py:async_rename_room:direct": (BACKUP, "the rename's slot (_auto_backup, area_rename): a room's name "
                                                 "in the points"),
     "vacuum_use.py:async_add_stop:async_add_point": (CALLER, "a robovac clean's own slot (robot_beacon, vacuum_run: "
@@ -357,10 +359,6 @@ CHANGERS: dict[str, tuple[str, str]] = {
                                                          "to take out: the robovac's Undo, and a clean's points found "
                                                          "bad (robot_beacon _take_back)"),
     # The callers of the lines above that take the backup.
-    "floor_stack.py:move_floor:plan_carry.write_moves": (BACKUP, "the floor move's backup (_auto_backup)"),
-    "plan_carry.py:carry_apply:plan_carry.write_moves": (BACKUP, "carry_apply's _auto_backup, refused without one"),
-    "scan_correct.py:_apply_floor:plan_carry.write_moves": (BACKUP, "a room scan's correction: _auto_backup before it"),
-    "scan_correct.py:apply:plan_carry.write_moves": (BACKUP, "a room scan's correction: _auto_backup before it"),
     "scan_correct.py:_apply_floor:scan_correct._put_back": (BACKUP, "a room scan's correction: _auto_backup before it"),
     "scan_correct.py:_apply_place:scan_correct._put_back": (BACKUP, "a room scan's correction: _auto_backup before it"),
     "scan_correct.py:apply:scan_correct._put_back": (BACKUP, "a room scan's correction: _auto_backup before it"),
@@ -1113,7 +1111,7 @@ class CalibrationStore:
         return n
 
     async def async_move_points(self, moves: dict[str, tuple[float, float]], map_id: str | None = None) -> int:
-        """Set where these points are, in metres ({point id: (x_m, y_m)}): carry-along's write (plan_carry.py), only
+        """Set where these points are, in metres ({point id: (x_m, y_m)}): the Cleanup card's Move and its Undo, only
         ever at the person's asking and after a backup. Nothing else of a point changes: its readings, its room, its
         label. Their places on their pictures (and `map_id`'s) are worked out again afterwards. Returns how many moved."""
         n, maps = self._set_places(moves)
@@ -1150,9 +1148,10 @@ class CalibrationStore:
     # async_change_points: a backup of calibration first, nothing changed without one; the change in one save; and
     # beside the points, in that same save, the change's Undo: each point as it was stored. Its Undo puts exactly that
     # back (the same ids, every reading, the weight), from the server, so it survives the tab that asked being closed.
-    # Today only the Radio verifier's moves and removals go this way (the review of 2026-12-22: two of its buttons had
-    # no backup). Every other place that changes points is in CHANGERS with how it is kept safe: most take a backup by
-    # a route of their own (async_backup_first at the press, Cleanup's slot, a floor move's or a room scan's backup).
+    # The Radio verifier's moves and removals go this way (the review of 2026-12-22: two of its buttons had no backup),
+    # and so do points moved with their room or plan (plan_carry.write_moves, 2026-12-27). Every other place that
+    # changes points is in CHANGERS with how it is kept safe: most take a backup by a route of their own
+    # (async_backup_first at the press, Cleanup's slot, a floor move's or a room scan's backup).
     # Deleting a map with calibration points on it and a robovac's Undo take async_backup_first too, and are refused
     # without one (the owner's decision, 2026-12-24); they keep their own write, as a map's delete also rewrites map ids
     # and the robovac's Undo has its own records. The owner's single delete of one point on the Calibration page stays

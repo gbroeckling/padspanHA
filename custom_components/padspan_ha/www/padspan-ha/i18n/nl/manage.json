@@ -306,5 +306,14 @@
 "{n} beacons": {
 "one": "{n} baken",
 "other": "{n} bakens"
-}
+},
+"No alerts configured yet. An administrator can set them up.": "Nog geen meldingen ingesteld. Een beheerder kan ze instellen.",
+"The alerts of tracked devices. An administrator can change them.": "De meldingen van gevolgde apparaten. Een beheerder kan ze wijzigen.",
+"No tracked devices found.": "Geen gevolgde apparaten gevonden.",
+"Goes to": "Gaat naar",
+"{n} places": {
+"one": "{n} bestemming",
+"other": "{n} bestemmingen"
+},
+"Where Auto-detect sent it": "Waar Automatisch hem heen stuurde"
 }

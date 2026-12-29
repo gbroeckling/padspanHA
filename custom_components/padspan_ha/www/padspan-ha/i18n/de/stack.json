@@ -446,5 +446,25 @@
 "{n} layout-only rooms stay untouched.": {
 "one": "1 Raum, den es nur in der Anordnung gibt, bleibt unberührt.",
 "other": "{n} Räume, die es nur in der Anordnung gibt, bleiben unberührt."
-}
+},
+"{n} things stand in the rooms you changed. Each moves with its room, keeping its distance to its nearest walls, so none ends up outside.": {
+"one": "In den geänderten Räumen steht 1 Gegenstand. Er wandert mit seinem Raum und behält seinen Abstand zu den nächsten Wänden, so bleibt er drinnen.",
+"other": "In den geänderten Räumen stehen {n} Gegenstände. Jeder wandert mit seinem Raum und behält seinen Abstand zu den nächsten Wänden, so landet keiner draußen."
+},
+"This includes {n} calibration points. A backup of calibration is taken first, and the move can be undone.": {
+"one": "Darunter ist 1 Kalibrierpunkt. Vorher wird eine Sicherung der Kalibrierung angelegt, und das Verschieben lässt sich rückgängig machen.",
+"other": "Darunter sind {n} Kalibrierpunkte. Vorher wird eine Sicherung der Kalibrierung angelegt, und das Verschieben lässt sich rückgängig machen."
+},
+"Save and move them?": "Speichern und mitverschieben?",
+"{n} things moved with their rooms": {
+"one": "1 Gegenstand ist mit seinem Raum gewandert",
+"other": "{n} Gegenstände sind mit ihren Räumen gewandert"
+},
+"The calibration points are back where they were.": "Die Kalibrierpunkte sind wieder, wo sie waren.",
+"Not undone: {why}": "Nicht rückgängig gemacht: {why}",
+"Put the {n} calibration points back": {
+"one": "Den 1 Kalibrierpunkt zurücksetzen",
+"other": "Die {n} Kalibrierpunkte zurücksetzen"
+},
+"What would move with the rooms couldn't be worked out. Try again.": "Was mit den Räumen mitwandern würde, ließ sich nicht ermitteln. Versuche es noch einmal."
 }

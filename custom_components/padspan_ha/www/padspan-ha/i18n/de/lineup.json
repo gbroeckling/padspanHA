@@ -399,5 +399,7 @@
 "{n} details seen by two scans or more: placed where they agree.": {
 "one": "1 Detail von zwei oder mehr Scans gesehen: dort platziert, wo sie übereinstimmen.",
 "other": "{n} Details von zwei oder mehr Scans gesehen: dort platziert, wo sie übereinstimmen."
-}
+},
+"{scan} isn't used here: nothing says which room it is of, and its name alone can't.": "{scan} wird hier nicht verwendet: Nichts sagt, welcher Raum es ist, und sein Name allein kann es nicht.",
+"Pick its room": "Raum wählen"
 }

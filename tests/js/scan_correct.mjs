@@ -82,6 +82,7 @@ function preview(p, o, h) {
     if (o.check) pv.check = { agrees: true, off_pct: 1.5, size: SIZE([1, 0.985]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
     if (o.checkOff) pv.check = { agrees: false, off_pct: 6.2, size: SIZE([1, 0.94]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
     if (o.pick) pv.pick = { room: "Kitchen", state: o.pick };
+    if (o.unplaced && p.scan_id === "s1") pv.unplaced = [{ scan_id: "s9", scan: "Den closet" }];
     // A whole floor's scan (scan_correct._floor_said): its plans, each ticked unless left out (`leave_plans`).
     if (o.floor) {
       const out = new Set(p.leave_plans || []);
@@ -89,6 +90,15 @@ function preview(p, o, h) {
         { map_id: "n1", plan: "Main plan", rooms: ["Kitchen"], used: !out.has("n1"), now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.97 },
         { map_id: "b1", plan: "Bare plan", rooms: ["Dining"], used: !out.has("b1"), now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.95,
           ...(o.floorTurned ? { turned: true } : {}) }] };
+    }
+    // A whole floor corrected "each" whose two plans' own rooms could each lie either way round (review 2026-12-22 B3):
+    // each plan's ways on its own row, its answer its own (`turns`).
+    if (o.floorEach) {
+      const turns = p.turns || {}, ask = { n1: SQUARE, b1: SQUARE };
+      pv.floor = { mode: "each", why: null, plans: ["n1", "b1"].map(mid => ({ map_id: mid, plan: mid === "n1" ? "Main plan" : "Bare plan", rooms: [mid === "n1" ? "Kitchen" : "Dining"],
+        used: true, now: [10, 8], new: [8.5, 6.4], factor: [0.85, 0.8], match: 0.96, ways: ask[mid], turn: mid in turns ? turns[mid] : null })) };
+      pv.which_way = !("n1" in turns && "b1" in turns);
+      pv.turns = turns;
     }
     return withRooms(pv, p, o);
   }
@@ -438,6 +448,23 @@ for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to mat
     && !sent(h, "padspan_ha/scan_correct_preview").some(c => c.leave_out), h.calls);
   check("Rooms disagree: the stretch said plainly, not confirmed", card.textContent.includes("Drawn 6% too tall for its width.") && !card.textContent.includes("confirmed by"));
 }
+// A scan nothing ties to a room (review 2026-12-22 B6): never joined by its name; named, with a way to pick its room,
+// which opens that scan's own check.
+{
+  const h = house({ unplaced: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const rowU = q(root, '[data-scanfix="unplaced-row"]');
+  check("Unplaced: the scan named, said not used, with a way to pick its room", !!rowU
+    && rowU.textContent === "Den closet isn't used here: nothing says which room it is of, and its name alone can't.Pick its room", rowU && rowU.textContent);
+  q(rowU, '[data-scanfix="unplaced-open"]').click();
+  await settle();
+  const pv = sent(h, "padspan_ha/scan_correct_preview");
+  check("Unplaced: Pick its room opens that scan's own check", JSON.stringify(pv[pv.length - 1]) === JSON.stringify(
+    { type: "padspan_ha/scan_correct_preview", scan_id: "s9" }), pv);
+}
 for (const [name, o, said] of [["agrees", { check: true }, "Checked against the plan's correction: this scan agrees within 2%."],
   ["still off", { checkOff: true }, "Checked against the plan's correction: this scan says the plan is still 6% too tall."]]) {
   const h = house(o);
@@ -591,6 +618,30 @@ for (const [name, o, said] of [["not on this plan", { pick: "not_here" }, "Kitch
   const r = q(root, '[data-scanfix="outline-rectangle"]'); r.checked = true; r.dispatchEvent(new Event("change")); await settle(); root = await render(h2);
   q(root, '[data-scanfix="apply"]').click(); await settle();
   check("Whole floor: the way picked is sent with the correction", sent(h2, "padspan_ha/scan_correct_apply").pop().turn === true, h2.calls);
+}
+
+// ── A whole floor corrected "each" (review 2026-12-22 B3): each plan that could lie either way asked on its own row,
+//    drawn on its own picture, its answer sent as its own; the correction waits until every one is said ──
+{
+  const h = house({ floorEach: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click(); await settle(); root = await render(h);
+  const a = q(root, '[data-scanfix="ways-n1"]'), b = q(root, '[data-scanfix="ways-b1"]');
+  check("Each plan's way: both plans asked on their own rows, each drawn both ways, none picked, apply waits", !!a && !!b && !q(root, '[data-scanfix="ways"]')
+    && a.textContent.startsWith("Main plan: its rooms are nearly square") && b.textContent.startsWith("Bare plan: its rooms are nearly square")
+    && all(a, '[data-scanfix="drawing"]').length === 2 && all(b, '[data-scanfix="drawing"]').length === 2
+    && all(root, '[data-scanfix^="way-"]').every(r => r.tagName !== "INPUT" || !r.checked) && q(root, '[data-scanfix="apply"]').disabled === true, [a && a.textContent, b && b.textContent]);
+  const n0 = q(root, '[data-scanfix="way-n1-0"]'); n0.checked = true; n0.dispatchEvent(new Event("change")); await settle(); root = await render(h);
+  let last = sent(h, "padspan_ha/scan_correct_preview").pop();
+  check("Each plan's way: one plan's answer is its own, the other still asked", JSON.stringify(last.turns) === JSON.stringify({ n1: false }) && last.turn === undefined
+    && q(root, '[data-scanfix="way-n1-0"]').checked && !q(root, '[data-scanfix="way-b1-0"]').checked && !q(root, '[data-scanfix="way-b1-1"]').checked
+    && q(root, '[data-scanfix="apply"]').disabled === true, last);
+  const b1 = q(root, '[data-scanfix="way-b1-1"]'); b1.checked = true; b1.dispatchEvent(new Event("change")); await settle(); root = await render(h);
+  last = sent(h, "padspan_ha/scan_correct_preview").pop();
+  check("Each plan's way: the other plan answered the other way, both kept", JSON.stringify(last.turns) === JSON.stringify({ n1: false, b1: true }), last);
+  const r = q(root, '[data-scanfix="outline-rectangle"]'); if (r) { r.checked = true; r.dispatchEvent(new Event("change")); await settle(); root = await render(h); }
+  q(root, '[data-scanfix="apply"]').click(); await settle();
+  check("Each plan's way: the correction sends each plan's own answer", JSON.stringify(sent(h, "padspan_ha/scan_correct_apply").pop().turns) === JSON.stringify({ n1: false, b1: true }), h.calls);
 }
 
 // ── The usage report (telemetry.SCAN_CORRECT_JS): words only, once per check opened; a correction and an Undo the server's ──

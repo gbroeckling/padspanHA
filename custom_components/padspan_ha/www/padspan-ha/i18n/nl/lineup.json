@@ -399,5 +399,7 @@
 "{n} details seen by two scans or more: placed where they agree.": {
 "one": "1 detail door twee scans of meer gezien: geplaatst waar ze het eens zijn.",
 "other": "{n} details door twee scans of meer gezien: geplaatst waar ze het eens zijn."
-}
+},
+"{scan} isn't used here: nothing says which room it is of, and its name alone can't.": "{scan} wordt hier niet gebruikt: niets zegt welke kamer het is, en de naam alleen kan dat niet.",
+"Pick its room": "Kies de kamer"
 }

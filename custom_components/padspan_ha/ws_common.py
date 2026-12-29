@@ -152,6 +152,11 @@ def _capped_mac_history(addrs: list) -> list:
     ][:_ALL_ADDR_CAP]
 
 
+# The module word the log counts give PadSpan's own package logger (custom_components.padspan_ha, __init__.py's
+# _LOGGER); every other logger of the package is counted by its module's name (report_schema declares both).
+PACKAGE_LOGGER = "__init__"
+
+
 class _RingLogHandler(logging.Handler):
     """Captures log records into a bounded list for UI display."""
     def __init__(self, maxlen: int = _LOG_BUFFER_SIZE) -> None:
@@ -167,7 +172,7 @@ class _RingLogHandler(logging.Handler):
         mod = record.name[len("custom_components.padspan_ha"):].lstrip(".") \
             if record.name.startswith("custom_components.padspan_ha") else record.name
         if not mod:
-            mod = "__init__"
+            mod = PACKAGE_LOGGER
         entry = {
             "ts": record.created,
             "level": record.levelname,
@@ -471,32 +476,24 @@ def admin_if_enhanced_security(func):
 # ── Enhanced security: what a non-admin is sent ──────────────────────────────
 # With the switch on, a caller who is not an administrator gets where people
 # and things are (room, floor, the position shown) but not the radio data
-# behind it: no signal strengths, no per-receiver readings or distances, no
-# raw advertisement bytes, and every device address, IRK and iBeacon UUID
-# (and a PadSpan ID worked out from one) replaced by a stand-in. A stand-in
+# behind it. What each command may send such a caller is declared once, in
+# member_answers.py: every field not declared there is left out, so a field
+# added later is hidden until someone decides it may go. The one place that
+# applies it is the guard every command's answer leaves through (_KeyGuard,
+# for every padspan_ha/* command: guard_every_command). Over what may go, a
+# second net (_trim) turns every device address, IRK and iBeacon UUID (and a
+# PadSpan ID worked out from one) it finds in text into a stand-in: it only
+# ever hides more, and it is never what lets a field through. A stand-in
 # is an HMAC with this install's own secret (ENHANCED_SECURITY_STORE_KEY:
 # PadSpan's internal data, made once, never a setting), so it is the same in
 # every answer and after a restart: the panel's lists, Follow's saved device
 # and ?follow= links still match up. One sent back by that caller (Follow,
 # "this is me", a Traceback key, Assign) is turned back into the real one
-# before the command sees it. Answers to an administrator, and every answer
-# with the switch off, go out untouched. Commands carry it as
-# @trim_if_enhanced_security.
+# before the command sees it (@trim_if_enhanced_security, unhidden_for).
+# Answers to an administrator, and every answer with the switch off, go out
+# untouched.
 ENHANCED_SECURITY_STORE_KEY = "padspan_ha.enhanced_security"
 STALE_STAND_IN_MESSAGE = "That device is no longer known here: reload the page"
-_TRIM_EMPTY = frozenset({
-    "sources", "scanner_readings", "per_scanner", "scanner_best", "fingerprints", "advertisements",
-    "source_distances_m", "manufacturer_data", "service_data", "knn_diag", "debug", "attributes",
-    "common_prefixes",          # the first 3 bytes of addresses heard, as counts' keys
-})
-_TRIM_DROP = frozenset({
-    "tx_power", "wifi_signal", "distance", "espresense_distance", "spatial_debug", "irk_hex",
-    "uuid", "ibeacon_uuid", "ibeacon_major", "ibeacon_minor", "transmitting_id", "espresense_id", "_dedup_reason",
-    "prefix",                   # an address's first 3 bytes (the maker is in company_name)
-})
-# Named "rssi" but settings or a confidence, not a reading: kept.
-_TRIM_KEEP = frozenset({"rssi_margin_confidence", "rssi_capture_enabled", "rssi_capture_retention_days",
-                        "scanner_min_rssi"})
 # Values that spell an address without colons: an entity's unique_id (padspan_ha__ble_AA_BB_…__dist__…) and a
 # followed object's tag id (padspan_aa_bb_…).
 _TRIM_SPELLED = frozenset({"unique_id", "tag_id"})
@@ -703,26 +700,60 @@ def _respellings(s: str, ctx: str | None) -> list[tuple[str, str | None]]:
 
 
 def _trim(h: dict, value: Any, ctx: str | None = None) -> Any:
+    """The second net: `value` with every address, key, iBeacon UUID and worked-out PadSpan ID found in its text (and
+    in its dicts' keys) as its stand-in. It hides; it never decides what a member may have (member_view does)."""
     if isinstance(value, dict):
-        out = {}
-        for k, v in value.items():
-            if isinstance(k, str):
-                # (by_type's "distance" is how many distance sensors there are: a count, kept.)
-                if (k in _TRIM_DROP and not (k == "distance" and ctx == "by_type")) \
-                        or ("rssi" in k.lower() and k not in _TRIM_KEEP):
-                    continue
-                if k in _TRIM_EMPTY:
-                    out[k] = type(v)() if isinstance(v, (list, dict)) else None
-                    continue
-                out[_hide_text(h, k)] = _trim(h, v, k)
-            else:
-                out[k] = _trim(h, v, None)
-        return out
+        return {(_hide_text(h, k) if isinstance(k, str) else k): _trim(h, v, k if isinstance(k, str) else None)
+                for k, v in value.items()}
     if isinstance(value, (list, tuple, set)):
         return [_trim(h, v, ctx) for v in value]
     if isinstance(value, str):
         return _hide_text(h, value, ctx)
     return value
+
+
+def member_view(h: dict, decl: Any, value: Any) -> Any:
+    """A command's answer as someone who is not an administrator may have it while Enhanced security is on, by its
+    declaration in member_answers.py (a Shape: the fields it may carry, where): only the fields declared, in the
+    place declared, each string through the second net (_trim). A map keyed by data (rooms, devices) keeps its keys,
+    each through the net. A field declared empty goes as an empty one of its kind. Everything else is left out, a
+    field declared as a value that holds an object too. A list's items go as the list does. Nothing (an answer that
+    holds nothing a member may not see) goes through the net alone."""
+    from .member_answers import Nothing  # noqa: PLC0415
+    if isinstance(decl, Nothing):
+        return _trim(h, value)
+    out = _by_shape(h, decl.root, value, None)
+    return None if out is _GONE else out
+
+
+_GONE = object()        # a value member_view leaves out
+
+
+def _by_shape(h: dict, node: Any, value: Any, ctx: str | None) -> Any:
+    if isinstance(value, (list, tuple, set)):
+        return [x for x in (_by_shape(h, node, v, ctx) for v in value) if x is not _GONE]
+    if node.whole:
+        return _trim(h, value, ctx)
+    if not isinstance(value, dict):
+        return _hide_text(h, value, ctx) if isinstance(value, str) else value
+    if node.leaf:
+        return _GONE                    # declared as a value; an object here is nothing it declared
+    out: dict = {}
+    if node.keyed is not None:
+        for k, v in value.items():
+            x = _by_shape(h, node.keyed, v, ctx)
+            if x is not _GONE:
+                out[_hide_text(h, k) if isinstance(k, str) else k] = x
+        return out
+    for k, v in value.items():
+        child = node.fields.get(k) if isinstance(k, str) else None
+        if child is not None:
+            x = _by_shape(h, child, v, k)
+            if x is not _GONE:
+                out[k] = x
+        elif isinstance(k, str) and k in node.empty:
+            out[k] = type(v)() if isinstance(v, (list, dict)) else None
+    return out
 
 
 def _refresh_safe_ids(hass: HomeAssistant, h: dict) -> None:
@@ -753,8 +784,9 @@ def trims_for(hass: HomeAssistant, connection) -> bool:
 
 
 async def trimmed_for(hass: HomeAssistant, connection, payload: Any) -> Any:
-    """The payload as this caller may have it: itself (the same object) for an
-    administrator or with the switch off, else a trimmed copy."""
+    """The payload through the second net for this caller: itself (the same object) for an administrator or with the
+    switch off, else a copy with every address, key and worked-out PadSpan ID in it as its stand-in (_trim). Which
+    fields an answer may carry is the guard's, by member_answers.py."""
     if not trims_for(hass, connection):
         return payload
     h = await _hidden_ready(hass)
@@ -943,46 +975,6 @@ async def hider_for(hass: HomeAssistant, connection):
     return lambda text: _hide_text(h, text)
 
 
-class _TrimmedConnection:
-    """The caller's connection, its results trimmed on the way out."""
-
-    def __init__(self, hass: HomeAssistant, connection, h: dict) -> None:
-        self._hass, self._conn, self._h, self._build = hass, connection, h, None
-
-    def __getattr__(self, name):
-        return getattr(self._conn, name)
-
-    def trim_same_build(self, build: Any, *variant: Any) -> None:
-        """The answer about to be sent is made from this snapshot build: every screen polling the same build
-        gets the one trimmed copy (ws_live_snapshot)."""
-        self._build = (build, variant)
-
-    def send_error(self, msg_id, code, message, *args, **kwargs) -> None:
-        """A refusal's words can name a device (an exception's text): hidden as an answer is."""
-        if isinstance(kwargs.get("translation_placeholders"), dict):
-            kwargs["translation_placeholders"] = _trim(self._h, kwargs["translation_placeholders"])
-        self._conn.send_error(msg_id, code,
-                              _hide_text(self._h, message, _TRIM_SENTENCE) if isinstance(message, str) else message,
-                              *args, **kwargs)
-
-    def send_result(self, msg_id, result=None) -> None:
-        from .telemetry import bump  # noqa: PLC0415
-        bump(self._hass, "nonadmin_trimmed")
-        # One slot per kind of copy (slim and full), each the latest build's.
-        kept = self._h["builds"].get(self._build[1]) if self._build is not None else None
-        if kept is not None and kept[0] is self._build[0]:
-            out = kept[1]
-            # How old the build is now (ws_live_snapshot's built_s_ago) is this answer's own, never the kept
-            # copy's: a calibration capture ages its readings by it (#118). A number: it names nothing.
-            if isinstance(result, dict) and "built_s_ago" in result:
-                out = {**out, "built_s_ago": result["built_s_ago"]}
-        else:
-            out = _trim(self._h, result)
-            if self._build is not None:
-                self._h["builds"][self._build[1]] = (self._build[0], out)
-        self._conn.send_result(msg_id, out)
-
-
 def _hide_invalid(h: dict, err: vol.Invalid) -> None:
     """A schema error's own words (humanize_error reads msg, which is args[0], and error_message), each one of a
     MultipleInvalid's too. The value quoted after "Got" is the caller's own message."""
@@ -1029,9 +1021,11 @@ def _hidden_exception(h: dict, err: BaseException) -> BaseException:
 
 
 def trim_if_enhanced_security(func):
-    """trimmed_for() for a whole command's answer, and the way back for the
-    stand-ins in its message. Goes directly above the handler's `async def`,
-    under @websocket_api.async_response."""
+    """The way back for a command a trimmed caller sends stand-ins to: each stand-in in its message turned back into
+    the real value before the handler sees it, and a message holding one this install never gave (or a raw value
+    such a caller cannot have been sent) refused. What the answer may carry, and the words of a refusal or an
+    exception, are the guard's (_KeyGuard, by member_answers.py), as for every command. Goes directly above the
+    handler's `async def`, under @websocket_api.async_response."""
     @functools.wraps(func)
     async def _trimmed(hass: HomeAssistant, connection, msg) -> None:
         if not trims_for(hass, connection):
@@ -1044,15 +1038,7 @@ def trim_if_enhanced_security(func):
         if not known:
             connection.send_error(msg["id"], "not_found", STALE_STAND_IN_MESSAGE)
             return
-        try:
-            await func(hass, _TrimmedConnection(hass, connection, h), msg)
-        except Exception as err:
-            # Home Assistant answers an exception that escapes (async_response → async_handle_exception) with
-            # its text: hidden first, as a refusal's words are.
-            hidden = _hidden_exception(h, err)
-            if hidden is err:
-                raise
-            raise hidden from None
+        await func(hass, connection, msg)
     _trimmed.enhanced_security_trimmed = True
     return _trimmed
 
@@ -1428,7 +1414,7 @@ def _guard_for(hass: HomeAssistant, connection, h: dict) -> "_KeyGuard":
         kept[1]._h = h
         return kept[1]
     stats = _key_stats(hass)
-    guard = _KeyGuard(connection, h, stats)
+    guard = _KeyGuard(connection, h, stats, hass)
     guards[id(connection)] = (connection, guard)
     user_id = getattr(getattr(connection, "user", None), "id", None)
     if user_id:                                    # once per connection: who opened PadSpan, as a hash only
@@ -1493,20 +1479,95 @@ class _KeyGuard:
     out through it (an answer, a refusal, an exception's words, a pushed update, now or later) goes with each phone
     key as its stand-in. Home Assistant's own methods make each message with a stand-in of the guard as their self
     (_GuardSender), so what they hand to self.send_message comes here; nothing of Home Assistant's connection is ever
-    replaced."""
+    replaced.
 
-    def __init__(self, connection, h: dict, stats: dict | None = None) -> None:
-        self._conn, self._h = connection, h
+    With Enhanced security on (trims_for), this is also the one place every answer and update leaves for such a
+    caller: each goes as its command's declaration in member_answers.py lets it (member_view), the command known by
+    the message it answers (`called`). A command with no declaration answers with Enhanced security's refusal, and
+    an update with none is not sent. A refusal's and an exception's words go through the second net."""
+
+    def __init__(self, connection, h: dict, stats: dict | None = None, hass: HomeAssistant | None = None) -> None:
+        self._conn, self._h, self._hass = connection, h, hass
         self._stats = stats if stats is not None else {"keys_hidden_member": 0}
+        # What the guard keeps of a call: its command ("padspan_ha/…") by message id until its answer goes, whatever
+        # the switch (_done); a subscription's, under the same id, only while it is open (_subs), so its updates go by
+        # its declaration if the switch is turned on meanwhile. Nothing else outlives an answer.
+        self._calls: dict = {}
+        self._subs: dict = {}
+        self._build: tuple | None = None
+        self._shaped = False            # a message made from an answer member_view already gave
 
     def __getattr__(self, name):
         return getattr(self._conn, name)
 
+    def called(self, msg: dict) -> None:
+        """A command is run for this caller: its answers and updates, under this message's id, go by its declaration."""
+        open_ = getattr(self._conn, "subscriptions", None) or {}
+        for gone in [i for i in self._subs if i not in open_]:      # closed since (Home Assistant's unsubscribe)
+            del self._subs[gone]
+        self._calls[msg.get("id")] = msg.get("type")
+
+    def _trimmed(self) -> bool:
+        return self._hass is not None and trims_for(self._hass, self._conn)
+
+    def _for_member(self, msg_id, payload) -> tuple[bool, Any]:
+        """(it may go, as it may go) for a trimmed caller: by its command's declaration, or not at all."""
+        from .member_answers import declaration  # noqa: PLC0415
+        decl = declaration(self._calls.get(msg_id) or self._subs.get(msg_id))
+        if decl is None:
+            return False, None
+        return True, member_view(self._h, decl, payload)
+
+    def _done(self, msg_id) -> None:
+        # An answer ends a command's call, switch on or off; a subscription's updates follow under the same id while
+        # it is open.
+        command = self._calls.pop(msg_id, None)
+        if command is not None and msg_id in (getattr(self._conn, "subscriptions", None) or {}):
+            self._subs[msg_id] = command
+
+    def trim_same_build(self, build: Any, *variant: Any) -> None:
+        """The answer about to be sent is made from this snapshot build: every trimmed screen polling the same build
+        gets the one copy member_view made of it (ws_live_snapshot)."""
+        self._build = (build, variant)
+
     def send_message(self, message) -> None:
+        if not self._shaped and self._trimmed():
+            message = self._shaped_message(message)
+            if message is None:
+                return
         hidden = _keys_hidden(self._h, message)
         if hidden is not message:                  # a key was hidden: _keys_hidden gives the same object otherwise
             self._stats["keys_hidden_member"] += 1
         self._conn.send_message(hidden)
+
+    def _shaped_message(self, message) -> Any:
+        """A message a command sent itself (a subscription's update, made with Home Assistant's event_message), as
+        its declaration lets it go: None when it may not go at all. Home Assistant's messages are a dict, or that
+        dict already as JSON."""
+        parsed = message
+        if isinstance(message, (bytes, bytearray, str)):
+            import json  # noqa: PLC0415
+            try:
+                parsed = json.loads(message)
+            except ValueError:
+                return None
+        if not isinstance(parsed, dict):
+            return None
+        kind = parsed.get("type")
+        field = "event" if kind == "event" else "result" if kind == "result" else None
+        if field is None:
+            return message if kind == "pong" else None
+        if field == "result" and not parsed.get("success", True):
+            return {**parsed, "error": _trim(self._h, parsed.get("error"))}
+        ok, out = self._for_member(parsed.get("id"), parsed.get(field))
+        return {**parsed, field: out} if ok else None
+
+    def _shaped_send(self, name: str, *args, **kwargs) -> None:
+        self._shaped = True
+        try:
+            self._sent_through_me(name, *args, **kwargs)
+        finally:
+            self._shaped = False
 
     def _sent_through_me(self, name: str, *args, **kwargs) -> None:
         # Home Assistant's own method (its message, codes, words and logging), run with _GuardSender as its self:
@@ -1519,20 +1580,67 @@ class _KeyGuard:
         getattr(type(self._conn), name)(_GuardSender(self, self._conn), *args, **kwargs)
 
     def send_result(self, msg_id, result=None) -> None:
-        self._sent_through_me("send_result", msg_id, result)
+        build, self._build = self._build, None
+        if not self._trimmed():
+            self._done(msg_id)
+            self._sent_through_me("send_result", msg_id, result)
+            return
+        from .telemetry import bump  # noqa: PLC0415
+        bump(self._hass, "nonadmin_trimmed")
+        # One slot per kind of snapshot copy (slim and full), each the latest build's.
+        kept = self._h["builds"].get(build[1]) if build is not None else None
+        if kept is not None and kept[0] is build[0]:
+            ok, out = True, kept[1]
+            # How old the build is now (ws_live_snapshot's built_s_ago) is this answer's own, never the kept
+            # copy's: a calibration capture ages its readings by it (#118). A number: it names nothing.
+            if isinstance(result, dict) and "built_s_ago" in result and isinstance(out, dict):
+                out = {**out, "built_s_ago": result["built_s_ago"]}
+        else:
+            ok, out = self._for_member(msg_id, result)
+            if ok and build is not None:
+                self._h["builds"][build[1]] = (build[0], out)
+        self._done(msg_id)
+        if not ok:
+            self.send_error(msg_id, ENHANCED_SECURITY_CODE, ENHANCED_SECURITY_MESSAGE)
+            return
+        self._shaped_send("send_result", msg_id, out)
 
     def send_event(self, msg_id, event=None) -> None:
-        self._sent_through_me("send_event", msg_id, event)
+        if not self._trimmed():
+            self._sent_through_me("send_event", msg_id, event)
+            return
+        ok, out = self._for_member(msg_id, event)
+        if ok:
+            self._shaped_send("send_event", msg_id, out)
 
     def send_error(self, msg_id, code, message, *args, **kwargs) -> None:
+        """A refusal's words can name a device (an exception's text): for a trimmed caller, through the second net."""
+        self._done(msg_id)
+        if self._trimmed():
+            if isinstance(kwargs.get("translation_placeholders"), dict):
+                kwargs["translation_placeholders"] = _trim(self._h, kwargs["translation_placeholders"])
+            if isinstance(message, str):
+                message = _hide_text(self._h, message, _TRIM_SENTENCE)
+            self._shaped_send("send_error", msg_id, code, message, *args, **kwargs)
+            return
         self._sent_through_me("send_error", msg_id, code, message, *args, **kwargs)
 
     def async_handle_exception(self, msg, err) -> None:
+        """Home Assistant answers an exception that escapes a handler with its text: for a trimmed caller, hidden
+        first, as a refusal's words are."""
+        if isinstance(msg, dict):
+            self._done(msg.get("id"))
+        if self._trimmed():
+            self._shaped_send("async_handle_exception", msg, _hidden_exception(self._h, err))
+            return
         self._sent_through_me("async_handle_exception", msg, err)
 
 
 def _guarded_run(hass: HomeAssistant, handler, connection, msg: dict, h: dict) -> None:
     guard = _guard_for(hass, connection, h)
+    guard.called(msg)
+    if trims_for(hass, connection):
+        _refresh_safe_ids(hass, h)
     try:
         handler(hass, guard, msg)
     except Exception as err:  # noqa: BLE001 — answered as Home Assistant answers it (async_handle), through the guard

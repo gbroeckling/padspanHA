@@ -2003,6 +2003,9 @@ function _buildNotifications(ctx, el){
   const haAreas = (ctx.state.model && Array.isArray(ctx.state.model.areas)) ? ctx.state.model.areas : [];
   const dataMode = ctx.state.dataMode || "sample";
   const disabled = dataMode !== "live";
+  // Whether this person may change the alerts (REC.mayChange, the save's own permission): anyone else reads them, is
+  // told who can change them, and gets no control they can't use (no Save, no Delete, the ticks shown as they are).
+  const may = REC.mayChange(ctx);
 
   const wrap = el("div",{style:"display:flex;flex-direction:column;gap:12px"});
   // None read yet (PadSpan's alerts still loading at a start): no list and no forms, which would show every stored
@@ -2018,7 +2021,11 @@ function _buildNotifications(ctx, el){
   // seen or deleted here.
   // One still waiting for its places (no notify target in Home Assistant at the update) is listed too, to delete, and
   // so is a stored value that is not an alert at all (REC.isAlert): this list is the only place to delete it.
-  const savedEntries = Object.entries(configs).filter(([,c]) => !REC.isAlert(c) || REC.alertRecipients(c).length || c.email || c.notify_service);
+  // Someone sent only how many places each alert goes to (REC.placesN: a member while Enhanced security is on) gets the
+  // alerts that go somewhere or still wait, and reads that count where the places are.
+  const shown = (c) => !(REC.isAlert(c) && typeof c._places_n === "number");
+  const savedEntries = Object.entries(configs).filter(([,c]) => !REC.isAlert(c) || REC.placesN(c) || c.email || c.notify_service
+    || (!shown(c) && REC.waiting(c)));
   const savedCard = el("div",{class:"card"});
   const activeCount = savedEntries.filter(([,c]) => REC.isAlert(c) && c.on_room_change).length;
   savedCard.appendChild(el("div",{class:"row",style:"margin-bottom:6px"},[
@@ -2034,13 +2041,14 @@ function _buildNotifications(ctx, el){
 
   if(!savedEntries.length){
     savedCard.appendChild(el("div",{class:"muted",style:"font-size:12px;padding:8px 0"},
-      t("No alerts configured yet. Tag a device on the Devices screen, then set up alerts below or in the Follow tab.")
+      may ? t("No alerts configured yet. Tag a device on the Devices screen, then set up alerts below or in the Follow tab.")
+        : t("No alerts configured yet. An administrator can set them up.")
     ));
   } else {
+    const named = savedEntries.every(([,c]) => shown(c));
     const thead = el("thead",{},el("tr",{},[
       el("th",{},t("Device")),
-      el("th",{},t("Email")),
-      el("th",{},t("Service")),
+      ...(named ? [el("th",{},t("Email")), el("th",{},t("Service"))] : [el("th",{},t("Goes to"))]),
       el("th",{},t("Rooms")),
       el("th",{},t("Status")),
       el("th",{style:"width:50px"},""),
@@ -2071,17 +2079,21 @@ function _buildNotifications(ctx, el){
         }
       });
 
+      const n = REC.placesN(cfg);
       tbody.appendChild(el("tr",{},[
         el("td",{style:"font-weight:600;font-size:12px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"},label),
-        el("td",{style:"font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace"},mails || "—"),
-        el("td",{class:"muted",style:"font-size:11px"},svc),
+        ...(named ? [
+          el("td",{style:"font-size:11px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:monospace"},mails || "—"),
+          el("td",{class:"muted",style:"font-size:11px"},svc),
+        ] : [el("td",{class:"muted",style:"font-size:11px"},
+          REC.waiting(cfg) && !n ? t("Where Auto-detect sent it") : n ? tn(n, "{n} place", "{n} places") : "—")]),
         el("td",{class:"muted",style:"font-size:11px;max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"},rooms),
         el("td",{},
           active
             ? el("span",{style:"color:#52b788;font-size:11px;font-weight:600"},t("Active"))
             : el("span",{style:"color:#64748b;font-size:11px"},t("Off"))
         ),
-        el("td",{},[delBtn]),
+        el("td",{},may ? [delBtn] : []),
       ]));
     }
     savedCard.appendChild(el("table",{class:"table"},[thead, tbody]));
@@ -2113,23 +2125,26 @@ function _buildNotifications(ctx, el){
   const editCard = el("div",{class:"card"});
   editCard.appendChild(el("div",{style:"font-weight:700;font-size:14px;margin-bottom:4px"},t("Configure Alerts")));
   editCard.appendChild(el("div",{class:"muted",style:"font-size:12px;margin-bottom:14px"},
-    t("Set up or edit email alerts for tracked devices. You can also configure per-device alerts in the Follow tab.")
+    may ? t("Set up or edit email alerts for tracked devices. You can also configure per-device alerts in the Follow tab.")
+      : t("The alerts of tracked devices. An administrator can change them.")
   ));
 
-  if(disabled){
+  if(disabled && may){
     editCard.appendChild(el("div",{style:"font-size:12px;color:#fbbf24;margin-bottom:10px"},
       t("Switch to Live mode to configure and save alert settings.")
     ));
   }
 
-  // Service discovery info + refresh
+  // Service discovery info + refresh: for whoever may set alerts up. Anyone else is sent no target (member_answers.py).
   const _svcList = ctx.state._notifyServices || [];
   const refreshBtn = el("button",{class:"btn tiny",style:"margin-left:8px"}, t("Refresh Services"));
   refreshBtn.addEventListener("click", () => {
     ctx.state._notifyServices = null;
     ctx.actions.renderRooms();
   });
-  if(_svcList.length === 0){
+  if(!may){
+    // nothing: which notification targets the house has is an administrator's
+  } else if(_svcList.length === 0){
     editCard.appendChild(el("div",{style:"background:#1a0a0a;border:1px solid #7f1d1d;border-radius:8px;padding:12px 14px;margin-bottom:12px"},[
       el("div",{style:"display:flex;align-items:center;gap:8px;margin-bottom:4px"},[
         el("div",{style:"font-weight:700;font-size:13px;color:#fca5a5"},t("No notification services found")),
@@ -2152,7 +2167,8 @@ function _buildNotifications(ctx, el){
 
   if(!trackable.length){
     editCard.appendChild(el("div",{class:"muted",style:"font-size:12px;padding:8px 0"},
-      t("No tracked devices found. Tag BLE devices on the Devices screen or add device trackers to set up notifications.")
+      may ? t("No tracked devices found. Tag BLE devices on the Devices screen or add device trackers to set up notifications.")
+        : t("No tracked devices found.")
     ));
     wrap.appendChild(editCard);
     return wrap;
@@ -2169,7 +2185,7 @@ function _buildNotifications(ctx, el){
     // it is edited, so the list still offers that value's Delete.
     const cfg = REC.alertOf(configs[addr]) || {on_room_change: true};   // each field as the forms read it
     if(!(addr in configs)) configs[addr] = cfg;
-    const isActive = !!(cfg.on_room_change && (REC.alertRecipients(cfg).length || (REC.waiting(cfg) && configs[addr] && cfg.email)));
+    const isActive = !!(cfg.on_room_change && (REC.placesN(cfg) || (REC.waiting(cfg) && configs[addr] && (cfg.email || !shown(cfg)))));
 
     const row = el("div",{style:"padding:10px 12px;border:1px solid " + (isActive ? "#1b4a2e" : "#1b3526") + ";border-radius:8px;background:#0a150e"});
 
@@ -2184,10 +2200,10 @@ function _buildNotifications(ctx, el){
 
     // Where it goes: the places chosen, one row each; nothing is picked when an alert is sent (alert_recipients.py).
     const places = REC.recipientRows(el, { state: ctx.state, ws: (m) => ctx.actions.wsCall(m.type, {}) }, {
-      rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, savedNow: cfg.saved_now === true, unused: cfg.address_not_used, unusedAs: cfg._unused_one_address, unusedBoxes: cfg._unused_mailboxes, unusedCanMail: cfg._unused_can_mail, reachedBy: cfg._unused_reached_by, mayChange: REC.mayChange(ctx), waiting: REC.waiting(cfg), now: cfg._places_now,
+      rows: REC.alertRecipients(cfg), picked: cfg.picked_at_update, savedNow: cfg.saved_now === true, unused: cfg.address_not_used, unusedAs: cfg._unused_one_address, unusedBoxes: cfg._unused_mailboxes, unusedCanMail: cfg._unused_can_mail, reachedBy: cfg._unused_reached_by, mayChange: may, count: REC.placesN(cfg), waiting: REC.waiting(cfg), now: cfg._places_now,
       alarms: cfg._alarms_read === false ? [] : cfg.notice_places,   // only what the alarms read (alarms_read)
       // Remove beside that line: the server's answer is the alert as stored, and the form is drawn again from it.
-      removeAlarms: REC.mayChange(ctx) ? (stops) => ctx.actions.wsCall("padspan_ha/follow_alert_alarms_remove", { addr, ...(stops ? { stops } : {}) }) : null,
+      removeAlarms: may ? (stops) => ctx.actions.wsCall("padspan_ha/follow_alert_alarms_remove", { addr, ...(stops ? { stops } : {}) }) : null,
       removed: (r) => { if (REC.savedAs(ctx.state, addr, r)) ctx.actions.renderRooms(); },
     roomNever: !!cfg.on_room_change && !String(cfg.notify_service || "").trim() && !String(cfg.email || "").trim(),
       onChange: (rows) => { REC.keepRows(cfg, rows); ctx.state.followAlertConfig[addr] = cfg; },
@@ -2198,6 +2214,7 @@ function _buildNotifications(ctx, el){
     // On-change toggle
     const chkChange = el("input",{type:"checkbox"});
     if(cfg.on_room_change) chkChange.checked = true;
+    if(!may) chkChange.disabled = true;
     chkChange.addEventListener("change", () => {
       cfg.on_room_change = chkChange.checked;
       ctx.state.followAlertConfig[addr] = cfg;
@@ -2215,6 +2232,7 @@ function _buildNotifications(ctx, el){
       const roomChecks = roomNames.map(room => {
         const chk = el("input",{type:"checkbox"});
         if(watchRooms.includes(room)) chk.checked = true;
+        if(!may) chk.disabled = true;
         chk.addEventListener("change", () => {
           const wr = cfg.watch_rooms || [];
           if(chk.checked){ if(!wr.includes(room)) wr.push(room); }
@@ -2269,7 +2287,8 @@ function _buildNotifications(ctx, el){
       } finally { if(!disabled) testBtn.disabled = false; }
     });
 
-    row.appendChild(el("div",{style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px"},[saveBtn, testBtn, saveStatus]));
+    // Someone who may not save it reads it, and how many places it goes to, never which: no Test of the places shown.
+    row.appendChild(el("div",{style:"display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px"},[may ? saveBtn : null, may ? testBtn : null, saveStatus].filter(Boolean)));
     list.appendChild(row);
   }
 

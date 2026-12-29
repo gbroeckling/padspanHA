@@ -385,10 +385,12 @@ async def async_send_alert(hass: Any, cfg: Any, title: str, message: str, *, lin
     if house_saved(hass):
         _keep_checking(hass)            # from before the update, arrived since (by any way into the store): saved soon
     from . import alert_rule_374  # noqa: PLC0415
+    from .presence_coordinator import one_send  # noqa: PLC0415
     email = _old_fields(cfg)[1]
     try:
-        label, _to_address, _also = await alert_rule_374.async_send_follow_alert(hass, "", email, title, message, context,
-                                                                                link=link)
+        with one_send():                # each device once, as every alert (presence_coordinator._async_notify)
+            label, _to_address, _also = await alert_rule_374.async_send_follow_alert(hass, "", email, title, message,
+                                                                                    context, link=link)
         return [("", email, label, None)]
     except FollowNotifyNotSent as err:
         return [("", email, "", err)]

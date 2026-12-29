@@ -9,8 +9,11 @@
 // Shared by Follow's Movement Alerts, Manage → Events and Settings' alarms (one way to show and choose them).
 //
 //   alertRecipients(cfg)        the rows a saved alert has, [[target, address]], read as the server reads them
+//   placesN(cfg)                how many places it goes to, as this person may know it (a member while Enhanced
+//                               security is on is sent the count alone, follow_alert_get's _places_n)
 //   waiting(cfg)                on Auto-detect and the house not saved yet: it goes where it went before until it is
-//   waitWords(list, where)      what a house not saved yet waits for, in words, and what ends it (an alert, the alarms)
+//   waitWords(list, where, editor)   what a house not saved yet waits for, in words, and what ends it (an alert, the
+//                               alarms); to someone who may not save the alert, who can end it
 //   keepRows(cfg, rows)         the rows being edited, kept on the open form's alert until Save
 //   isAlert(cfg)                a stored value is an alert (one that is not is listed in Manage only to delete)
 //   alertOf(stored)             the alert as every form reads it: each field it reads of the type it reads it as, one
@@ -31,7 +34,8 @@
 //                               would keep if it ran now), alarms (notice_places: what the house's alarms take from an
 //                               alert while its rows are the ones PadSpan picked), removeAlarms(stops?) and removed(r)
 //                               (a Remove beside that line: alarmRemove), roomNever, onChange(rows), mayChange (false:
-//                               this person may not save the alert, mayChange(ctx), so no line tells them to)}. ctx: {state, ws} (state caches
+//                               this person may not save the alert, mayChange(ctx): no place, no control, only how
+//                               many places, `count`, the forms' placesN, and that an administrator sets them)}. ctx: {state, ws} (state caches
 //                               the notify targets). A row is a target, or an address alone (mailed by a mail service)
 //   mayChange(ctx)              this person may change the alerts (not a member while Enhanced security is on)
 //   noticePlaces(el, ctx, settings, save)   Settings' "Where alarms go": the house's notices' places, with Save; while
@@ -41,7 +45,8 @@
 // Imports nothing but its words.
 
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
-const { t } = await import(`./i18n.js${new URL(import.meta.url).search}`).catch(() => ({ t: _fill }));
+const { t, tn } = await import(`./i18n.js${new URL(import.meta.url).search}`)
+  .catch(() => ({ t: _fill, tn: (n, one, other, v) => _fill(n === 1 ? one : other, { n, ...v }) }));
 
 const _pair = (p) => (Array.isArray(p) && p.length === 2 ? [String(p[0] || "").trim(), String(p[1] || "").trim()] : null);
 const _same = (a, b) => JSON.stringify(a || []) === JSON.stringify(b || []);
@@ -58,6 +63,12 @@ export function alertRecipients(cfg) {
   return old[0] ? [old] : [];
 }
 
+/** How many places an alert goes to, as this person may know it: the server's count for someone it sends no place
+ *  (follow_alert_get's _places_n: a member while Enhanced security is on, member_answers.py), else its rows. */
+export function placesN(cfg) {
+  return cfg && typeof cfg._places_n === "number" ? cfg._places_n : alertRecipients(cfg).length;
+}
+
 /** On Auto-detect from before the update, and the house not saved yet: it goes where v0.38.374 sent it until it is
  *  (the server says so: _places_state "waiting"; "nobody" once the house is saved and nobody was picked). */
 export function waiting(cfg) {
@@ -65,8 +76,9 @@ export function waiting(cfg) {
 }
 
 /** What a house not saved yet waits for, [[word, what]] (alert_recipients.py waiting_for), in words, and what ends it.
- *  where: "alert" (an alert's form) or "alarms" (Settings' Where alarms go). */
-export function waitWords(list, where) {
+ *  where: "alert" (an alert's form) or "alarms" (Settings' Where alarms go, an administrator's). editor: whether this
+ *  person may save the alert (mayChange); anyone else is told who can pick its places, not to. */
+export function waitWords(list, where, editor = true) {
   const out = [];
   const names = (word) => (list || []).filter((w) => w[0] === word && w[1]).map((w) => w[1]).join(", ");
   if ((list || []).some((w) => w[0] === "starting" || w[0] === "loading")) out.push(t("PadSpan waits for Home Assistant to finish starting."));
@@ -78,7 +90,8 @@ export function waitWords(list, where) {
   if (nameless) out.push(t("It waits for something in Home Assistant an administrator can fix; Settings names it for them."));
   out.push(where === "alarms"
     ? t("Until then the places you add below are told as well as the automatic pick, not instead of it. Giving your Follow alerts their places changes where alarms go at once.")
-    : t("Or pick this alert's places: they are used at once, and the automatic pick no longer gets it."));
+    : editor ? t("Or pick this alert's places: they are used at once, and the automatic pick no longer gets it.")
+      : t("An administrator can pick this alert's places: they are used at once."));
   return out.join(" ");
 }
 
@@ -104,7 +117,7 @@ const _FIELDS = { watch_rooms: _list, recipients: _list, recipients_of: _list, p
                   notify_service: _text, email: _text, address_not_used: _text, _unused_one_address: _text, _label: _text,
                   _unused_mailboxes: (v) => _list(v) && v.every(_text), _places_state: _text, saved_now: _bool, _unused_can_mail: _bool,
                   _unused_reached_by: (v) => isAlert(v) && Object.values(v).every((l) => _list(l) && l.every(_text)),
-                  _places_now: _placesNow };
+                  _places_now: _placesNow, _places_n: (v) => Number.isInteger(v) && v >= 0 };
 
 /** The alert as the forms read it (Follow's and Manage's, one way): each field they read, of the type they read it as,
  *  as alert_recipients.py reads stored fields through their types. A field of another type (a hand-edited file) is
@@ -211,14 +224,31 @@ export function recipientRows(el, ctx, opt) {
 
   function draw() {
     node.replaceChildren();
+    // Whether this person may save the alert (the forms' mayChange, the save's own permission): only they get the
+    // places, the rows to edit, every instruction and every control (Use); anyone else reads how many places and who
+    // sets them.
+    const editor = opt.mayChange !== false;
+    const now = filled();
+    const note = (text, colour) => node.appendChild(el("div", { style: `font-size:11px;line-height:1.4;color:${colour}` }, text));
+    if (!editor) {
+      // Read only (the owner's choice, 2026-12-28): what the alert does, not where it goes. How many places it goes
+      // to (the server's count, follow_alert_get's _places_n; a member while Enhanced security is on is sent no
+      // place at all, member_answers.py), and that an administrator sets them; a waiting alert's line names none.
+      const n = typeof opt.count === "number" ? opt.count : now.length;
+      if (opt.waiting && !n) {
+        note(t("Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it goes where Auto-detect sent it.")
+          + " " + waitWords(state._notifyWaiting, "alert", false), "#fbbf24");
+      } else if (n) {
+        note(tn(n, "Goes to {n} place. An administrator sets where it goes.", "Goes to {n} places. An administrator sets where it goes."), "#94a3b8");
+      } else {
+        note(t("An administrator has not picked where it goes yet."), "#fbbf24");
+      }
+      return;
+    }
     rows.forEach((p, i) => node.appendChild(row(p, i)));
     const more = el("button", { class: "btn tiny", style: "align-self:flex-start;font-size:11px;padding:1px 8px" }, t("Add another place"));
     more.addEventListener("click", () => { rows.push(["", ""]); draw(); });
     node.appendChild(more);
-    const now = filled();
-    // Whether this person may save the alert (the forms' mayChange, the save's own permission): only they are told to.
-    const editor = opt.mayChange !== false;
-    const note = (text, colour) => node.appendChild(el("div", { style: `font-size:11px;line-height:1.4;color:${colour}` }, text));
     // What the house's alarms take from this alert beyond its own places, said in the words both forms use; with
     // `remove`, a Remove beside it (alarmRemove).
     const alarmsToo = (alert, alarms, remove) => {
@@ -237,7 +267,9 @@ export function recipientRows(el, ctx, opt) {
       note(t("Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it goes where Auto-detect sent it.")
         + " " + waitWords(state._notifyWaiting, "alert"), "#fbbf24");
     } else if (!now.length) {
-      if (opt.nobody !== "") note(opt.nobody || t("Nobody gets these alerts until you pick where to send them."), "#fbbf24");
+      if (opt.nobody !== "") {
+        note(opt.nobody || t("Nobody gets these alerts until you pick where to send them."), "#fbbf24");
+      }
       const offered = state._notifySuggested;
       if (offered && opt.nobody !== "") {
         const use = el("button", { class: "btn tiny", style: "align-self:flex-start;font-size:11px;padding:1px 8px" }, t("Use {target}", { target: offered }));
@@ -247,7 +279,9 @@ export function recipientRows(el, ctx, opt) {
       }
     } else {
       note(t("Goes to: {places}.", { places: now.map(placeName).join("; ") }), "#94a3b8");
-      if (opt.roomNever) note(t("Its room changes were never sent: nobody to tell for them. Save to send them to these places too."), "#fbbf24");
+      if (opt.roomNever) {
+        note(t("Its room changes were never sent: nobody to tell for them. Save to send them to these places too."), "#fbbf24");
+      }
     }
     // Which way the house was saved decides what is true of the past (the server's saved_now): settled by itself, the
     // places are where these went until then; saved on an administrator's Save now, they are what PadSpan could pick
@@ -256,8 +290,7 @@ export function recipientRows(el, ctx, opt) {
     if (opt.picked && opt.picked.length && _same(now, opt.picked)) {
       note(opt.savedNow
         ? t("PadSpan saved this when an administrator pressed Save now: what it could pick at that moment.")
-        : editor ? t("PadSpan picked this when it was updated: it is where these went until then. You can change it.")
-          : t("PadSpan picked this when it was updated: it is where these went until then."), "#94a3b8");
+        : t("PadSpan picked this when it was updated: it is where these went until then. You can change it."), "#94a3b8");
     }
     // Saved at the update and not changed since: the alarms still take what they took from it then (notice_places),
     // also when it has no place of its own (alert_recipients._from_follow).
@@ -288,12 +321,8 @@ export function recipientRows(el, ctx, opt) {
       note(!as
         ? t("{address} was typed here before, but it is not one email address, so it never got these.", { address: opt.unused })
         : [t("{address} was typed here before. It is not among this alert's places.", { address: opt.unused }),
-           ...(editor
-             ? [t("To send these to it, add it on a row of its own and save."),
-                ...(opt.unusedCanMail === false ? [t("Nothing in your Home Assistant can mail it now, so that save is refused until something can.")] : [])]
-             : opt.unusedCanMail === true ? [t("An administrator can add it on a row of its own.")]
-             : opt.unusedCanMail === false ? [t("Nothing in your Home Assistant can mail it now, so it can't be added on a row of its own until something can.")]
-             : [])].join(" "),
+           t("To send these to it, add it on a row of its own and save."),
+           ...(opt.unusedCanMail === false ? [t("Nothing in your Home Assistant can mail it now, so that save is refused until something can.")] : [])].join(" "),
         "#94a3b8");
     }
   }
@@ -496,10 +525,16 @@ export function noticePlaces(el, ctx, settings, save) {
   return box;
 }
 
-/** The Test's answer, {results: [{target, address, sent, code}]}, in words. */
+/** The Test's answer, {results: [{target, address, sent, code, same_as (the earlier row that told its device)}]}, in
+ *  words. */
 export function testedWords(r) {
   const res = (r && Array.isArray(r.results)) ? r.results : [];
-  const sent = res.filter((x) => x.sent).map((x) => placeName([x.target, x.address]));
+  // A row that reaches the same device as an earlier one was not called: that device got the test once
+  // (presence_coordinator.one_send), and the row says so instead of "sent".
+  const same = (x) => Array.isArray(x.same_as) && x.same_as.length === 2;
+  const sent = res.filter((x) => x.sent && !same(x)).map((x) => placeName([x.target, x.address]));
+  const once = res.filter((x) => x.sent && same(x)).map((x) => t("{place} is the same as {other}, so it got the test once.",
+    { place: placeName([x.target, x.address]), other: placeName(x.same_as) }));
   const why = res.filter((x) => !x.sent).map((x) => {
     const code = x.code;
     if (code === "no_carrier") return t("Nothing in your Home Assistant could mail {address}.", { address: x.address });
@@ -508,7 +543,7 @@ export function testedWords(r) {
     if (code === "not_allowed") return t("{target} is not a notification target.", { target: x.target });
     return t("{target} did not take the test.", { target: x.target || x.address });
   });
-  const said = [sent.length ? t("Test sent to {places}.", { places: sent.join("; ") }) : t("Nobody got the test."), ...why];
+  const said = [sent.length ? t("Test sent to {places}.", { places: sent.join("; ") }) : t("Nobody got the test."), ...once, ...why];
   // An alert still on Auto-detect, the house not saved yet: the test went where the alert goes now.
   if (r && r.automatic) said.unshift(t("Until PadSpan saves this alert's places it goes where Auto-detect sends it, and so did the test."));
   return said.join(" ");

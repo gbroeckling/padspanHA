@@ -168,17 +168,18 @@ def _done(parsed: dict[str, Any], file: str) -> dict[str, Any]:
 # roomplan_import.PLACE_ROOM_SIZES) but is one's read in another unit: its width and depth both within a tenth, and no
 # drawn room within 2.5 times its area as it is; or, with no such room, when it is no plausible size and is one in
 # another unit: a room 0.9-150 m² (a closed shape under 1 m² is no room at all: MIN_ROOM_M2), a floor 2-60 m across.
-# One closed shape is a room unless it is larger than a room or walls stand inside it: then it is a floor's outline (a
+# One closed shape is a room unless it is larger than a room or walls divide it: then it is a floor's outline (a
 # house drawn as its outside wall with the inner walls as lines), checked as a floor is. Review 2026-12-20: by area alone
-# a metres 12 x 11 m house with its inner walls was flagged as feet. A scan's room has hardly any wall inside (Polycam's
-# sample: 2.3 m of its 55 walls); a house plan has many (INSIDE_WALLS_M). Left as it was, on purpose: a room over about
+# a metres 12 x 11 m house with its inner walls was flagged as feet. Whether walls divide it is rooms_within's (the one
+# rule for "one room or several", review 2026-12-22 B4: a length of wall inside said two rooms sharing a 4 m wall were one,
+# and a kitchen with its island several). Left as it was, on purpose: a room over about
 # 14 m² drawn in feet under a metres header reads over 150 m², so as an outline, and isn't called slipped; a lone outline
 # that size is as likely a house in metres; such a scan fits no drawn room, which the scan's correction then shows.
 # Said, never done: "Read it in feet" sends the file again with unit_fix (rescale).
 UNIT_FIXES: dict[str, float] = {"ft": 0.3048, "in": 0.0254, "m_ft": 1 / 0.3048, "m_in": 1 / 0.0254}
 UNIT_OFFERED: dict[float, tuple[str, ...]] = {1.0: ("ft", "in"), 0.3048: ("m_ft",), 0.0254: ("m_in",)}
 UNIT_ROOM_M2, UNIT_FLOOR_M = (0.9, 150.0), (2.0, 60.0)
-INSIDE_WALLS_M, INSIDE_CLEAR_M = 5.0, 0.3     # this much wall length inside, this far in from its outline: a floor's
+INSIDE_CLEAR_M = 0.3          # a wall's thickness (WALL_M): a wall this near an outline's edge is on it, further out is outside
 
 
 def unit_slip(parsed: dict[str, Any], house_rooms: dict[str, list] | None = None) -> str | None:
@@ -191,8 +192,9 @@ def unit_slip(parsed: dict[str, Any], house_rooms: dict[str, list] | None = None
     if not fixes or not pts:
         return None
     rooms = [r["points_m"] for r in parsed.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
-    one = (len(rooms) == 1 and _area(rooms[0]) <= UNIT_ROOM_M2[1]                  # larger, or with walls inside:
-           and _walls_inside(rooms[0], parsed.get("walls") or []) < INSIDE_WALLS_M)  # a floor's outline
+    held = rooms_within(rooms[0], [(w["a_m"], w["b_m"]) for w in parsed.get("walls") or []]) if len(rooms) == 1 else None
+    one = (len(rooms) == 1 and _area(rooms[0]) <= UNIT_ROOM_M2[1]                  # larger, or walls dividing it:
+           and held is not None and held <= 1)                                     # a floor's outline
     lo, hi = RP.PLACE_ROOM_SIZES
     drawn = [_area(P) for P in (house_rooms or {}).values() if len(P) >= 3 and _area(P) > 0]
     if one and drawn:
@@ -218,19 +220,6 @@ def unit_slip(parsed: dict[str, Any], house_rooms: dict[str, list] | None = None
         return None
     fits = [(abs(math.log(size * f ** power) - math.log(math.sqrt(low * high))), k) for k, f in fixes.items() if low <= size * f ** power <= high]
     return min(fits)[1] if fits else None
-
-
-def _walls_inside(P: list, walls: list) -> float:
-    """The length of wall standing inside the closed shape P, clear of its outline by INSIDE_CLEAR_M (unit_slip: a room's
-    own walls lie on its outline; a floor's outline has the inner walls inside)."""
-    edges = [(P[i - 1], P[i]) for i in range(len(P))]
-    total = 0.0
-    for w in walls:
-        a, b = w["a_m"], w["b_m"]
-        mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-        if G.inside(mid[0], mid[1], P) and min(G._seg_dist(mid, e0, e1) for e0, e1 in edges) > INSIDE_CLEAR_M:  # noqa: SLF001
-            total += math.dist(a, b)
-    return total
 
 
 def _sides(P: list) -> tuple[float, float]:
@@ -1182,12 +1171,13 @@ class _Busy(Exception):
     """More looking than _MAX_LOOKS or _MAX_CROSSINGS allow: walls near or across each other far more than a house's."""
 
 
-def _bridges(segs: list, reach: float) -> tuple[list[tuple], set[int], dict[int, tuple], dict[int, float]]:
+def _bridges(segs: list, reach: float, doorways: bool = False) -> tuple[list[tuple], set[int], dict[int, tuple], dict[int, float]]:
     """Steps 1 and 2: the pieces of the walls' drawing, each (from, to, kind, bridge): the walls and the joins of ends
     standing on a wall ("W", -1), and the walls the scan may have missed from each end left free, no longer than `reach`
     ("M" wall, "P" passage; a corner's two legs one bridge). With the bridges that are corners the scan missed (their ends
     further apart than a missed piece of wall), each bridge's two ends, and its stretch of missing wall (a corner's: its
-    longer leg)."""
+    longer leg). `doorways` (rooms_within): also from each free end along its own wall to the first wall it meets, no
+    further than `reach` (_doorways)."""
     pieces = [(a, b, "W", -1) for a, b in segs]
     cells = _Cells([_box(s, WALL_M) for s in segs], _GRID_M)
     on = [[False, False] for _ in segs]
@@ -1261,7 +1251,43 @@ def _bridges(segs: list, reach: float) -> tuple[list[tuple], set[int], dict[int,
         else:
             continue
         ends[bid] = (p, q)
+    if doorways:
+        pieces += _doorways(segs, [(p, u) for p, u, _i, free in tips if free], reach, len(pairs))
     return pieces, corners, ends, stretch
+
+
+def _doorways(segs: list, free: list, reach: float, first_id: int) -> list[tuple]:
+    """A wall stopping short of another wall, in its own line, by no more than the widest opening between rooms (`reach`,
+    PASSAGE_M) has a doorway there (review 2026-12-22 of 0.38.382, B1: a door hung at the end of the wall two rooms share,
+    against the outer wall, left a gap from a wall's free end to a wall, which no bridge between two free ends closes).
+    Each free end (p, u: the way its wall runs on past it) bridged to the first wall it meets straight ahead: a wall
+    across its line, or one in line with it (its nearer end). Wider than `reach`, the opening is open plan: no doorway.
+    Bridges ("M" up to a missed piece of wall, else "P"), ids from `first_id`."""
+    cells = _Cells([_box(s_) for s_ in segs], max(reach, _GRID_M))
+    out: list[tuple] = []
+    for n, (p, u) in enumerate(free):
+        if u == (0.0, 0.0):
+            continue
+        tip = (p[0] + u[0] * reach, p[1] + u[1] * reach)
+        best = None
+        for j in cells.near(_box([p, tip], NOISE_M)):
+            c, d = segs[j]
+            if G._seg_dist(p, c, d) <= _EPS_M:              # its own wall, or one it touches  # noqa: SLF001
+                continue
+            x = _cross_at(p, u, c, _unit(c, d))
+            if x is not None:
+                hits = [x] if G._seg_dist(x, c, d) <= NOISE_M else []  # noqa: SLF001
+            else:                                            # in line with it: its nearer end, where the wall lies on the line
+                hits = [e for e in (c, d) if abs((e[0] - p[0]) * u[1] - (e[1] - p[1]) * u[0]) <= NOISE_M]
+            for x in hits:
+                k = _ahead(p, x, u)
+                if _EPS_M < k <= reach and (best is None or k < best[0]):
+                    best = (k, tuple(x))
+        if cells.looked > _MAX_LOOKS:
+            raise _Busy
+        if best is not None:
+            out.append((p, best[1], "M" if best[0] <= OUTLINE_JOIN_M else "P", first_id + n))
+    return out
 
 
 def _faces(pieces: list) -> tuple[list, dict, dict, list]:
@@ -1336,11 +1362,11 @@ def _faces(pieces: list) -> tuple[list, dict, dict, list]:
     return pts, kinds, face_of, cycles
 
 
-def _enclose(segs: list, reach: float) -> dict[str, Any] | None:
+def _enclose(segs: list, reach: float, doorways: bool = False) -> dict[str, Any] | None:
     """Steps 1 to 4 with bridges up to `reach`: {ring: the outline (unrounded, its corners as traced), passages: [(a, b)]
     in its order, corners: missed, pockets: [(a, b)] mouths to confirm, apart: rooms enclosed apart} or None where
     nothing of a room's size is enclosed."""
-    pieces, corner_ids, ends, stretch = _bridges(segs, reach)
+    pieces, corner_ids, ends, stretch = _bridges(segs, reach, doorways)
     pts, kinds, face_of, cycles = _faces(pieces)
     ln = lambda h: math.dist(pts[h[0]], pts[h[1]])  # noqa: E731
     kind = lambda h: kinds[(min(h), max(h))]  # noqa: E731
@@ -1451,8 +1477,13 @@ def _enclose(segs: list, reach: float) -> dict[str, Any] | None:
     keep = {q % len(best) for q, h in enumerate(best) for q in (q, q + 1) if kind(h)[0] == "P"}   # a passage's ends
     # The longest stretch of missing wall it closes, and whether that is a corner the scan missed (review C1).
     widest = max(((stretch[b], b in corner_ids) for b in {kind(h)[1] for h in best} if b in stretch), default=(0.0, False))
+    # The rooms it holds (review 2026-12-22 B4: two rooms sharing a wall are two, whatever the wall's length): the faces
+    # kept on its edge that are rooms by this method's own measures, a room's size (MIN_ROOM_M2), no thinner than a wall,
+    # no pocket. A face standing free inside (a kitchen island, a walled column) is on no edge: no room of its own.
+    rooms = sum(1 for f in room if f not in slivers and f not in is_pocket and not thin(f) and area[f] >= MIN_ROOM_M2
+                and any(h in edge for h in cycles[f]))
     return {"ring": ring, "keep": keep, "passages": [ab for _b, ab in passages], "corners": len(corners), "pockets": mouths,
-            "apart": apart, "widest": widest}
+            "apart": apart, "widest": widest, "rooms": rooms}
 
 
 def _simplified(ring: list, keep: set) -> list[list[float]]:
@@ -1510,17 +1541,56 @@ def _outline(lines: list) -> tuple[list[list[float]] | None, list, dict[str, Any
             ring = ring[q % len(ring):] + ring[:q % len(ring)]
             break
     ring = [[round(x, 3) + 0.0, round(y, 3) + 0.0] for x, y in ring]
-    # Walls outside the outline (beyond its edges by more than INSIDE_CLEAR_M) are no part of these rooms; walls inside it
-    # are their partitions, a wall between two scanned rooms arriving from each side.
-    edges = [(ring[q - 1], ring[q]) for q in range(len(ring))]
-    outside = sum(math.dist(a, b) for a, b in segs if not RP._inside([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], ring)  # noqa: SLF001
-                  and min(G._seg_dist([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], e0, e1) for e0, e1 in edges) > INSIDE_CLEAR_M)  # noqa: SLF001
-    if outside > STRAY_SHARE * _perimeter(ring):
+    if not holds_its_walls(ring, segs):
         return None, [], {"closed": False, "why": "stray"}
     put = lambda p: [round(p[0], 3) + 0.0, round(p[1], 3) + 0.0]  # noqa: E731
     gaps = [(put(b), put(a)) if flip else (put(a), put(b)) for a, b in got["passages"]]
     gaps.sort(key=lambda g: min(range(len(ring)), key=lambda q: G._seg_dist(g[0], ring[q - 1], ring[q])))  # noqa: SLF001
     return ring, gaps, {"corners": got["corners"], "pockets": [(put(a), put(b)) for a, b in got["pockets"]], "apart": got["apart"]}
+
+
+def holds_its_walls(ring: list, walls: list) -> bool:
+    """Whether a scan's one room outline is the room of the walls the scan saw ([(a, b)], its frame): the one rule for "is
+    this outline the scan's room", read where the walls are known (_outline; a room a file drew, at its upload:
+    ws_maps_scan_create). Walls outside it (beyond its edges by more than INSIDE_CLEAR_M) are no part of the room; a
+    glimpse through a doorway or a stub may stand there, up to STRAY_SHARE of its perimeter. More, and the outline is one
+    room of a floor whose other rooms lie outside it, or a thing inside a room whose walls stand round it (an earlier
+    version took the bed for the room). Walls inside it are its partitions (rooms_within)."""
+    ring = [tuple(p[:2]) for p in ring]
+    if len(ring) < 3:
+        return False
+    edges = [(ring[q - 1], ring[q]) for q in range(len(ring))]
+    outside = 0.0
+    for a, b in walls:
+        m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+        if not RP._inside(m, ring) and min(G._seg_dist(m, e0, e1) for e0, e1 in edges) > INSIDE_CLEAR_M:  # noqa: SLF001
+            outside += math.dist(a[:2], b[:2])
+    return outside <= STRAY_SHARE * _perimeter(ring)
+
+
+def rooms_within(P: list, walls: list) -> int | None:
+    """How many rooms the closed outline P holds by its walls ([(a, b)], P's frame): the one rule for "is this outline one
+    room or several" (roomplan_import.one_room, unit_slip). The outline's edges and the walls on it or in it (clear of it
+    by no more than INSIDE_CLEAR_M; a wall seen through a doorway is no part of it) go through the outline method
+    (_enclose), which counts the rooms they enclose: a wall dividing the outline makes two, whatever its length; a
+    kitchen island or a stub makes none. A doorway in that wall keeps them two wherever it is (in its middle, at its
+    end against another wall: _doorways), as long as it is no wider than the widest opening between rooms (PASSAGE_M, a
+    double doorway); a wider opening makes them one open-plan room. None where the drawing is too busy to read (_Busy):
+    not known to be one."""
+    ring = [tuple(p[:2]) for p in P]
+    if len(ring) < 3:
+        return None
+    edges = [(ring[q - 1], ring[q]) for q in range(len(ring))]
+
+    def held(a: tuple, b: tuple) -> bool:
+        m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+        return RP._inside(m, ring) or min(G._seg_dist(m, e0, e1) for e0, e1 in edges) <= INSIDE_CLEAR_M  # noqa: SLF001
+    segs = edges + [(tuple(a[:2]), tuple(b[:2])) for a, b in walls if math.dist(a[:2], b[:2]) > _EPS_M and held(a, b)]
+    try:
+        got = _enclose(segs, PASSAGE_M, doorways=True)
+    except _Busy:
+        return None
+    return got["rooms"] if got else 0
 
 
 # ── Floorplanner (FML v3.0, JSON) ───────────────────────────────────────────────────────────────────────────────────

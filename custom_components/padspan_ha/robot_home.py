@@ -9,30 +9,17 @@ error, not crash out in my closet").
 
 Three things, kept in robot.home_clean so a restart knows them: THIS CLEAN, THIS STOP in it, and HAS IT MOVED.
 
-This clean. One PadSpan started (note_sent, from the one place every PadSpan start passes), always; one started anywhere
-else only with robot.home_on_error_all, off until the owner turns it on (ws_vacuum.ws_vacuum_robot_home_set). It is over
-once the robot is docked or idle with its job done (where the driver can't say: REST_S so, counted on its dock from
-when it is charged to RESUME_BATTERY), never shown within START_S, or LIMIT_S old. Where the driver can't say, a robot
-that has been out on the clean, went back to its dock to recharge (its battery rising there by CHARGE_RISE) and leaves
-it again at EARLY_BATTERY or less is on someone else's clean (its own goes on once charged; review of 0.38.355): the one
-PadSpan started is over. Anything less is the clean itself: started from its dock, a mop wash on it, a clean going on
-at 75 % or with its battery read a step behind. A room location run sends its robot home itself.
-
-What that can't tell, on a robovac that doesn't say whether its job goes on (Ecovacs, Shark; noted 2026-12-17,
-looked at again 2026-12-22 and left as it is): its own clean going on after a stay on its dock, and a clean started from
-its maker's app at that moment, read the same, reading for reading (its status, battery, dock and place). Home Assistant
-never sees the app's start, and PadSpan's own start says nothing of what the robovac does on its dock after it. So
-PadSpan's clean ends for it where the robovac goes on after a real recharge at EARLY_BATTERY or less (one that tops up
-only to what it needs), or after a stay on its dock (a mop wash) of over REST_S with its battery at RESUME_BATTERY or
-more: an error after that is answered only with robot.home_on_error_all on. And an app clean started within REST_S of
-the robovac being charged to RESUME_BATTERY is taken for PadSpan's (tests/test_robot_home.py, its xfail cases). Other
-numbers would only move which of the two is misread. Only a signal naming the clean itself tells them apart: a job flag,
-as Dreame's "started" (active); perhaps the clean's own area and time an integration counts (the card's progress,
-robot_ha._companions), not built on while how each robovac keeps them over a stay on its dock is unchecked: one that
-starts them again there would lose PadSpan's clean at every recharge. A Roborock has such a flag: its integration's
-binary sensor in_cleaning (on by default; on while the clean isn't finished, python-roborock's in_cleaning other than
-its complete 0). It is not read yet, so a Roborock is read as one of those above: it must first be seen on a real
-Roborock to stay on through a recharge or a mop wash in the middle of a clean, or it would end PadSpan's clean there.
+This clean. One PadSpan started, as long as robot_mark says it is (the one answer to "is this clean PadSpan's?", read
+by the Beacon program too: its mark from PadSpan's start until it is docked with its job over, or, on a robovac that
+doesn't say whether its job goes on, until it is docked or idle, unless its clean's own count says the same job carried
+on; never a battery number). One started anywhere else only with robot.home_on_error_all, off until the owner turns it
+on (ws_vacuum.ws_vacuum_robot_home_set): such a clean is over once the robot is at rest with no word that its job goes on
+(the next Cleaning opens anew), or LIMIT_S old. So on a robovac that can't say, an error after its own clean went back
+to its dock is answered only with robot.home_on_error_all on: what follows can't be told from a clean started in its
+maker's app (Home Assistant never sees the app's start), and unknown is never PadSpan's; after a restart, too, only
+where its count kept over it shows the same job (robot_mark.home_answers: "Only when sure", the owner, 2026-12-28). A
+robovac that reports its job is answered after a restart as before. A stop already being answered
+is answered to its end. A room location run sends its robot home itself.
 
 This stop. The first error while it is out on that clean, until it cleans, docks or is on its way. It lasts
 ERROR_WAIT_S (most errors of a second go by themselves; one that turns into a robot standing paused has not gone), then
@@ -62,6 +49,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .const import DOMAIN
+from . import robot_mark as RM
 from . import vacuum_import as vi
 from . import vacuum_run as vr
 from .quiet_errors import note as _quiet_error
@@ -76,14 +64,9 @@ TELL_S = 45.0
 HANDS_S = 15.0
 MOVED_M = 0.5                # its place this far on: a robot standing still wobbles less (0.3 m on the owner's)
 WENT_ON_S = 20.0             # cleaning again this long: the error was seen to
-START_S = 300.0
-REST_S = 120.0
-RESUME_BATTERY = 80
-EARLY_BATTERY = 60           # out of a recharge at this or less: not its own clean going on (one goes on at 75 % or more)
-CHARGE_RISE = 5              # its battery up this much on the dock: a recharge, not a mop wash or a stop on the way
-LIMIT_S = 12 * 3600.0
-RESTART_S = 3 * 3600.0       # started longer ago than this before a restart: it can't be told from another one by now
-OUT = ("cleaning", "moving", "returning", "paused", "manual_control")
+LIMIT_S = RM.LIMIT_S
+RESTART_S = RM.RESTART_S
+OUT = RM.OUT
 EVENT_CALL_SERVICE = "call_service"
 
 
@@ -103,8 +86,6 @@ class HomeWatch:
         self.room = ""                         # the last room it was seen in
         self.prev: str | None = None           # what it was doing before ("docked", "idle", "paused", "out")
         self.at_send: tuple[float, float] | None = None
-        self.rest: float | None = None
-        self.dock_bat: float | None = None     # its battery as it came onto its dock
         self.going_on: float | None = None
         self.down: float | None = None         # on its way home, and standing on an error since
         self._task: asyncio.Task | None = None
@@ -184,13 +165,13 @@ class HomeWatch:
         c = self._robot()["home_clean"] = {"by": by, "at": _now(), "seen": False, "stop": None}
         self.known, self.prev, self.room = True, None, ""
         self.hands = -math.inf                           # its own start is nobody's hand on it
-        self.rest = self.going_on = self.down = self.dock_bat = None
+        self.going_on = self.down = None
         self._tell(None)
         self._save()
         return c
 
     def _over(self) -> None:
-        self.rest = self.going_on = self.down = self.prev = self.dock_bat = None
+        self.going_on = self.down = self.prev = None
         if self._robot().pop("home_clean", None) is not None:
             self._save()
 
@@ -232,12 +213,13 @@ class HomeWatch:
 
     async def _step(self, j: dict, now: float) -> None:
         s, docked = j.get("status"), j.get("status") == "docked" or j.get("on_power") is True
+        RM.fold(self.vs, j)                               # whose clean this is: robot_mark's one rule
         c = self.clean
         fresh, self.known = not self.known, True          # the first look since a restart
         if s == "manual_control":
             self.hands = now                              # driven by its maker's app remote
-        if c is not None and self._left_to_charge(c, s, j):
-            self._over()                                  # out of a recharge, nearly empty still: not this clean
+        if c is not None and c.get("stop") is None and not self._ours(c, s, j):
+            self._over()                                  # the clean it watched is over
             c = None
         if c is None:
             self._settle(s, docked)
@@ -248,12 +230,11 @@ class HomeWatch:
         if s in OUT and not docked and not c["seen"]:
             c["seen"] = True
             self._save()
-        if now - c["at"] >= (RESTART_S if fresh else LIMIT_S) or (not c["seen"] and now - c["at"] >= START_S):
+        if now - c["at"] >= (RESTART_S if fresh else LIMIT_S):
             self._over()
         elif docked or (s == "idle" and stop is None):
-            self._resting(c, stop, j, docked, now)
+            self._resting(c, stop, j, docked)
         elif stop is None:
-            self.rest = None
             if s == "error":
                 self._stopped(c, j, fresh, now)
             else:
@@ -271,7 +252,7 @@ class HomeWatch:
                 self._tell("stands", stop)
             await self._answer(c, stop, s, now)
 
-    def _resting(self, c: dict, stop: dict | None, j: dict, docked: bool, now: float) -> None:
+    def _resting(self, c: dict, stop: dict | None, j: dict, docked: bool) -> None:
         """Docked, or stopped out on the floor with no error: the clean over, or having a rest in the middle of it."""
         if stop is not None:
             if docked and stop["sent"]:
@@ -280,25 +261,18 @@ class HomeWatch:
             c["stop"] = None
             self._save()
         self._settle(j.get("status"), docked)
-        active, bat = j.get("active"), j.get("battery")
-        charging = docked and isinstance(bat, (int, float)) and bat < RESUME_BATTERY
-        if docked and self.prev != "docked":
-            self.dock_bat = bat if isinstance(bat, (int, float)) else None
-        # Its rest counts from when it could go on: charged (one that goes on under RESUME_BATTERY is someone's clean,
-        # _left_to_charge), so a robot that goes on with its clean once charged is still within REST_S of it.
-        self.prev, self.rest = "docked" if docked else "idle", now if charging else self.rest or now
-        if c["seen"] and (active is False or (active is None and now - self.rest >= REST_S and not charging)):
+        self.prev = "docked" if docked else "idle"
+        if not self._ours(c, j.get("status"), j):
             self._over()
 
-    def _left_to_charge(self, c: dict, s: str | None, j: dict) -> bool:
-        """Cleaning again straight from a recharge on its dock, on a robot that doesn't say whether its job goes on, out
-        on this clean before and still at EARLY_BATTERY or less: a clean of someone's (its maker's app), not this one
-        going on (review of 0.38.355). Never one started from its dock (not out yet), back from a mop wash or a stop on
-        the way (its battery not rising), nor one going on at 75 % or read a step behind (review of its fix)."""
-        bat = j.get("battery")
-        return (s == "cleaning" and c["seen"] and self.prev == "docked" and j.get("active") is None
-                and isinstance(bat, (int, float)) and bat <= EARLY_BATTERY
-                and self.dock_bat is not None and bat >= self.dock_bat + CHARGE_RISE)
+    def _ours(self, c: dict, s: str | None, j: dict) -> bool:
+        """Is the clean it watches still going? PadSpan's: as long as robot_mark.home_answers says it is PadSpan's (on a
+        robovac that doesn't report its job, only when sure). Someone else's (robot.home_on_error_all): until it is at
+        rest with no word that its job goes on; the next Cleaning opens anew."""
+        if c["by"] == "padspan":
+            return RM.home_answers(self.vs)
+        at_rest = s in ("docked", "idle") or j.get("on_power") is True
+        return not (c["seen"] and at_rest and j.get("active") is not True)
 
     def _stopped(self, c: dict, j: dict, fresh: bool, now: float) -> None:
         if not c["seen"] or self.prev in ("docked", "idle"):
@@ -436,7 +410,7 @@ def note_sent(hass, vs, action: str) -> None:
     try:
         vs = vs if vs is not None else hass.data.get(DOMAIN, {}).get(vi.DATA_VACUUM)
         if vs is not None and action in ("preset", "start"):
-            home_for(vs).started()
+            home_for(vs).started()                        # robot_mark.start has marked the clean (robot_beacon.note_sent)
         elif vs is not None:
             home_for(vs).command()
     except Exception:  # noqa: BLE001 — the command was sent all the same

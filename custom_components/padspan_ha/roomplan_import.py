@@ -1342,16 +1342,17 @@ def _walls_box(walls: list) -> list[tuple[float, float]]:
 
 
 def one_room(frame: dict[str, Any]) -> bool:
-    """Whether a scan is of one room, so a room picked for it can take it: one room's outline with no more partitions
-    inside it than a room has, or none and walls that enclose no more than a room (PICK_BOX_M2). A scan of several rooms
-    is placed by autoplace among them, never into one picked."""
+    """Whether a scan is of one room, so a room picked for it can take it: one room's outline that its walls divide into
+    no more than one room (plan_file_import.rooms_within), or none and walls that enclose no more than a room
+    (PICK_BOX_M2). A scan of several rooms is placed by autoplace among them, never into one picked."""
     rooms = [r for r in frame.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
     if rooms:
         if len(rooms) > 1:
             return False
-        # One outline holding partitions (a whole floor's scan read round its outside walls: review 2026-12-21) is of
-        # several rooms: as much wall inside it as plan_file_import calls a floor's.
-        from .plan_file_import import INSIDE_WALLS_M, _walls_inside  # noqa: PLC0415 — plan_file_import imports this module
+        # One outline holding partitions (a whole floor's scan read round its outside walls: review 2026-12-21; two
+        # rooms sharing a wall, scanned together: review 2026-12-22 B4) is of several rooms: the rooms its walls enclose,
+        # counted by the outline method, never by a length of wall inside it.
+        from .plan_file_import import rooms_within  # noqa: PLC0415 — plan_file_import imports this module
         P = [list(p[:2]) for p in rooms[0]["points_m"]]
         if rooms[0].get("boxed"):
             # Its floor is only the rectangle round it (_boxed: an L-shaped room's USDZ whose floor mesh didn't close), and
@@ -1360,8 +1361,8 @@ def one_room(frame: dict[str, Any]) -> bool:
             chain = _chain([(list(a[:2]), list(b[:2])) for a, b in frame.get("walls") or []])
             ring = _clean_ring([chain[0][0]] + [b for _a, b in chain]) if chain else []
             P = ring if len(ring) >= 3 else P
-        inner = [{"a_m": list(a[:2]), "b_m": list(b[:2])} for a, b in frame.get("walls") or []]
-        return _walls_inside(P, inner) < INSIDE_WALLS_M
+        n = rooms_within(P, frame.get("walls") or [])
+        return n is not None and n <= 1
     walls = [(tuple(a[:2]), tuple(b[:2])) for a, b in frame.get("walls") or [] if math.dist(a, b) > 0.05]
     return bool(walls) and _poly_area(_walls_box(walls)) <= PICK_BOX_M2
 

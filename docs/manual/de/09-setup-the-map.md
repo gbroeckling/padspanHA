@@ -1467,6 +1467,24 @@ verlangt einen zweiten Druck.
 
 - **Der Umriss eines Raums**: die Seite **Räume**, **Edit outline**; im Modus Erweitert **Karten →
   Bearbeiten**, das Werkzeug Räume, oder **Karten → Aufteilung** für die Räume in Metern.
+- **Was in einem Raum steht, den du umformst oder verschiebst**: Speicherst du einen geänderten Raum
+  in **Karten → Aufteilung** (**Save corrections**), wandert mit, was in ihm steht: Empfänger, Lampen
+  und Sensoren, feste Beacons, Signalwände, Teilbereiche, Möbel aus Live Aboard und Kalibrierpunkte.
+  Quer und längs behält jedes seinen Abstand zur nächsten Wand, so bleibt eine Lampe an der linken
+  Wand an der linken Wand, und nichts landet außerhalb des Raums. Wird der Raum dafür zu klein,
+  behält jedes stattdessen seinen Anteil am Weg von Wand zu Wand. Vor dem Speichern sagt PadSpan, wie
+  viele Dinge wandern und wie viele davon Kalibrierpunkte sind. Kalibrierpunkte wandern nur nach
+  einer Sicherung der Kalibrierung, und ein Knopf unter **Save corrections** setzt sie zurück. Punkte aus der
+  eigenen Karte des Saugroboters bleiben, wo er sie gesetzt hat. Was du in derselben Bearbeitung
+  selbst gezogen hast, bleibt, wo du es hingesetzt hast, und nichts in einem anderen Raum oder auf
+  einer anderen Etage bewegt sich.
+- **Was auf einem Grundriss stand, dessen Platz du korrigiert hast**: Seine Zeile in **Karten →
+  Bibliothek** sagt es, und **Review** listet auf, was mitwandern könnte, nichts ist angehakt. Das
+  Bild stimmt und sein Platz war falsch, also gehen ein auf dem Grundriss nachgezeichneter Raum und
+  alles darauf Platzierte an dieselbe Stelle im Bild: Was in so einem Raum steht, bleibt darin. Was in
+  keinem Raum steht, geht mit, wenn dieser Grundriss der einzige der Etage an dieser Stelle ist. Der
+  Umriss aus einem Raumscan ändert die Wände eines Raums wie in der Aufteilung: Was im Raum steht,
+  behält seinen Abstand zu den nächsten Wänden des neuen Umrisses.
 - **Platz oder Höhe eines Empfängers**: Kalibrierung → **Feinabgleich** oder die Seite **Empfänger**
   (**Platzieren** oder **Verschieben**).
 - **Der Maßstab**: Karten → Bearbeiten → 📏 Messen (Erweitert) oder der Schritt Maßstab festlegen

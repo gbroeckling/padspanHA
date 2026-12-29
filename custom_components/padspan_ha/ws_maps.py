@@ -1227,6 +1227,13 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                         said["others"].append({**lv, "walls": [[w["a_m"], w["b_m"]] for w in RP.parse_roomplan(raw, lv["id"]).get("walls") or []]})
                     except RP.RoomPlanParseError:
                         continue
+        # The scan's one room is its room only where it holds the walls the scan saw (PF.holds_its_walls, the rule an
+        # outline read from walls already meets): a closed shape a file drew (a DXF naming no layers: every closed shape a
+        # room, a bed among them) is measured here, where the walls are known, once (review 2026-12-22 B5). One that
+        # doesn't is no outline (why "stray"): said on the card, and lined up by hand.
+        one = [r for r in parsed.get("rooms") or [] if len(r.get("points_m") or []) >= 3]
+        if len(one) == 1 and not PF.holds_its_walls(one[0]["points_m"], [(w["a_m"], w["b_m"]) for w in parsed.get("walls") or []]):
+            parsed = {**parsed, "rooms": [], "outline": {"closed": False, "why": "stray"}}
         if msg.get("unit_fix") in PF.UNIT_FIXES:
             parsed = PF.rescale(parsed, PF.UNIT_FIXES[msg["unit_fix"]])
         else:
@@ -1321,6 +1328,9 @@ async def ws_maps_scan_create(hass: HomeAssistant, connection, msg) -> None:
                     # Several rooms (2026-12-21) a list of their keys; one room its key alone, as before, so an
                     # earlier PadSpan reads it too (scan_correct._pick_names reads both).
                     "room_pick": pick[0] if pick and len(pick) == 1 else pick, "outline": outline,
+                    # Its one room checked against its walls here (PF.holds_its_walls, above): a scan without this was
+                    # added before, and is checked the first time its correction uses it (scan_correct._check_old_scans).
+                    "room_checked": True,
                     # Each passage its outline was closed across (plan_file_import._outline): a doorway with no door, or
                     # glass the phone saw through, for the owner to confirm; kept for the rooms' links to come. `pocket`:
                     # the mouth of a pocket kept inside the outline (an alcove, or a hall seen through a doorway), to confirm.

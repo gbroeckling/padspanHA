@@ -306,5 +306,14 @@
 "{n} beacons": {
 "one": "{n} balise",
 "other": "{n} balises"
-}
+},
+"No alerts configured yet. An administrator can set them up.": "Aucune alerte configurée. Un administrateur peut les configurer.",
+"The alerts of tracked devices. An administrator can change them.": "Les alertes des appareils suivis. Un administrateur peut les modifier.",
+"No tracked devices found.": "Aucun appareil suivi trouvé.",
+"Goes to": "Envoyée à",
+"{n} places": {
+"one": "{n} destination",
+"other": "{n} destinations"
+},
+"Where Auto-detect sent it": "Là où la détection auto l’envoyait"
 }

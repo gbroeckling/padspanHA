@@ -124,7 +124,9 @@ was going to, once:
   says an administrator pressed Save now and its places are what PadSpan could pick at that moment,
   and an address left out says it is not among that alert's places and to add it on a row of its own and
   save; while nothing in Home Assistant can mail it, the form says that save is refused until something can. Someone who may not change alerts (a member while
-  Enhanced security is on) is told instead that an administrator can add it, and is not told to change anything. For an alert, picking
+  Enhanced security is on) reads each alert's events and rooms and how many places it goes to, with "An
+  administrator sets where it goes" (or that none is picked yet): never an address or a notification target, and
+  no Save, no Delete, no Send Test and nothing to edit. For an alert, picking
   its places ends the wait for it at once: the automatic pick no longer gets it. For alarms, places you
   add under **Where alarms go** are told as well as the automatic pick, not instead of it, until the
   house is saved; giving your Follow alerts their places changes where alarms go at once. **Send Test**

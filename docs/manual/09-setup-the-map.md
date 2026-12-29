@@ -1283,6 +1283,21 @@ Basic mode has no Line up floors tab: switch the mode button to Advanced to line
 
 - **A room's outline**: the **Rooms** page, **Edit outline**; in Advanced, **Mapping → Edit**, the
   Rooms tool, or **Mapping → Layout** for the rooms in metres.
+- **What stands in a room you reshape or move**: when you save a changed room in **Mapping → Layout**
+  (**Save corrections**), what stands in it moves with it: receivers, lights and sensors, fixed
+  beacons, signal walls, sub-zones, Live Aboard's furniture and calibration points. Across and up and
+  down, each keeps its distance to the wall nearest it, so a lamp by the left wall stays by the left
+  wall and nothing ends up outside the room. If the room gets too small for that, each keeps its share
+  of the way across instead. Before saving, PadSpan says how many things move and how many of them
+  are calibration points. Calibration points move only after a backup of calibration, and a button
+  under **Save corrections** puts them back. Points from the robovac's own map stay where it put them. What you dragged yourself
+  in the same edit stays where you put it, and nothing in another room or on another floor moves.
+- **What was on a plan whose place you corrected**: its row in **Mapping → Library** says so, and
+  **Review** lists what could move, nothing ticked. The picture is right and its place was wrong, so a
+  room traced on the plan and everything placed on it go to the same spot on the picture: what stands
+  in such a room stays in it. What stands in no room goes too, if that plan is the only one of the
+  floor there. A room scan's outline is a change of a room's walls, as in Layout: what stands in the
+  room keeps its distance to the nearest walls of the new outline.
 - **A receiver's place or height**: Calibration → **Tune**, or the **Receivers** page (**Place** or
   **Move**).
 - **The scale**: Mapping → Edit → 📏 Measure (Advanced), or Setup's Set the scale step.

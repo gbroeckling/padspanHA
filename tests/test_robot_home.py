@@ -15,6 +15,7 @@ import pytest
 
 from custom_components.padspan_ha import robot_beacon as rb
 from custom_components.padspan_ha import robot_home as RH
+from custom_components.padspan_ha import robot_mark as RM
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import vacuum_run as vr
 from custom_components.padspan_ha import ws_vacuum as wsv
@@ -26,12 +27,17 @@ HOME = {8: "driving", 120: "docked"}
 class House:
     """A clean going. acts: {second: status, or a call} from the start; on_home: what each go-home command does in turn,
     as {seconds after it: status}. "returning" is only the word (dreame_vacuum writes it itself), "driving" is the word
-    with the robot under way. active: whether the job is still going, as its integration says it, or None: it doesn't."""
+    with the robot under way. active: whether the job is still going, as its integration says it, or None: it doesn't.
+    count: it gives its clean's own area and time (Tasshack's cleaned_area and cleaning_time), kept over a stay on its
+    dock; new_clean() starts them again, as a clean started in its maker's app does."""
 
-    def __init__(self, monkeypatch, tmp_path, acts, on_home=(), *, home=True, refuse=False, error="Brush", active=True, place=True):
+    def __init__(self, monkeypatch, tmp_path, acts, on_home=(), *, home=True, refuse=False, error="Brush", active=True, place=True,
+                 count=False):
         self.rig = Rig(monkeypatch, tmp_path, on=False, home_watch=True)
         self.vs, self.t, self.plan, self.on_home = self.rig.vs, 0.0, dict(acts), list(on_home)
         self.status, self.sent, self.error, self.x, self.battery, self.during = "cleaning", [], error, 0.0, 90, None
+        self.area = self.time = 0.0
+        self.scheduled = False
         house = self
 
         class Drv(type(self.rig.drv)):
@@ -40,7 +46,9 @@ class House:
                 if s == "GONE":
                     raise vr.RobotError("unreachable", "x")
                 return {"status": s, "kind": "clean", "error": house.error if s == "error" else None, "battery": house.battery,
-                        "active": None if active is None else s not in ("docked", "idle"), "on_power": s == "docked"}
+                        "active": None if active is None else s not in ("docked", "idle"), "on_power": s == "docked",
+                        "area": house.area if count else None, "time": house.time if count else None, "task": None,
+                        "scheduled": house.scheduled}
 
             async def pose(self):
                 return {"x": house.x, "y": 0.0, "a": None} if place else None
@@ -62,12 +70,15 @@ class House:
         drv = Drv(self.rig.hass, self.vs, self.rig.robot, self.rig)
         monkeypatch.setattr(vr, "driver_for", lambda hass, v: drv)
         monkeypatch.setattr(RH, "_now", lambda: T0 + house.t)
+        monkeypatch.setattr(RM, "_now", lambda: T0 + house.t)
         self.vs.live = {"x_m": 2.0, "y_m": 1.0, "floor_id": "main", "ts": 9e12}
         self.until = 0.0
 
         async def sleep(s):
             if house.status in ("cleaning", "driving"):
                 house.x += 0.3 * s
+            if house.status == "cleaning":
+                house.area, house.time = house.area + 0.01 * s, house.time + s
             house.t += s
             for at in sorted(k for k in house.plan if k <= house.t):
                 st = house.plan.pop(at)
@@ -80,10 +91,13 @@ class House:
         monkeypatch.setattr(RH, "_sleep", sleep)
         self.hw = RH.home_for(self.vs)
 
+    def new_clean(self):
+        self.area = self.time = 0.0
+
     async def play(self, until=900.0, start=True):
         self.until = until
         if start:
-            RH.note_sent(self.rig.hass, self.vs, "preset")
+            rb.note_sent(self.rig.hass, self.vs, "preset")
         else:
             self.hw.start()
         await self.wait()
@@ -154,6 +168,7 @@ def test_the_second_stop_of_that_day_on_the_real_dreame_driver(monkeypatch):
             plan[t + 200] = lambda: dre.set(ha="docked", status="charging", error="no_error", job=None, charging_status="charging")
     monkeypatch.setattr(type(_drv(h, vs)), "control", control)
     monkeypatch.setattr(RH, "_now", lambda: T0 + clock[0])
+    monkeypatch.setattr(RM, "_now", lambda: T0 + clock[0])
     from custom_components.padspan_ha import vacuum_import as vi
     monkeypatch.setattr(vi, "licensed", lambda hass: True)
     monkeypatch.setattr(rb, "_switch_on", lambda hass: True)
@@ -180,6 +195,7 @@ def test_the_second_stop_of_that_day_on_the_real_dreame_driver(monkeypatch):
         vs.async_save = save
         hw = RH.HomeWatch(vs)
         vs._home = hw
+        RM.start(vs, "rooms", "p1")                                         # robot_beacon.note_sent, as the press does
         hw.started()
         try:
             await hw._task
@@ -268,10 +284,10 @@ async def test_start_pressed_on_an_error_that_comes_straight_back_is_answered(mo
 
     def press():                                                             # Home Assistant tells of the call, then PadSpan notes it
         h.hw.command()
-        RH.note_sent(h.rig.hass, h.vs, "start")
+        rb.note_sent(h.rig.hass, h.vs, "start")
     h.plan.update({200: "cleaning", 201: press, 208: "error"})
     h.until = 900
-    RH.note_sent(h.rig.hass, h.vs, "preset")
+    rb.note_sent(h.rig.hass, h.vs, "preset")
     for _ in range(3):                                                       # each press starts the watch anew
         await h.wait()
     assert h.said == "home" and len(h.sent) == 2
@@ -324,6 +340,17 @@ async def test_a_clean_started_elsewhere_only_with_the_switch(monkeypatch, tmp_p
     assert await h.play(start=False) is None and h.sent == []
 
 
+async def test_padspans_clean_is_sent_home_once_and_a_later_app_clean_never(monkeypatch, tmp_path):
+    """A robovac that says whether its job goes on (Dreame's started, as on the owner's): PadSpan's clean stops on an
+    error and is sent home once, at the end of the wait; a clean started from its app after it is back on its dock stops
+    on an error too, and nothing is sent for it."""
+    h = House(monkeypatch, tmp_path, {60: "error", 600: "cleaning", 900: "error"}, [{0: "returning", **HOME}])
+    await h.play(1500)
+    ((at, action, _ctx),) = h.sent
+    assert action == "home" and 90 <= at <= 100 and h.words == ["error_seen", "sent", "got_home"]
+    assert "home_clean" not in h.vs.data["robot"] and RM.mark(h.vs) is None
+
+
 @pytest.mark.parametrize("active", [True, None])
 async def test_the_watch_is_of_the_one_clean_padspan_started(monkeypatch, tmp_path, active):
     h = House(monkeypatch, tmp_path, {60: "docked", 500: "cleaning", 900: "error"}, [HOME], active=active)
@@ -334,9 +361,12 @@ async def test_the_watch_is_of_the_one_clean_padspan_started(monkeypatch, tmp_pa
     assert await h.play(2500) is None and h.sent == [] and "home_clean" not in h.vs.data["robot"]
 
 
-@pytest.mark.parametrize("active, battery", [(True, 90), (None, 30)])
-async def test_a_long_recharge_in_the_middle_is_still_the_clean(monkeypatch, tmp_path, active, battery):
-    h = House(monkeypatch, tmp_path, {60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"}, [HOME], active=active)
+@pytest.mark.parametrize("active, battery, count", [(True, 90, False), (None, 30, True)], ids=["job-flag", "count"])
+async def test_a_long_recharge_in_the_middle_is_still_the_clean(monkeypatch, tmp_path, active, battery, count):
+    """Its job flag on through the recharge (Dreame's started), or, on a robovac that has none, its clean's own count
+    going on from where it was: the same clean, sent home on its error."""
+    h = House(monkeypatch, tmp_path, {60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"}, [HOME], active=active,
+              count=count)
     if active:                                                               # its job goes on while it charges
         drv = type(vr.driver_for(None, None))
         real = drv.beacon_job
@@ -350,10 +380,9 @@ async def test_a_long_recharge_in_the_middle_is_still_the_clean(monkeypatch, tmp
 
 
 async def test_an_app_clean_while_it_recharges_is_not_the_clean_padspan_started(monkeypatch, tmp_path):
-    """Review of 0.38.355: a robovac that doesn't say whether its job goes on, back on its dock to recharge, is kept as
-    PadSpan's clean (it may go on once charged). A clean started from its own app long before it was charged was taken
-    for that one, and its error answered with the switch for such cleans off. Out again from a real recharge (its battery
-    rising on the dock) while still at EARLY_BATTERY or less, it is someone else's clean."""
+    """Review of 0.38.355: a robovac that doesn't say whether its job goes on, back on its dock, with a clean started from
+    its own app while it charges: never PadSpan's (robot_mark: at rest with no word that its job goes on and no count of
+    its clean, PadSpan's mark ends). With the switch for cleans started elsewhere on, it is answered as one of those."""
     acts = {60: "docked", 1260: "cleaning", 1560: "error"}
 
     def charging(h):
@@ -362,11 +391,12 @@ async def test_an_app_clean_while_it_recharges_is_not_the_clean_padspan_started(
     h = House(monkeypatch, tmp_path, acts, [HOME], active=None)
     charging(h)
     assert await h.play(2500) is None and h.sent == [] and h.words == []
-    # With the switch for cleans started elsewhere on, it is answered as one of those.
     h = House(monkeypatch, tmp_path, acts, [HOME], active=None)
     charging(h)
     h.vs.data["robot"]["home_on_error_all"] = True
-    assert await h.play(2500) == "home" and len(h.sent) == 1 and h.vs.data["robot"]["home_clean"]["by"] == "outside"
+    by = []
+    h.during = lambda: by.append(h.vs.data["robot"]["home_clean"]["by"])
+    assert await h.play(2500) == "home" and len(h.sent) == 1 and by == ["outside"]
 
 
 def _charged_to(battery):
@@ -380,48 +410,63 @@ def _charged_to(battery):
     ({6: "cleaning", 400: "error"}, lambda h: setattr(h, "battery", 30)),     # started on its dock: first read still docked
     ({6: "cleaning", 400: "error"}, lambda h: setattr(h, "battery", 60)),
     ({6: "cleaning", 400: "error"}, lambda h: setattr(h, "battery", 79)),
-    ({200: "docked", 260: "cleaning", 600: "error"}, lambda h: setattr(h, "battery", 60)),     # a mop wash on its dock
-    ({60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"}, _charged_to(79)),     # its battery a read behind
-    ({60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"}, _charged_to(75)),     # it goes on at 75 %
-], ids=["from-dock-30", "from-dock-60", "from-dock-79", "mop-wash-60", "recharged-79", "recharged-75"])
-async def test_padspans_own_clean_is_sent_home_however_it_left_its_dock(monkeypatch, tmp_path, acts, setup):
-    """Review of the fix above: PadSpan's own clean on a robovac that doesn't say whether its job goes on lost its home on
-    an error wherever it left its dock under 80 %: started from it (the first read still docked), back from a mop wash,
-    on again after a recharge at 75 % or with its battery read a step behind. Only a clean out of a real recharge, still
-    nearly empty, is another one's."""
+], ids=["from-dock-30", "from-dock-60", "from-dock-79"])
+async def test_padspans_own_clean_started_from_its_dock_is_sent_home(monkeypatch, tmp_path, acts, setup):
+    """On a robovac that doesn't say whether its job goes on: PadSpan's clean, its first read still on its dock, is
+    PadSpan's from its start (the mark ends at rest only once it has been out on it), whatever its battery."""
     h = House(monkeypatch, tmp_path, acts, [HOME], active=None)
-    if 6 in acts:
-        h.status = "docked"
+    h.status = "docked"
     setup(h)
     assert await h.play(4300) == "home" and len(h.sent) == 1
 
 
-def _recharged_to_50(h):
-    h.battery = 30
-    h.plan[3650] = lambda: setattr(h, "battery", 50)
+# A stay on its dock in the middle of a clean, on a robovac that doesn't say whether its job goes on: a mop wash, a
+# recharge to 75 %, 79 % read a step behind, 50 % (one that tops up only to what it needs), and the reviewer's 60 % from
+# 15 % (review of the week of 2026-12-22, 1.1 case B).
+_STAYS = {
+    "mop-wash-60": ({200: "docked", 260: "cleaning", 600: "error"}, lambda h: setattr(h, "battery", 60)),
+    "mop-wash-3-min": ({200: "docked", 380: "cleaning", 900: "error"}, lambda h: None),
+    "recharged-79": ({60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"}, _charged_to(79)),
+    "recharged-75": ({60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"}, _charged_to(75)),
+    "recharged-50": ({60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"}, _charged_to(50)),
+    "recharged-60-from-15": ({60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"},
+                             lambda h: (setattr(h, "battery", 15), h.plan.__setitem__(3650, lambda: setattr(h, "battery", 60)))),
+}
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="what no rule over its readings can tell on a robovac that doesn't say whether its job goes on "
-                          "(Ecovacs, Shark; a Roborock's in_cleaning is not read yet: robot_home's docstring): each reads "
-                          "the same as a case above that is answered the other way")
-@pytest.mark.parametrize("acts, setup, padspans", [
-    # PadSpan's own clean on a robovac that tops up only to 50 % and goes on: the same readings as the app's clean in
-    # test_an_app_clean_while_it_recharges_is_not_the_clean_padspan_started.
-    ({60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"}, _recharged_to_50, True),
-    # PadSpan's own clean with a mop wash of 3 minutes on its dock at 90 %: the same readings as the clean over, and an
-    # app clean started 3 minutes later (test_the_watch_is_of_the_one_clean_padspan_started, seven minutes later).
-    ({200: "docked", 380: "cleaning", 900: "error"}, lambda h: None, True),
-    # An app clean started 90 s after PadSpan's clean ended on its dock, charged: the same readings as a dock visit in
-    # PadSpan's own clean (a mop wash, as mop-wash-60 above) at that battery.
-    ({60: "docked", 150: "cleaning", 400: "error"}, lambda h: None, False),
-], ids=["own-clean-on-at-50", "own-clean-mop-wash-3-min", "app-clean-90s-after-charged"])
-async def test_without_job_state_its_own_clean_and_an_app_clean_can_not_be_told_apart(monkeypatch, tmp_path, acts, setup, padspans):
-    """The 2026-12-17 residuals, looked at again 2026-12-22 and kept: what each should be, which a robovac that doesn't
-    say whether its job goes on gives nothing to tell by. A strict xfail: answered right one day, it says so here."""
+@pytest.mark.parametrize("stay", list(_STAYS), ids=list(_STAYS))
+async def test_padspans_own_clean_going_on_after_a_stay_on_its_dock_is_sent_home_where_its_count_says_so(monkeypatch, tmp_path, stay):
+    """The owner's pick of 2026-12-27 ("Robovac: whose clean"): the mark decides, not the battery. Where the robovac
+    gives its clean's own count and it went on from where it was, it is PadSpan's clean still: sent home, once."""
+    acts, setup = _STAYS[stay]
+    h = House(monkeypatch, tmp_path, acts, [HOME], active=None, count=True)
+    setup(h)
+    assert await h.play(4300) == "home" and len(h.sent) == 1
+
+
+@pytest.mark.parametrize("stay", list(_STAYS), ids=list(_STAYS))
+async def test_without_a_word_or_a_count_what_follows_a_stay_on_its_dock_is_unknown_and_never_sent_home(monkeypatch, tmp_path, stay):
+    """The owner's pick of 2026-12-27: "a robovac that can't say is treated as unknown". With no job flag and no count,
+    its own clean going on and a clean started from its app read the same, reading for reading; unknown is never
+    PadSpan's, so PadSpan sends home nothing it may not have started, whatever the battery."""
+    acts, setup = _STAYS[stay]
     h = House(monkeypatch, tmp_path, acts, [HOME], active=None)
     setup(h)
-    assert await h.play(4300) == ("home" if padspans else None) and len(h.sent) == (1 if padspans else 0)
+    assert await h.play(4300) is None and h.sent == [] and "home_clean" not in h.vs.data["robot"]
+    assert RM.mark(h.vs) is None
+
+
+@pytest.mark.parametrize("count", [False, True], ids=["no-count", "count"])
+@pytest.mark.parametrize("app_at, battery", [(1260, 70), (150, 90)], ids=["charging-at-70", "charged-90s-after"])
+async def test_an_app_clean_after_padspans_finished_clean_is_never_sent_home(monkeypatch, tmp_path, count, app_at, battery):
+    """The reviewer's case A (review of the week of 2026-12-22, 1.1): PadSpan's clean ends on its dock at 50 %; while
+    it charges, a clean is started in its maker's app at 70 % and stops on an error. It was sent home at +30 s with the
+    switch for cleans started elsewhere off. Also one started 90 s after it docked, charged. Neither is PadSpan's: with
+    no count, its mark ended on the dock; with one, the app's clean starts its count again."""
+    h = House(monkeypatch, tmp_path, {60: "docked", app_at: "cleaning", app_at + 300: "error"}, [HOME], active=None, count=count)
+    h.battery = 50
+    h.plan[app_at - 1] = lambda: (setattr(h, "battery", battery), h.new_clean())
+    assert await h.play(app_at + 900) is None and h.sent == [] and h.words == []
 
 
 async def test_without_the_add_on_or_the_houses_switch_nothing_is_sent(monkeypatch, tmp_path):
@@ -451,6 +496,89 @@ async def test_a_restart_sends_only_for_an_error_already_seen(monkeypatch, tmp_p
     await h.play(75)
     h.status = "paused"
     assert await h.restart(900) == "stands" and h.sent == []
+
+
+async def test_the_mark_is_kept_through_a_restart_on_its_dock(monkeypatch, tmp_path):
+    """PadSpan's clean on a robovac with no job flag that gives its count: back on its dock to recharge, Home Assistant
+    restarts (the store read back from its file), and it goes on from where it was: still PadSpan's, sent home on its
+    error. A clean begun from its app after the same restart is not."""
+    import json
+    for app, sends in ((False, 1), (True, 0)):
+        h = House(monkeypatch, tmp_path, {60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"}, [HOME],
+                  active=None, count=True)
+        if app:
+            h.plan[3699] = h.new_clean
+        await h.play(300)
+        assert RM.mark(h.vs)["job"]["area"] > 0
+        h.vs.data = json.loads(json.dumps(h.vs.data))
+        del h.vs._mark_known                                                 # a new Home Assistant run
+        await h.restart(4300)
+        assert len(h.sent) == sends, app
+
+
+async def test_a_restart_in_the_middle_of_padspans_clean_on_a_robovac_with_a_job_flag_is_answered_as_before(monkeypatch, tmp_path):
+    """Its mark read back from the file in a new Home Assistant run: the error after it is sent home once, as 0.38.381
+    did. The Beacon program's sure answer waits for the same job to be shown; home on an error does not."""
+    import json
+    h = House(monkeypatch, tmp_path, {600: "error"}, [HOME])
+    await h.play(300)
+    h.vs.data = json.loads(json.dumps(h.vs.data))
+    del h.vs._mark_known
+    assert await h.restart(1500) == "home" and len(h.sent) == 1
+
+
+@pytest.mark.parametrize("scheduled", [True, False], ids=["reads-scheduled", "not"])
+async def test_the_robovacs_schedule_flag_never_ends_the_mark_of_a_clean_padspan_just_started(monkeypatch, tmp_path, scheduled):
+    """Review of 0.38.382's branch, C-2: a PadSpan clean whose first Cleaning read scheduled_clean True was never sent
+    home, where 0.38.381 sent it. The press is the stronger word; only the Beacon program reads the flag, to open its
+    outing as someone else's (test_a_clean_started_outside_padspan_makes_no_pause_unless_allowed)."""
+    h = House(monkeypatch, tmp_path, {60: "error"}, [HOME])
+    h.scheduled = scheduled
+    assert await h.play() == "home" and len(h.sent) == 1
+
+
+@pytest.mark.parametrize("bad", [{"how": "card", "seen": True}, {"at": "soon", "seen": True, "shown": True, "job": None},
+                                 {"at": T0, "seen": "yes", "shown": True, "job": None},
+                                 {"at": T0, "seen": True, "shown": True, "job": "x"}, "x", True],
+                         ids=["no-at", "at-not-a-number", "seen-not-a-bool", "job-not-a-dict", "a-word", "true"])
+async def test_a_damaged_mark_is_no_mark_and_the_watch_goes_on(monkeypatch, tmp_path, bad):
+    """Review of 0.38.382's branch, C-3: a stored mark with no number for "at" made every step of the watch raise, so
+    nothing was ever sent home and the mark never ended. Not well formed, it is no mark: that watch ends, and the next
+    clean PadSpan starts is watched as ever."""
+    errors = []
+    monkeypatch.setattr(RH, "_quiet_error", errors.append)
+    h = House(monkeypatch, tmp_path, {60: "error"}, [HOME])
+    h.vs.data["robot"]["home_clean"] = {"by": "padspan", "at": T0, "seen": True, "stop": None}
+    h.vs.data["robot"][RM.MARK] = bad
+    assert RM.mark(h.vs) is None and not RM.padspans(h.vs)
+    assert await h.play(start=False) is None and h.sent == [] and "home_clean" not in h.vs.data["robot"] and errors == []
+    h = House(monkeypatch, tmp_path, {60: "error"}, [HOME])
+    h.vs.data["robot"][RM.MARK] = bad
+    assert await h.play() == "home" and len(h.sent) == 1 and errors == []
+
+
+@pytest.mark.parametrize("kind, app, sends", [
+    ("job-flag", False, 1), ("job-flag", True, 1),
+    ("no-flag-no-count", False, 0), ("no-flag-no-count", True, 0),
+    ("no-flag-count", False, 1), ("no-flag-count", True, 0),
+], ids=["flag-same-clean", "flag-app-clean", "no-word-same-clean", "no-word-app-clean", "count-same-clean", "count-app-clean"])
+async def test_after_a_restart_home_on_an_error_is_only_when_sure_on_a_robovac_that_does_not_report_its_job(
+        monkeypatch, tmp_path, kind, app, sends):
+    """The owner, 2026-12-28, "Only when sure", with his standing rule that PadSpan's clean that errors goes home at
+    once (recheck of 0.38.382, A-new-1). Home Assistant restarts in the middle of PadSpan's clean; while it is away the
+    clean goes on, or (app) a clean begun from the robovac's app takes its place. A robovac that reports its job is
+    answered as 0.38.381 did, both ways (its flag reads the same for both). One that doesn't is sent home only where its
+    count kept over the restart shows the same clean: with no count, in neither case."""
+    import json
+    h = House(monkeypatch, tmp_path, {600: "error"}, [HOME], active=True if kind == "job-flag" else None,
+              count=kind == "no-flag-count")
+    await h.play(300)
+    h.vs.data = json.loads(json.dumps(h.vs.data))
+    del h.vs._mark_known                                                     # a new Home Assistant run
+    if app:
+        h.new_clean()
+    await h.restart(1500)
+    assert len(h.sent) == sends
 
 
 async def test_a_watch_saved_hours_ago_is_not_this_clean(monkeypatch, tmp_path):

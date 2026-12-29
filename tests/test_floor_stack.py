@@ -165,9 +165,11 @@ def test_the_check_finds_the_upper_floor_off_and_writes_nothing(monkeypatch, tmp
 
 def test_move_carries_the_floor_whole_after_a_backup_and_undo_puts_it_back(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
-    was, main, n = _upper(mdl, cal, h), _main(mdl), len(_backups(tmp_path))
+    shared = lambda: [b for b in _backups(tmp_path) if not b.get("slot")]  # noqa: E731 — calibration's own is in its slot
+    was, main, n = _upper(mdl, cal, h), _main(mdl), len(shared())
     out = _move(h, conn, floor_id="upper")
-    assert out["ok"] is True and out["lower"] == "Main" and len(_backups(tmp_path)) == n + 1
+    assert out["ok"] is True and out["lower"] == "Main" and len(shared()) == n + 1
+    assert [c["by"] for c in cal.changes()] == ["plan_carry"], "the points by calibration's one way, its own backup and Undo"
     now = _upper(mdl, cal, h)
     for k in ("office", "rx", "light", "wall"):
         assert now[k][0] == pytest.approx(was[k][0] - 0.4, abs=0.03) and now[k][1] == pytest.approx(was[k][1], abs=0.03), k

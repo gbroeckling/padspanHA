@@ -643,18 +643,58 @@ def test_a_whole_floor_scan_with_its_rooms_apart_corrects_each_plan_by_its_own(m
 def test_a_plan_whose_own_rooms_could_lie_either_way_is_asked_which_way(monkeypatch, tmp_path, disk):  # noqa: F811
     """Review C6: each plan fitted to its own scanned room, g1's dining room near square (3 x 3 m drawn, 2.55 x 2.4
     truly): it could lie either way round, so the owner is asked, as for rooms together, never decided for him; the
-    ways drawn on g1, the plan asked about. The way he picks goes to every plan that could lie either way; n1, which
-    can't, is fitted as it lies."""
+    ways drawn on g1's own row. His answer is g1's alone (review 2026-12-22 B3); n1, which can't lie either way, is
+    fitted as it lies and asked nothing."""
     h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk, rooms=[(None, _RECT(3.4, 2.4)), (None, [[3.4, 0], [5.95, 0], [5.95, 2.4], [3.4, 2.4]])])
     before = json.loads(_everything(h, mdl, ms, cal))
     p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
-    assert p["floor"]["mode"] == "each" and p["which_way"] is True and p["turn"] is None and p["ways_map_id"] == "g1", p
-    assert [(w["turn"], w["factor"]) for w in p["ways"]] == [(False, pytest.approx([0.85, 0.8], abs=0.01)), (True, pytest.approx([0.8, 0.85], abs=0.01))]
-    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")
-    assert out["code"] == "which_way" and json.loads(_everything(h, mdl, ms, cal)) == before, out
-    q = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3", turn=True)
+    rows = {r["map_id"]: r for r in p["floor"]["plans"]}
+    assert p["floor"]["mode"] == "each" and p["which_way"] is True and p["turns"] == {} and "ways" not in p, p
+    assert "ways" not in rows["n1"] and rows["g1"]["turn"] is None
+    assert [(w["turn"], w["factor"]) for w in rows["g1"]["ways"]] == [(False, pytest.approx([0.85, 0.8], abs=0.01)), (True, pytest.approx([0.8, 0.85], abs=0.01))]
+    assert all(w["overlay"]["drawn"] for w in rows["g1"]["ways"]), "each way drawn on g1's picture"
+    for said in ({}, {"turn": True}, {"turns": {"n1": True}}):
+        out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", **said)
+        assert out["code"] == "which_way" and json.loads(_everything(h, mdl, ms, cal)) == before, (said, out)
+    q = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3", turns={"g1": True})
     by = {r["map_id"]: r["factor"] for r in q["floor"]["plans"]}
-    assert q["which_way"] is False and by["g1"] == pytest.approx([0.8, 0.85], abs=0.01) and by["n1"] == pytest.approx([0.85, 0.8], abs=0.01), by
+    assert q["which_way"] is False and q["turns"] == {"g1": True}
+    assert by["g1"] == pytest.approx([0.8, 0.85], abs=0.01) and by["n1"] == pytest.approx([0.85, 0.8], abs=0.01), by
+
+
+def _two_square_plans():
+    """The review's floor (2026-12-22 B3): one scan of two near-square rooms side by side, A 3.3 x 3.0 m on n1 (traced 5 %
+    too big across, 15 % down) and B 3.1 x 3.3 m on g1 (traced 12 % across, 4 % down). Each plan's own room fits either
+    way round; A truly lies as laid, B turned."""
+    R = lambda x0, y0, a, b: [[x0, y0], [x0 + a, y0], [x0 + a, y0 + b], [x0, y0 + b]]  # noqa: E731
+    srooms = [(0, R(0, 0, 3.3, 3.0)), (1, R(3.4, 0, 3.1, 3.3))]
+    n1 = {"origin_x_m": 0.0, "origin_y_m": 0.0, "scale_x_m": 10.0, "scale_y_m": 8.0, "rotation_rad": 0.0}
+    ta = R(0.1, 0.125, 3.3 * 1.05 / 10, 3.0 * 1.15 / 8)
+    g1 = {"origin_x_m": 1 + 3.3 * 1.05 + 0.1 - 0.8, "origin_y_m": 0.0, "scale_x_m": 8.0, "scale_y_m": 8.0, "rotation_rad": 0.0}
+    tb = R(0.1, 0.125, 3.1 * 1.12 / 8, 3.3 * 1.04 / 8)
+    return [{"map_id": "n1", "t": n1, "img": (1000, 800), "traced": [ta], "used": True},
+            {"map_id": "g1", "t": g1, "img": (800, 800), "traced": [tb], "used": True}], srooms
+
+
+@pytest.mark.parametrize("turns", [{"n1": False, "g1": True}, {"n1": True, "g1": False}, {"n1": False, "g1": False}, {"n1": True, "g1": True}],
+                         ids=["laid-turned", "turned-laid", "laid-laid", "turned-turned"])
+def test_each_plan_of_a_whole_floor_takes_its_own_way_round(turns):
+    """Review 2026-12-22 B3: one way-round answer went to every plan of a whole floor corrected "each", and only the
+    first plan was drawn: with A's true answer (as laid) B was corrected about 6 % wrong each way, never asked. Each
+    plan's way round is its own: every answer combination gives each plan exactly its own fit that way, and both
+    plans are asked, each with its two ways."""
+    plans, srooms = _two_square_plans()
+    geo = S._floor_geometry(plans, srooms, 1, False, turns)  # noqa: SLF001
+    assert geo["mode"] == "each" and geo["both_ways"] is True
+    for q, (_j, room) in zip(plans, srooms):
+        g = geo["plans"][q["map_id"]]
+        alone = S.fit_plan(q["traced"][0], q["t"], q["img"], room, turn=turns[q["map_id"]])
+        assert g["fit"]["factor"] == pytest.approx(alone["factor"], abs=1e-3), (q["map_id"], turns)
+        assert [w["factor"] for w in g["ways"]] == [pytest.approx(S.fit_plan(q["traced"][0], q["t"], q["img"], room, turn=w)["factor"], abs=1e-3)
+                                                     for w in (False, True)], "its two ways, as laid first"
+    right = S._floor_geometry(plans, srooms, 1, False, {"n1": False, "g1": True})  # noqa: SLF001
+    assert right["plans"]["n1"]["fit"]["factor"] == pytest.approx([0.952, 0.870], abs=0.002)
+    assert right["plans"]["g1"]["fit"]["factor"] == pytest.approx([0.893, 0.962], abs=0.002), "B's own true factors, not A's way"
 
 
 def test_a_whole_floor_scan_placed_with_nothing_picked_finds_its_rooms(monkeypatch, tmp_path, disk):  # noqa: F811
@@ -770,7 +810,7 @@ def test_plans_corrected_each_by_their_own_rooms_stay_together(monkeypatch, tmp_
     h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk, rooms=[(None, _RECT(3.4, 2.4)), (None, [[3.4, 0], [5.95, 0], [5.95, 2.4], [3.4, 2.4]])])
     p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
     assert p["floor"]["mode"] == "each" and all(q["match"] > 0.95 for q in p["floor"]["plans"]), p["floor"]
-    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", turn=False)["ok"] is True
+    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", turns={"g1": False})["ok"] is True
     k = S._on_plan(mdl.map_transform("n1"), ms.get_map("n1")["room_bounds"]["Kitchen"]["points"])  # noqa: SLF001
     d = S._on_plan(mdl.map_transform("g1"), ms.get_map("g1")["room_bounds"]["Dining"]["points"])  # noqa: SLF001
     assert math.dist(k[1], d[0]) < 0.03 and math.dist(k[2], d[3]) < 0.03, (k, d)
@@ -807,3 +847,90 @@ def test_a_whole_floor_outline_with_its_partitions_is_no_one_room_whatever_its_l
     # And as a real scan gives it (review B1): walls ending where others meet, a few centimetres off.
     for p in _each_way(walls):
         assert _about(p, 108.0) and len(p["rooms"][0]["points_m"]) == 4 and RP.one_room(RP.plan_frame(p)) is False, p["outline"]
+
+
+# ═══ review 2026-12-22 B4: one room or several, by the rooms its walls enclose ═══
+
+def _two_rooms(share: float, door: bool) -> list:
+    """Two rooms side by side, 4 m and 3 m wide, sharing a wall `share` long (metres, y up); `door`: a 0.8 m doorway in
+    that wall."""
+    walls = _rect(0, 0, 7, share)
+    walls += [((4, 0), (4, share / 2 - 0.4)), ((4, share / 2 + 0.4), (4, share))] if door else [((4, 0), (4, share))]
+    return walls
+
+
+@pytest.mark.parametrize("share,door", [(2.5, False), (3.0, False), (4.0, False), (3.0, True), (4.0, True)],
+                         ids=["2.5m", "3m", "4m", "3m-door", "4m-door"])
+def test_two_rooms_sharing_a_wall_are_two_rooms_whatever_its_length(share, door):
+    """Review 2026-12-22 B4: a scan of two rooms sharing a wall read as one room where the wall was under 5 m (a length of
+    wall inside the outline decided). A wall dividing the outline into two rooms makes it two, whatever its length, with
+    a doorway in it or not; the outline round both stays as it was (by design), noisy and turned too."""
+    for p in _each_way(_m(_two_rooms(share, door))):
+        assert _about(p, 7 * share), p["outline"]
+        assert RP.one_room(RP.plan_frame(p)) is False, (share, door)
+        assert PF.rooms_within(p["rooms"][0]["points_m"], [(w["a_m"], w["b_m"]) for w in p["walls"]]) == 2
+
+
+def _shared_wall(gaps: list) -> list:
+    """The 4 x 3 m and 3 x 3 m rooms side by side (metres, y up), their shared wall at x 4 with openings at `gaps`
+    [(from, to)] along it (y)."""
+    walls, y = _rect(0, 0, 7, 3), 0.0
+    for g0, g1 in sorted(gaps):
+        if g0 > y:
+            walls.append(((4, y), (4, g0)))
+        y = g1
+    return walls + ([((4, y), (4, 3))] if y < 3 else [])
+
+
+_DOORS = [(at, w) for w in (0.7, 0.9, 1.2, 1.45) for at in (0.0, 0.05, 0.1, 0.3, 0.6, 1.0, round(3 - w - 0.3, 2), round(3 - w, 2))]
+
+
+@pytest.mark.parametrize("at,width", _DOORS, ids=[f"{w}m-at-{at}" for at, w in _DOORS])
+def test_two_rooms_stay_two_wherever_the_door_in_their_shared_wall_is(at, width):
+    """Review of 0.38.382, B1: a door hung at one end of the wall two rooms share (against the outer wall, the usual
+    place) left the shared wall stopping short of a wall, not of another wall's end, and the rooms read as one. A wall
+    stopping short of another, in its own line, by no more than the widest opening between rooms (PASSAGE_M, a double
+    doorway) has a doorway there: two rooms wherever the door is along the wall, and whatever its width up to that."""
+    walls = _shared_wall([(at, at + width)])
+    assert PF.rooms_within([[0, 0], [7, 0], [7, 3], [0, 3]], walls) == 2, (at, width)
+    fr = {"rooms": [{"points_m": [[0, 0], [7, 0], [7, 3], [0, 3]]}], "walls": [[list(a), list(b)] for a, b in walls]}
+    assert RP.one_room(fr) is False
+
+
+@pytest.mark.parametrize("gaps,rooms", [([(0.0, 0.9), (2.1, 3.0)], 2), ([(0.0, 0.8), (1.2, 2.0)], 2), ([(0.3, 2.7)], 1), ([(0.0, 2.0)], 1),
+                                        ([(1.0, 3.0)], 1)], ids=["door-each-end", "two-doors", "opening-2.4m", "opening-2m-at-end", "opening-2m-at-top"])
+def test_two_doors_keep_two_rooms_and_an_opening_wider_than_a_double_doorway_makes_one(gaps, rooms):
+    """The same rule at its edges: two doors in the shared wall are still two rooms; an opening wider than PASSAGE_M
+    (1.5 m), wherever it is, makes them one open-plan room."""
+    assert PF.rooms_within([[0, 0], [7, 0], [7, 3], [0, 3]], _shared_wall(gaps)) == rooms
+
+
+@pytest.mark.parametrize("at", [0.0, 0.2, 2.1], ids=["at-the-bottom-end", "near-the-bottom-end", "at-the-top-end"])
+def test_a_door_at_the_end_of_the_shared_wall_reads_two_rooms_from_a_real_scan(at):
+    """...read from a DXF as real scans give it: noisy, turned, walls in pieces."""
+    for p in _each_way(_m(_shared_wall([(at, at + 0.9)]))):
+        assert _about(p, 21.0), p["outline"]
+        assert RP.one_room(RP.plan_frame(p)) is False, at
+
+
+@pytest.mark.parametrize("inside", ["island", "stub", "island-and-stub"], ids=["island", "stub", "island-and-stub"])
+def test_a_room_with_an_island_or_a_stub_inside_is_one_room(inside):
+    """The same rule from the other side: walls inside a room that divide nothing (a kitchen island, 2.4 x 1 m, its 6.8 m
+    of wall all inside; a half wall standing off one wall) leave it one room, so a room picked for it takes it. By a
+    length of wall inside, the island made the kitchen several rooms."""
+    walls = _rect(0, 0, 6, 5)
+    if "island" in inside:
+        walls += _rect(1.8, 2.0, 4.2, 3.0)
+    if "stub" in inside:
+        walls.append(((0, 4.0), (1.2, 4.0)))
+    for p in _each_way(_m(walls)):
+        assert _about(p, 30.0), p["outline"]
+        assert RP.one_room(RP.plan_frame(p)) is True, inside
+
+
+def test_a_rooms_glimpse_through_its_doorway_makes_no_second_room():
+    """Walls seen through a doorway, outside the outline, are no part of what it holds."""
+    walls = [((0, 0), (1.0, 0)), ((1.9, 0), (3, 0))] + _rect(0, 0, 3, 4)[1:] + [((0.4, -2.0), (2.5, -2.0)), ((0.4, -2.0), (0.4, -0.5))]
+    for p in _each_way(_m(walls)):
+        assert _about(p, 12.0), p["outline"]
+        assert RP.one_room(RP.plan_frame(p)) is True

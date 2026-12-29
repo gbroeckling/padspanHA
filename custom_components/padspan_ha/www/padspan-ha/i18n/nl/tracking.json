@@ -162,6 +162,7 @@
 "Cleared: it is no longer sent.": "Gewist: het wordt niet meer verstuurd.",
 "Preview what would be sent": "Voorbeeld van wat verstuurd wordt",
 "Would be REFUSED before sending: {problem}": "Zou vóór verzenden GEWEIGERD worden: {problem}",
+"{n} parts left out: they are not on the report's list.": "{n} delen weggelaten: ze staan niet op de lijst van het rapport.",
 "{size} bytes → {url}": "{size} bytes naar {url}",
 "Preview failed: {error}": "Voorbeeld mislukt: {error}",
 "Send one report now": "Nu één rapport versturen",

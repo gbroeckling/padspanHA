@@ -250,7 +250,7 @@ def test_a_correction_with_the_places_unreadable_still_hears_every_other_scan(mo
         raise RuntimeError("the places can't be read")
     h, conn, mdl, ms, cal = _two_rooms(monkeypatch, tmp_path, disk, den=(3.0, 2.3))
     _trace(ms, "Study", 0.1, 0.6, 0.1 + 2.0 / 8.5, 0.6 + 3.0 / 6.4)
-    room_scan(ms, mdl, "s3", "Study scan", [("Study", _RECT(2.0, 3.0))], created="2026-12-18")
+    room_scan(ms, mdl, "s3", "Study scan", [("Study", _RECT(2.0, 3.0))], created="2026-12-18", pick="Study")   # tied by its pick, never its name
     monkeypatch.setattr(SH, "places_now", unreadable)
     p = _preview(h, conn)
     assert p["joint"]["rooms"] == 3 and sorted(r["room"] for r in p["rooms_used"]) == ["Den", "Kitchen", "Study"], p["joint"]

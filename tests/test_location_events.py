@@ -207,7 +207,8 @@ def test_a_radar_s_distance_is_counted_once_each_time_never_per_screen(monkeypat
 
 
 def test_radars_linked_is_read_from_the_store_when_the_report_is_built():
-    """env.radars_linked: how many radars have a room and both sensors, sub-zones on; left out with none, so a house
+    """env.radars_linked: how many radars have both sensors, sub-zones on (a room is not needed: its field decides who it
+    may place, subzones.in_field); left out with none, so a house
     without one sends the report it always did. Not counted by any screen, and the same after a restart."""
     from custom_components.padspan_ha import subzones as SZ
     from custom_components.padspan_ha.const import DATA_SETTINGS, DATA_SUBZONES, DOMAIN
@@ -221,7 +222,7 @@ def test_radars_linked_is_read_from_the_store_when_the_report_is_built():
     hass.data[DOMAIN][DATA_SUBZONES] = store
     st = hass.data[DOMAIN][DATA_SETTINGS]
     st.data = {**(st.data or {}), "subzones_enabled": True}
-    assert T.build_payload(hass)["env"]["radars_linked"] == 2
+    assert T.build_payload(hass)["env"]["radars_linked"] == 3
     st.data = {**st.data, "subzones_enabled": False}
     assert "radars_linked" not in T.build_payload(hass)["env"]
     page = (VIEWS / "installbase.js").read_text(encoding="utf-8")

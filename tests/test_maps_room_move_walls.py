@@ -78,7 +78,9 @@ def test_save_takes_live_aboards_doors_and_windows_with_the_rooms_it_saved() -> 
     and checks), and said in Save's message. Nothing is written before Save, so Discard has nothing to take back."""
     src = _MAPS.read_text(encoding="utf-8")
     save = src[src.index('const saveBtn = el("button", {'):src.index('}, t("Discard changes")));')]
-    rooms = save[save.index("for (const room of changedRooms) {"):save.index("for (const src of movedScanners) {")]
+    # The rooms are saved with what stands in them (plan_carry.rooms_adjust, 2026-12-27): saved = the rooms it wrote.
+    rooms = save[save.index("if (changedRooms.length) {"):save.index("for (const src of movedScanners) {")]
+    assert "for (const room of (res && res.ok && res.rooms) || []) { ok++; saved[room] = draft[room]; }" in rooms
     assert "saved[room] = draft[room];" in rooms and rooms.index("ok++;") < rooms.index("saved[room] = draft[room];")
     # Only while Live Aboard is on at Pro (its file isn't read otherwise; the server refuses the write then anyway).
     assert ("const carried = Object.keys(saved).length && _heightsOn(ctx)\n"

@@ -162,6 +162,7 @@
 "Cleared: it is no longer sent.": "Gelöscht: es wird nicht mehr gesendet.",
 "Preview what would be sent": "Vorschau, was gesendet würde",
 "Would be REFUSED before sending: {problem}": "Würde vor dem Senden ABGELEHNT: {problem}",
+"{n} parts left out: they are not on the report's list.": "{n} Teile weggelassen: Sie stehen nicht auf der Liste des Berichts.",
 "{size} bytes → {url}": "{size} Bytes → {url}",
 "Preview failed: {error}": "Vorschau fehlgeschlagen: {error}",
 "Send one report now": "Jetzt einen Bericht senden",

@@ -16,9 +16,11 @@
   is never written.
 - radar_add / radar_update / radar_remove: admin only, refused while off. A
   radar is a spot in metres on its floor with its presence and distance
-  sensors and an optional facing (subzones.radar_overlay); its room is the
-  fabric room it watches (subzones.radar_room: a little ahead of it when it
-  has a facing), worked out again whenever it is saved.
+  sensors and an optional facing (subzones.radar_overlay); its room, only
+  shown (who it may place is its field's, subzones.in_field), is the fabric
+  room it faces into (subzones.radar_room: a little ahead of it when it has a
+  facing), worked out again whenever it is saved and carried along when the
+  room is renamed in Home Assistant (area_rename).
 """
 
 from __future__ import annotations

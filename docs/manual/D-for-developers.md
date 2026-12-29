@@ -234,7 +234,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-382 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+383 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -419,7 +419,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/movement_history_get` | `device` (optional), `limit` (optional) | – | `websocket.py` | Return recent movement history entries. |
 | `padspan_ha/my_apple_devices` | – | – | `ws_companion.py` | The signed-in user's own iPhones and iPads, from the Companion app registrations they made (each mobile_app entry holds the user_id that re… |
 | `padspan_ha/notify_services_list` | `email` (optional) | – | `ws_notify.py` | Discover all available HA notification services/entities. |
-| `padspan_ha/notify_test` | `recipients` (optional), `email` (optional), `service` (optional), `key` (optional), `addr` (optional), `places_state` (optional) | – | `ws_notify.py` | Send a test notification exactly as a Follow alert is sent (presence_coordinator.async_send_follow_alert): to each recipient the form shows… |
+| `padspan_ha/notify_test` | `recipients` (optional), `email` (optional), `service` (optional), `key` (optional), `addr` (optional), `places_state` (optional) | with Enhanced security | `ws_notify.py` | Send a test notification exactly as a Follow alert is sent (presence_coordinator.async_send_follow_alert): to each recipient the form shows… |
 | `padspan_ha/object_evict` | `key` | always | `ws_calibration.py` | Evict a single object from the coordinator's smoothed state cache. |
 | `padspan_ha/object_label_delete` | `address` | with Enhanced security | `ws_objects.py` | Remove the user label for a BLE MAC address. |
 | `padspan_ha/object_label_list` | – | – | `ws_objects.py` | Return all stored object labels from ObjectStore + DeviceRegistry. |
@@ -511,11 +511,12 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/room_height_set` | `room`, `height_m` (optional), `floor_raise_m` (optional), `surface` (optional), `space` (optional) | with Enhanced security | `websocket.py` | Set one room's own height (room_meta[room].height_m) for Live Aboard: a double-height living room, a hall under a mezzanine, on a floor tha… |
 | `padspan_ha/room_tag_purge_missing` | – | with Enhanced security | `ws_follow.py` | Remove entity_ids from room_tag_map that have no current HA state (phantom/sample entities). |
 | `padspan_ha/room_tags` | – | – | `ws_follow.py` | Return the room→object map used by the UI. |
+| `padspan_ha/rooms_adjust` | `floor_id`, `rooms`, `keep` (optional), `dry_run` (optional) | always | `plan_carry.py` | Save rooms adjusted in Mapping, and move what stands in each with it (rooms_adjust); `dry_run`: say what would. |
 | `padspan_ha/rooms_overlap` | `rooms` | – | `setup_checks.py` | Which rooms are drawn over each other, for Mapping's Edit and Layout. |
 | `padspan_ha/scan_arkit` | `map_id` | always | `lidar_walk.py` | A room scan's arkit as its placement stands now, the block maps_scan_create answers (scan_history.arkit), so the app's AR view reads it aga… |
-| `padspan_ha/scan_correct_apply` | `scan_id`, `map_id`, `room` (optional), `outline` (optional), `across` (optional), `down` (optional), `turn` (optional), `hand` (optional), `accept_warning` (optional), `leave_out` (optional), `leave_plans` (optional) | always | `scan_correct.py` | Correct the plan from the room scan, after a backup; everything on it stays on its spot of the picture. |
+| `padspan_ha/scan_correct_apply` | `scan_id`, `map_id`, `room` (optional), `outline` (optional), `across` (optional), `down` (optional), `turn` (optional), `hand` (optional), `accept_warning` (optional), `leave_out` (optional), `leave_plans` (optional), `turns` (optional) | always | `scan_correct.py` | Correct the plan from the room scan, after a backup; everything on it stays on its spot of the picture. |
 | `padspan_ha/scan_correct_hide_note` | `map_id` | always | `scan_correct.py` | Hide a plan's "This plan's size looks wrong" note for good (on the plan's own record, as Later ends its scale nudge). |
-| `padspan_ha/scan_correct_preview` | `scan_id`, `map_id` (optional), `room` (optional), `outline` (optional), `across` (optional), `down` (optional), `turn` (optional), `hand` (optional), `leave_out` (optional), `leave_plans` (optional) | always | `scan_correct.py` | What correcting a plan from this room scan would do: the room it is of, how far off the plan is, what moves. |
+| `padspan_ha/scan_correct_preview` | `scan_id`, `map_id` (optional), `room` (optional), `outline` (optional), `across` (optional), `down` (optional), `turn` (optional), `hand` (optional), `leave_out` (optional), `leave_plans` (optional), `turns` (optional) | always | `scan_correct.py` | What correcting a plan from this room scan would do: the room it is of, how far off the plan is, what moves. |
 | `padspan_ha/scan_correct_undo` | `map_id` | always | `scan_correct.py` | Put back everything the plan's last correction from a room scan changed. |
 | `padspan_ha/scan_history` | – | always | `scan_history.py` | Every room scan's record as its Library row shows it: when it came, from what, the plans corrected from it, and the older scan it is a new… |
 | `padspan_ha/scan_lofts_keep` | `map_id`, `loft`, `name` (optional) | always | `scan_lofts.py` | Keep a loft from a room scan, after a backup: its room on the floor at its height, its open edges, the room below's height. |
@@ -558,7 +559,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/system_critics` | – | – | `ws_diagnostics.py` | Health's list of problems, most serious first, with how often rooms are mistaken for each other. |
 | `padspan_ha/tags_status` | – | – | `websocket.py` | Return HA Tags integration status and followed object tag mappings. |
 | `padspan_ha/telemetry_event` | `event` (optional), `screen` (optional), `counts` (optional) | – | `ws_telemetry.py` |  |
-| `padspan_ha/telemetry_preview` | – | – | `ws_telemetry.py` | The report as it stands right now — same fields, same values as a send made this second would carry — shown before anyone opts in. |
+| `padspan_ha/telemetry_preview` | – | – | `ws_telemetry.py` | The report as it stands right now — same fields, same values as a send made this second would carry — shown before anyone opts in: what is… |
 | `padspan_ha/telemetry_reset_id` | – | always | `ws_telemetry.py` | Gives the usage report a new install id. |
 | `padspan_ha/telemetry_send_now` | – | always | `ws_telemetry.py` | Sends the usage report now. |
 | `padspan_ha/tell_cancel` | `message_id` | – | `tell.py` | Cancels a waiting message, its text deleted: its sender, or an administrator. |
@@ -587,7 +588,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/vacuum_import_preview` | `robot` (optional), `json_text` (optional), `url` (optional), `entity_id` (optional), `floor_id` (optional) | always | `ws_vacuum.py` | Parse a robovac's map into a candidate. |
 | `padspan_ha/vacuum_link_set` | `robot` (optional), `enabled` (optional), `vacuum_entity` (optional), `walker_enabled` (optional), `walker_tag` (optional), `unlink` (optional) | always | `ws_vacuum.py` | Turn the live position / the walker on or off. |
 | `padspan_ha/vacuum_robot_control` | `robot` (optional), `action`, `mode_picked` (optional) | always | `ws_vacuum.py` | Start, Pause or Dock, through Valetudo's BasicControlCapability (not while a run goes); for a robovac picked in Home Assistant, through its… |
-| `padspan_ha/vacuum_robot_home_set` | `robot` (optional), `on` | always | `ws_vacuum.py` | The robovac card's switch to send it home on an error also in cleans started outside PadSpan (off until turned on). A clean PadSpan started always goes home on one. |
+| `padspan_ha/vacuum_robot_home_set` | `robot` (optional), `on` | always | `ws_vacuum.py` | The robovac card's switch to send it home on an error also in cleans started outside PadSpan (off until turned on). Without it, only a clean PadSpan knows is its own goes home on one: in the unclear case (after a stay on its dock, on a robovac that does not say whether its job goes on and gives no count of its clean) nothing is sent; after a Home Assistant restart, on such a robovac, only where its count kept over the restart shows the same clean. A robovac that reports its job is answered as before, after a restart too (robot_mark.home_answers). |
 | `padspan_ha/vacuum_robot_level_set` | `robot` (optional), `level` | always | `ws_vacuum.py` | The robovac calibration slider (vacuum_use.py): how much each room run and each Beacon program pause adds to calibration from now on. |
 | `padspan_ha/vacuum_robot_set` | `robot` (optional), `url` (optional), `user` (optional), `password` (optional), `wifi_moving` (optional), `entity` (optional), `presets` (optional) | always | `ws_vacuum.py` | The robovac's Valetudo address, and its user and password when Valetudo asks for them; and the switch "Collect Wi-Fi while it cleans" (vacu… |
 | `padspan_ha/vacuum_robot_start_mode_set` | `robot` (optional), `mode` | always | `ws_vacuum.py` | The robovac card's **New cleans start as**: the mode (vacuum, mop, both, or last used) every clean PadSpan starts sets the robovac to first. |
