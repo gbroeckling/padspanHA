@@ -607,7 +607,7 @@ for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to mat
   check("Lays: both ways drawn, each with the scan's own picture laid where it would lie", !!box && all(box, '[data-scanfix="drawing"]').length === 2 && pics.length === 2
     && pics[0].getAttribute("transform") === "matrix(340.00 0.00 0.00 280.00 130.00 124.00)", pics.map(x => x.getAttribute("transform")));
   check("Lays: neither picked, asked plainly", !all(box, 'input[type="radio"]').some(r => r.checked)
-    && box.textContent.startsWith("This scan covers the room as well either way round, so PadSpan can't tell which way it lies."), box && box.textContent);
+    && box.textContent.startsWith("This scan covers the room about as well more than one way round, so PadSpan can't tell which way it lies."), box && box.textContent);
   const o = q(card, '[data-scanfix="outline-rectangle"]');
   o.checked = true; o.dispatchEvent(new Event("change")); await settle(); root = await render(h); card = q(root, '[data-scanfix="card"]');
   check("Lays: the button waits for his pick", q(card, '[data-scanfix="apply"]').disabled === true && card.textContent.includes("Pick which way the scan lies first."), card.textContent);

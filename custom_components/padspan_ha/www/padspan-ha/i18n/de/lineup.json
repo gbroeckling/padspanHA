@@ -414,7 +414,7 @@
 "{scan} moves {d} with the plan, its turn kept.": "{scan} rückt {d} mit dem Grundriss mit, seine Drehung bleibt.",
 "{scan} isn't placed in the house yet, so this correction leaves it where it is.": "{scan} ist noch nicht im Haus platziert, darum lässt diese Korrektur ihn, wo er ist.",
 "Way {n}": "Richtung {n}",
-"This scan covers the room as well either way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.": "Dieser Scan deckt den Raum in beiden Richtungen gleich gut ab, darum kann PadSpan nicht sagen, wie herum er liegt. Wie liegt er? Vergleiche die Wände und Türen des Scans, blass gezeichnet, mit denen des Grundrisses.",
+"This scan covers the room about as well more than one way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.": "Dieser Scan deckt den Raum in mehr als einer Richtung etwa gleich gut ab, darum kann PadSpan nicht sagen, wie herum er liegt. Wie liegt er? Vergleiche die Wände und Türen des Scans, blass gezeichnet, mit denen des Grundrisses.",
 "It moved with the plan, its turn kept.": "Er rückte mit dem Grundriss mit, seine Drehung blieb.",
 "It wasn't placed in the house yet, so it was left where it was.": "Er war noch nicht im Haus platziert, darum blieb er, wo er war.",
 "Pick which way the scan lies first.": "Wähle zuerst, wie herum der Scan liegt.",

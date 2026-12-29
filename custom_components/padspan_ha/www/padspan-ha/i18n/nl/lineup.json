@@ -414,7 +414,7 @@
 "{scan} moves {d} with the plan, its turn kept.": "{scan} schuift {d} mee met de plattegrond, zijn draaiing blijft.",
 "{scan} isn't placed in the house yet, so this correction leaves it where it is.": "{scan} is nog niet in het huis geplaatst, dus deze correctie laat hem waar hij is.",
 "Way {n}": "Richting {n}",
-"This scan covers the room as well either way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.": "Deze scan bedekt de kamer in beide richtingen even goed, dus PadSpan kan niet zeggen hoe hij ligt. Hoe ligt hij? Vergelijk de muren en deuren van de scan, licht getekend, met die van de plattegrond.",
+"This scan covers the room about as well more than one way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.": "Deze scan bedekt de kamer in meer dan één richting ongeveer even goed, dus PadSpan kan niet zeggen hoe hij ligt. Hoe ligt hij? Vergelijk de muren en deuren van de scan, licht getekend, met die van de plattegrond.",
 "It moved with the plan, its turn kept.": "Hij schoof mee met de plattegrond, zijn draaiing bleef.",
 "It wasn't placed in the house yet, so it was left where it was.": "Hij was nog niet in het huis geplaatst, dus hij bleef waar hij was.",
 "Pick which way the scan lies first.": "Kies eerst hoe de scan ligt.",

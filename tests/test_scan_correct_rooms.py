@@ -622,8 +622,9 @@ def _lounge_records(h, mdl, ids: tuple) -> None:
 def test_scans_of_one_place_keep_their_place_when_one_is_carried(monkeypatch, tmp_path, disk, k):  # noqa: F811
     """Two captures of the lounge, one place (scan_history's), both placed on the traced lounge. The kitchen's correction
     hears the place's newest that matches a room and carries it with the plan, the other left as it stood: the place still
-    holds both, each lined up on the other, none heard apart (a scan laid again half round would stand apart from its
-    place's other scan)."""
+    holds both, each lined up on the other, none heard apart. (That half holds whatever the correction did: scan_history
+    looks wide for a scan a correction moved and lines it up again, review 2026-12-29 C1. What tells a carry from a lay
+    is the ledger's `why`.)"""
     from custom_components.padspan_ha import scan_history as SH
     from tests.test_house3d_store import _run
     h, conn, mdl, ms, cal = _lounge_house(monkeypatch, tmp_path, disk, k)

@@ -174,7 +174,7 @@ export function laysBlock(ctx, s, pv, draw, pick) {
   });
   return el("div", { "data-scanfix": "lays", style: "margin:8px 0" }, [
     el("div", { style: "font-size:13px;line-height:1.5;color:#fbbf24" },
-      t("This scan covers the room as well either way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.")),
+      t("This scan covers the room about as well more than one way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.")),
     side]);
 }
 
