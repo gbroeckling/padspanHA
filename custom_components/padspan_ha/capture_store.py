@@ -369,8 +369,9 @@ class CaptureStore:
         self.data.setdefault("sessions", []).append(sess)
         self._prune()
         await self.store.async_save(self.data)
-        known = self._known()
-        await self.hass.async_add_executor_job(lambda: self._delete_files_sync(self._orphans(known)))
+        gone = self._orphans(await self.hass.async_add_executor_job(self._listed_sync))
+        if gone:
+            await self.hass.async_add_executor_job(self._delete_files_sync, gone)
         _LOGGER.debug("Capture session %s stopped (%s, %d frames, %d bytes)",
                       sess["id"], reason, sess["frames"], sess["bytes"])
         return dict(sess)
@@ -843,13 +844,20 @@ class CaptureStore:
             known.add(str(self._session["id"]))
         return known
 
-    def _orphans(self, known: set[str]) -> list[str]:
-        """Session ids whose manifest row is gone (not in `known`): their files must go too. EXECUTOR ONLY: it lists
-        the folder, a blocking call on the event loop."""
+    def _listed_sync(self) -> list[str]:
+        """The session ids the folder holds a file for. EXECUTOR ONLY: listing the folder is a blocking call on the
+        event loop."""
         try:
-            return [p.stem for p in self._seg_dir.glob("*.jsonl") if p.stem not in known]
+            return [p.stem for p in self._seg_dir.glob("*.jsonl")]
         except OSError:
             return []
+
+    def _orphans(self, listed: list[str]) -> list[str]:
+        """Of the files listed (_listed_sync), those whose session the manifest no longer holds: their files must go
+        too. On the event loop, after the listing is back: a file listed was there before the sessions are read here,
+        so a capture started meanwhile is known (review of 0.38.383, C1)."""
+        known = self._known()
+        return [sid for sid in listed if sid not in known]
 
     def retention_days(self) -> int:
         try:
