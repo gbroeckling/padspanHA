@@ -33,3 +33,6 @@ ruff==0.17.8
 # tools/robot_shape_check.py reads Home Assistant over its websocket with it;
 # tests/test_robot_shape_check.py runs it against a local websockets server.
 websockets==17.4
+# Home Assistant's slugify (homeassistant.util.slugify) is built on it; tests/conftest.py's stub uses it so a
+# phone's notify service is named exactly as Home Assistant names it (ws_companion, tests/test_notify_targets.py).
+python-slugify==8.0.4

@@ -100,11 +100,13 @@ async function _rowKeySave(ctx, phone, f, irk, force, tie = false) {
   return r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, f.person(), "overview")) : "";
 }
 // A phone row's name (both Track Your Phone cards): whose it is beside what the phone calls itself, so two
-// called "iPhone" tell apart (companion_discover's person_name; none when no one, or more than one, has it).
+// called "iPhone" tell apart (companion_discover's person_name; none when no one, or more than one, has it). Not
+// said again when the name already has the person's name as whole words ("Jordan's iPad"; "Samsung" is not "Sam").
 function phoneRowName(phone) {
   const name = phone.device_name || t("Phone");
   const who = phone.person_name || "";
-  return who && !name.toLowerCase().includes(who.toLowerCase()) ? `${name} — ${who}` : name;
+  const words = (s) => ` ${s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ")} `;
+  return who && !words(name).includes(words(who)) ? `${name} — ${who}` : name;
 }
 // Its key, in words, on the line under the name: an iPhone is followed by its key alone, so it says when there is
 // none; an Android phone sends its own beacon and needs none, so only a key it has is said.

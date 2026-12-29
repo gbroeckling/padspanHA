@@ -442,7 +442,8 @@ registry_labels.*.{label padspan_id identities source}
     "companion_discover": shape("""
 {mobile_app_loaded mobile_app_entries error ~debug}
 phones.{entity_id device_name name manufacturer model ibeacon_key is_transmitting is_visible is_followed is_disabled
- existing_label state device_id has_irk irk_canonical found_via mobile_app type person key_via ~attributes}
+ existing_label state device_id has_irk irk_canonical found_via mobile_app type person person_name model_name key_via
+ ~attributes}
 """),
     "my_apple_devices": shape("devices.{name model model_name lidar}"),
     "private_ble_status": shape("""

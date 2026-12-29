@@ -234,50 +234,119 @@ async def test_a_phone_with_an_apostrophe_is_listed_once(monkeypatch):
     assert len(phones) == 1, names
 
 
-@pytest.mark.asyncio
-async def test_each_phone_is_listed_once_whichever_tier_finds_it_again(monkeypatch):
-    """The owner's house, 2026-12-28: a Pixel 8 Pro with its BLE Transmitter, a Sonoff panel (px30_evb) and an
-    iPhone. Each phone also has its device_tracker, and the device_tracker tier compared "pixel 8 pro" and
-    "px30_evb" (lowercase) against the letters-only names the notify tier had left: never equal, so both came back
-    as a second, untracked row with "no IRK". One row per Home Assistant device. And a phone that calls itself
-    just "iPhone" says whose it is and what it is (person_name, model_name)."""
+def _phone_device(dev_id, name, app_id, model="", manufacturer=""):
+    return SimpleNamespace(id=dev_id, name=name, name_by_user=None, model=model, manufacturer=manufacturer,
+                           identifiers={("mobile_app", app_id)}, connections=set())
+
+
+async def _discover(monkeypatch, devices, services, trackers=(), persons=(), ble=None, records=True):
+    """companion_discover's phones in a house of `devices`, each the one device of its own mobile_app config entry.
+    With `records` an entry carries the Companion app's registration as Home Assistant keeps it (device_name, and
+    device_id: the app's own id, the device's ("mobile_app", id) identifier); without, it carries none. `trackers`:
+    (entity slug, device id) for each device_tracker; `persons`: (person entity, friendly name, its trackers);
+    `ble`: (BLE Transmitter entity, device id, attributes)."""
     from homeassistant.helpers import device_registry as dr_mod, entity_registry as er_mod
     from custom_components.padspan_ha import ws_companion as WC
-    devs = {d.id: d for d in (
-        SimpleNamespace(id="pix", name="Pixel 8 Pro", name_by_user=None, model="Pixel 8 Pro", manufacturer="Google",
-                        identifiers={("mobile_app", "a1")}, connections=set()),
-        SimpleNamespace(id="pan", name="px30_evb", name_by_user=None, model="px30_evb", manufacturer="rockchip",
-                        identifiers={("mobile_app", "b2")}, connections=set()),
-        SimpleNamespace(id="iph", name="iPhone", name_by_user=None, model="iPhone18,3", manufacturer="Apple",
-                        identifiers={("mobile_app", "c3")}, connections=set()))}
-    ble = "sensor.pixel_8_pro_ble_transmitter"
-    ents = {e.entity_id: e for e in [SimpleNamespace(entity_id=ble, platform="mobile_app", device_id="pix", disabled_by=None)] + [
-        SimpleNamespace(entity_id=f"device_tracker.{s}", platform="mobile_app", device_id=d, disabled_by=None)
-        for s, d in (("pixel_8_pro", "pix"), ("px30_evb", "pan"), ("iphone", "iph"))]}
+    devs = {d.id: d for d in devices}
+    ents = [SimpleNamespace(entity_id=f"device_tracker.{s}", platform="mobile_app", device_id=d, disabled_by=None)
+            for s, d in trackers]
+    if ble:
+        ents.insert(0, SimpleNamespace(entity_id=ble[0], platform="mobile_app", device_id=ble[1], disabled_by=None))
+    ents = {e.entity_id: e for e in ents}
     er = SimpleNamespace(entities=ents, async_get=ents.get)
     drg = SimpleNamespace(devices=devs, async_get=devs.get)
     monkeypatch.setattr(er_mod, "async_get", lambda h: er, raising=False)
     monkeypatch.setattr(dr_mod, "async_get", lambda h: drg, raising=False)
-    monkeypatch.setattr(dr_mod, "async_entries_for_config_entry", lambda reg, eid: list(devs.values()), raising=False)
-    st = SimpleNamespace(entity_id=ble, state="Transmitting",
-                         attributes={"UUID": "99a58376-461d-4a9b-9700-2375fcfd705b", "Major": 100, "Minor": 40004})
-    jordan = SimpleNamespace(entity_id="person.jordan", state="home",
-                             attributes={"friendly_name": "Jordan", "device_trackers": ["device_tracker.iphone"]})
+    monkeypatch.setattr(dr_mod, "async_entries_for_config_entry",
+                        lambda reg, eid: [d for d in devs.values() if f"e-{d.id}" == eid], raising=False)
+    entries = [SimpleNamespace(entry_id=f"e-{d.id}", domain="mobile_app",
+                               data={"device_name": d.name, "device_id": next(iter(d.identifiers))[1]} if records else {})
+               for d in devices]
+    st = SimpleNamespace(entity_id=ble[0], state="Transmitting", attributes=ble[2]) if ble else None
+    people = [SimpleNamespace(entity_id=e, state="home", attributes={"friendly_name": n, "device_trackers": list(t)})
+              for e, n, t in persons]
     hass = MagicMock()
     hass.data = {}
-    hass.states.get = lambda e: st if e == ble else None
-    hass.states.async_all = lambda domain=None: [jordan] if domain == "person" else [st, jordan]
-    hass.config_entries.async_entries = lambda domain=None: [SimpleNamespace(entry_id="e1", domain="mobile_app")]
-    hass.services.async_services.return_value = {"notify": {f"mobile_app_{s}": True for s in ("pixel_8_pro", "px30_evb", "iphone")}}
+    hass.states.get = lambda e: st if st and e == st.entity_id else None
+    hass.states.async_all = lambda domain=None: people if domain == "person" else ([st] if st else []) + people
+    hass.config_entries.async_entries = lambda domain=None: entries
+    hass.services.async_services.return_value = {"notify": {s: True for s in services}}
     conn = MagicMock()
     await WC.ws_companion_discover(hass, conn, {"id": 1})
-    phones = conn.send_result.call_args.args[1]["phones"]
+    return conn.send_result.call_args.args[1]["phones"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("records", [True, False])
+async def test_each_phone_is_listed_once_whichever_tier_finds_it_again(monkeypatch, records):
+    """The owner's house, 2026-12-28: a Pixel 8 Pro with its BLE Transmitter, a Sonoff panel (px30_evb) and an
+    iPhone. Each also has its device_tracker, and the device_tracker tier compared "pixel 8 pro" and "px30_evb"
+    (lowercase) against the letters-only names the notify tier had left: never equal, so both came back as a
+    second, untracked row with "no IRK". One row per Home Assistant device, whether the notify tier finds its
+    device from the app's registration or (none kept) by its name. And a phone that calls itself just "iPhone"
+    says whose it is and what it is (person_name, model_name)."""
+    ble = "sensor.pixel_8_pro_ble_transmitter"
+    phones = await _discover(
+        monkeypatch,
+        [_phone_device("pix", "Pixel 8 Pro", "a1", "Pixel 8 Pro", "Google"),
+         _phone_device("pan", "px30_evb", "b2", "px30_evb", "rockchip"),
+         _phone_device("iph", "iPhone", "c3", "iPhone18,3", "Apple")],
+        [f"mobile_app_{s}" for s in ("pixel_8_pro", "px30_evb", "iphone")],
+        trackers=(("pixel_8_pro", "pix"), ("px30_evb", "pan"), ("iphone", "iph")),
+        persons=(("person.jordan", "Jordan", ["device_tracker.iphone"]),),
+        ble=(ble, "pix", {"UUID": "99a58376-461d-4a9b-9700-2375fcfd705b", "Major": 100, "Minor": 40004}),
+        records=records)
     assert sorted((p["device_name"], p["device_id"]) for p in phones) == [
         ("Pixel 8 Pro", "pix"), ("iPhone", "iph"), ("px30_evb", "pan")], [(p["device_name"], p.get("found_via")) for p in phones]
     assert next(p for p in phones if p["device_id"] == "pix")["entity_id"] == ble      # the transmitter's row stays
     iph = next(p for p in phones if p["device_id"] == "iph")
     assert (iph["person"], iph["person_name"], iph["model_name"]) == ("person.jordan", "Jordan", "iPhone 17")
     assert next(p for p in phones if p["device_id"] == "pan")["model_name"] == "px30_evb"     # not Apple's: as it is
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("records", [True, False])
+@pytest.mark.parametrize("names, services", [
+    (("iPhone", "iPhone"), ["mobile_app_iphone"]),            # Home Assistant makes one service for the two
+    (("Alex's iPhone", "Alexs iPhone"), ["mobile_app_alex_s_iphone", "mobile_app_alexs_iphone"]),
+])
+async def test_two_peoples_phones_with_the_same_name_are_both_listed(monkeypatch, names, services, records):
+    """Two Home Assistant devices are two phones, whatever they are called: two people's phones both named
+    "iPhone" (or names alike in letters and digits) were one row, so the second person could not press Setup on
+    their own phone or have its key tied to it. The name says "the same phone" only where a row has no device."""
+    phones = await _discover(
+        monkeypatch,
+        [_phone_device("dev-a", names[0], "a1", "iPhone18,3", "Apple"),
+         _phone_device("dev-b", names[1], "b2", "iPhone17,1", "Apple")],
+        services,
+        trackers=(("iphone", "dev-a"), ("iphone_2", "dev-b")),
+        persons=(("person.jordan", "Jordan", ["device_tracker.iphone"]),
+                 ("person.alex", "Alex", ["device_tracker.iphone_2"])),
+        records=records)
+    assert sorted((p["device_id"], p["person_name"]) for p in phones) == [("dev-a", "Jordan"), ("dev-b", "Alex")], \
+        [(p["device_name"], p["device_id"], p.get("found_via")) for p in phones]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("records", [True, False])
+@pytest.mark.parametrize("name, service", [("Zo\u00eb's Pixel", "mobile_app_zoe_s_pixel"),
+                                           ("\u0422\u0435\u043b\u0435\u0444\u043e\u043d", "mobile_app_telefon")])
+async def test_a_name_home_assistant_spells_otherwise_in_its_service_is_listed_once(monkeypatch, name, service, records):
+    """Home Assistant names the notify service from the slugified name, which spells letters in plain ASCII
+    ("Zo\u00eb's Pixel" -> mobile_app_zoe_s_pixel). Compared letters and digits only, "zoespixel" never met
+    "zo\u00ebspixel", and the phone came back from its service as a second row with no device."""
+    phones = await _discover(monkeypatch, [_phone_device("dev-z", name, "z9", "Pixel 9", "Google")], [service],
+                             trackers=(("phone", "dev-z"),), records=records)
+    assert [(p["device_name"], p["device_id"]) for p in phones] == [(name, "dev-z")], \
+        [(p["device_name"], p["device_id"], p.get("found_via")) for p in phones]
+
+
+@pytest.mark.parametrize("name, service", [("Zo\u00eb's Pixel", "mobile_app_zoe_s_pixel"),
+                                           ("\u0422\u0435\u043b\u0435\u0444\u043e\u043d", "mobile_app_telefon")])
+def test_a_name_home_assistant_spells_otherwise_still_finds_its_service(name, service):
+    """The BLE Transmitter command's service, for the same phones: none was found, so the command went nowhere."""
+    hass = _phone_hass(service, "mobile_app_someone_else")
+    assert mobile_app_notify_service(hass, _device(name)) == service
 
 
 @pytest.mark.asyncio

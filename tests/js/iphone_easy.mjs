@@ -457,6 +457,8 @@ for (const mode of ["basic", "advanced"]) {
       attributes: {}, person: "person.jordan", person_name: "Jordan", has_irk: true, irk_canonical: KEY, key_via: "phone", device_id: "dev-jordan" },
     { entity_id: "", device_name: "Jordan's iPad", model: "iPad99,9", model_name: "iPad99,9", manufacturer: "Apple", state: "sensor_not_registered",
       attributes: {}, person: "person.jordan", person_name: "Jordan", has_irk: false, key_via: "", device_id: "dev-ipad" },
+    { entity_id: "", device_name: "Samsung Galaxy S24", model: "SM-S921B", manufacturer: "samsung", state: "sensor_not_registered",
+      attributes: {}, person: "person.sam", person_name: "Sam", has_irk: false, key_via: "", device_id: "dev-sam" },
   ];
   const { ctx } = makeCtx({ complexity: mode, _phones: phones });
   const root = OV.render(ctx);
@@ -467,6 +469,7 @@ for (const mode of ["basic", "advanced"]) {
   check(`row: ${mode}: and its model by the name it is sold under`, jordan && /iPhone 17 · Tracked by its key · in Kitchen/.test(jordan.textContent)
     && !/iPhone18,3/.test(jordan.textContent), jordan && jordan.textContent);
   check(`row: ${mode}: a name that says whose already is not said twice`, !!ipad && !rowOf("Jordan's iPad — Jordan"));
+  check(`row: ${mode}: a name that only starts like the person's still says whose it is`, !!rowOf("Samsung Galaxy S24 — Sam"));
   check(`row: ${mode}: an iPhone with no key still says so`, ipad && /No IRK/.test(ipad.textContent), ipad && ipad.textContent);
   check(`row: ${mode}: an Android phone is never told it has no key`, pixel && !/no IRK/i.test(pixel.textContent)
     && !!find(pixel, n => n.localName === "button" && n.textContent === "Add IRK"), pixel && pixel.textContent);
