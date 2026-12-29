@@ -625,14 +625,17 @@ EVENTS: dict[str, dict] = {
                         "`end_date`, `reset` (a Factory Reset), `paused_home` or `unpaused`."},
     },
     "padspan_key_reader": {
-        "when": "The iPhone key reader: PadSpan starts or stops waiting for a phone to pair with the reader (**Add a "
-                "phone**, its minutes up, or stopped), or the reader offers the key of a phone that paired. The "
+        "when": "The key reader: PadSpan starts or stops waiting for a phone to pair with the reader (**Add a "
+                "phone**, its minutes up, or stopped), a reader offers the key of a phone that paired (or a key is "
+                "pasted), or a phone paired with an irk-capture board without sharing its key. The iPhone key "
                 "reader's service on its Mac listens for it. Never the key itself.",
-        "data": {"state": "`armed` (waiting), `disarmed` or `offer`.",
+        "data": {"state": "`armed` (waiting), `disarmed`, `offer` or `no_irk` (a phone paired with the board armed "
+                          "but did not share its key).",
                  "until": "For `armed`: when it stops waiting (ISO time, UTC).",
                  "offer_id": "For `offer`: the offer's id, to save or discard it by.",
                  "name_hint": "For `offer`: the name the reader read for the phone, or empty.",
-                 "matched_count": "For `offer`: how many rotating addresses on the air the key matches now."},
+                 "matched_count": "For `offer`: how many rotating addresses on the air the key matches now.",
+                 "board_id": "For `no_irk`: the Home Assistant device id of the irk-capture board."},
     },
 }
 
@@ -892,8 +895,9 @@ WS_WHAT: dict[str, str] = {
     "padspan_ha/irk_offer": "The iPhone key reader offers the key of a phone that just paired with it, accepted only while PadSpan waits for one (key_reader_arm): read as irk_validate reads a key, kept in memory 30 minutes (ten at most). Answers {offer_id, matched_count, verified, already_saved_as?}, never the key.",
     "padspan_ha/irk_offer_save": "Saves an offered key as the key reader's steps save one (a backup of the settings first, irk_add, its name, the person picked; a key PadSpan already has is named again, not added): with `new_person_name`, makes that Home Assistant person; the person gets the key's tracker, now or once its phone is heard. Answers {saved_as, padspan_id, person_entity_id, verified, already, tracker, could_not}.",
     "padspan_ha/atlas_carries_add": "Adds one key to what a person carries (Live Aboard's People & devices), the rest of the list kept as the server has it: how the panel's key saves give a key to its person. Answers {carried, atlas_3d_carries}.",
-    "padspan_ha/key_reader_arm": "**Add a phone**: PadSpan waits 1 to 30 minutes (10) for a phone to pair with the iPhone key reader, and fires `padspan_key_reader`. Answers {armed_until}.",
-    "padspan_ha/key_reader_state": "Whether PadSpan waits for a phone, the key readers heard from in the last 3 minutes, and the offered keys by offer_id (never a key).",
+    "padspan_ha/key_reader_arm": "**Add a phone**: PadSpan waits 1 to 30 minutes (10) for a phone to pair with the key reader, and fires `padspan_key_reader`. With `board_id` (an irk-capture ESP32 from key_reader_state's boards), PadSpan readies that board in the background (BLE Profile to Heart Sensor, advertising on, a new identity), offers each key it captures, and on disarm puts back what it changed; refused with `board_offline` or `not_found`. Answers {armed_until, board?}.",
+    "padspan_ha/key_reader_state": "Whether PadSpan waits for a phone, the key readers heard from in the last 3 minutes, the irk-capture boards in Home Assistant ({board_id, name, ble_name, online, status, profile, advertising, preparing, offline_since, problem}), and the offered keys by offer_id (never a key).",
+    "padspan_ha/irk_offer_text": "Offers a pasted key, no waiting needed: 32 hex characters as written, base64 byte-reversed as Home Assistant reads it, or everything from the password box of the Mac's Keychain entry (its Remote IRK). Answers as irk_offer does: {offer_id, matched_count, verified, already_saved_as?}, or `invalid` / `not_an_irk`; never the key.",
     "padspan_ha/ai_wizard_check_claude": "Checks that PadSpan's AI Task can answer (an account with credit) before an AI map-building run starts.",
     "padspan_ha/area_add": "Creates a Home Assistant area of this name, on this floor, for a room drawn in Mapping → Edit.",
     "padspan_ha/bright_import_status": "Whether a PadSpan Bright house is on this Home Assistant, whether it was imported, and whether it can be.",

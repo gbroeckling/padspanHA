@@ -239,6 +239,19 @@ Bluetooth-Protokoll des lesenden iPhones und bietet ihn PadSpan an. Die Befehle 
    Schlüssel mit `padspan_ha/atlas_carries_add` seiner Person: ein Schlüssel mehr in der Liste, wie der
    Server sie hat.
 
+Ein irk-capture-ESP32 in Home Assistant ist ebenfalls ein Schlüsselleser. `padspan_ha/key_reader_state`
+führt jeden unter `boards` (`board_id`, sein Name, der Name, unter dem er sendet, als `ble_name`,
+`online`, `status`, `profile`, `advertising`, `preparing`, `offline_since`, `problem`).
+`padspan_ha/key_reader_arm` mit einer `board_id` macht dieses Board im Hintergrund bereit: sein BLE
+Profile auf Heart Sensor (es startet neu; `status` sagt `restarting`), sein Advertising an, falls es aus
+war, und Refresh BLE Identity gedrückt. Solange PadSpan wartet, beobachtet es die Entitäten Status und
+IRK des Boards, bietet jeden erfassten Schlüssel so an, wie es `irk_offer` tut, löst `state: no_irk`
+mit der `board_id` aus, wenn ein Handy gekoppelt hat, ohne seinen Schlüssel zu teilen, und drückt nach
+jedem Handy Refresh BLE Identity. Disarm, das Ende der Minuten oder das Entladen von PadSpan stellen
+zurück, was es geändert hat. Ein Board, das offline ist, wird mit `board_offline` abgelehnt. Ein
+eingefügter Schlüssel von überall, auch alles aus dem Passwortfeld des Schlüsselbund-Eintrags des
+Macs, wird mit `padspan_ha/irk_offer_text` angeboten, ohne zu warten.
+
 Der Schlüssel steht in keiner Antwort, keinem Ereignis und keiner Logzeile: Ein Angebot geht über seine
 `offer_id`, und der Schlüssel bleibt im Speicher, bis er in PadSpans eigenem Schlüsselspeicher ist oder
 verworfen wird. Ein Neustart vergisst die Leser, die Angebote und das Warten. Ein Haus ohne Leser wartet
