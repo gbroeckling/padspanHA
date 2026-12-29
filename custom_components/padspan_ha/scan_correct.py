@@ -1993,9 +1993,12 @@ def _placed_alone(p: dict, now: Any) -> dict[str, Any] | None:
     sp = own["placement"]
     turned = math.degrees(math.atan2(math.sin(float(sp["rotation_rad"]) - float(now.get("rotation_rad") or 0.0)),
                                      math.cos(float(sp["rotation_rad"]) - float(now.get("rotation_rad") or 0.0))))
-    if own["moved_m"] is not None and own["moved_m"] < 0.01 and abs(turned) < 0.1:
+    moved = own["moved_m"]
+    if moved is None and _is_placed(now) and fabric_truth.placement_is_readable(now):     # a line-up says none: its picture's middle
+        moved = round(math.dist(fabric_truth.placement_metres(now, 0.5, 0.5), fabric_truth.placement_metres({**now, **sp}, 0.5, 0.5)), 3)
+    if moved is not None and moved < 0.01 and abs(turned) < 0.1:
         return None
-    return {"scan_placement": dict(sp), "why": own["why"], "moved_m": own["moved_m"], "turned_deg": round(turned, 1)}
+    return {"scan_placement": dict(sp), "why": own["why"], "moved_m": moved, "turned_deg": round(turned, 1)}
 
 
 def _placing_said(p: dict) -> dict[str, Any] | None:
@@ -3021,7 +3024,7 @@ async def _apply_place(hass: HomeAssistant, scan_id: str, p: dict, hand: Any = N
     _report(hass, lambda: report_words(p, True, False) if measured else ["placed"])
     return {"ok": True, "moved": {}, "backup_id": backup_id, "map_id": scan_id, "room": None if measured else p["room"],
             "placed": {"with": p["with"]["name"] if measured else str(p["map"].get("name") or ""), "moved_m": fit["moved_m"],
-                       "turned_deg": fit["turned_deg"], **({} if measured else {"room": p["room"]})}}
+                       "turned_deg": fit["turned_deg"], **({} if measured else {"room": onto})}}
 
 
 # ── The usage report (telemetry.SCAN_CORRECT_SERVER; owner, 2026-12-20: "track there use and success") ──────────────

@@ -545,6 +545,28 @@ def test_an_unplaced_scan_of_another_room_is_left_for_its_own_press_and_listed(m
     assert out["ok"] is True and out["placed"]["room"] == "Den", ("its own press lays it", out)
 
 
+def test_a_line_up_on_a_plan_already_right_places_the_scan_alone(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Review 2026-12-29 B5: lining the scan up by hand on a drawn plan that already has its size was refused as "already
+    the size". His line-up still says where the scan lies: only the scan goes there (its own backup, ledger with his
+    line-up, Undo), the plan and everything on it staying."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
+    assert _apply(h, conn, outline="rectangle", lay=0)["ok"] is True
+    before = json.loads(_everything(h, mdl, ms, cal))
+    turn0 = mdl.map_transform("s1")["rotation_rad"]
+    hand = {"with": "n1", "overlay": {"factor": [1.0, 1.0], "turn_rad": math.pi, "at": [0.3, 0.3125]}}
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s1", hand=hand)
+    assert p["already"] is True and p["placing"]["scan"]["why"] == "lined up", p.get("placing")
+    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s1", map_id="n1", hand=hand)
+    assert out["ok"] is True and out["moved"] == {} and abs(abs(out["placed"]["turned_deg"]) - 180.0) < 0.5, out
+    assert math.cos(mdl.map_transform("s1")["rotation_rad"] - turn0) < -0.9999, "where he lined it up: half round"
+    now = json.loads(_everything(h, mdl, ms, cal))
+    assert now["model"]["map_transforms"]["n1"] == before["model"]["map_transforms"]["n1"] and now["fabric"] == before["fabric"], "nothing else moves"
+    led = mdl.data[S.LEDGER]["s1"]
+    assert led["placements"]["plan"]["why"] == "lined up" and led["hand"]["with"] == "n1" and "overlay" in led["hand"]
+    assert _call(S.ws_scan_correct_undo, h, conn, map_id="s1")["ok"] is True
+    assert json.loads(_everything(h, mdl, ms, cal)) == before
+
+
 def test_a_left_scan_is_placed_by_its_own_press_once_the_plan_is_right(monkeypatch, tmp_path, disk):  # noqa: F811
     """Review 2026-12-29 B5: the den's scan, left by the kitchen's correction, could not be placed: once the plan was
     right its own press was refused as "already the size". Placing a scan is its own act, never a size correction: its
