@@ -455,7 +455,10 @@ def test_a_usdz_reads_as_the_same_rooms_walls_and_openings_as_its_json():
     assert u["rooms"] == j["rooms"] and u["rooms"][0]["name"] == "Kitchen"
     key = lambda xs: sorted(json.dumps(x, sort_keys=True) for x in xs)  # noqa: E731
     assert key(u["walls"]) == key(j["walls"]) and len(u["walls"]) == 4, "each element once, its exact form"
-    assert key(u["openings"]) == key(j["openings"]) and {o["kind"] for o in u["openings"]} == {"door", "window"}
+    # RoomPlan's confidence is in the JSON only (a USDZ's layers don't carry it): the rest is the same.
+    assert {o.get("confidence") for o in j["openings"]} == {"high"} and not any("confidence" in o for o in u["openings"])
+    unsaid = lambda xs: [{k: v for k, v in x.items() if k != "confidence"} for x in xs]  # noqa: E731
+    assert key(u["openings"]) == key(unsaid(j["openings"])) and {o["kind"] for o in u["openings"]} == {"door", "window"}
     assert [o["is_open"] for o in u["openings"] if o["kind"] == "door"] == [True]
     assert len(u["objects"]) == 1 and u["objects"][0]["category"] == "table" and u["heights_m"] == [2.5]
     # Only the mesh form in the file (an app that packs no parametric one): walls a thickness long at each end, the
@@ -471,8 +474,8 @@ def test_a_usdz_gives_each_opening_the_same_width_and_heights_as_its_json(forms)
     doc = _scanned_room(1.0, 2.0)
     j, u = parse_roomplan(_bytes(doc)), parse_roomplan(_usdz(doc, forms=forms))
     assert _heights(u) == _heights(j) == _SCANNED
-    key = lambda xs: sorted(json.dumps(x, sort_keys=True) for x in xs)  # noqa: E731
-    assert key(u["openings"]) == key(j["openings"])
+    key = lambda xs: sorted(json.dumps({k: v for k, v in x.items() if k != "confidence"}, sort_keys=True) for x in xs)  # noqa: E731
+    assert key(u["openings"]) == key(j["openings"]), "the same but RoomPlan's confidence, which only the JSON carries"
 
 
 def test_a_zip_that_is_no_room_scan_is_refused_plainly():

@@ -561,6 +561,9 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     # When each temperature and humidity sensor last reported, for a reading that holds steady (sensor_reports.py).
     from .sensor_reports import ws_sensor_reports
     websocket_api.async_register_command(hass, ws_sensor_reports)
+    # The house's revision, moved by every save of what the screens draw the house from (house_rev.py).
+    from .house_rev import ws_house_rev
+    websocket_api.async_register_command(hass, ws_house_rev)
     # Open screens: listed, reloaded and spoken to (screens.py, off by default).
     from .screens import register_ws as _screens_ws
     _screens_ws(hass)

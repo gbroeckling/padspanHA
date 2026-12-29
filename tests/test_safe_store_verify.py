@@ -64,6 +64,7 @@ class Disk:
 
     def __init__(self, path: Path, on_disk=None) -> None:
         self.path = str(path)
+        self.key = path.name                               # Home Assistant's Store keeps its key
         if on_disk is not None:
             path.write_bytes(_text({"version": 1, "data": on_disk}))
         self.fail = None

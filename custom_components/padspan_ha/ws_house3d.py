@@ -91,7 +91,7 @@ async def ws_house3d_get(hass: HomeAssistant, connection, msg) -> None:
     try:
         from .licence import hass_addon_gate  # noqa: PLC0415
         from .ws_house3d_import import scan_pieces  # noqa: PLC0415
-        sp = scan_pieces(hass) if hass_addon_gate(hass, "maps") else None
+        sp = await scan_pieces(hass) if hass_addon_gate(hass, "maps") else None
         if sp:
             out["scan_pieces"] = sp
     except Exception:  # noqa: BLE001 — a guide to draw; the file is what the view came for

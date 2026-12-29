@@ -698,6 +698,8 @@ async def _write_refile(hass: HomeAssistant, map_id: str, side: dict[str, Any], 
     stack = {k: side[s] for k, s in (("floor_id", "stack_floor"), ("z_level", "stack_level"), ("ceiling_height_m", "stack_height"))
              if side.get(s) is not None}
     extra = {"stack": stack} if stack else {}
+    from .scan_history import mark_floor_move  # noqa: PLC0415 — a room scan's walk waits for its line-up there
+    mark_floor_move(hass, map_id, side["floor_id"])          # kept by the update's own save
     await ms.async_update_map(map_id, floor_id=side["floor_id"], **extra)
     if record and not await mdl.async_set_map_floor(map_id, side.get("t_floor") or side["floor_id"]):
         return "not_placed"

@@ -156,7 +156,8 @@ Its commands are administrators' only, as a room scan is.
     `padspan_id` the live snapshot gives it (`ps_` and 12 hex), so the app never sends a key; an address the phone
     uses now is taken too. Its packets are sampled live from then on, on every address it uses. Answers
     `walk_id`, `map_id`, `floor_id`, `poll_s`, `silent_s`, `hold_s`, `max_s`, `addresses`, `sampler`,
-    `floor_band_m` and `arkit` (the block above). Refused: `no_scan_world`, `not_placed`, `unknown_device`,
+    `floor_band_m` and `arkit` (the block above). Refused: `no_scan_world`, `not_placed`, `line_up_here` (its
+    plan was moved to another floor since it was placed: line it up on that floor first), `unknown_device`,
     `busy`, `stopping`.
   - `padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}`: one pose, `t` on the phone's clock in unix seconds, `x y z`
     in the session's world in metres, `yaw` in radians about +Y. Answers `poses`. Send them as they are taken:
@@ -170,7 +171,7 @@ Its commands are administrators' only, as a room scan is.
     `cadence_s`, `carry_m`, `clock_offset_s`, `floor_id`, `floor_band_m`, `backup_id` and `heldout_seq` (the
     held-out test run again; a walk's points are test spots too, so its score is its own, not a before and
     after). Asked again by the same user, the same answer with `again`. Refused before anything is written, the
-    walk kept for another stop: `no_scan_world`, `not_placed`, `not_ready`, `backup_failed`. Also refused:
+    walk kept for another stop: `no_scan_world`, `not_placed`, `line_up_here`, `not_ready`, `backup_failed`. Also refused:
     `stopping`, `ended`, `not_found`.
   - A pose's floor goes by the feet: the walk's carry height (`carry_m`) is measured where the phone can be on no
     other floor, in the scan's own room, as high over its floor there as a hand holds a phone on a walk (0.9 to
@@ -233,7 +234,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-381 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+384 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -374,6 +375,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/house3d_stairs_plans` | – | with Enhanced security | `ws_house3d_stairs.py` | The placed floor plans there are to read: [{map_id, name, floor_id}], and whether the AI Task runs on this home's own computer (local: True… |
 | `padspan_ha/house3d_stairs_read` | `map_id` | with Enhanced security | `ws_house3d_stairs.py` | One floor plan's stairs, read by the chosen AI Task. |
 | `padspan_ha/house3d_terms_accept` | `version` | with Enhanced security | `ws_house3d_library.py` | Accept the library's terms (the version the screen showed). |
+| `padspan_ha/house_rev` | – | – | `house_rev.py` | Subscription: the house's revision now, then after every save of the house. |
 | `padspan_ha/insights_get` | `days` (optional) | – | `websocket.py` | Aggregate TracebackStore frames into time-in-room / entries / occupancy. |
 | `padspan_ha/install_base` | `fresh` (optional) | always | `ws_telemetry.py` | The install-base dashboard: what every opted-in report adds up to, plus the update-check ping count for the installs that did not opt in. |
 | `padspan_ha/integration_reload` | – | always | `websocket.py` | Reload the PadSpan HA config entry. |
@@ -522,8 +524,10 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/scan_lofts_not` | `map_id`, `loft` | always | `scan_lofts.py` | Set a loft a room scan suggested aside (Not a loft): nothing in the house changes. |
 | `padspan_ha/scan_lofts_preview` | `map_id`, `bases` (optional) | always | `scan_lofts.py` | The lofts found in a room scan and what Keep would do with each: the floor it goes on and its room, or why not. |
 | `padspan_ha/scan_lofts_undo` | `map_id`, `loft` | always | `scan_lofts.py` | Undo a loft's Keep (what it wrote, while still as it left it) or its Not a loft. |
-| `padspan_ha/scan_place_change` | `map_id`, `key`, `answer` | always | `scan_history.py` | Answer a change a later scan shows (a wall moved, furniture or stairs found elsewhere): take the later one, keep what the place had, or ask… |
+| `padspan_ha/scan_place_change` | `map_id`, `key`, `answer` | always | `scan_history.py` | Answer a change a later scan shows (a wall moved, stairs found elsewhere; furniture is never asked about): take the later one, keep what th… |
 | `padspan_ha/scan_place_drop` | `map_id`, `scan`, `drop` | always | `scan_history.py` | Leave one scan's contribution out of its place's model, or put it back (a backup first): the house is not changed. |
+| `padspan_ha/scan_place_replace` | `map_id`, `shown` (optional) | always | `scan_history.py` | Place a scan's place over every room it covers, as its card suggests (a backup first, Undo after): every scan of it that lines up moves tog… |
+| `padspan_ha/scan_place_replace_undo` | `map_id`, `shown` (optional) | always | `scan_history.py` | Undo a scan's place's last re-place (by itself or pressed), a backup first: every scan put back while each still stands as the re-place lef… |
 | `padspan_ha/scan_rescan_keep` | `map_id`, `room` | always | `scan_history.py` | Keep a room as drawn against a new scan of it: nothing in the house changes. |
 | `padspan_ha/scan_rescan_preview` | `map_id` | always | `scan_history.py` | The place a scan belongs to, every scan of it built on the ones before in the house's frame: its scans and what each added, the changes wai… |
 | `padspan_ha/scan_rescan_take` | `map_id`, `room`, `shown` (optional), `accept_turn` (optional), `turn_deg` (optional) | always | `scan_history.py` | Take the outline a room's scans show together, after a backup; the new scan laid where it lines up with the place (a large turn asked first… |

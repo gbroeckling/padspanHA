@@ -22,7 +22,10 @@ split level's landing) on the floor under that landing, its foot that far up (la
 Keep waits for the scan to be lined up (scan_lofts._lined_up, against the pose the upload left it in: stairs_pose), for Live Aboard to be on, and for PadSpan Pro or the
 maps add-on (the 3D house's own rule for a scan's import); each is said, never guessed past. A flight already standing
 there in the 3D house (STAIRS_SAME_M) is said, and not added twice. Undo takes the piece away while it is still as Keep
-left it; Not stairs hides one, its Undo asks again. Each answer is saved with the scan's record; a save that fails puts
+left it; Not stairs hides one, its Undo asks again. One flight a place (2026-12-27): where two scans of one place show the
+same flight (two files of one capture, or two captures of one stairwell: scan_history.answers_now), one card offers it
+(the one answered, else the newest scan's), its Keep laying the flight every scan of it saw, fused; the other card says
+which scan offers it. Each answer is saved with the scan's record; a save that fails puts
 the flight's entry back as it was, so memory never says what the file doesn't (review 2026-12-21: SafeStore answers a
 failed save with False, unread before). The usage report counts each in words only (SCAN_STAIRS_EVENTS).
 """
@@ -190,18 +193,23 @@ def _piece_of(corners: list, rise: float) -> dict[str, Any] | None:
     return roomplan_piece(o, "fur_" + secrets.token_hex(4))
 
 
-def _plan(hass: HomeAssistant, m: dict[str, Any], st: dict[str, Any]) -> dict[str, Any]:
+def _plan(hass: HomeAssistant, m: dict[str, Any], st: dict[str, Any], fused: dict[str, Any] | None = None) -> dict[str, Any]:
     """What Keep would do with one flight: {floor_id, floor, to_floor, piece, already, landing_m (its foot's height over
-    the floor it leaves, where it starts from a landing)} or {why: not_lined_up | no_floor | off | not_allowed}."""
+    the floor it leaves, where it starts from a landing)} or {why: not_lined_up | no_floor | off | not_allowed}. `fused`:
+    the place's flight it is (scan_history.answers_now: every scan of the place that saw it, fused, where the place
+    stands), whose footprint, rise and foot are kept in place of this scan's own (2026-12-27: two scans of a stairwell
+    make one better flight)."""
     _ms, mdl, house = _stores(hass)
     if not _lined_up(m, mdl.map_transform(m["id"])):
         return {"why": "not_lined_up"}
     floor_id = str(m.get("floor_id") or DEFAULT_FLOOR_ID)
-    rise, base = float(st["rise_m"]), float(st.get("base_m") or 0.0)
+    usable = fused is not None and len(fused.get("poly") or []) == 4 and isinstance(fused.get("h"), (int, float)) and fused["h"] >= RISE_MIN_M
+    rise = float(fused["h"]) if usable else float(st["rise_m"])
+    base = float(fused.get("b") or 0.0) if usable else float(st.get("base_m") or 0.0)
     on, to, z = _where(_heights(hass, m, floor_id), base, rise, floor_id)
     if on is None:
         return {"why": "no_floor"}
-    corners = SL._world(mdl, m["id"], st["outline"])  # noqa: SLF001
+    corners = [list(p) for p in fused["poly"]] if usable else SL._world(mdl, m["id"], st["outline"])  # noqa: SLF001
     piece = _piece_of(corners, rise)
     if piece is None:
         return {"why": "no_floor"}
@@ -246,18 +254,35 @@ async def preview(hass: HomeAssistant, map_id: str) -> dict[str, Any]:
         await _house(hass)
     except Exception:  # noqa: BLE001 — the 3D house unread: nothing is said to be there already
         _quiet_error("scan_stairs:preview_house")
+    heard, flights = await _place(hass, m)
     out = []
     for st in m["scan"].get("stairs") or []:
         if not isinstance(st, dict):
             continue
         row: dict[str, Any] = {"n": st.get("n"), "state": st.get("state") or "open", "rise_m": st.get("rise_m")}
-        if row["state"] == "open":
-            p = _plan(hass, m, st)
+        said = heard.get(st.get("n")) or {}
+        if row["state"] == "open" and said and not said.get("speaker"):
+            row["same"] = _same_as(ms, said)               # another scan of the place offers these stairs: answered there
+        elif row["state"] == "open":
+            p = _plan(hass, m, st, flights.get(said.get("flight")))
             row.update({k: p[k] for k in ("why", "floor", "to_floor", "landing_m", "already") if k in p})
         elif row["state"] == "kept":
             row.update({k: (st.get("kept") or {}).get(k) for k in ("floor", "to_floor")})
         out.append(row)
     return {"ok": True, "lined_up": _lined_up(m, mdl.map_transform(map_id)), "stairs": out}
+
+
+async def _place(hass: HomeAssistant, m: dict[str, Any]) -> tuple[dict, dict]:
+    """This scan's flights as its place hears them, and the place's fused flights (scan_history.answers_now: one flight a
+    place, offered on one card)."""
+    from . import scan_history as SH  # noqa: PLC0415
+    return await SH.answers_now(hass, m["id"], str(m.get("floor_id") or DEFAULT_FLOOR_ID), "stairs")
+
+
+def _same_as(ms: Any, said: dict[str, Any]) -> dict[str, Any]:
+    """The scan whose card offers a flight another scan of its place offers too: {map_id, n, name}."""
+    w = said.get("with") or {}
+    return {"map_id": w.get("map_id"), "n": w.get("n"), "name": str((ms.get_map(w.get("map_id")) or {}).get("name") or "")}
 
 
 # ── Keep, Not stairs, Undo ───────────────────────────────────────────────────────────────────────────────────────────
@@ -272,7 +297,8 @@ _WHY = {"not_lined_up": "Line the scan up with its plan first, so the stairs lan
         "no_floor": "No floor of the house is where these stairs lead.",
         "off": "Live Aboard is off: turn it on in Settings, Features to keep stairs in the 3D house.",
         "not_allowed": "Keeping a scan's stairs in the 3D house needs PadSpan Pro or Advanced map creation.",
-        "save_failed": "The room scan's record couldn't be saved, so it still says what it said before. Check Home Assistant's storage and try again."}
+        "save_failed": "The room scan's record couldn't be saved, so it still says what it said before. Check Home Assistant's storage and try again.",
+        "same_place": "Another scan of this place shows these stairs too: answer them on that scan's card."}
 
 
 async def _save(ms: Any, st: dict[str, Any], before: dict[str, Any]) -> None:
@@ -299,7 +325,11 @@ async def keep(hass: HomeAssistant, map_id: str, n: int) -> dict[str, Any]:
         raise Refused("decided", "These stairs were already kept or set aside: Undo it first.")
     house = await _house(hass)
     await _records(hass)
-    p = _plan(hass, m, st)
+    heard, flights = await _place(hass, m)
+    said = heard.get(n) or {}
+    if said and not said.get("speaker"):
+        raise Refused("same_place", _WHY["same_place"], same=_same_as(ms, said))
+    p = _plan(hass, m, st, flights.get(said.get("flight")))
     if p.get("why"):
         _report(hass, ["refused_" + p["why"]])
         raise Refused(p["why"], _WHY[p["why"]])
@@ -359,9 +389,13 @@ async def not_stairs(hass: HomeAssistant, map_id: str, n: int) -> dict[str, Any]
     if ms is None:
         from .ws_common import store_refusal  # noqa: PLC0415
         raise Refused(*store_refusal(hass, DATA_MAPS))
-    st = _flight(_scan(ms, map_id), n)
+    m = _scan(ms, map_id)
+    st = _flight(m, n)
     if (st.get("state") or "open") != "open":
         raise Refused("decided", "These stairs were already kept or set aside: Undo it first.")
+    said = (await _place(hass, m))[0].get(n) or {}
+    if said and not said.get("speaker"):
+        raise Refused("same_place", _WHY["same_place"], same=_same_as(ms, said))
     before = copy.deepcopy(st)
     st["state"] = "not_stairs"
     await _save(ms, st, before)

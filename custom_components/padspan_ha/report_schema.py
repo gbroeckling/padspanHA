@@ -453,7 +453,9 @@ def _env() -> Kind:
 
     findmy_types = Words(TYPE_KEYS.values())
     walls = Map(Words((*WALL_KINDS, "open")), COUNT)
-    plan_keys = Words({*T.PLAN_SOURCES, *(f"{s}_n" for s in T.PLAN_SOURCES)})
+    # The room scans counted apart too (telemetry.PLAN_SCAN_COUNTS: their places, captures, scans that won't line up and
+    # places off the plan, each a band).
+    plan_keys = Words({*T.PLAN_SOURCES, *(f"{s}_n" for s in T.PLAN_SOURCES), *T.PLAN_SCAN_COUNTS})
     return Fields({
         "scanners": COUNT,
         "scanner_kinds": _counts("ip_known", "espresense", "tasmota", "other"),

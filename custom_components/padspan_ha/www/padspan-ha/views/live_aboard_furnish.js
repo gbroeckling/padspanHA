@@ -61,6 +61,7 @@
 const SLOP = 6;                                     // px a press may move and still be a tap
 const COL = { sel: "#52b788", warn: "#f59e0b", gap: "#38bdf8" };
 const GAP_PX = 20;                                  // a distance's label: this tall on screen, either view
+const FAINT_OP = 0.4;                               // a room scan's piece it is unsure of, or outside the drawn rooms: this see-through
 // Its words in the panel's language (views/i18n.js; English is the key); loaded on its own, the English with its
 // {placeholders} filled.
 const _fill = (s, v) => s.replace(/\{(\w+)\}/g, (m, k) => (v && Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m));
@@ -205,7 +206,22 @@ export function createPieceLayer(ctx){
     g.add(mesh);
     return { g, own: true };
   }
+  // A room scan's piece the scans are unsure of (seen once, with RoomPlan's low confidence), that stands outside every
+  // drawn room, or that was seen through an opening beyond the room the scans measured (ws_house3d_import.scan_pieces_of:
+  // scan_seen) is drawn lighter, never left out: see-through copies of
+  // its materials, its own, freed with its body (the shared ones it was built with stay shared and untouched).
+  const faint = (p) => !!(p && p.scan_seen && (p.scan_seen.unsure === true || p.scan_seen.outside === true || p.scan_seen.beyond === true));
+  function fade(D){
+    const own = new Map();
+    D.body.g.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const one = (m) => { if (!own.has(m)) { const c = m.clone(); c.transparent = true; c.opacity = FAINT_OP * (m.opacity ?? 1); c.depthWrite = false; own.set(m, c); } return own.get(m); };
+      o.material = Array.isArray(o.material) ? o.material.map(one) : one(o.material);
+    });
+    D.faint = [...own.values()];
+  }
   function dropBody(D){
+    if (D.faint) { for (const m of D.faint) m.dispose(); D.faint = null; }
     if (!D.body) return;
     D.root.remove(D.body.g);
     if (!D.body.own) { const FURN = ctx.FURN ? ctx.FURN() : null; try { if (FURN && FURN.disposePiece) FURN.disposePiece(D.body.g); } catch (_) { /* best effort */ } }
@@ -233,13 +249,15 @@ export function createPieceLayer(ctx){
     return true;
   }
   function dress(D, p){
-    const look = JSON.stringify(recipeOf(p)) + "|" + quality;
+    const light = faint(p);
+    const look = JSON.stringify(recipeOf(p)) + "|" + quality + (light ? "|faint" : "");
     if (D.look === look && D.body) return false;
     dropBody(D);
     D.body = body(p);
     D.look = look;
     const high = quality === "high";
-    D.body.g.traverse((o) => { if (o.isMesh) { o.castShadow = high; o.receiveShadow = high; } });
+    D.body.g.traverse((o) => { if (o.isMesh) { o.castShadow = high && !light; o.receiveShadow = high; } });
+    if (light) fade(D);
     D.root.add(D.body.g);
     if (!high && !D.blob) { D.blob = new THREE.Mesh(blobGeo, blobMat); D.blob.renderOrder = 2; if (D.F) D.F.group.add(D.blob); }
     if (high && D.blob) { if (D.blob.parent) D.blob.parent.remove(D.blob); D.blob = null; }
@@ -1599,7 +1617,7 @@ export function createFurnish(ctx){
   function placeGuess(guess, src = "scan"){
     const robot = src === "robot";
     const list = guess.list.map(q => (robot ? { piece: robotPiece(q, q.robot.kinds[0]), square: true }
-      : { piece: (({ height_guessed: guessed, ...own }) => {
+      : { piece: (({ height_guessed: guessed, scan_seen: _seen, ...own }) => {   // what the scans said of it stays with the guide
         const { kind, width_m, depth_m, height_m } = own.recipe;
         return { ...copy(own), id: PIECES.newPieceId(), origin: "import", ...(guessed === true ? { scan_guess: { kind, width_m, depth_m, height_m } } : {}) };
       })(q) }));

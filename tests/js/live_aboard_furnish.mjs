@@ -35,6 +35,8 @@
 //   gaps      while it is dragged, two short lines to the nearest walls with
 //             how far they are; let go, they go; a nudge shows them
 //   stand     Stand on what's under it: a lamp onto the table it is over
+//   house     another device saved the house (views/house_live.js): read again and drawn; unsaved work stays;
+//             the same revision again reads nothing
 //   hang      Hang on wall: its back on the nearest wall, its middle at the
 //             height asked, facing out; saved as the server keeps it
 //
@@ -95,7 +97,7 @@ const MODEL = {
   light_positions_m: {},
 };
 const CEIL = 2.8 - 0.15;
-const server = { file: { schema: 1, pieces: {}, openings: {}, lights: {}, devices: {}, figures: {} }, calls: 0 };
+const server = { file: { schema: 1, pieces: {}, openings: {}, lights: {}, devices: {}, figures: {} }, calls: 0, loads: 0 };
 const editFn = async (changes) => {
   server.calls++;
   payloads.push(clone(changes));
@@ -143,8 +145,8 @@ const SENT_F = [];                               // the report words Furnish sen
 const P = () => ({ ...P0(), ...over });
 const P0 = () => ({ model: MODEL, floors: MODEL.floors, lightsByEid: {}, hidden: new Set(), topFloorIds: topIds, quality: "low",
   telemetry: (n) => { SENT_F.push(n); }, states, config: {}, bearing: 0, saveNorth: null, useApi: () => null, haStartedMs: 0,
-  load: async () => ({ data: clone(server.file), ...(SCAN ? { scan_pieces: clone(SCAN) } : {}),
-                      ...(ROBOT ? { robot_pieces: clone(ROBOT), robot_map: clone(ROBOT_MAP) } : {}) }), edit: editFn,
+  load: async () => { server.loads++; return { data: clone(server.file), ...(SCAN ? { scan_pieces: clone(SCAN) } : {}),
+                      ...(ROBOT ? { robot_pieces: clone(ROBOT), robot_map: clone(ROBOT_MAP) } : {}) }; }, edit: editFn,
   furnish: { callWS, toast: () => {}, settings: { atlas_3d_enabled: true }, entities: {} },
   setTopFloor: (fid) => { tops.push(fid); topIds = new Set([fid]); poll(); } });
 function poll(){
@@ -661,6 +663,38 @@ await tryCase("cleared: Remove all furniture reaches an open view: its pieces go
     { had, a, b, kept, fresh, seen, sent });
 });
 
+// ── another device saved the house (house_rev.py, views/house_live.js) ──────
+// The page's watch, fed as the page's subscription feeds it; its window events reach the view as the page's do.
+const HL = await import(pathToFileURL(join(WWW, "views", "house_live.js")).href);
+globalThis.dispatchEvent = (ev) => { for (const fn of [...(winL[ev.type] || [])]) fn(ev); return true; };
+const chairFrom = (id, x) => ({ id, recipe: { kind: "other", width_m: 0.5, depth_m: 0.5, height_m: 0.9 }, origin: "import", label: "Scanned chair",
+                                floor_id: "main", x_m: x, y_m: 6, z_m: 0, rotation: 0 });
+const savedElsewhere = (piece) => { server.file = { ...clone(server.file), pieces: { ...clone(server.file.pieces), [piece.id]: piece } }; };
+await tryCase("house: another device's save reaches the open view: read again and drawn; unsaved work stays; the same revision reads nothing", async () => {
+  HL.sawPush({ rev: "f00d0001-0" });                                  // what the page opened with
+  const l0 = server.loads;
+  HL.sawPush({ rev: "f00d0001-0" }); await settle(30);
+  const same = server.loads - l0;
+  // Nothing unsaved: the iPhone app's scan furniture, saved into the 3D house, is read and drawn.
+  const a = chairFrom("fur_0000bee1", 7.5);
+  savedElsewhere(a);
+  HL.sawPush({ rev: "f00d0001-1" }); await settle(30);
+  const clean = { loads: server.loads - l0, draft: !!draftPieces()[a.id], drawn: st().pieces.length, dirty: ed().dirty };
+  // Unsaved work open: it stays, and Save keeps both.
+  const mine = slot._furnish().build("box"); await settle();
+  const b = chairFrom("fur_0000bee2", 8.5);
+  savedElsewhere(b);
+  HL.sawPush({ rev: "f00d0001-2" }); await settle(30);
+  const dirty = { loads: server.loads - l0, mine: !!draftPieces()[mine], dirty: ed().dirty, editing: ed().editing };
+  click("Save", "la3d-tools"); await settle(30);
+  const kept = { mine: !!server.file.pieces[mine], a: !!server.file.pieces[a.id], b: !!server.file.pieces[b.id] };
+  check("house: another device's save reaches the open view: read again and drawn; unsaved work stays; the same revision reads nothing",
+    same === 0 && clean.loads === 1 && clean.draft && !clean.dirty && dirty.loads === 2 && dirty.mine && dirty.dirty && dirty.editing
+    && kept.mine && kept.a && kept.b, { same, clean, dirty, kept });
+  for (const id of [mine, a.id, b.id]) { if (draftPieces()[id]) { slot._furnish().select(id); click("Delete", "la3d-sheet"); await settle(); } }
+  click("Save", "la3d-tools"); await settle(30);
+});
+
 // ── placing exactly ─────────────────────────────────────────────────────────
 const typeIn = (name, v) => { const r = slider(name); if (!r) return false; r.value = String(v); r.dispatchEvent({ type: "change" }); return true; };
 // A press on the bare floor of Living (the view the keys then follow), then the piece picked.
@@ -840,7 +874,8 @@ await tryCase("scan: no button without a scan; Size to the scan sets the measure
 
 // A DXF scan's furniture (2026-12-20): its kind and height guessed on the server (height_guessed). Size to the scan
 // takes its footprint and says the height is guessed, the piece keeping its own; placed, the guess keeps no such mark,
-// but its guess as placed (scan_guess, 2026-12-22: the usage report's "changed or removed later").
+// but its guess as placed (scan_guess, 2026-12-22: the usage report's "changed or removed later"). What the scans said of
+// a piece (scan_seen, 2026-12-27: seen by one capture that was unsure of it, drawn lighter) stays with the guide too.
 await tryCase("scan: a guessed height is said, never taken, and not carried into a placed piece", async () => {
   const name = "scan: a guessed height is said, never taken, and not carried into a placed piece";
   const inSheet = (starts) => buttonsIn("la3d-sheet").find(b => b.textContent.startsWith(starts)) || null;
@@ -850,7 +885,7 @@ await tryCase("scan: a guessed height is said, never taken, and not carried into
   const mk = (pid, kind, label, x, y, w, dd, h) => ({ id: pid, recipe: { kind, params: {}, colors: [], width_m: w, depth_m: dd, height_m: h }, origin: "scan",
     label, library_id: null, submission_id: null, floor_id: p0.floor_id, x_m: x, y_m: y, z_m: 0, rotation: p0.rotation, entity_id: null, entity_reg_id: null, height_guessed: true });
   SCAN = { scan_g_0: mk("scan_g_0", "table", "Table", p0.x_m, p0.y_m, 1.2, 0.8, 0.75),
-           scan_g_1: mk("scan_g_1", "chair", "Chair", p0.x_m + (p0.x_m > 5 ? -1.5 : 1.5), p0.y_m + 1.5, 0.5, 0.5, 0.85) };
+           scan_g_1: { ...mk("scan_g_1", "chair", "Chair", p0.x_m + (p0.x_m > 5 ? -1.5 : 1.5), p0.y_m + 1.5, 0.5, 0.5, 0.85), scan_seen: { captures: 1, unsure: true } } };
   slot.reload(); await settle(30);
   slide("Width", p0.recipe.width_m); await settle();
   const said = sheetText().includes("The scan found table here: 1.20 m × 0.80 m, its height guessed");
@@ -864,7 +899,7 @@ await tryCase("scan: a guessed height is said, never taken, and not carried into
   if (fill) fill.click();
   await settle();
   const added = Object.values(draftPieces()).filter(q => q.origin === "import" && q.recipe.kind === "chair");
-  const clean = added.length === 1 && !("height_guessed" in added[0]) && near(added[0].recipe.height_m, 0.85, 1e-3)
+  const clean = added.length === 1 && !("height_guessed" in added[0]) && !("scan_seen" in added[0]) && near(added[0].recipe.height_m, 0.85, 1e-3)
     && JSON.stringify(added[0].scan_guess) === JSON.stringify({ kind: "chair", width_m: 0.5, depth_m: 0.5, height_m: 0.85 });
   check(name, said && !!sizeB && /keeps its own/.test(title || "") && sized && clean,
     { said, title, sized, p1: p1.recipe, added: added.map(q => [Object.keys(q), q.scan_guess]), sheet: sheetText().slice(0, 400) });

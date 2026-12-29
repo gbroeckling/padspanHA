@@ -107,13 +107,19 @@ def test_one_capture_exported_twice_counts_once_and_another_day_is_another_captu
     assert "same_capture_as" not in near["scans"][1], "3 cm apart: two captures that agree"
 
 
-def test_furniture_found_elsewhere_is_a_gentle_change_the_later_place_kept_once_seen():
+def test_furniture_found_elsewhere_is_never_asked_the_newest_complete_scan_decides():
+    """The owner, 2026-12-27: "If they look complete the new one wins" (it was a change asked about). A later scan that saw
+    the room whole has the sofa elsewhere: its sofa stands and the old one is gone; one that saw only part of the room
+    removes nothing."""
     sofa = lambda x: {"c": "sofa", "poly": _box(x, 1, x + 2, 2), "b": 0.0, "h": 0.8}  # noqa: E731
-    a, b = _place_scan(1, _square(), objects=[sofa(0.2)]), _place_scan(2, _square(), objects=[sofa(1.8)])
-    (c,) = SH.build_place([a, b])["changes"]
-    assert c["kind"] == "furniture_moved" and c["what"] == "sofa"
-    seen = SH.build_place([a, b], {"accepted": [c["key"]]})
-    assert len(seen["objects"]) == 1 and seen["objects"][0]["poly"][0][0] == 1.8
+    whole = [{"poly": _box(0, 0, 4, 3)}]
+    a = _place_scan(1, _square(), objects=[sofa(0.2)], outlines=whole, day="2026-12-21")
+    b = _place_scan(2, _square(), objects=[sofa(1.8)], outlines=whole, day="2026-12-27")      # another day: another capture
+    m = SH.build_place([a, b])
+    assert m["changes"] == [] and len(m["objects"]) == 1 and m["objects"][0]["poly"][0][0] == 1.8
+    assert m["objects_gone"] == [{"uid": "s1#0", "c": "sofa", "part": None, "by": "s2"}]
+    half = _place_scan(2, _square()[1:3], objects=[sofa(1.8)], outlines=[{"poly": _box(2, 0, 4, 3)}], day="2026-12-27")
+    assert len(SH.build_place([a, half])["objects"]) == 2, "a scan of half the room adds, never removes"
 
 
 def test_a_dropped_scan_adds_nothing_and_put_back_it_does():
@@ -411,7 +417,7 @@ def test_a_whole_floor_scanned_after_a_room_lines_up_on_that_room():
 
 def test_a_scan_that_wont_line_up_is_left_out_never_merged_where_it_stands():
     diamond = [[[2, 0], [4, 1.5]], [[4, 1.5], [2, 3]], [[2, 3], [0, 1.5]], [[0, 1.5], [2, 0]]]
-    m = SH.build_place([_place_scan(1, _square()), _place_scan(2, diamond, placed="hand")])
+    m = SH.build_place([_place_scan(1, _square()), _place_scan(2, diamond, placed="upload")])
     row = m["scans"][1]
     assert row["lined_up"] is False and row["left_out"] == "not_lined_up" and "s2" not in m["moves"]
     assert len(m["walls"]) == 4 and all(w["seen_by"] == ["s1"] for w in m["walls"]), "nothing of it merged"
@@ -461,7 +467,10 @@ def test_a_scan_lined_up_by_hand_is_only_refined_where_it_stands():
     far = _moved_lines(_square(), (0.0, (2.0, 1.5), (1.6, 1.2)))
     far_door = [{"line": [[2.6, 4.2], [3.5, 4.2]], "kind": "door"}]
     by_hand = SH.build_place([known, _place_scan(2, far, placed="hand", openings=far_door)])
-    assert by_hand["scans"][1].get("left_out") == "not_lined_up", "2 m from where the owner put it: not carried there"
+    # The owner's line-up is where the place stands (review 2026-12-28 of round 5c): never carried to the older scan, it
+    # anchors the place, and the older scan, placed by its upload, is lined up on it (its own wide search) instead.
+    assert by_hand["anchor"] == "s2" and by_hand["moves"]["s2"] == (0.0, (0.0, 0.0), (0.0, 0.0)), "where the owner put it"
+    assert by_hand["scans"][0]["lined_up"] is True and by_hand["scans"][0]["shift_m"] == pytest.approx(2.0, abs=0.05)
     by_upload = SH.build_place([known, _place_scan(2, far, placed="upload", openings=far_door)])
     assert by_upload["scans"][1]["lined_up"] is True and by_upload["scans"][1]["shift_m"] == pytest.approx(2.0, abs=0.05)
 
@@ -559,7 +568,8 @@ def test_a_places_model_is_built_once_for_the_same_scans_and_answers():
     one = SH.place_model(snap, every[1], every)
     assert SH.place_model(snap, every[1], every) is one and len(snap["cache"]) == 1
     snap["places"] = {"imp_1": {"dropped": ["imp_2"]}}
-    assert SH.place_model(snap, every[1], every) is not one and len(snap["cache"]) == 2
+    assert SH.place_model(snap, every[1], every) is not one and len(snap["cache"]) == 1, \
+        "rebuilt for the answer, replacing the place's older model (2026-12-27: every reader asks places_now)"
 
 
 def test_a_records_size_is_bounded_and_its_walls_kept_once():

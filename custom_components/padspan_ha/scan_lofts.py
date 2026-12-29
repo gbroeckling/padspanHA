@@ -35,7 +35,10 @@ placed on its room at upload with no doubt about which way round, or brought to 
 then the floor's) and going to a floor with none either. Undo puts back what Keep wrote, each thing only while it is
 still as Keep left it (a room changed since: reshaped, its settings or neighbours set, a receiver or a calibration point
 put in it, stays and is said); the backup is the way back for the rest. Not a loft hides one; its Undo asks again.
-The room's name is the one the card shows (in the panel's language: the card sends its words for "<room> loft"), made
+One loft a place (2026-12-27): where two scans of one place show the same loft (two files of one capture, or two
+captures of one room: scan_history.answers_now), one card offers it (the one answered, else the newest scan's, where
+the place's lofts found together are laid too) and the other says which scan offers it; Keep's own check for a room
+already there stays. The room's name is the one the card shows (in the panel's language: the card sends its words for "<room> loft"), made
 unlike every room's and the scan's other lofts'.
 """
 from __future__ import annotations
@@ -299,13 +302,18 @@ def _plan(hass: HomeAssistant, m: dict[str, Any], lf: dict[str, Any], also: set[
             "rises_m": to_m if rises else None, "rises_rooms": rises}
 
 
-def _offers(hass: HomeAssistant, m: dict[str, Any], bases: dict | None) -> dict[Any, dict[str, Any]]:
+def _offers(hass: HomeAssistant, m: dict[str, Any], bases: dict | None, heard: dict | None = None) -> dict[Any, dict[str, Any]]:
     """What Keep would do with each loft still asked, by its n, the names offered in order and unlike each other
-    (`bases`: the card's words for each loft's name, by n)."""
+    (`bases`: the card's words for each loft's name, by n). A loft another scan of its place offers (`heard`: _place) is
+    not offered here: {why: "same_place", same}."""
     out: dict[Any, dict[str, Any]] = {}
     offered: set[str] = set()
     for lf in m["scan"].get("lofts") or []:
         if not isinstance(lf, dict) or (lf.get("state") or "open") != "open":
+            continue
+        said = (heard or {}).get(lf.get("n")) or {}
+        if said and not said.get("speaker"):
+            out[lf.get("n")] = {"why": "same_place", "same": said.get("with")}
             continue
         try:
             p = _plan(hass, m, lf, offered, (bases or {}).get(str(lf.get("n"))))
@@ -317,15 +325,29 @@ def _offers(hass: HomeAssistant, m: dict[str, Any], bases: dict | None) -> dict[
     return out
 
 
-def preview(hass: HomeAssistant, map_id: str, bases: dict | None = None) -> dict[str, Any]:
+async def _place(hass: HomeAssistant, m: dict[str, Any]) -> dict[Any, dict]:
+    """This scan's lofts as its place hears them (scan_history.answers_now: one loft a place, offered on one card): {n:
+    {speaker, with {map_id, n}, ...}}."""
+    from . import scan_history as SH  # noqa: PLC0415
+    return (await SH.answers_now(hass, m["id"], str(m.get("floor_id") or DEFAULT_FLOOR_ID), "lofts"))[0]
+
+
+def _same_as(ms: Any, w: Any) -> dict[str, Any]:
+    """The scan whose card offers a loft another scan of its place shows too: {map_id, n, name}."""
+    w = w if isinstance(w, dict) else {}
+    return {"map_id": w.get("map_id"), "n": w.get("n"), "name": str((ms.get_map(w.get("map_id")) or {}).get("name") or "")}
+
+
+async def preview(hass: HomeAssistant, map_id: str, bases: dict | None = None) -> dict[str, Any]:
     """The card's facts for one scan's lofts, worked out from the house as it is now: {ok, lined_up, lofts [{n, state,
-    floor, room, existing, why, above, kept}], rises {to_m, rooms}}. `bases`: the card's words for each loft's name."""
+    floor, room, existing, why, above, kept, same}], rises {to_m, rooms}}. `bases`: the card's words for each loft's name.
+    A loft another scan of the place offers (one loft a place) says which (same: {map_id, n, name})."""
     ms, mdl, _fab = _stores(hass)
     if ms is None or mdl is None:
         from .ws_common import store_refusal  # noqa: PLC0415
         raise Refused(*store_refusal(hass, DATA_MAPS, DATA_MODEL))
     m = _scan(ms, map_id)
-    offers = _offers(hass, m, bases)
+    offers = _offers(hass, m, bases, await _place(hass, m))
     out = []
     rises: dict[str, Any] | None = None
     for lf in m["scan"].get("lofts") or []:
@@ -339,10 +361,14 @@ def preview(hass: HomeAssistant, map_id: str, bases: dict | None = None) -> dict
         elif row["state"] == "open":
             p = offers.get(lf.get("n")) or {}
             row.update({k: p[k] for k in ("why", "above", "floor", "room", "existing") if k in p})
+            if p.get("why") == "same_place":
+                row.pop("why")
+                row["same"] = _same_as(ms, p.get("same"))
             if p.get("rises_m") and rises is None:
                 rises = {"to_m": p["rises_m"], "rooms": p["rises_rooms"]}
         out.append(row)
-    lined = not any(p.get("why") == "not_lined_up" for p in offers.values()) if offers else _lined_up(m, mdl.map_transform(map_id))
+    mine = [p for p in offers.values() if p.get("why") != "same_place"]
+    lined = not any(p.get("why") == "not_lined_up" for p in mine) if mine else _lined_up(m, mdl.map_transform(map_id))
     return {"ok": True, "lined_up": lined, "lofts": out, "rises": rises}
 
 
@@ -397,7 +423,10 @@ async def keep(hass: HomeAssistant, map_id: str, n: int, name: str | None = None
     if name is not None and not name.strip():
         raise Refused("name_empty", "Give the loft's room a name.")
     named = name is not None
-    p = _plan(hass, m, lf) if named else (_offers(hass, m, None).get(n) or {"why": "not_lined_up"})
+    heard = await _place(hass, m)
+    if heard.get(n) and not heard[n].get("speaker"):
+        raise Refused("same_place", "Another scan of this place shows this loft too: answer it on that scan's card.", same=_same_as(ms, heard[n].get("with")))
+    p = _plan(hass, m, lf) if named else (_offers(hass, m, None, heard).get(n) or {"why": "not_lined_up"})
     if p.get("why") == "not_lined_up":
         _report(hass, ["refused_not_lined_up"])
         raise Refused("not_lined_up", "Line the scan up with its plan first, so the loft lands where it is in the house.")
@@ -521,9 +550,13 @@ async def not_a_loft(hass: HomeAssistant, map_id: str, n: int) -> dict[str, Any]
     if ms is None:
         from .ws_common import store_refusal  # noqa: PLC0415
         raise Refused(*store_refusal(hass, DATA_MAPS))
-    lf = _loft(_scan(ms, map_id), n)
+    m = _scan(ms, map_id)
+    lf = _loft(m, n)
     if (lf.get("state") or "open") != "open":
         raise Refused("decided", "This loft was already kept or set aside: Undo it first.")
+    heard = await _place(hass, m)
+    if heard.get(n) and not heard[n].get("speaker"):
+        raise Refused("same_place", "Another scan of this place shows this loft too: answer it on that scan's card.", same=_same_as(ms, heard[n].get("with")))
     lf["state"] = "not_a_loft"
     await ms.store.async_save(ms.data)
     _report(hass, ["not_a_loft", f"not_a_loft_{lf.get('confidence')}"])
@@ -579,7 +612,7 @@ async def _answer(connection, msg, work) -> None:
 async def ws_scan_lofts_preview(hass: HomeAssistant, connection, msg) -> None:
     """The lofts found in a room scan and what Keep would do with each: the floor it goes on and its room, or why not."""
     async def work() -> dict[str, Any]:
-        return preview(hass, msg["map_id"], msg.get("bases"))
+        return await preview(hass, msg["map_id"], msg.get("bases"))
     await _answer(connection, msg, work)
 
 

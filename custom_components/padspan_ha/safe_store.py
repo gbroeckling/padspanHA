@@ -102,6 +102,10 @@ class SafeStore:
         self._store = store
         self._hass = hass
         self._name = name or store.key
+        # A store the screens draw the house from (house_rev.HOUSE_KEYS, by its key): each save that reaches the disk
+        # moves the house's revision, and every open screen reads the house again.
+        from .house_rev import HOUSE_KEYS  # noqa: PLC0415
+        self._house = getattr(store, "key", None) in HOUSE_KEYS
         # One save at a time: what a write leaves here is that save's own.
         self._lock = asyncio.Lock()
         # For the save under way: did Home Assistant's write of it return
@@ -181,8 +185,20 @@ class SafeStore:
         """Save data, then check that the file holds what was written.
 
         Returns True if it does, False if it does not (the caller's data is
-        unchanged either way, and so is the file a failed write left).
+        unchanged either way, and so is the file a failed write left). A
+        house store's good save moves the house's revision (house_rev.py);
+        a failed one does not.
         """
+        saved = await self._save(data)
+        if saved and self._house:
+            try:
+                from .house_rev import bump  # noqa: PLC0415
+                bump(self._hass)
+            except Exception:  # noqa: BLE001 — the save is on the disk: the caller is told so whatever the screens miss
+                _quiet_error("safe_store:house_rev")
+        return saved
+
+    async def _save(self, data: Any) -> bool:
         async with self._lock:
             self._written, self._wrote = False, None
             try:

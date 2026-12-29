@@ -25,7 +25,7 @@ from homeassistant.core import HomeAssistant
 from .const import DATA_SETTINGS, DOMAIN
 from .telemetry import (
     ATLAS_CTL_BATCH_MAX, ATLAS_CTL_EVENTS, ATLAS_CTL_N_MAX, STATS_URL, TELEMETRY_URL, build_payload, bump, enabled,
-    ensure_hw, ensure_plan_ai, ensure_ripple, ensure_snapshot, make_shareable, send_now, size_problem,
+    ensure_hw, ensure_plan_ai, ensure_ripple, ensure_scan_places, ensure_snapshot, make_shareable, send_now, size_problem,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -53,6 +53,7 @@ async def ws_telemetry_preview(hass: HomeAssistant, connection, msg) -> None:
     await ensure_hw(hass)
     await ensure_plan_ai(hass)
     await ensure_ripple(hass)
+    await ensure_scan_places(hass)
     payload, left = make_shareable(build_payload(hass, consume=False))
     problem = size_problem(payload)
     if not payload.get("install_id"):

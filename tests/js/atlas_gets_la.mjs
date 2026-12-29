@@ -671,6 +671,17 @@ await tryCase("furn: Show furniture draws each piece's footprint and Live Aboard
     && !off.includes('fill-opacity="0.18"'), { shapes, sofaW, polys, offIsNone: off === none });
 });
 
+// A room scan's piece the scans are unsure of, or standing outside every drawn room (2026-12-27, scan_seen from
+// ws_house3d_import.scan_pieces_of), lies lighter and dashed; one sure and inside, as any piece; never left out.
+await tryCase("furn: a scan's unsure or outside piece is drawn lighter, never left out", async () => {
+  const piece = (id, seen) => ({ id, recipe: { kind: "table", width_m: 1.2, depth_m: 0.8 }, origin: "scan", floor_id: "main", x_m: 5, y_m: 5, rotation: 0, ...(seen ? { scan_seen: seen } : {}) });
+  const u = AB.underlayOf({ pieces: { a: piece("a", { captures: 2 }), b: piece("b", { captures: 1, unsure: true }), c: piece("c", { captures: 1, outside: true }), d: piece("d") } });
+  const by = (i) => u[i];
+  check("furn: a scan's unsure or outside piece is drawn lighter, never left out", u.length === 4
+    && by(0).opacity === 0.75 && by(0).fill === 0.18 && !by(0).dash && by(3).opacity === 0.75
+    && by(1).opacity === 0.4 && by(1).fill === 0.06 && by(1).dash === "4,3" && by(2).opacity === 0.4 && by(2).dash === "4,3", u.map(x => [x.opacity, x.fill, x.dash]));
+});
+
 // A sectional sofa (2026-11-30) lies on the flat Map as the L or U it is, not as the box round it.
 await tryCase("furn: a sectional sofa's footprint is its L or U", async () => {
   const sofa = (sectional) => ({ id: "fur_000000" + sectional.length, recipe: { kind: "sofa", params: { sectional, run_d_m: 0.9, return_w_m: 0.9 },

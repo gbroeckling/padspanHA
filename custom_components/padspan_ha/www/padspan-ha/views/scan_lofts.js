@@ -39,7 +39,8 @@ const REFUSED = () => ({ not_lined_up: t("Line the scan up with its plan first, 
   backup_failed: t("The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again."),
   failed: t("The loft couldn't be kept, so what was written was put back."), decided: t("This loft was already kept or set aside: Undo it first."),
   not_scan: t("That room scan isn't there any more."), no_loft: t("That loft isn't in this scan."), nothing: t("There is nothing to undo for this loft."),
-  name_empty: t("Give the loft's room a name.") });
+  name_empty: t("Give the loft's room a name."),
+  same_place: t("Another scan of this place shows this loft too: answer it on that scan's card.") });
 const refusedText = (r) => (r && REFUSED()[r.code]) || (r && r.message) || t("Nothing was changed.");
 /** The name offered for a loft's room, in the panel's language (the server makes it unlike every room's). */
 const baseName = (lf) => (lf.over ? t("{room} loft", { room: LABELS()[lf.over] || lf.over }) : t("Loft"));
@@ -150,6 +151,10 @@ function loftBlock(ctx, lf, info, pv) {
   if (state === "not_a_loft") {
     box.appendChild(MUTED(ctx, t("Set aside: not a loft.")));
     box.appendChild(row(ctx, [btn(ctx, t("Undo"), () => act(ctx, "undo", lf.n), { disabled: s.busy, attrs: { "data-lofts": "undo" } })]));
+    return box;
+  }
+  if (info && info.same) {                               // one loft a place: another scan of it offers this one (scan_lofts.preview)
+    box.appendChild(MUTED(ctx, t("The same loft as in {name}: Keep it or set it aside on that scan's row.", { name: info.same.name || t("another scan") })));
     return box;
   }
   const why = info && info.why;

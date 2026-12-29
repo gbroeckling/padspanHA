@@ -885,7 +885,9 @@ _SCAN_HISTORY = tuple(f"scan_history:{w}" for w in ("record", "rescan", "place_2
                                                      "change_kept", "change_asked", "dropped", "restored", "taken", "kept_drawn", "undone",
                                                      "refused_no_outline", "refused_backup_failed", "refused_failed", "left_out_not_lined_up",
                                                      "left_out_apart", "turn_asked", "taken_turned", "refused_not_lined_up",
-                                                     "refused_changed", "refused_old_page"))
+                                                     "refused_changed", "refused_old_page", "seen_by_2", "unsure", "replaced_auto",
+                                                     "replaced_upload", "replaced_pressed", "replace_suggested", "replace_undone",
+                                                     "replace_undo_refused", "replace_waits", "refused_nothing"))
 _FLOOR_STACK = tuple(f"floor_stack:{w}" for w in ("seen_offset", "seen_lined_up", "seen_unsure", "seen_none", "moved", "moved_by_scan",
                                                    "moved_by_stairs", "moved_by_outline", "shift_lt20", "shift_20_50", "shift_gt50", "turned",
                                                    "moved_warned", "undone", "undo_refused", "refused_nothing", "refused_backup_failed",
@@ -906,7 +908,8 @@ def scan_history_section(reports: list[dict]) -> list[str]:
     out: list[str] = []
     for title, rows in (("A room scan's storeys, curved walls and room labels (events; installs)", _SCAN_STOREY),
                         ("Stairs a room scan shows: found, kept in the 3D house or not (events; installs)", _SCAN_STAIRS),
-                        ("Scan history: records kept, scans of one place built on one another, what later scans added, changes answered (events; installs)", _SCAN_HISTORY),
+                        ("Scan history: records kept, scans of one place fused into one model (details seen by 2+ captures and unsure ones counted), "
+                         "what later scans added, changes answered, places re-placed over the rooms they cover and undone (events; installs)", _SCAN_HISTORY),
                         ("Floor stacking: what the check said (once per page), floors moved and undone (events; installs)", _FLOOR_STACK)):
         out.append(title)
         out += [f"  {k.split(':', 1)[1]:<36} {use[k]:>7}  {len(who[k]):>4} installs" for k in rows if use[k]] or ["  none reported"]
@@ -1527,6 +1530,17 @@ def plans_section(latest: dict[str, dict]) -> list[str]:
         c = Counter(p[src] for p in told.values() if p.get(src) in _PLAN_STAGES)
         if c:
             out.append(f"    {src:<10}{sum(c.values()):>9}  " + "".join(f"{c[s]:>11}" for s in _PLAN_STAGES))
+    # The room scans counted apart (telemetry.PLAN_SCAN_COUNTS, 2026-12-27): files (scan_n), scanning sessions and places;
+    # 2026-12-28, the groups of scans that won't line up with their place and the places of one scan off the plan.
+    rows_ = (("scan_n", "files"), ("scan_captures_n", "captures"), ("scan_places_n", "places"), ("scan_not_lined_up_n", "not lined up"),
+             ("scan_off_plan_n", "off the plan"))
+    scans = {k: Counter(p[k] for p in told.values() if p.get(k)) for k, _w in rows_}
+    if any(scans.values()):
+        out.append("  room scans counted apart: installs by how many (files, the captures they come from, the places they make, "
+                   "scans that won't line up with their place, places of one scan off the plan)")
+        out.append(f"    {'':<16}" + "".join(f"{b:>8}" for b in ("1", "2_3", "4_plus")))
+        for k, word in rows_:
+            out.append(f"    {word:<16}" + "".join(f"{scans[k][b]:>8}" for b in ("1", "2_3", "4_plus")))
     out.append("  tier by how far the house's furthest plan has got (no plan told: its own row)")
     tiers = sorted({str(r.get("tier") or "?") for r in latest.values()})
     out.append(f"    {'furthest plan':<14}" + "".join(f"{t:>12}" for t in tiers))
@@ -2450,7 +2464,7 @@ _IPHONE_APP = ((("app_page:opened", "the app's page opened (page loads)"),)
                    "started", "start_refused_no_scan", "start_refused_not_placed", "start_refused_unknown_device",
                    "saved_1_5", "saved_6_20", "saved_21_up", "saved_none", "off_floor", "stop_refused_not_ready",
                    "stop_refused_not_placed", "stop_refused_no_scan", "backup_failed", "ended_silent", "ended_replaced",
-                   "ended_failed", "arkit_read"))
+                   "ended_failed", "arkit_read", "start_refused_line_up_here", "stop_refused_line_up_here"))
                + (("robot_cleanup:walk_removed", "a LiDAR walk removed on the Cleanup card"),))
 _ID_RENAME = (("id_rename:renamed", "entities renamed"), ("id_rename:aside", "entities set aside"),
               ("id_rename:devices", "devices changed"))

@@ -18,7 +18,9 @@ floor's walls lie best on the lower floor's (a turn and a shift: scan_history.fi
             its other storey's walls, placed through the drawn storey's own placement, are where that floor's walls ARE.
             The strongest evidence: it is a measurement. Only records in force speak (scan_history.in_force: a scan
             whose plan is gone says nothing), each storey on the floor scan_history.storey_floors gives, and every such
-            scan speaks: agreeing, the newest is the source's say; disagreeing, the source can't tell (_scans_say).
+            capture speaks once (its two files, a JSON and a USDZ of one scanning session, one voice: the newest file
+            of it; scan_history.voices_of): agreeing, the newest is the source's say; disagreeing, the source can't
+            tell (_scans_say).
   stairs    a stairwell drawn as a room on both floors (a room named for stairs: the 3D import's own stair words): the
             same hole in both slabs, the line-up Wi-Fi planning tools use (Ekahau, Hamina).
   outline   the floors' outside walls (each room edge with a room on one side and none on the other): an upper floor
@@ -50,7 +52,9 @@ on every save (house3d_store._piece), so only the editor's unsaved draft ever ho
 
 What other presses left on that floor moves too, so each still answers as it did: a room scan's record (its placement
 as added, which tells a line-up made since, and a Take's outlines and placements its Undo compares with the house:
-scan_history.py; a record whose plan is gone is moved too, so it stays history in the house's frame), the lofts' and stairs' Keep (the room, edges and piece each wrote, which its Undo takes away
+scan_history.py; a record whose plan is gone is moved too, so it stays history in the house's frame), a room scan
+place's re-place ledger (each moved plan's placement before and after the re-place, which its Undo and the place's
+"placed by PadSpan" test compare with the plan), the lofts' and stairs' Keep (the room, edges and piece each wrote, which its Undo takes away
 only while still as left: scan_lofts.py, scan_stairs.py), where each moved scan was left at its upload (lofts_pose,
 stairs_pose: the lofts' and stairs' "lined up without doubt" gate compares it with the scan's placement, so a floor's
 move must not open it), and carry-along's note of where a plan stood before it was moved (plans_moved_from, with where
@@ -267,9 +271,24 @@ def floors_of(inp: dict[str, Any]) -> list[dict[str, Any]]:
     stack (None: the stack doesn't hold it yet). Only scan records in force speak (scan_history.in_force: a record whose
     plan is gone is no evidence, wherever it stood). A scan's other storey goes on the floor scan_history.storey_floors
     gives (by the heights the scan measured, else its order among the storeys that hold something), and its walls go to
-    every floor of that floor's storey."""
+    every floor of that floor's storey. One vote a capture (2026-12-27): of the files of one scanning session (the
+    places' voices, scan_history.voices_of: a snapshot taken with the drawn rooms shares their models), the newest speaks
+    and the others say nothing, so a capture exported twice never outvotes another. Where the places can't be worked out,
+    each record votes on its own, as before places were read: floor stacking never fails for a place."""
     snap = inp["snap"]
     every = [r for r in SH._records_of(snap) if SH.in_force(r, snap["maps"])]  # noqa: SLF001
+    try:
+        voices = SH.voices_of(SH.places_of(snap)) if isinstance(snap.get("rooms"), dict) else {}
+    except Exception:  # noqa: BLE001 — a place that can't be built never breaks floor stacking: each record votes alone
+        _quiet_error("floor_stack:voices")
+        voices = {}
+    newest: dict[str, dict] = {}
+    for r in every:
+        if r.get("other_storeys") and isinstance(r.get("level"), dict):
+            cap = (voices.get(r["id"]) or {}).get("capture") or r["id"]
+            if str(r.get("at") or "") >= str((newest.get(cap) or {}).get("at") or ""):
+                newest[cap] = r
+    every = [r for r in every if not r.get("other_storeys") or newest.get((voices.get(r["id"]) or {}).get("capture") or r["id"]) is r]
     on = {}
     for f in inp["floors"]:
         if f["storey"] is not None:
@@ -387,7 +406,7 @@ async def _input(hass: HomeAssistant) -> dict[str, Any]:
             continue
         rooms.append({"floor_id": fl, "points": [[float(p[0]), float(p[1])] for p in pts], "stairwell": _is_stairwell(name)})
     return {"floors": [{"id": f["id"], "name": f["name"], "base_m": f["base_m"], "storey": stack.get(f["id"])} for f in SH.floor_order(hass)],
-            "rooms": rooms, "snap": SH._snapshot(hass)}  # noqa: SLF001
+            "rooms": rooms, "snap": SH._snapshot(hass, rooms=True)}  # noqa: SLF001 — with the rooms: the places' voices
 
 
 def _moves(mdl: Any, floor_id: str) -> list[dict[str, Any]]:
@@ -559,11 +578,46 @@ def _warning(p: dict) -> dict | None:
 
 
 def _records_on(hass: HomeAssistant, floor: str) -> tuple[Any, list[str]]:
-    """The scan records' store (loaded by the check: _input) and the ids of its records of scans added to this floor,
-    plan present or not: each record's placement is in the house's frame."""
+    """The scan records' store (loaded by the check: _input) and the ids of its records of scans on this floor, plan
+    present or not (each record's placement is in the house's frame): a scan whose plan is on the house is on its plan's
+    floor now (a plan moved to another floor takes its record with it, as it takes its place: scan_history._floor_now,
+    review 2026-12-27, round 3), one whose plan is gone on the floor it was added to."""
     hs = hass.data.get(DOMAIN, {}).get(DATA_SCAN_HISTORY)
     every = (getattr(hs, "data", None) or {}).get(SH.KEY) if hs is not None else None
-    return hs, [rid for rid, r in (every or {}).items() if isinstance(r, dict) and str(r.get("floor_id") or DEFAULT_FLOOR_ID) == floor]
+    ms = _stores(hass).get("maps")
+    on = {str(m["id"]): str(m.get("floor_id") or DEFAULT_FLOOR_ID) for m in (ms.list_maps() if ms is not None else []) if isinstance(m, dict) and m.get("id")}
+    return hs, [rid for rid, r in (every or {}).items()
+                if isinstance(r, dict) and on.get(str(r.get("map_id")), str(r.get("floor_id") or DEFAULT_FLOOR_ID)) == floor]
+
+
+def _replaces_on(hs: Any, plans: set[str]) -> list[str]:
+    """The places (scan_places) whose re-place ledger names a plan of these: each member's placement before and after a
+    re-place is in the house's frame, as a record's is, and its Undo and the place's "placed by PadSpan" test compare
+    them with where the plan stands (scan_history.replace_undo, place_model)."""
+    places = (getattr(hs, "data", None) or {}).get(SH.PLACES) if hs is not None else None
+    return [pid for pid, d in (places or {}).items() if isinstance(d, dict) and any(
+        isinstance(e, dict) and any(isinstance(m, dict) and str(m.get("map_id")) in plans for m in e.get("members") or []) for e in d.get("replaced") or [])]
+
+
+def _moved_replaces(dec: dict[str, Any], move: tuple, stood: dict[str, tuple], was: dict[str, Any], now: dict[str, Any]) -> dict[str, Any]:
+    """A place's re-place ledger, moved (a new dict: an executor may hold the old one): each entry's member whose plan the
+    move carried (`stood`: {map id: (its placement before the move, after)}), its placement before and after the
+    re-place by the move (one the plan stood at exactly: the plan's own new placement, so it still stands at it) and
+    its carry-along note (_moved_note). Another floor's members stay."""
+    def carried(t: Any, mid: str) -> Any:
+        if not fabric_truth.placement_is_readable(t):
+            return t
+        b, a = stood[mid]
+        return copy.deepcopy(a) if SH._stands(b, t) and fabric_truth.placement_is_readable(a) else SH.compose(t, *move)  # noqa: SLF001
+    led = []
+    for e in dec.get("replaced") or []:
+        if not isinstance(e, dict):
+            led.append(e)
+            continue
+        led.append({**e, "members": [{**m, "before": carried(m.get("before"), str(m["map_id"])), "after": carried(m.get("after"), str(m["map_id"])),
+                                      "note": _moved_note(m.get("note"), move, was, now)}
+                                     if isinstance(m, dict) and str(m.get("map_id")) in stood else m for m in e.get("members") or []]})
+    return {**dec, "replaced": led}
 
 
 def _kept_maps(ms: Any, floor: str) -> list[str]:
@@ -684,6 +738,11 @@ def _carry_scans(ms: Any, floor: str, place: dict[str, Any], was: dict[str, Any]
                 sc["lofts_pose"] = SL.pose(after)       # never recorded, and where a new plan starts: the gate's own default
             if isinstance(sc.get("stairs_pose"), list):
                 sc["stairs_pose"] = _moved_pose(sc["stairs_pose"], before, after, move)
+            if isinstance(sc.get("floor_pose"), list):    # where it stood when moved to this floor (scan_history.mark_floor_move)
+                sc["floor_pose"] = _moved_pose(sc["floor_pose"], before, after, move)
+            hl = sc.get(SH.HAND_LINEUP)                  # the owner's line-up of it by hand (scan_history.async_mark_lined_up)
+            if isinstance(hl, dict):
+                sc[SH.HAND_LINEUP] = {**hl, **{k: _moved_pose(hl[k], before, after, move) for k in ("pose", "before") if isinstance(hl.get(k), list)}}
         for lf in sc.get("lofts") or []:
             k = lf.get("kept") if isinstance(lf, dict) and lf.get("state") == "kept" else None
             if not isinstance(k, dict) or str(k.get("floor_id") or "") != floor:
@@ -825,7 +884,9 @@ def _ledger_item(store: str, path: list, was: Any, now: Any, floor: str, move: t
                 entries.append(e)
         item["entries"] = entries
         return item
-    if store == RECORDS:
+    if store == RECORDS and path[0] == SH.PLACES:
+        fields = [["replaced"]]                       # a place's re-place ledger (_moved_replaces)
+    elif store == RECORDS:
         rooms = {**(((was if isinstance(was, dict) else {}).get("proposal") or {}).get("rooms") or {}),
                  **(((now if isinstance(now, dict) else {}).get("proposal") or {}).get("rooms") or {})}
         fields = [["placement"], *(["proposal", "rooms", r] for r in rooms)]
@@ -964,6 +1025,7 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
     w = _what_moves(hass, floor_id, move, was)
     carry, plans = w["carry"], w["plans"]
     hs, rec_ids = _records_on(hass, floor_id)
+    rp_ids = _replaces_on(hs, {str(m["id"]) for m in plans})
     robots = _robots(hass, floor_id)
     # A robovac cleaning with the Beacon program recording, or on a room location run: refused plainly, never ended
     # (its clean and what it records stay whole).
@@ -983,7 +1045,7 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
                           carry["map_id"], carry["map_id"], points) \
             + [("maps", ["maps", {"id": mid}]) for mid in [m["id"] for m in plans] + _kept_maps(ms, floor_id)] \
             + [("house3d", ["lights", eid]) for eid in w["runs"]] \
-            + [(RECORDS, [SH.KEY, rid]) for rid in rec_ids]:
+            + [(RECORDS, [SH.KEY, rid]) for rid in rec_ids] + [(RECORDS, [SH.PLACES, pid]) for pid in rp_ids]:
         if path not in paths:                         # each record once: a second copy would find the first put back
             paths.append(path)
     before = []
@@ -1022,11 +1084,17 @@ async def move_floor(hass: HomeAssistant, floor_id: str, accept_warning: bool = 
         for mid, v in place.items():
             if v["note"] is not None and isinstance(moved_notes, dict):
                 moved_notes[mid] = _moved_note(v["note"], move, was, now)
-        if rec_ids and hs is not None:
+        if (rec_ids or rp_ids) and hs is not None:
             for rid in rec_ids:
                 hs.data[SH.KEY][rid] = _moved_record(hs.data[SH.KEY][rid], move, was, now)
+            # The re-places' ledgers too (review 2026-12-27, round 3): else a place re-placed before reads as lined up by
+            # hand after the move, and its Undo as moved since.
+            stood = {mid: (v["before"], mdl.map_transform(mid)) for mid, v in place.items()}
+            for pid in rp_ids:
+                hs.data[SH.PLACES][pid] = _moved_replaces(hs.data[SH.PLACES][pid], move, stood, was, now)
             await hs.async_save()
-            moved["scans"] = len(rec_ids)
+            if rec_ids:
+                moved["scans"] = len(rec_ids)
         # The robovacs and the Beacon program's survey cells last: a last look at every robovac (one started since
         # refuses the move, everything put back below, nothing of any robovac yet changed), then each written with no
         # await from that look to the last write, its ledger item built from what stood there then and what the move
@@ -1127,8 +1195,14 @@ async def _put_back(hass: HomeAssistant, items: list[dict], force: bool = False,
         if lf and it["store"].startswith(ROBOVAC) and RF.name_of(hass, s_) not in names:
             names.append(RF.name_of(hass, s_))
     d, lf = await SC._put_back(hass, [it for it in items if not is_mine(it)], force=force)  # noqa: SLF001
+    # Every store put back is saved, one failed save never keeping the others from theirs, nor the caller from putting
+    # the plans' placements back: memory is put back whole, and the next save of a store that failed writes it (the
+    # records' raises, scan_history.ScanHistoryStore.async_save; SafeStore puts each failure in the log and Repairs).
     for s_ in touched.values():
-        await s_.async_save()
+        try:
+            await s_.async_save()
+        except Exception:  # noqa: BLE001
+            _quiet_error("floor_stack:put_back_save")
     return done + d, left + lf, names
 
 

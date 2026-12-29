@@ -9,6 +9,7 @@ Split out of websocket.py; registration stays there.
 
 from __future__ import annotations
 
+import copy
 import logging
 import math
 import voluptuous as vol
@@ -1315,6 +1316,7 @@ async def ws_fabric_map_reanchor(hass: HomeAssistant, connection, msg) -> None:
         connection.send_error(msg["id"], "not_found", "Map not found")
         return
     _cal = hass.data.get(DOMAIN, {}).get(DATA_CALIBRATION)
+    _was = copy.deepcopy(mdl.map_transform(map_id))
     res = await mdl.async_reanchor_map(
         map_id, m, _cal,
         origin_x_m=msg.get("origin_x_m"),
@@ -1339,7 +1341,12 @@ async def ws_fabric_map_reanchor(hass: HomeAssistant, connection, msg) -> None:
                        "some area — a zero scale or a 90° lean places nothing")
         connection.send_error(msg["id"], _err, _detail)
         return
-    if res.get("map_items_rederived"):
+    # A room scan's plan placed by hand here (Mapping's Align editor, the iPhone app's line-up page) is the owner's
+    # line-up: kept on its plan where it moved (scan_history.async_mark_lined_up), so its place may stand on it and its
+    # record reads it so; put back where it stood before (the app's Undo), it is his line-up no more.
+    from .scan_history import async_mark_lined_up  # noqa: PLC0415
+    lined = await async_mark_lined_up(hass, map_id, _was)
+    if res.get("map_items_rederived") or lined:
         await ms.store.async_save(ms.data)
     connection.send_result(msg["id"], res)
 

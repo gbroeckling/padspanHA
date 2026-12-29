@@ -92,6 +92,9 @@ PROBES_M = (0.3, TOUCH_M, TOUCH_M + 0.3)   # a door's side: the panel's door pro
 TOUCH_MIN_M = 0.7               # an outline beside another along a door's width at least (vacuum_findings.DOOR_W[0])
 SAME_M = 1.0                    # a robovac's way this near a drawn one between the same rooms is it (vacuum_findings
 #                                 CROSS_JOIN_M: crossings this near are one door)
+DUP_M = 0.5                     # two stored links of a kind between the same rooms this near are one doorway said twice (two
+#                                 files or two captures of one scanned place, each linked on its own before a place was read
+#                                 as one: scan_history.DOOR_SAME_M, what a place fuses); two doorways stand a door apart
 CROSS_MIN = 3                   # a robovac's track crossing between two rooms this often at one place (crossings within
 #                                 SAME_M, vacuum_findings.ways) is a way (vacuum_findings.CROSS_MIN: a door asked about)...
 CLEANS_MIN = 2                  # ...in this many cleans: one clean's back and forth at a doorway is one look
@@ -706,7 +709,10 @@ def merge(stored: Any, derived: list[dict]) -> tuple[dict[str, Any], bool]:
     """The links to keep: each derived one as it is now, unless the owner edited it (then his, untouched); his own; a
     derived one no longer derived from anything goes. A derived link that moved a little (a robovac map read again), or
     whose id changed with a room's name, is matched to the stored one by what it came from and its rooms (and, where it
-    has a place, SAME_M), and keeps its id: every one matched by its id first, so a near one never takes another's.
+    has a place, SAME_M), and keeps its id: every one matched by its id first, so a near one never takes another's,
+    then the nearest pairs first (each stored link taken once). Where the owner edited one of two duplicates (one
+    doorway said twice, DUP_M: two files or two captures of a scanned place, read as one now) and the derived link went
+    to the other, his edited one is it, and its duplicate goes (review 2026-12-27: both had stayed).
     A robovac's way is where it was measured to be and moves as more is measured (a doorway's crossings spreading into
     an open space): where it is the one of its kind between two rooms, stored and derived, it is that one wherever it
     moved; where one he changed splits into several (an open space back into doorways), the nearest is it and the
@@ -723,18 +729,33 @@ def merge(stored: Any, derived: list[dict]) -> tuple[dict[str, Any], bool]:
     def kin(x: dict) -> tuple:
         return x["source"], _family(x), frozenset((x["a"], x["b"]))
     n_old, n_new = Counter(map(kin, old)), Counter(map(kin, ds))
+    pairs = []
     for i, d in enumerate(ds):
         if i in match:
             continue
         m = _mid(d)
         alone = d["source"] == "robovac" and n_old[kin(d)] == n_new[kin(d)] == 1
-        for o in old:
-            if (o["id"] not in used and kin(o) == kin(d)
-                    and (alone or (m is None and _mid(o) is None)
-                         or (m is not None and _mid(o) is not None and math.dist(m, _mid(o)) <= SAME_M))):
-                match[i] = o
-                used.add(o["id"])
-                break
+        for j, o in enumerate(old):
+            if o["id"] in used or kin(o) != kin(d):
+                continue
+            mo = _mid(o)
+            gap = math.dist(m, mo) if m is not None and mo is not None else (0.0 if m is None and mo is None else None)
+            if alone or (gap is not None and gap <= SAME_M):
+                pairs.append((gap or 0.0, i, j))
+    for _gap, i, j in sorted(pairs):
+        if i not in match and old[j]["id"] not in used:
+            match[i] = old[j]
+            used.add(old[j]["id"])
+    for o in old:
+        mo = _mid(o)
+        if o["id"] in used or not o.get("edited") or mo is None:
+            continue
+        near = min(((math.dist(mo, _mid(d)), i) for i, d in enumerate(ds) if kin(d) == kin(o) and _mid(d) is not None), default=None)
+        s = match.get(near[1]) if near is not None and near[0] <= SAME_M else None
+        if s is not None and not s.get("edited") and _mid(s) is not None and math.dist(mo, _mid(s)) <= DUP_M:
+            used.discard(s["id"])                       # his edit of one doorway said twice: his stands, the duplicate goes
+            match[near[1]] = o
+            used.add(o["id"])
     his = {kin(o): o for o in old if o["source"] == "robovac" and o.get("edited")}
     split = [i for i, d in enumerate(ds) if i not in match and kin(d) in his]
     for i in sorted(split, key=lambda i: math.dist(_mid(ds[i]) or (0, 0), _mid(his[kin(ds[i])]) or (0, 0))):

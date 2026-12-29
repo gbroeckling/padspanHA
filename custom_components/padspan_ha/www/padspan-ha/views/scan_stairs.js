@@ -32,7 +32,8 @@ const WHY = () => ({ not_lined_up: t("Line the scan up with its plan first, so t
   backup_failed: t("The safety backup couldn't be made, so nothing was changed. Check Home Assistant's storage and try again."),
   failed: t("The stairs couldn't be kept, so what was written was put back."), decided: t("These stairs were already kept or set aside: Undo it first."),
   not_scan: t("That room scan isn't there any more."), no_stairs: t("Those stairs aren't in this scan."), nothing: t("There is nothing to undo for these stairs."),
-  save_failed: t("The room scan's record couldn't be saved, so it still says what it said before. Check Home Assistant's storage and try again.") });
+  save_failed: t("The room scan's record couldn't be saved, so it still says what it said before. Check Home Assistant's storage and try again."),
+  same_place: t("Another scan of this place shows these stairs too: answer them on that scan's card.") });
 // A flight whose foot is on a landing (the upper flight of a dog-leg, stairs from a split level's landing): how far up.
 const landing = (ctx, x) => (x && x.landing_m > 0 ? t("They start from a landing about {h} above {floor}.", { h: height(ctx, x.landing_m), floor: x.floor }) : "");
 const refusedText = (r) => (r && WHY()[r.code]) || (r && r.message) || t("Nothing was changed.");
@@ -82,6 +83,10 @@ function flightBlock(ctx, f, info) {
   if (state === "not_stairs") {
     box.appendChild(MUTED(ctx, t("Set aside: not stairs.")));
     box.appendChild(row(ctx, [btn(ctx, t("Undo"), () => act(ctx, "undo", f.n), { disabled: s.busy, attrs: { "data-stairs": "undo" } })]));
+    return box;
+  }
+  if (info && info.same) {                               // one flight a place: another scan of it offers these (scan_stairs.preview)
+    box.appendChild(MUTED(ctx, t("The same stairs as in {name}: Keep or set them aside on that scan's row.", { name: info.same.name || t("another scan") })));
     return box;
   }
   const why = info && info.why;

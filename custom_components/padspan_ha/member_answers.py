@@ -353,6 +353,8 @@ here.{name room}
     "version": shape("{version build_version build_id}"),
 
     # ── The drawn house ──
+    # Its updates: the house's revision (house_rev.py: this start's id and the saves since), never what was saved.
+    "house_rev": shape("{rev}"),
     "model_get": shape("""
 {fabric_sync_mode ha_started_at light_heights_gone}
 floors.**                   # the house's floors, from Home Assistant and the owner's heights

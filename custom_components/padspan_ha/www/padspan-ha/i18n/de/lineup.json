@@ -215,7 +215,8 @@
 "This scan isn't a new scan of a room scanned before.": "Dieser Scan ist kein neuer Scan eines schon gescannten Raums.",
 "Measure or line up the scan first, so it can be compared with the older one.": "Vermiss den Scan zuerst oder richte ihn aus, damit er sich mit dem älteren vergleichen lässt.",
 "There is nothing to undo for this room.": "Bei diesem Raum gibt es nichts rückgängig zu machen.",
-"The new scan's outline here covers several rooms, so it can't be taken for one.": "Der Umriss des neuen Scans umfasst hier mehrere Räume, also lässt er sich nicht für einen übernehmen.",
+"The scans saw too little of this room to offer its outline.": "Die Scans haben zu wenig von diesem Raum gesehen, um seinen Umriss anzubieten.",
+"This scan's walls don't lie on the plan's rooms where it stands, so it is drawn lighter and nothing moves by itself. Line it up, and it counts again.": "Die Wände dieses Scans liegen dort, wo er steht, nicht auf den Räumen des Plans, also wird er heller gezeichnet, und nichts bewegt sich von selbst. Richte ihn aus, dann zählt er wieder.",
 "The new scan has no outline of this room alone.": "Der neue Scan hat keinen Umriss nur dieses Raums.",
 "Kept as drawn.": "Wie gezeichnet gelassen.",
 "Take the new outline": "Neuen Umriss übernehmen",
@@ -315,10 +316,6 @@
 "one": "1 Wandoberkante ist schräg oder abgestuft.",
 "other": "{n} Wandoberkanten sind schräg oder abgestuft."
 },
-"{n} details seen by two captures or more.": {
-"one": "1 Detail von zwei oder mehr Aufnahmen gesehen.",
-"other": "{n} Details von zwei oder mehr Aufnahmen gesehen."
-},
 "Together the scans show {n} lofts: Review the lofts on the latest scan's row.": {
 "one": "Zusammen zeigen die Scans eine Galerie: „Galerien ansehen“ in der Zeile des neuesten Scans.",
 "other": "Zusammen zeigen die Scans {n} Galerien: „Galerien ansehen“ in der Zeile des neuesten Scans."
@@ -359,6 +356,58 @@
 "A wall or a piece of furniture taken away, with nothing new beside it, isn't listed as a change.": "Eine entfernte Wand oder ein entferntes Möbelstück, neben dem nichts Neues steht, wird nicht als Änderung aufgeführt.",
 "What the card showed has changed since. Look at it again, then press again. Nothing was changed.": "Was die Karte gezeigt hat, hat sich seitdem geändert. Sieh sie dir noch einmal an und drücke dann erneut. Es wurde nichts geändert.",
 "Its plan was deleted: listed here as history only. What it saw is no longer part of the place.": "Sein Grundriss wurde gelöscht: Er steht hier nur noch als Verlauf. Was er gesehen hat, gehört nicht mehr zum Ort.",
+"A scan of this place was moved since it was re-placed, so Undo would put it somewhere else. Nothing was changed.": "Ein Scan dieses Ortes wurde seit dem Neu-Platzieren verschoben, „Rückgängig“ würde ihn also woanders hinsetzen. Nichts wurde geändert.",
+"Another scan of this place shows these stairs too: answer them on that scan's card.": "Ein anderer Scan dieses Ortes zeigt diese Treppe auch: beantworte sie auf dessen Karte.",
+"Another scan of this place shows this loft too: answer it on that scan's card.": "Ein anderer Scan dieses Ortes zeigt diese Galerie auch: beantworte sie auf dessen Karte.",
+"Every scan of this place that lines up moved together, after a backup; one that doesn't stayed where it is. Receivers, calibration points and room outlines stayed where they are.": "Alle Scans dieses Ortes, die sich ausrichten lassen, wurden zusammen verschoben, nach einer Sicherung; einer, der sich nicht ausrichten lässt, ist geblieben, wo er ist. Empfänger, Kalibrierpunkte und Raumumrisse sind geblieben, wo sie sind.",
+"Every scan of this place that lines up moves together; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.": "Alle Scans dieses Ortes, die sich ausrichten lassen, werden zusammen verschoben; einer, der sich nicht ausrichten lässt, bleibt, wo er ist, bis du ihn ausrichtest. Zuerst wird eine Sicherung angelegt, und „Rückgängig“ setzt sie zurück. Empfänger, Kalibrierpunkte und Raumumrisse bleiben, wo sie sind.",
+"It covers {rooms}: see the place.": "Er deckt {rooms} ab: sieh dir den Ort an.",
+"Its walls and furniture there are drawn lighter. Draw that room, or check where the scan stands.": "Seine Wände und Möbel dort werden heller gezeichnet. Zeichne diesen Raum ein oder prüfe, wo der Scan steht.",
+"Part of this place is outside the rooms drawn on the plan.": "Ein Teil dieses Ortes liegt außerhalb der auf dem Plan gezeichneten Räume.",
+"Part of this place, where the scan says {labels}, is outside the rooms drawn on the plan.": "Ein Teil dieses Ortes, wo der Scan {labels} sagt, liegt außerhalb der auf dem Plan gezeichneten Räume.",
+"Place it": "Platzieren",
+"Placed over {rooms}.": "Über {rooms} platziert.",
+"Put back where it stood before.": "Dorthin zurückgesetzt, wo er vorher stand.",
+"Re-placed over {rooms}.": "Neu über {rooms} platziert.",
+"The same loft as in {name}: Keep it or set it aside on that scan's row.": "Dieselbe Galerie wie in {name}: behalte sie oder lege sie in der Zeile dieses Scans beiseite.",
+"The same stairs as in {name}: Keep or set them aside on that scan's row.": "Dieselbe Treppe wie in {name}: behalte sie oder lege sie in der Zeile dieses Scans beiseite.",
+"The scan couldn't be re-placed, so what was written was put back.": "Der Scan konnte nicht neu platziert werden, daher wurde Geschriebenes zurückgesetzt.",
+"The re-place couldn't be undone, so every scan of it was laid back where the re-place had put it. Nothing was changed.": "Das neue Platzieren konnte nicht rückgängig gemacht werden, daher wurde jeder Scan wieder dorthin gelegt, wo es ihn hingelegt hatte. Nichts wurde geändert.",
+"This page is from before PadSpan was updated. Reload the page, then press again. Nothing was changed.": "Diese Seite stammt von vor dem PadSpan-Update. Lade die Seite neu und drücke dann noch einmal. Nichts wurde geändert.",
+"This scan covers {rooms}. Place it over all {n}?": {
+"one": "Dieser Scan deckt {rooms} ab. Dort platzieren?",
+"other": "Dieser Scan deckt {rooms} ab. Über alle {n} platzieren?"
+},
+"This scan covers {rooms}. Place it over both?": "Dieser Scan deckt {rooms} ab. Über beide platzieren?",
+"This scan's place stands over the rooms it covers: there is nothing to re-place.": "Der Ort dieses Scans liegt schon über den Räumen, die er abdeckt: Es gibt nichts neu zu platzieren.",
+"another scan": "einem anderen Scan",
+"bathroom": "Bad",
+"bedroom": "Schlafzimmer",
+"dining room": "Esszimmer",
+"kitchen": "Küche",
+"living room": "Wohnzimmer",
+"{files} scan files from {captures} captures (scanning sessions): each capture counted once.": "{files} Scan-Dateien aus {captures} Aufnahmen (Scan-Durchgängen): jede Aufnahme einmal gezählt.",
+"{list} and {last}": "{list} und {last}",
+"{n} pieces of furniture seen through an opening, beyond the scanned room: drawn lighter.": {
+"one": "1 Möbelstück durch eine Öffnung gesehen, jenseits des gescannten Raums: heller gezeichnet.",
+"other": "{n} Möbelstücke durch eine Öffnung gesehen, jenseits des gescannten Raums: heller gezeichnet."
+},
+"{n} details seen by one scan only, which was unsure of them: drawn lighter.": {
+"one": "1 Detail nur von einem Scan gesehen, der sich unsicher war: heller gezeichnet.",
+"other": "{n} Details nur von einem Scan gesehen, der sich unsicher war: heller gezeichnet."
+},
+"{n} details seen by two scans or more: placed where they agree.": {
+"one": "1 Detail von zwei oder mehr Scans gesehen: dort platziert, wo sie übereinstimmen.",
+"other": "{n} Details von zwei oder mehr Scans gesehen: dort platziert, wo sie übereinstimmen."
+},
 "{scan} isn't used here: nothing says which room it is of, and its name alone can't.": "{scan} wird hier nicht verwendet: Nichts sagt, welcher Raum es ist, und sein Name allein kann es nicht.",
-"Pick its room": "Raum wählen"
+"Pick its room": "Raum wählen",
+"The room scans' records couldn't be saved, so nothing was changed. Check Home Assistant's storage and try again.": "Die Aufzeichnungen der Raumscans konnten nicht gespeichert werden, also wurde nichts geändert. Prüfe den Speicher von Home Assistant und versuch es noch einmal.",
+"Lined up on the scan you placed by hand.": "Auf den Scan ausgerichtet, den du von Hand platziert hast.",
+"This place's other scans that line up on it were laid on it, after a backup; one that doesn't stayed where it is. Receivers, calibration points and room outlines stayed where they are.": "Die anderen Scans dieses Ortes, die sich darauf ausrichten lassen, wurden darauf gelegt, nach einer Sicherung; einer, der sich nicht ausrichten lässt, ist geblieben, wo er ist. Empfänger, Kalibrierpunkte und Raumumrisse sind geblieben, wo sie sind.",
+"This place stands on the scan you lined up by hand. Lay its other scans on it?": "Dieser Ort steht auf dem Scan, den du von Hand ausgerichtet hast. Seine anderen Scans darauf legen?",
+"A scan of it turns {deg}° to line up.": "Ein Scan davon dreht sich um {deg}°, um sich auszurichten.",
+"Each scan that lines up on it is laid on it; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.": "Jeder Scan, der sich darauf ausrichten lässt, wird darauf gelegt; einer, der sich nicht ausrichten lässt, bleibt, wo er ist, bis du ihn ausrichtest. Zuerst wird eine Sicherung angelegt, und „Rückgängig“ setzt sie zurück. Empfänger, Kalibrierpunkte und Raumumrisse bleiben, wo sie sind.",
+"Lay this place's other scans on the scan it stands on?": "Die anderen Scans dieses Ortes auf den Scan legen, auf dem er steht?",
+"Laid on the scan this place stands on.": "Auf den Scan gelegt, auf dem dieser Ort steht."
 }

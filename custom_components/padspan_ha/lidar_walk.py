@@ -108,11 +108,13 @@ COORD_MAX_M = 10_000.0                # an AR session's metres: anything further
 HELD_M = (0.9, 2.1)
 ARKIT_KEYS = ("frame", "map_id", "floor_id", "placed", "floor_y_m", "turn_rad", "shift_m", "size_m", "to_house",
               "reference_origins")    # maps_scan_create's arkit, the same in walk_start's and scan_arkit's answers
-CODES = ("no_scan_world", "not_placed", "unknown_device", "busy", "not_found", "ended", "stopping", "saved", "too_long",
-         "backup_failed", "not_ready", "invalid_format")
+CODES = ("no_scan_world", "not_placed", "line_up_here", "unknown_device", "busy", "not_found", "ended", "stopping", "saved",
+         "too_long", "backup_failed", "not_ready", "invalid_format")
 WORDS = {
     "no_scan_world": "This plan is not a room scan PadSpan can walk on: scan the room with the PadSpan app first.",
     "not_placed": "This scan isn't placed among the house's rooms yet: line it up first, then stop the walk again.",
+    "line_up_here": "This scan's plan was moved to another floor since it was placed: line it up on this floor first, then "
+                    "walk it.",
     "unknown_device": "PadSpan doesn't hear that device now.",
     "busy": "That device is walking for someone else now.",
     "not_found": "There is no such walk.",
@@ -573,8 +575,9 @@ async def ws_walk_start(hass: HomeAssistant, connection, msg) -> None:
         _count(hass, "start_refused_no_scan")
         return _no(connection, msg, "no_scan_world")
     if not scan["placed"]:
-        _count(hass, "start_refused_not_placed")
-        return _no(connection, msg, "not_placed")
+        why = "line_up_here" if scan.get("line_up_here") else "not_placed"
+        _count(hass, "start_refused_" + why)
+        return _no(connection, msg, why)
     dom = hass.data.get(DOMAIN, {})
     key = _device_key(dom, msg["device_id"])
     if key is None:
@@ -641,7 +644,7 @@ async def ws_walk_stop(hass: HomeAssistant, connection, msg) -> None:
     marked as a LiDAR walk, at each spot and floor, after a backup. {ok, walk_id, saved, rooms, points, skipped, why,
     poses, readings, receivers, cadence_s, carry_m, clock_offset_s, floor_id, floor_band_m, backup_id, heldout_seq}.
     Asked again by its walker after it was saved: the same answer. Refused before anything is written (no_scan_world,
-    not_placed, not_ready, backup_failed): the walk kept as it was, for a Stop again."""
+    not_placed, line_up_here, not_ready, backup_failed): the walk kept as it was, for a Stop again."""
     done = _ended(hass).get(msg["walk_id"])
     if done is not None and done.get("answer") is not None and done.get("user_id") == _user(connection) \
             and msg["walk_id"] not in _walks(hass):
@@ -658,7 +661,7 @@ async def ws_walk_stop(hass: HomeAssistant, connection, msg) -> None:
         ready = await _async_pair(hass, w)
     except _Refused as e:
         w.saving = False
-        _count(hass, {"not_ready": "stop_refused_not_ready", "not_placed": "stop_refused_not_placed",
+        _count(hass, {"not_ready": "stop_refused_not_ready", "not_placed": "stop_refused_not_placed", "line_up_here": "stop_refused_line_up_here",
                       "no_scan_world": "stop_refused_no_scan"}.get(e.code, ""))
         return _no(connection, msg, e.code)
     except Exception:
@@ -715,7 +718,7 @@ async def _async_pair(hass: HomeAssistant, w: Walk) -> dict[str, Any]:
     if scan is None:
         raise _Refused("no_scan_world")
     if not scan["placed"]:
-        raise _Refused("not_placed")
+        raise _Refused("line_up_here" if scan.get("line_up_here") else "not_placed")
     fl = scan["floor_id"]
     bases, scan_raise = dict(mdl.floor_base_elevations_m() or {}), _scan_raise(mdl, scan)
     heights = DH.Heights(copy.deepcopy(mdl.room_geometry_m() or {}), copy.deepcopy(mdl.room_meta() or {}))

@@ -297,15 +297,27 @@ RAW_READERS = {
                                                                            "(its plan is made before it), whose "
                                                                            "place _built_on builds from records in "
                                                                            "force"),
-    ("scan_history.py", "_built_on"): ("through", ("place_model", "_place_scans"), "a later scan's place, at its upload"),
-    ("scan_history.py", "_work"): ("through", ("_find", "_place_scans", "place_model"), "a scan's place and what each "
-                                                                                       "room would take"),
+    ("scan_history.py", "_built_on"): ("through", ("_model_for", "_place_scans"), "a later scan's place, at its upload "
+                                                                                  "(its floor's, for a scan on another floor)"),
+    ("scan_history.py", "_work"): ("through", ("_find", "_place_scans", "_model_for"), "a scan's place and what each "
+                                                                                      "room would take"),
     ("scan_history.py", "ws_scan_rescan_preview"): ("through", ("preview",), "preview works through _work"),
+    ("scan_history.py", "ws_scan_history"): ("through", ("history",), "the Library rows, a place's re-place said on them "
+                                                                      "(history asks; places_now's places are in force)"),
     ("scan_history.py", "take"): ("through", ("_find", "_keep_place"), "Take, on the scan _find finds in force"),
     ("scan_history.py", "keep_drawn"): ("through", ("_find", "_keep_place"), "Keep as drawn, the same"),
     ("scan_history.py", "undo"): ("through", ("_find",), "a room's answer put back, on the scan _find finds"),
     ("scan_history.py", "_place_decisions"): ("through", ("_find", "_place_scans"), "the place's answers"),
     ("scan_history.py", "drop"): ("through", ("_find", "_place_scans"), "a scan left out of its place"),
+    ("scan_history.py", "places_of"): ("in_force", "every place once, from a record in force; its scans through place_model"),
+    ("scan_history.py", "places_now"): ("through", ("places_of",), "the snapshot handed to places_of, off the loop"),
+    ("scan_history.py", "_update_plans"): ("in_force", "every place the update's pass hasn't looked at, from a record in force"),
+    ("scan_history.py", "async_replace_after_update"): ("through", ("_update_plans",), "the places in force, off the loop"),
+    ("scan_history.py", "async_after_restore"): ("nothing", "only whether the house has any record, to say the update's "
+                                                            "pass done after a restore"),
+    ("scan_history.py", "_replace_at_upload"): ("through", ("_place_of",), "the uploaded plan's place, on the scan _find finds"),
+    ("scan_history.py", "replace_press"): ("through", ("_place_of",), "a place's re-place, on the scan _find finds"),
+    ("scan_history.py", "replace_undo"): ("through", ("_find", "_place_scans"), "a place's re-place undone, on the scan _find finds"),
     ("ws_maps.py", "ws_maps_scan_create"): ("through", ("storey_links", "async_record_import"),
                                             "the storeys an upload remembers, and the new record"),
     ("floor_stack.py", "_input"): ("nothing", "copies the records with the house for the check off the loop; floors_of "

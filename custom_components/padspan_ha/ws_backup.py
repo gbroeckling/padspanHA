@@ -511,6 +511,7 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                 "and the rooms saved now couldn't be cleared, so restoring it would "
                 "leave a mix of old and new rooms. Nothing was changed.")
             return
+    written: list[str] = []          # the stores whose files this restore wrote (house_rev.wrote, at the end)
     for store_key, data in stores_data.items():
         if data is None:
             continue
@@ -527,6 +528,7 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                     try:
                         await async_restore_absent(hass)
                         restored += 1
+                        written.append(store_key)
                         if held is not None:
                             # A Save waiting on this lock has the store just
                             # dropped: it stays THE store (one store, one lock;
@@ -578,6 +580,7 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
                 st = _St(hass, 1, store_key)
                 await st.async_save(data)
                 restored += 1
+                written.append(store_key)
                 if store_key == OBJECT_HISTORY_STORE_KEY:
                     # The history is replaced: in place below, or by its first read of the file just written. A
                     # snapshot build running now hands none of the rows it took before back over it, nor what it
@@ -731,6 +734,15 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
     except Exception:  # noqa: BLE001 — the restore stands; the robots read again at the next start
         _quiet_error("ws_backup:restore_robot_fleet")
 
+    # The room scans' re-place after the update (scan_history.async_replace_after_update) never runs over a restore: a
+    # backup from before the update, or the pass's own, holds no once-only marker, and the plans it brought back stand
+    # where the owner chose.
+    try:
+        from .scan_history import async_after_restore as _scans_after_restore  # noqa: PLC0415
+        await _scans_after_restore(hass, {k for k in stores_data if stores_data[k] is not None and (selected_keys is None or k in selected_keys)})
+    except Exception:  # noqa: BLE001 — the restore stands
+        _quiet_error("ws_backup:restore_scan_places")
+
     if restored:
         # What a backup has on an iBeacon id several beacons send goes to the beacon it belongs to, as it did here.
         from .shared_beacons import after_restore  # noqa: PLC0415
@@ -823,6 +835,9 @@ async def ws_store_backup_restore(hass: HomeAssistant, connection, msg) -> None:
 
     if restored:
         _bump(hass, "backup_restored")
+    # Every open screen reads the house again (house_rev.py): its files and the stores in memory are the backup's now.
+    from .house_rev import wrote  # noqa: PLC0415
+    wrote(hass, written)
     connection.send_result(msg["id"], {
         "restored": restored,
         "total": len(stores_data),

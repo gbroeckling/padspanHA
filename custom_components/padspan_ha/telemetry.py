@@ -1096,6 +1096,7 @@ UI_ERROR_HELPERS: frozenset[str] = frozenset({
     "busy_times", "calibration_matrix", "editions", "evidence_diagram", "house_activity",
     "insights", "iso_lights", "iso_motion", "light_codes", "lights_map", "locate", "location_health",
     "pan_zoom", "path_loss", "plan_viewer", "push_subscription", "radio_map",
+    "house_live",                                   # every open screen reads the house again when another device saves it
     "room_color", "setup_status", "stack_transform", "tune_save_plan", "ui_error",
     "wall_geom", "whatif_placement", "wled_advanced", "wled_model", "wled_tab_backup",
     "wled_tab_leds", "wled_tab_look", "wled_tab_presets", "wled_tab_settings",
@@ -1885,14 +1886,19 @@ SCAN_STAIRS_EVENTS: frozenset[str] = frozenset(f"scan_stairs:{w}" for w in SCAN_
 # opened, the scan lined up on the known walls or not, changes shown, each answered (accepted, kept, asked again); a scan
 # left out or put back; a later scan left out of its place because it wouldn't line up (or met nothing known); a room's
 # outline taken or kept as drawn, a take asked first for its turn and taken turned, each Undo, a take refused by its
-# code. Counts only.
+# code. Counts only. 2026-12-27 (scans of one place fused): a later scan's place's details seen by two captures or more
+# and unsure ones (counts, by how many); a place placed over every room it covers, by itself after the update, at an
+# upload, or pressed from its card's suggestion; the suggestion shown; an Undo of it, an Undo refused (moved since);
+# a re-place that waits for its backup (tried again at the next start); a press with nothing to re-place.
 SCAN_HISTORY_WORDS: tuple[str, ...] = ("record", "rescan", "place_2", "place_3_5", "place_6up", "same_capture", "added_walls", "added_tops",
                                        "added_openings", "added_stairs", "added_furniture", "added_floors", "added_lofts", "compared",
                                        "lined_up", "not_lined_up", "changes_shown", "change_accepted", "change_kept", "change_asked",
                                        "dropped", "restored", "taken", "kept_drawn", "undone", "refused_no_outline", "refused_backup_failed",
                                        "refused_failed", "left_out_not_lined_up", "left_out_apart", "turn_asked", "taken_turned",
                                        "refused_not_lined_up",
-                                       "refused_changed", "refused_old_page")      # 2026-12-25: SCAN_SHOWN_WORDS
+                                       "refused_changed", "refused_old_page",      # 2026-12-25: SCAN_SHOWN_WORDS
+                                       "seen_by_2", "unsure", "replaced_auto", "replaced_upload", "replaced_pressed", "replace_suggested",
+                                       "replace_undone", "replace_undo_refused", "replace_waits", "refused_nothing")
 SCAN_HISTORY_EVENTS: frozenset[str] = frozenset(f"scan_history:{w}" for w in SCAN_HISTORY_WORDS)
 # The floor-stacking check (floor_stack.py, 2026-12-21): what the Library's line said, once a page (views/floor_stack.js:
 # a floor off, all lined up, unsure, nothing to go on); a floor moved, by the source that said so, by how far in bands,
@@ -1923,15 +1929,27 @@ YESTERDAY_HOME_EVENTS: frozenset[str] = frozenset(f"yesterday_home:{k}" for k in
 
 # env.plans (2026-11-16): the house's plans by where they came from, and how far the furthest of each kind has got.
 # A plan is a "picture" unless the person said otherwise (maps_store.PLAN_KINDS). Words only, a count as a band.
+# 2026-12-27 (scans of one place fused): the room scans counted apart, each as a band: the scan files (scan_n, a plan
+# each), the scanning sessions they come from (scan_captures_n: two files of one capture are one) and the places they
+# make (scan_places_n: two captures of one room are one place); 2026-12-28, how many groups of scans won't line up with
+# the rest of their place (scan_not_lined_up_n) and how many places of one capture don't lie on the plan where they
+# stand (scan_off_plan_n), each where there is one.
 PLAN_SOURCES: tuple[str, ...] = ("picture", "sketch", "blank", "scan")
 PLAN_STAGES: tuple[str, ...] = ("unscaled", "scaled", "receivers", "rooms", "full")       # in order: the furthest wins
 PLAN_COUNT_WORDS: tuple[str, ...] = ("1", "2_3", "4_plus")
+PLAN_SCAN_COUNTS: tuple[str, ...] = ("scan_places_n", "scan_captures_n", "scan_not_lined_up_n", "scan_off_plan_n")
 
 
-def plan_sources(maps: Any, transforms: Any) -> dict[str, str]:
+def _band(n: int) -> str:
+    return "1" if n == 1 else "2_3" if n <= 3 else "4_plus"
+
+
+def plan_sources(maps: Any, transforms: Any, scans: Any = None) -> dict[str, str]:
     """{source: its furthest stage, source_n: how many, as a band} for the plans of the house, Outside's left out.
     unscaled: no scale; scaled: a scale and nothing on it; receivers / rooms: one of them placed or drawn on it; full:
-    both. Empty with no plan."""
+    both. Empty with no plan. `scans`: the room scans counted apart (scan_history.counts_of, the last whole-house
+    places_now's): their places and captures as bands beside scan_n, and their scans that won't line up and places off
+    the plan (PLAN_SCAN_COUNTS), where there is a scan, each where there is one."""
     from .presence_rules import is_outdoor_floor  # noqa: PLC0415
     got: dict[str, list[int]] = {}
     for m in maps or []:
@@ -1946,7 +1964,11 @@ def plan_sources(maps: Any, transforms: Any) -> dict[str, str]:
     out: dict[str, str] = {}
     for src, stages in got.items():
         out[src] = PLAN_STAGES[max(stages)]
-        out[src + "_n"] = "1" if len(stages) == 1 else "2_3" if len(stages) <= 3 else "4_plus"
+        out[src + "_n"] = _band(len(stages))
+    if "scan" in out and isinstance(scans, dict):
+        for key, k in zip(PLAN_SCAN_COUNTS, ("places", "captures", "not_lined_up", "off_plan")):
+            if isinstance(scans.get(k), int) and scans[k] > 0:
+                out[key] = _band(scans[k])
     return out
 
 
@@ -2863,14 +2885,16 @@ KEY_READER_EVENTS: frozenset[str] = frozenset(f"key_reader:{w}" for w in KEY_REA
 # start_refused_not_placed, start_refused_unknown_device); a Stop saved, by the points it added in bands, or none
 # (saved_1_5, saved_6_20, saved_21_up, saved_none), and one that left poses out for being off the scan's floor
 # (off_floor); a Stop refused: PadSpan loading, the scan not placed or gone, no backup (stop_refused_not_ready,
-# stop_refused_not_placed, stop_refused_no_scan, backup_failed); a walk ended unsaved: the app silent an hour, a new walk
+# stop_refused_not_placed, stop_refused_no_scan, backup_failed); a start or a Stop refused because the scan's plan was
+# moved to another floor and not lined up there since (start_refused_line_up_here, stop_refused_line_up_here: 2026-12-28,
+# counted apart from not placed); a walk ended unsaved: the app silent an hour, a new walk
 # of the same phone, a save that failed partway (ended_silent, ended_replaced, ended_failed); a scan's placement read
 # again (arkit_read). And a LiDAR walk removed on the Cleanup card (robot_cleanup:walk_removed, cleanup.async_act).
 LIDAR_WALK_WORDS: tuple[str, ...] = ("started", "start_refused_no_scan", "start_refused_not_placed",
                                      "start_refused_unknown_device", "saved_1_5", "saved_6_20", "saved_21_up",
                                      "saved_none", "off_floor", "stop_refused_not_ready", "stop_refused_not_placed",
                                      "stop_refused_no_scan", "backup_failed", "ended_silent", "ended_replaced",
-                                     "ended_failed", "arkit_read")
+                                     "ended_failed", "arkit_read", "start_refused_line_up_here", "stop_refused_line_up_here")
 IPHONE_APP_EVENTS: frozenset[str] = frozenset({"app_page:opened", "robot_cleanup:walk_removed"}
                                               | {f"lidar_walk:{w}" for w in LIDAR_WALK_WORDS})
 # Backups before presses that change calibration (calibration_store.async_backup_first, 0.38.371-374): a press refused
@@ -4767,8 +4791,9 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
         pass
     # The plans by where they came from and how far each kind has got (plan_sources), only with a plan.
     try:
+        from .scan_history import PLACES_COUNTS  # noqa: PLC0415
         _ps = plan_sources((getattr(dom.get(DATA_MAPS), "data", None) or {}).get("maps"),
-                           (getattr(dom.get(DATA_MODEL), "data", None) or {}).get("map_transforms"))
+                           (getattr(dom.get(DATA_MODEL), "data", None) or {}).get("map_transforms"), dom.get(PLACES_COUNTS))
         if _ps:
             env["plans"] = _ps
     except Exception:
@@ -5372,6 +5397,20 @@ async def ensure_ripple(hass: HomeAssistant) -> None:
         _LOGGER.debug("Telemetry could not read Ripple's links: %s", err)
 
 
+async def ensure_scan_places(hass: HomeAssistant) -> None:
+    """Work the room scans' places out (scan_history.places_now: off the event loop, each place's model kept while
+    nothing changes) so env.plans counts this house's places and captures as they are now (PLAN_SCAN_COUNTS), also when
+    nothing has read them since the restart. Nothing in a house with no room scan."""
+    try:
+        maps = (getattr(hass.data.get(DOMAIN, {}).get(DATA_MAPS), "data", None) or {}).get("maps") or []
+        if any(isinstance(m, dict) and m.get("kind") == "scan" for m in maps):
+            from .scan_history import places_now  # noqa: PLC0415
+            await places_now(hass)
+    except Exception as err:
+        _quiet_error("telemetry:ensure_scan_places")
+        _LOGGER.debug("Telemetry could not read the room scans' places: %s", err)
+
+
 async def send_now(hass: HomeAssistant, *, force: bool = False) -> dict[str, Any]:
     """Build, check, POST. Returns {"sent": bool, "reason": str, "bytes": n}.
 
@@ -5395,6 +5434,7 @@ async def send_now(hass: HomeAssistant, *, force: bool = False) -> dict[str, Any
     await ensure_hw(hass)
     await ensure_plan_ai(hass)
     await ensure_ripple(hass)
+    await ensure_scan_places(hass)
     # Anything not on the report's list is left out, the rest goes, and each part left out is noted (make_shareable).
     payload, left = make_shareable(build_payload(hass, consume=False))
     problem = size_problem(payload)

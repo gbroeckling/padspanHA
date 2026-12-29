@@ -709,6 +709,10 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
     )
 
     _bump(hass, "factory_reset")
+    # Every open screen reads the house again (house_rev.py): the house's files, and its stores in memory, are empty
+    # now. Whatever failed: a screen that reads the house and finds it as it was draws nothing.
+    from .house_rev import bump  # noqa: PLC0415
+    bump(hass)
     # "total": 11 is a display figure for the UI's progress readout, not a
     # literal count of the try/except blocks above (there are 13, several
     # added after this constant was last touched) — it does not need to

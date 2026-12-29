@@ -77,7 +77,12 @@ Messungen, „Etage unsicher“, Wechsel, die die Verbindungen der Räume, gesch
 Treppe zurückhielten, verschobene abgestellte Dinge, ein Radar, das jemanden platziert); einige
 Messwerte deiner Pläne und Wände als Stufen, nie eine Größe oder ein Ort (wie weit ein Plan danebenlag,
 wie gut ein Raumscan passte, die Dämpfung einer Wandart oder einer Etage in dB, richtige Räume vor und
-nach dem eigenen Test des Hauses); wie die Frage zur Erweiterten Sicherheit beantwortet wurde; und bei
+nach dem eigenen Test des Hauses; wie viele Raumscans, aus wie vielen Scan-Durchgängen sie stammen, wie
+viele Orte sie bilden, wie viele Scans sich nicht an ihrem Ort ausrichten lassen und wie viele Orte aus
+einem Scan nicht auf dem Plan liegen, als Stufen); bei Raumscans eines Ortes, wie viele Details zwei Scans gesehen
+haben und bei wie vielen ein Scan unsicher war, und ein Ort, der neu über die Räume gelegt wurde, die er
+abdeckt, oder auf den Scan, den du von Hand ausgerichtet hast (von selbst nach einem Update, bei einem Hochladen oder auf Knopfdruck), der angezeigte Vorschlag
+und sein Rückgängig, als Zahlen; wie die Frage zur Erweiterten Sicherheit beantwortet wurde; und bei
 den neueren Funktionen, welche ihrer Schaltflächen benutzt wurden und wie jede ausging (geklappt,
 abgelehnt oder ausgewichen): die eigenen Bedienelemente des Atlas je Layout, der Schlüsselleser, die
 Rundgänge der iPhone-App, die Hinweise (wie viele das Haus hat und wie sie adressiert sind, und wie viele

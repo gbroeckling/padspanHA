@@ -9,7 +9,7 @@
   map's walls (the model and fabric stores), Live Aboard's doors, doorways and stairs (house3d, read, never written),
   each robovac's passages from its map (the vacuum stores) and, while positioning_room_connections is on, its tracks
   from room to room (the Beacon program's clean records, read again only when that store has changed), and a phone
-  scan's passages (the maps store's scan.passages, where a scan has them).
+  scan's passages (scan_history.places_now: one a passage of each place, its scans fused, where a scan has them).
 - **Kept** in the model store (room_graph.KEY) by async_refresh: derived again and merged beside the owner's edits
   (room_graph.merge, which never changes his). While positioning_room_connections is on, watch() does it every
   REFRESH_S from the poll; with it off nothing is written unless the owner edits. A value stored by a newer PadSpan
@@ -33,7 +33,7 @@ from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
 
 from . import room_graph as rg
-from .const import DATA_HOUSE3D, DATA_MAPS, DATA_MODEL, DATA_SETTINGS, DOMAIN
+from .const import DATA_HOUSE3D, DATA_MODEL, DATA_SETTINGS, DOMAIN
 from .quiet_errors import note as _quiet_error
 from .ws_common import admin_if_enhanced_security
 
@@ -191,8 +191,12 @@ async def async_derive(hass: HomeAssistant) -> list[dict]:
         _quiet_error("room_connections:passages")
         passages = []
     from .ws_maps import scan_passages_m  # noqa: PLC0415
-    ms = hass.data.get(DOMAIN, {}).get(DATA_MAPS)
-    scans = scan_passages_m((getattr(ms, "data", None) or {}).get("maps") or [], mdl)
+    try:
+        from .scan_history import places_now  # noqa: PLC0415
+        scans = scan_passages_m(await places_now(hass))     # one link a passage of a place (its scans fused)
+    except Exception:  # noqa: BLE001 - the rest of what is drawn
+        _quiet_error("room_connections:scans")
+        scans = []
     crossings = await _crossings(hass, dict(mdl.room_geometry_m() or {})) if on(hass) else []
     return await hass.async_add_executor_job(lambda: rg.derive(h, barriers=barriers, openings=openings, pieces=pieces,
                                                                passages=passages, scan_passages=scans, crossings=crossings))

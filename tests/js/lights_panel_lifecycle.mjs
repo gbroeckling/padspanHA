@@ -344,6 +344,64 @@ if (Cls) {
   } catch (e) { fail("shared subscription", "lifecycle", e); }
 }
 
+// Another device saved the house (house_rev.py, views/house_live.js): the Atlas page holds one house_rev subscription,
+// kept across a restart. The first revision is what the page opened with; a new one reads the model again once, after
+// the wait (a burst of saves too); the same one again reads nothing; after a restart (a new start id) it reads again.
+const houseLive = { subscribedBeforeReads: null, live: null, readsFirst: null, readsSame: null, readsBurst: null, liveAfterRestart: null, readsRestart: null,
+  drawnAfterChange: null, liveAfterDisconnect: null };
+if (Cls) {
+  // The page's window events, delivered (the shim's window listens to nothing).
+  const shimWin = { add: globalThis.addEventListener, remove: globalThis.removeEventListener, dispatch: globalThis.dispatchEvent };
+  const winL = {};
+  globalThis.addEventListener = (t, f) => { (winL[t] ||= []).push(f); };
+  globalThis.removeEventListener = (t, f) => { winL[t] = (winL[t] || []).filter(x => x !== f); };
+  globalThis.dispatchEvent = (ev) => { for (const f of [...(winL[ev.type] || [])]) f(ev); return true; };
+  try {
+    const conn = fakeConnection();
+    conn.subscribeEvents = async () => () => {};
+    const hass = makeHass({ settings: BASE });
+    hass.connection = conn;
+    // What goes out first: the subscription, or the boot's reads (one list, in the order they are sent).
+    const sub = conn.subscribeMessage.bind(conn);
+    conn.subscribeMessage = (cb, m, o) => { hass.calls.ws.push(`subscribe:${m.type}`); return sub(cb, m, o); };
+    const el = new Cls();
+    el.connectedCallback();
+    el.hass = hass;
+    const sent = [...hass.calls.ws];
+    houseLive.subscribedBeforeReads = sent.indexOf("subscribe:padspan_ha/house_rev") >= 0
+      && sent.indexOf("subscribe:padspan_ha/house_rev") < sent.findIndex(t => t.startsWith("padspan_ha/"));
+    await el._boot(); await flush();
+    houseLive.live = conn.liveOf("padspan_ha/house_rev");
+    const reads = () => hass.calls.ws.filter(t => t === "padspan_ha/model_get").length;
+    const r0 = reads();
+    conn.push("padspan_ha/house_rev", { rev: "a1b2c3d4-0" }); await flush();
+    houseLive.readsFirst = reads() - r0;
+    conn.push("padspan_ha/house_rev", { rev: "a1b2c3d4-0" }); await flush();
+    houseLive.readsSame = reads() - r0;
+    for (const n of [1, 2, 3]) conn.push("padspan_ha/house_rev", { rev: `a1b2c3d4-${n}` });
+    await flush();
+    houseLive.readsBurst = reads() - r0;
+    await conn.restart(); await flush();
+    // Home Assistant's new hass after the restart, and the house as another device left it meanwhile: a room the
+    // model did not have.
+    const real = hass.callWS;
+    el.hass = { ...hass, callWS: async (m) => m.type === "padspan_ha/model_get"
+      ? { ...(await real(m)), room_geometry_m: { ...MODEL.room_geometry_m, Scanned: { type: "poly", floor_id: "main", points_m: [[20, 0], [24, 0], [24, 3], [20, 3]] } } }
+      : real(m) };
+    await flush();
+    houseLive.liveAfterRestart = conn.liveOf("padspan_ha/house_rev");
+    conn.push("padspan_ha/house_rev", { rev: "e5f6a7b8-0" }); await flush(); await flush();
+    houseLive.readsRestart = reads() - r0;
+    houseLive.drawnAfterChange = !!(el.state.model && el.state.model.room_geometry_m && el.state.model.room_geometry_m.Scanned);
+    el.disconnectedCallback(); await flush();
+    houseLive.liveAfterDisconnect = conn.liveOf("padspan_ha/house_rev");
+    houseLive.listenersAfterDisconnect = (winL["padspan-ha-house-changed"] || []).length;
+  } catch (e) { fail("house live", "lifecycle", e); }
+  finally {
+    globalThis.addEventListener = shimWin.add; globalThis.removeEventListener = shimWin.remove; globalThis.dispatchEvent = shimWin.dispatch;
+  }
+}
+
 // The "Test emergency lighting" button (emergency_test.py): hidden without
 // lights, floats over the map's top-right from an anchor right before the
 // stage, toggles through the backend, and Force off shows only while a test
@@ -1566,4 +1624,4 @@ if (Cls) {
   finally { Object.defineProperty(globalThis.navigator, "wakeLock", { configurable: true, writable: true, value: realLock }); }
 }
 
-process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, shared, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink, app, presetBars }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)
+process.stdout.write(JSON.stringify({ scenarios, failures, blip, restart, shared, houseLive, emergency, emerg2, emerg3, emerg4, savedFloor, alarm, roomCtl, energy, robot, tell, trial, cardLink, app, presetBars }) + "\n", () => process.exit(failures.length ? 1 : 0));   // exit only once the result is written (a pipe holds 64 KiB)

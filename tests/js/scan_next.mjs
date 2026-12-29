@@ -9,6 +9,10 @@
 //   views/scan_history.js  a quiet history line on every scan (added when, from what, the plans corrected); a new scan of
 //                          a room scanned before says so, its card draws the older walls over it, says what changed and
 //                          how it lined up, and Take the new outline / Keep as drawn / Undo send for the room
+//                          since 2026-12-27 it also says how many captures its files come from, the details two scans or
+//                          more saw and those one scan was unsure of, a part outside the drawn rooms, and the place over
+//                          the rooms it covers: the suggestion's press and the re-place's Undo send the token shown;
+//                          a scan whose place offers stairs on another scan's card says which (one flight a place)
 //   views/floor_stack.js   one line at the top of the Library: each pair of floors said; Review opens what would move;
 //                          Move sends, a warning asks a second press (Move it anyway) that sends accept_warning; Undo;
 //                          Move and Undo send the token the card was shown with, a refused one ("changed") shows the
@@ -65,7 +69,8 @@ function house(o = {}) {
     : { lower: "main", upper: "upper", lower_name: "Main", upper_name: "Upper", verdict: "offset", source: "outline", disagree: [], missing: ["scan", "stairs"],
       sources: { outline: { verdict: "offset", moves_m: 0.42, score: 0.92, before: 0.4 } }, suggest: { shift_m: [-0.4, 0.1], turn_deg: 0, moves_m: 0.42 }, shown: h.tok });
   const server = {
-    "padspan_ha/scan_stairs_preview": () => ({ ok: true, lined_up: true, stairs: [h.stairs[1] === "kept" ? { n: 1, state: "kept", floor: "Main", to_floor: "Upper" }
+    "padspan_ha/scan_stairs_preview": () => ({ ok: true, lined_up: true, stairs: [o.same ? { n: 1, state: "open", rise_m: 2.7, same: { map_id: "s2", n: 1, name: "Den scan" } }
+      : h.stairs[1] === "kept" ? { n: 1, state: "kept", floor: "Main", to_floor: "Upper" }
       : h.stairs[1] === "not" ? { n: 1, state: "not_stairs" } : { n: 1, state: "open", rise_m: 2.7, floor: "Main", to_floor: "Upper", already: false, ...(o.off ? { why: "off" } : {}) }] }),
     "padspan_ha/scan_stairs_keep": () => { h.stairs[1] = "kept"; return { ok: true, floor: "Main", to_floor: "Upper", backup_id: "bk_1" }; },
     "padspan_ha/scan_stairs_not": () => { h.stairs[1] = "not"; return { ok: true }; },
@@ -73,8 +78,12 @@ function house(o = {}) {
     "padspan_ha/scan_history": () => ({ ok: true, scans: {
       s9: { map_id: "s9", at: "2026-12-21T10:00:00Z", file: "dxf", app: "OpenPlan3D", corrected: [{ plan: "Main plan", at: "2026-12-21T11:00:00Z", state: "made" }],
         rescan_of: { name: "Kitchen scan (old)", at: "2026-12-18T09:00:00Z", gone: false }, answered: [] },
-      s2: { map_id: "s2", at: null, file: "json", app: null, corrected: [], rescan_of: null, answered: [], backfilled: true } } }),
-    "padspan_ha/scan_rescan_preview": () => ({ ok: true, rescan: true, place: "imp_a", this: "imp_b",
+      s2: { map_id: "s2", at: null, file: "json", app: null, corrected: [], rescan_of: null, answered: [], backfilled: true,
+        ...(o.single ? { replace: { state: o.again ? "auto" : "suggest", rooms: ["Den", "Hall"] } } : {}) } } }),
+    "padspan_ha/scan_rescan_preview": (p) => (p.map_id === "s2" ? { ok: true, rescan: false, place: "imp_d", counts: { files: 1, captures: 1, twins: 0, seen_by_2: 0, unsure: 0 },
+      outside: {}, replace: { state: o.again ? "auto" : "suggest", rooms: ["Den"], fit: { rooms: ["Den", "Hall"] }, shown: "rp_den",
+        ...(o.again ? { undo: { shown: "rp_undo_den" }, ledger: [{ at: "2026-12-27T10:00:00Z", how: "upload", rooms_before: [], rooms_after: ["Den"], undone: null }] } : { ledger: [] }) } }
+      : { ok: true, rescan: true, place: "imp_a", this: "imp_b",
       scans: [{ id: "imp_a", name: "Kitchen scan (old)", at: "2026-12-18T09:00:00Z", file: "dxf", app: "OpenPlan3D", dropped: !!h.dropped, lined_up: true,
         added: { walls: 14, openings: 8 }, confirmed: {} },
       { id: "imp_b", name: "Kitchen scan", at: "2026-12-21T10:00:00Z", file: "json", app: "RoomPlan", dropped: false, lined_up: true, moved_m: 0.06,
@@ -86,7 +95,15 @@ function house(o = {}) {
         { key: "object:imp_a#3:imp_b", kind: "furniture_moved", scan: "imp_b", what: "sofa", a: [0.3, 0.5], b: [0.6, 0.5] }],
       answered: h.answered ? [{ key: "wall:imp_a#2:imp_b", kind: "wall_moved", scan: "imp_b", by_m: 0.12, answer: "accepted", a: [0.9, 0.1], b: [0.9, 0.9] }] : [],
       drawing: { walls: [[0.1, 0.1, 0.9, 0.1], [0.9, 0.1, 0.9, 0.9]] },
-      rooms: [{ room: "Kitchen", area_drawn: 12, area_new: 12.4, gap_m: 0.12, can_take: true, shown: "tk_kitchen", state: h.rooms.Kitchen || "open" }] }),
+      rooms: [{ room: "Kitchen", area_drawn: 12, area_new: 12.4, gap_m: 0.12, can_take: true, shown: "tk_kitchen", state: h.rooms.Kitchen || "open" }],
+      counts: { files: 3, captures: 2, twins: 1, seen_by_2: 14, unsure: 2 }, outside: { walls: 1, openings: 0, objects: 2, labels: ["diningRoom"], at: [8, 2] },
+      replace: h.replaced ? { state: "replaced", rooms: ["Kitchen", "Dining"], placed_on: ["Kitchen", "Dining"], undo: { shown: "rp_undo" },
+        ledger: [{ at: "2026-12-27T10:00:00Z", how: "pressed", rooms_before: ["Kitchen"], rooms_after: ["Kitchen", "Dining"], undone: null }] }
+        : { state: "suggest", rooms: ["Kitchen", "Dining"], placed_on: ["Kitchen"], fit: { rooms: ["Kitchen", "Dining"] }, shown: "rp_tok", ledger: [] } }),
+    "padspan_ha/scan_place_replace": (p) => { if (p.shown !== "rp_tok" && p.shown !== "rp_den") return { ok: false, code: "changed", message: "x" };
+      h.replaced = true; return { ok: true, rooms: p.shown === "rp_den" ? ["Den", "Hall"] : ["Kitchen", "Dining"], backup_id: "bk_4" }; },
+    "padspan_ha/scan_place_replace_undo": (p) => { if (p.shown !== "rp_undo") return { ok: false, code: "changed", message: "x" };
+      h.replaced = false; return { ok: true, put_back: 2 }; },
     "padspan_ha/scan_place_drop": (p) => { h.dropped = p.drop; return { ok: true, dropped: p.drop ? [p.scan] : [] }; },
     "padspan_ha/scan_place_change": (p) => { h.answered = p.answer !== "ask"; return { ok: true }; },
     "padspan_ha/scan_rescan_take": (p) => { if (p.shown !== "tk_kitchen") return { ok: false, code: "changed", message: "x" };
@@ -170,7 +187,22 @@ const text = (n) => (n && n.textContent) || "";
   check("Place: what the scans know together drawn over this scan, the changes marked", !!card && all(card, '[data-rescan-line="known"]').length === 2
     && all(card, '[data-rescan-line="wall_moved"]').length === 1 && all(card, '[data-rescan-line="furniture_moved:was"]').length === 1);
   check("Place: what is known together, and the lofts the scans show together", text(card).includes("Known together: 14 walls, 11 doors and windows, 10 pieces of furniture, 1 floor surface, 1 room label.")
-    && text(card).includes("3 walls' tops slope or step.") && text(card).includes("14 details seen by two captures or more.") && text(card).includes("Together the scans show a loft"));
+    && text(card).includes("3 walls' tops slope or step.") && text(card).includes("14 details seen by two scans or more: placed where they agree.") && text(card).includes("Together the scans show a loft"));
+  check("Place: its files, the captures they come from, the details one scan was unsure of, and a part outside the drawn rooms",
+    text(card).includes("3 scan files from 2 captures (scanning sessions): each capture counted once.")
+    && text(card).includes("2 details seen by one scan only, which was unsure of them: drawn lighter.")
+    && text(card).includes("Part of this place, where the scan says dining room, is outside the rooms drawn on the plan. Its walls and furniture there are drawn lighter."));
+  check("Place: the suggestion to place it over every room it covers", text(q(card, '[data-place-replace="suggest"]')).includes("This scan covers Kitchen and Dining. Place it over both?"));
+  q(q(card, '[data-place-replace="suggest"]'), '[data-place="replace"]').click(); await settle(); root = await render(h);
+  const rp = sent(h, "padspan_ha/scan_place_replace");
+  check("Place: its press sends the token it was shown, and is said", rp.length === 1 && rp[0].map_id === "s9" && rp[0].shown === "rp_tok"
+    && text(q(root, '[data-rescan="card"]')).includes("Placed over Kitchen and Dining."));
+  const done = q(q(root, '[data-rescan="card"]'), '[data-place-replace="replaced"]');
+  check("Place: re-placed, said once with its Undo", !!done && text(done).includes("Re-placed over Kitchen and Dining.") && !!q(done, '[data-place="replace-undo"]'));
+  q(done, '[data-place="replace-undo"]').click(); await settle(); root = await render(h);
+  const un = sent(h, "padspan_ha/scan_place_replace_undo");
+  check("Place: its Undo sends the token of the re-place it showed", un.length === 1 && un[0].shown === "rp_undo"
+    && text(q(root, '[data-rescan="card"]')).includes("Put back where it stood before.") && !!q(q(root, '[data-rescan="card"]'), '[data-place-replace="suggest"]'));
   check("Place: each scan with what it added, one capture exported twice counted once",
     text(q(card, '[data-place-scan="imp_b"]')).includes("Added: 3 walls' tops, 2 flights of stairs, 8 pieces of furniture. Confirmed: 14 walls.")
     && text(q(card, '[data-place-scan="imp_b"]')).includes("(this scan)") && text(q(card, '[data-place-scan="imp_c"]')).includes("The same capture as Kitchen scan, exported again: counted once."));
@@ -205,6 +237,41 @@ const text = (n) => (n && n.textContent) || "";
   q(q(root, '[data-rescan="card"]'), '[data-rescan="keep"]').click(); await settle(); root = await render(h);
   check("Place: Undo and Keep as drawn send", sent(h, "padspan_ha/scan_rescan_undo").length === 1 && sent(h, "padspan_ha/scan_rescan_keep").length === 1
     && text(q(root, '[data-rescan="card"]')).includes("Kept as drawn."));
+}
+
+{
+  // A place of one scan, lined up by hand: its row says it covers more rooms, and its card suggests the re-place.
+  const h = house({ single: true });
+  let root = await render(h);
+  const line = q(rowOf(root, "Den scan"), '[data-rescan-replace="suggest"]');
+  check("Row: a scan of one place that covers more rooms says so, with See the place", !!line && text(line).includes("It covers Den and Hall: see the place.")
+    && !!q(line, '[data-rescan="open"]'));
+  q(line, '[data-rescan="open"]').click(); await settle(); root = await render(h);
+  const card = q(root, '[data-rescan="card"]');
+  check("Row: its card is the suggestion alone, no comparison", !!q(card, '[data-place-replace="suggest"]') && text(card).includes("This scan covers Den and Hall. Place it over both?")
+    && !text(card).includes("This scan isn't a new scan"));
+  q(q(card, '[data-place-replace="suggest"]'), '[data-place="replace"]').click(); await settle(); root = await render(h);
+  check("Row: pressed, it sends that place's token", sent(h, "padspan_ha/scan_place_replace").length === 1 && sent(h, "padspan_ha/scan_place_replace")[0].shown === "rp_den");
+}
+{
+  // A place re-placed before that a later scan makes cover more: offered again, the earlier re-place's Undo beside it.
+  const h = house({ single: true, again: true });
+  let root = await render(h);
+  q(q(rowOf(root, "Den scan"), '[data-rescan-replace="auto"]'), '[data-rescan="open"]').click(); await settle(); root = await render(h);
+  const card = q(root, '[data-rescan="card"]'), was = q(card, '[data-place-replace="replaced"]'), again = q(card, '[data-place-replace="auto"]');
+  check("Row: re-placed before and covering more, its card offers it again and keeps the earlier Undo", !!was && text(was).includes("Re-placed over Den.")
+    && !!q(was, '[data-place="replace-undo"]') && !!again && text(again).includes("This scan covers Den and Hall. Place it over both?") && !!q(again, '[data-place="replace"]'));
+  q(was, '[data-place="replace-undo"]').click(); await settle();
+  check("Row: that Undo sends the earlier re-place's token", sent(h, "padspan_ha/scan_place_replace_undo")[0].shown === "rp_undo_den");
+}
+{
+  // One flight a place: another scan of it offers these stairs, so this card says which, and offers no Keep.
+  const h = house({ same: true });
+  let root = await render(h);
+  q(rowOf(root, "Kitchen scan"), '[data-stairs="open"]').click(); await settle(); root = await render(h);
+  const card = q(root, '[data-stairs="card"]');
+  check("Stairs: a flight another scan of the place offers says which, no Keep here", text(card).includes("The same stairs as in Den scan: Keep or set them aside on that scan's row.")
+    && !q(card, '[data-stairs="keep"]'));
 }
 
 // ── Floor stacking ──

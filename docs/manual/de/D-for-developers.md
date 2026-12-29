@@ -171,7 +171,8 @@ PadSpan. Ihre Befehle sind nur für Administratoren, wie ein Raumscan.
     Schlüssel; eine Adresse, die das Handy gerade benutzt, wird auch genommen. Ab dann werden seine Pakete live
     aufgezeichnet, auf jeder Adresse, die es benutzt. Antwortet mit `walk_id`, `map_id`, `floor_id`, `poll_s`,
     `silent_s`, `hold_s`, `max_s`, `addresses`, `sampler`, `floor_band_m` und `arkit` (der Block oben).
-    Abgelehnt: `no_scan_world`, `not_placed`, `unknown_device`, `busy`, `stopping`.
+    Abgelehnt: `no_scan_world`, `not_placed`, `line_up_here` (sein Grundriss wurde seit dem Platzieren auf ein anderes
+    Stockwerk verschoben: erst dort ausrichten), `unknown_device`, `busy`, `stopping`.
   - `padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}`: eine Pose, `t` auf der Uhr des Handys in Unix-Sekunden,
     `x y z` in der Welt der Sitzung in Metern, `yaw` in Radiant um +Y. Antwortet mit `poses`. Schick sie, sobald
     sie aufgenommen sind: Der Unterschied der Uhren wird daraus genommen, wann sie ankommen. Solange das Tracking
@@ -186,7 +187,7 @@ PadSpan. Ihre Befehle sind nur für Administratoren, wie ein Raumscan.
     zurückhaltende Test noch einmal gelaufen; die Punkte eines Gangs sind auch Testpunkte, sein Ergebnis steht
     also für sich, nicht als Vorher und Nachher). Vom selben Benutzer noch einmal gefragt, dieselbe Antwort mit
     `again`. Abgelehnt, bevor etwas geschrieben wird, und der Gang bleibt für einen weiteren Stopp: `no_scan_world`,
-    `not_placed`, `not_ready`, `backup_failed`. Außerdem abgelehnt: `stopping`, `ended`, `not_found`.
+    `not_placed`, `line_up_here`, `not_ready`, `backup_failed`. Außerdem abgelehnt: `stopping`, `ended`, `not_found`.
   - Das Stockwerk einer Pose richtet sich nach den Füßen: Die Tragehöhe des Gangs (`carry_m`) wird dort gemessen,
     wo das Handy auf keinem anderen Stockwerk sein kann, im Raum des Scans, so hoch über seinem Boden, wie eine Hand
     ein Handy beim Gehen hält (0,9 bis 2,1 m), und unter seiner Oberkante (der Oberkante seiner Wände oder einem
