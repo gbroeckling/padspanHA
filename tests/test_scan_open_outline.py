@@ -654,7 +654,7 @@ def test_a_plan_whose_own_rooms_could_lie_either_way_is_asked_which_way(monkeypa
     assert [(w["turn"], w["factor"]) for w in rows["g1"]["ways"]] == [(False, pytest.approx([0.85, 0.8], abs=0.01)), (True, pytest.approx([0.8, 0.85], abs=0.01))]
     assert all(w["overlay"]["drawn"] for w in rows["g1"]["ways"]), "each way drawn on g1's picture"
     for said in ({}, {"turn": True}, {"turns": {"n1": True}}):
-        out = _apply_any(h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", **said)
+        out = _apply_any(h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", lay=p["lays"][0]["lay"], **said)
         assert out["code"] == "which_way" and json.loads(_everything(h, mdl, ms, cal)) == before, (said, out)
     q = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3", turns={"g1": True})
     by = {r["map_id"]: r["factor"] for r in q["floor"]["plans"]}
@@ -810,7 +810,8 @@ def test_plans_corrected_each_by_their_own_rooms_stay_together(monkeypatch, tmp_
     h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk, rooms=[(None, _RECT(3.4, 2.4)), (None, [[3.4, 0], [5.95, 0], [5.95, 2.4], [3.4, 2.4]])])
     p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
     assert p["floor"]["mode"] == "each" and all(q["match"] > 0.95 for q in p["floor"]["plans"]), p["floor"]
-    assert _apply_any(h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", turns={"g1": False})["ok"] is True
+    assert _apply_any(h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", turns={"g1": False},
+                      lay=p["lays"][0]["lay"])["ok"] is True     # the way the kitchen's part lies on the kitchen
     k = S._on_plan(mdl.map_transform("n1"), ms.get_map("n1")["room_bounds"]["Kitchen"]["points"])  # noqa: SLF001
     d = S._on_plan(mdl.map_transform("g1"), ms.get_map("g1")["room_bounds"]["Dining"]["points"])  # noqa: SLF001
     assert math.dist(k[1], d[0]) < 0.03 and math.dist(k[2], d[3]) < 0.03, (k, d)

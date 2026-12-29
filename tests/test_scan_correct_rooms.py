@@ -399,6 +399,33 @@ def test_a_scan_laid_afresh_asks_which_way_round_where_ways_tie(monkeypatch, tmp
     assert json.loads(_everything(h, mdl, ms, cal)) == before
 
 
+@pytest.mark.parametrize("joined", [False, True], ids=["alone", "with_another_scan"])
+@pytest.mark.parametrize("i", [0, 1], ids=["first_way", "second_way"])
+def test_the_owners_pick_of_how_the_scan_lies_is_the_way_it_is_written(monkeypatch, tmp_path, disk, joined, i):  # noqa: F811
+    """Review 2026-12-29 A1: with another scan joining the correction (the lounge's, placed on its room), his pick of how
+    his scan lies was replaced by the fit's first try, while the ledger kept his pick. His pick is the one value every
+    later step reads: the card draws it, the scan is written so, the ledger says it; alone or with other scans, each way."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, scan=_RECT(3.4, 2.4))
+    if joined:
+        _trace(ms, "Lounge", *_LOUNGE)
+        _scan(ms, mdl, "s3", "Lounge and hall scan", [(None, _LOUNGE_AND_HALL)])
+        x0, y0, x1, y1 = _LOUNGE
+        _placed(mdl, "s3", 0.0, (3.2, 2.6), ((x0 + x1) * 5, (y0 + y1) * 4))
+    kw = {"map_id": "n1", "room": "Kitchen", "outline": "rectangle"}
+    p = _preview(h, conn, **kw)
+    assert bool(p.get("rooms_used")) is joined and p["which_lay"] is True and len(p["lays"]) == 2, p.get("lays")
+    way = p["lays"][i]
+    q = _preview(h, conn, **kw, lay=way["lay"])
+    assert q["which_lay"] is False and q["lay"] == way["lay"]
+    assert q["overlay"]["scanned"] == way["overlay"]["scanned"], "the card draws the way he picked"
+    n1 = dict(mdl.map_transform("n1"))             # the card draws on the plan as it stands before the press
+    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s1", **kw, lay=way["lay"], accept_warning=True)["ok"] is True
+    st = mdl.map_transform("s1")
+    corners = [[round(v, 4) for v in S._frac(n1, FT.placement_metres(st, *c))] for c in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0))]  # noqa: SLF001
+    assert all(math.dist(a, b) < 0.002 for a, b in zip(corners, way["overlay"]["picture"])), (corners, way["overlay"]["picture"])
+    assert mdl.data[S.LEDGER]["n1"]["lay"] == way["lay"]
+
+
 def test_a_scan_whose_shape_says_how_it_lies_is_laid_with_no_question(monkeypatch, tmp_path, disk):  # noqa: F811
     """The kitchen traced with its bay, as the scan has it: only one way round covers it, so nothing is asked."""
     from tests.test_scan_correct import _BAY

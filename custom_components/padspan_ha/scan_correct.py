@@ -1806,7 +1806,9 @@ def _joint(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm: d
     id, name)] each other scan whose rooms are used (carried with the plan or left: _where_scans_go), own_rooms: this
     scan's rooms matched (two or more: they say how it lies)}. `voices`: who speaks for each scan (_bearing's); `bearing`:
     _bearing's answer, where the caller has it already; `lay`: the owner's pick of how his scan lies (fit_plan's)."""
-    found, lay, said, _unplaced = bearing or _bearing(hass, map_id, m, t, img, sm, srooms, big, room, pts, own, voices)
+    # `lay` is the owner's pick of how his scan lies, and stays his: what the scans' own rooms' layout makes clear is
+    # another thing (`layout_ways`), read only for which way round each scan's rooms lie (review 2026-12-29 A1).
+    found, layout_ways, said, _unplaced = bearing or _bearing(hass, map_id, m, t, img, sm, srooms, big, room, pts, own, voices)
     if len(found) < 2:
         return None
     leave = {str(x) for x in (leave_out or ())}
@@ -1816,7 +1818,7 @@ def _joint(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm: d
     if len(entries) < 2 or (entries[0]["group"], entries[0]["room"]) != (primary, room):
         return None
     r0 = (float(img[0]) / float(t["scale_x_m"])) / (float(img[1]) / float(t["scale_y_m"]))
-    base = solve_rooms(entries, primary, said, lay, ask=unsure)
+    base = solve_rooms(entries, primary, said, layout_ways, ask=unsure)
     if base is None:
         raise Refused("no_rooms_used", "tick_room")
     head = entries[0]
@@ -1837,7 +1839,7 @@ def _joint(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm: d
     if base["open"]:
         ways = []
         for o in base["opts"][primary]:
-            s_o = solve_rooms(entries, primary, {**said, primary: o}, lay, ask=unsure)
+            s_o = solve_rooms(entries, primary, {**said, primary: o}, layout_ways, ask=unsure)
             ways.append((s_o, fit_of(s_o)))
         if any(f is None for _, f in ways):
             return None
