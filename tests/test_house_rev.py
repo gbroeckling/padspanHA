@@ -214,6 +214,39 @@ def test_the_bright_import_moves_it_once_the_entry_has_reloaded(tmp_path, monkey
     assert h.reloaded == ["entry-1"] and HR.rev(h) != before
 
 
+def test_the_bright_import_moves_it_when_the_reload_fails_too(tmp_path, monkeypatch):
+    """The files are the imported ones whatever the reload did."""
+    from tests import test_bright_import as TB
+    monkeypatch.setattr(TB.bi, "Store", TB._FileStore)
+    TB._write_bright(tmp_path, "maps", TB._HOUSE_MAPS)
+    h = TB._hass(tmp_path)
+
+    async def _fails(entry_id):
+        raise RuntimeError("the entry did not reload")
+    h.config_entries.async_reload = _fails
+    assert _run(TB.bi.async_import(h, TB._backup_ok))["ok"] is True
+    before = HR.rev(h)
+
+    async def _reloads():
+        for t in h.tasks:
+            with pytest.raises(RuntimeError):
+                await t
+    _run(_reloads())
+    assert HR.rev(h) != before
+
+
+def test_the_panel_subscribes_before_it_reads_on_a_first_boot_and_a_re_entry():
+    """As the Atlas page (tests/test_lights_panel_lifecycle.py): the revision it opens with is from before its reads."""
+    src = (_WWW / "panel.js").read_text(encoding="utf-8")
+    setter = src[src.index("  set hass(hass){"):src.index("\n  }\n", src.index("  set hass(hass){"))]
+    assert setter.index("this._subscribePushes(hass);") < setter.index("this._refreshAll(false)")
+    conn = src[src.index("  connectedCallback(){"):]
+    again = conn[conn.index("if(this._booted && this._hass){"):]
+    assert again.index("this._subscribePushes(this._realHass);") < again.index("this._refreshAll(false);")
+    method = src[src.index("  _subscribePushes(hass){"):]
+    assert method.index('sharedSubscription(hass.connection, { type: "padspan_ha/house_rev" }, HOUSE_LIVE.sawPush)') < method.index("\n  }\n")
+
+
 # ── a scan, as the iPhone app sends it ───────────────────────────────────────
 
 def test_a_scan_upload_and_its_take_each_move_it(monkeypatch, tmp_path, disk):  # noqa: F811

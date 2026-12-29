@@ -142,16 +142,49 @@ globalThis.setTimeout = real.setTimeout; globalThis.clearTimeout = real.clearTim
   panelLeave();
   await new Promise(r => setTimeout(r, 0));
   const gone = conn.push === null && conn.unsubs === 1;
-  // A join after every view let go subscribes afresh, and an old leave can't take it down.
+  // A join after every view let go subscribes afresh.
   const again = PS.sharedSubscription(conn, { type: "padspan_ha/house_rev" }, fn);
   await new Promise(r => setTimeout(r, 0));
-  panelLeave();
   const fresh = conn.subs === 2 && conn.push !== null;
   if (conn.push) conn.push({ rev: "s-2" });
   again();
   check("shared: two joins with the same function are two: one leaving leaves the other subscribed and told",
     JSON.stringify(replayed) === '["s-0","s-0"]' && live && JSON.stringify(after) === '["s-0","s-0","s-1"]' && gone && fresh
     && heard[heard.length - 1] === "s-2", { replayed, live, after, gone, fresh, heard, subs: conn.subs, unsubs: conn.unsubs });
+}
+// A handle kept from before a re-subscribe (Home Assistant restarted: the socket dropped and "ready" came on the same
+// connection), left after it: the page's subscription on the new socket stays for the view still there, and goes
+// with the last one.
+{
+  const PS = await import(pathToFileURL(join(WWW, "views", "push_subscription.js")).href);
+  const ready = [];
+  const conn = { subs: 0, live: 0, push: null,
+    addEventListener(t, f) { if (t === "ready") ready.push(f); }, removeEventListener(t, f) { const i = ready.indexOf(f); if (i >= 0) ready.splice(i, 1); },
+    subscribeMessage(cb) { this.subs++; this.live++; this.push = cb; return Promise.resolve(() => { this.live--; this.push = null; }); } };
+  const heard = [];
+  const fn = (m) => heard.push(m.rev);
+  const before = PS.sharedSubscription(conn, { type: "padspan_ha/house_rev" }, fn);    // kept from before the restart
+  const other = PS.sharedSubscription(conn, { type: "padspan_ha/house_rev" }, fn);
+  await new Promise(r => setTimeout(r, 0));
+  conn.live = 0; conn.push = null;                       // the socket dropped: nothing to unsubscribe
+  for (const f of [...ready]) f(conn);                   // reconnected: subscribed again on the new socket
+  await new Promise(r => setTimeout(r, 0));
+  const resubscribed = conn.subs === 2 && conn.live === 1;
+  before();                                              // the old handle leaves after the re-subscribe
+  const kept = conn.live === 1 && conn.push !== null;
+  if (conn.push) conn.push({ rev: "r-1" });
+  other();
+  await new Promise(r => setTimeout(r, 0));
+  // Every view gone: a new join is a new subscription, and the old handle (left already) can't take it down.
+  const next = PS.sharedSubscription(conn, { type: "padspan_ha/house_rev" }, fn);
+  await new Promise(r => setTimeout(r, 0));
+  before();
+  const nextLive = conn.live === 1 && conn.subs === 3;
+  next();
+  await new Promise(r => setTimeout(r, 0));
+  check("shared: a handle kept from before a re-subscribe, left after it, leaves the subscription on the new socket to the view still there",
+    resubscribed && kept && JSON.stringify(heard) === '["r-1"]' && nextLive && conn.live === 0 && ready.length === 0,
+    { resubscribed, kept, heard, nextLive, live: conn.live, subs: conn.subs, ready: ready.length });
 }
 
 // ── panel ─────────────────────────────────────────────────────────────────────

@@ -942,25 +942,8 @@ class PadSpanHaApp extends HTMLElement {
     if(this.state?.settings?.theme_follow_sun === true && (hass?.states?.["sun.sun"]?.state || null) !== (this._sunSeen ?? null)) this._applyTheme();
     // The panel's own words in the profile's language: at once, and again when it changes (_loadPanelLanguage).
     if(hass && langSeen !== this._panelLangSeen){ this._panelLangSeen = langSeen; this._loadPanelLanguage(); }
-    // Motion sensors back from an offline blip (motion_reconnects.py), pushed
-    // on every change — one subscription per connection (a new connection,
-    // or a re-entry after disconnectedCallback, subscribes afresh), kept
-    // across HA restarts on the same connection (push_subscription.js).
-    if(hass && hass.connection && this._reconnectsConn !== hass.connection){
-      if(this._reconnectsStop) this._reconnectsStop();
-      this._reconnectsConn = hass.connection;
-      this._reconnectsStop = keepSubscribed(hass.connection, { type: "padspan_ha/motion_reconnects" },
-        m => { this.state._motionReconnects = m || {}; });
-      // When each temperature and humidity reading last counts as given (sensor_reports.py): a steady reading stays
-      // shown. One subscription a page, shared with the Atlas the Overview embeds (sharedSubscription).
-      if(this._reportsStop) this._reportsStop();
-      this._reportsStop = sharedSubscription(hass.connection, { type: "padspan_ha/sensor_reports" },
-        m => { this.state._sensorReports = m || {}; });
-      // The house's revision (house_rev.py): once another device has saved the house, the plans and the model are
-      // read again (_houseChanged) and the 3D file's readers read theirs. Shared with the embedded Atlas, as above.
-      if(this._houseStop) this._houseStop();
-      this._houseStop = sharedSubscription(hass.connection, { type: "padspan_ha/house_rev" }, HOUSE_LIVE.sawPush);
-    }
+    // The backend's pushes, before any boot read (_subscribePushes).
+    this._subscribePushes(hass);
     // Listed as an open screen while Settings → Wall screens → Open screens is on (screens_client.js).
     this._screenSync();
     if(!this._booted){
@@ -1017,6 +1000,31 @@ class PadSpanHaApp extends HTMLElement {
   // (sidebar, topbar, content area, modal/toast containers), wires up event
   // listeners, and kicks off the initial data load. Also called as a "nuclear
   // recovery" path by the watchdog when the DOM is irrecoverably corrupted.
+  /** The backend's push subscriptions for this connection, asked for before the page reads anything (the first
+   *  boot in set hass, a re-entry in connectedCallback): the house's revision the page opens with is then from
+   *  before its reads, so a save landing between the two is a change it hears (views/house_live.js). */
+  _subscribePushes(hass){
+    // Motion sensors back from an offline blip (motion_reconnects.py), pushed
+    // on every change — one subscription per connection (a new connection,
+    // or a re-entry after disconnectedCallback, subscribes afresh), kept
+    // across HA restarts on the same connection (push_subscription.js).
+    if(hass && hass.connection && this._reconnectsConn !== hass.connection){
+      if(this._reconnectsStop) this._reconnectsStop();
+      this._reconnectsConn = hass.connection;
+      this._reconnectsStop = keepSubscribed(hass.connection, { type: "padspan_ha/motion_reconnects" },
+        m => { this.state._motionReconnects = m || {}; });
+      // When each temperature and humidity reading last counts as given (sensor_reports.py): a steady reading stays
+      // shown. One subscription a page, shared with the Atlas the Overview embeds (sharedSubscription).
+      if(this._reportsStop) this._reportsStop();
+      this._reportsStop = sharedSubscription(hass.connection, { type: "padspan_ha/sensor_reports" },
+        m => { this.state._sensorReports = m || {}; });
+      // The house's revision (house_rev.py): once another device has saved the house, the plans and the model are
+      // read again (_houseChanged) and the 3D file's readers read theirs. Shared with the embedded Atlas, as above.
+      if(this._houseStop) this._houseStop();
+      this._houseStop = sharedSubscription(hass.connection, { type: "padspan_ha/house_rev" }, HOUSE_LIVE.sawPush);
+    }
+  }
+
   connectedCallback(){
     if(!this.shadowRoot) this.attachShadow({mode:"open"});
     // Another device saved the house (views/house_live.js): the plans and the model read again (_houseChanged).
@@ -1326,6 +1334,7 @@ class PadSpanHaApp extends HTMLElement {
       // On reconnect (not first boot), refresh data to recover from stale state
       if(this._booted && this._hass){
         this._pollInFlight = false;
+        this._subscribePushes(this._realHass);          // before the reads, as on the first boot
         this._refreshAll(false);
       }
     } else {
