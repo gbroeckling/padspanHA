@@ -417,7 +417,7 @@ def test_a_whole_floor_scanned_after_a_room_lines_up_on_that_room():
 
 def test_a_scan_that_wont_line_up_is_left_out_never_merged_where_it_stands():
     diamond = [[[2, 0], [4, 1.5]], [[4, 1.5], [2, 3]], [[2, 3], [0, 1.5]], [[0, 1.5], [2, 0]]]
-    m = SH.build_place([_place_scan(1, _square()), _place_scan(2, diamond, placed="hand")])
+    m = SH.build_place([_place_scan(1, _square()), _place_scan(2, diamond, placed="upload")])
     row = m["scans"][1]
     assert row["lined_up"] is False and row["left_out"] == "not_lined_up" and "s2" not in m["moves"]
     assert len(m["walls"]) == 4 and all(w["seen_by"] == ["s1"] for w in m["walls"]), "nothing of it merged"
@@ -467,7 +467,10 @@ def test_a_scan_lined_up_by_hand_is_only_refined_where_it_stands():
     far = _moved_lines(_square(), (0.0, (2.0, 1.5), (1.6, 1.2)))
     far_door = [{"line": [[2.6, 4.2], [3.5, 4.2]], "kind": "door"}]
     by_hand = SH.build_place([known, _place_scan(2, far, placed="hand", openings=far_door)])
-    assert by_hand["scans"][1].get("left_out") == "not_lined_up", "2 m from where the owner put it: not carried there"
+    # The owner's line-up is where the place stands (review 2026-12-28 of round 5c): never carried to the older scan, it
+    # anchors the place, and the older scan, placed by its upload, is lined up on it (its own wide search) instead.
+    assert by_hand["anchor"] == "s2" and by_hand["moves"]["s2"] == (0.0, (0.0, 0.0), (0.0, 0.0)), "where the owner put it"
+    assert by_hand["scans"][0]["lined_up"] is True and by_hand["scans"][0]["shift_m"] == pytest.approx(2.0, abs=0.05)
     by_upload = SH.build_place([known, _place_scan(2, far, placed="upload", openings=far_door)])
     assert by_upload["scans"][1]["lined_up"] is True and by_upload["scans"][1]["shift_m"] == pytest.approx(2.0, abs=0.05)
 

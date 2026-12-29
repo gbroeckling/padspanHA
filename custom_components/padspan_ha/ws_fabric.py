@@ -1339,7 +1339,11 @@ async def ws_fabric_map_reanchor(hass: HomeAssistant, connection, msg) -> None:
                        "some area — a zero scale or a 90° lean places nothing")
         connection.send_error(msg["id"], _err, _detail)
         return
-    if res.get("map_items_rederived"):
+    # A room scan's plan placed by hand here (Mapping's Align editor, the iPhone app's line-up page) is the owner's
+    # line-up: kept on its plan (scan_history.mark_lined_up), so its place stands on it and its record reads it so.
+    from .scan_history import mark_lined_up  # noqa: PLC0415
+    lined = mark_lined_up(hass, map_id)
+    if res.get("map_items_rederived") or lined:
         await ms.store.async_save(ms.data)
     connection.send_result(msg["id"], res)
 

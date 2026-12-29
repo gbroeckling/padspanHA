@@ -411,6 +411,10 @@ CHANGERS: dict[str, tuple[str, str]] = {
     "migrations.py:async_run_photo_divorce:direct": (NONE, "saves the fabric; calibration only through the lines above"),
     "model_store.py:ModelStore.async_reanchor_map:async_remap_from_metres": (NONE, "drawing only: where a point is "
                                                                              "drawn on the picture, from its metres"),
+    "scan_history.py:_put_placements:async_remap_from_metres": (NONE, "drawing only: where a point is drawn on a room "
+                                                                "scan's plan placed again, from its metres"),
+    "scan_history.py:_put_placements:direct": (NONE, "saves the calibration store; points only drawn again (the line "
+                                               "above)"),
     "model_store.py:ModelStore.async_reanchor_map:direct": (NONE, "a re-anchor that failed puts the points back as they "
                                                             "were"),
     "plan_ai_write.py:_rederive:async_remap_from_metres": (NONE, "drawing only: where a point is drawn, from its metres"),

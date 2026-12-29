@@ -24,13 +24,13 @@ from tests.test_scan_places_round3 import _ROOMS, _T12, _rec, _snap
 # ═══ F1: a scan that won't line up takes no part in its place ═════════════════════
 
 def test_a_rescan_that_meets_its_place_and_wont_line_up_is_drawn_apart_as_not_lined_up():
-    """The place: a 4 x 3 m room. A later scan of it, set down wrong (by hand), a 6 x 2 m outline across it: it meets
-    the place and lines up with none of it near where it stands. It takes no part in the place (its sofa is not the place's), is heard where
+    """The place: a 4 x 3 m room. A later scan of it, set down wrong by its upload, a 6 x 2 m outline across it: it meets
+    the place and lines up with none of it. It takes no part in the place (its sofa is not the place's), is heard where
     it stands with its pieces drawn lighter as not lined up and no room link, and the place is never moved by itself
-    for it."""
+    for it. (Round 5c's re-check: set down by hand it would be the owner's line-up, and the place would stand on it:
+    tests/test_scan_places_round5d.py.)"""
     one = _rec(1, 0.0, 0.0, 4.0, 3.0, objects=[("table", (1.0, 1.0, 2.0, 2.0))])
     bad = _rec(2, 2.0, 0.5, 6.0, 2.0, objects=[("sofa", (5.0, 1.0, 7.0, 2.0))])
-    bad["placement"] = {**_T12, "origin_x_m": 0.5}             # lined up by hand since: looked for near where it stands
     snap = _snap([one, bad], {})
     snap["maps"]["s2"]["plan"] = {"passages": [{"a": [0.3, 0.05], "b": [0.35, 0.05], "confirm": False}], "furniture": []}
     got = SH.places_of(snap)
@@ -44,14 +44,14 @@ def test_a_rescan_that_meets_its_place_and_wont_line_up_is_drawn_apart_as_not_li
 
 
 def test_a_scan_whose_walls_mostly_lie_on_nothing_of_the_place_is_not_lined_up():
-    """A floor's scan dropped over the room where its own walls stand all over the room's floor (none of them within a
-    wall's thickness of the room's walls): the room's four walls lie on lines of it (the smaller side agrees), but most
-    of its walls there lie on nothing of the room's. Not lined up: left out, never merged where it was dropped. Laid over
-    the room where none of its walls stand in it, it lines up. (Round 5c: a wall's other face, or a wall's first 0.3 m
-    where it meets the room's, agrees: FIT_AGREE_M.)"""
+    """A floor's scan dropped over the room where its own walls cross the room's floor: the room's four walls lie on
+    lines of it (the smaller side agrees), but most of its walls there lie on nothing of the room's. Not lined up: left
+    out, never merged where it was dropped. Laid over the room where none of its walls cross it, it lines up. (Round 5's
+    own case, restored as round 5 wrote it after round 5c had moved its walls off the room's: the free-space test refuses
+    it, walls standing where the room's scan saw open floor, whatever their nearness says.)"""
     room = [[list(a), list(b)] for a, b in _square(0.0, 0.0, 4.0, 3.0)]
     grid = [[[x, -3.0], [x, 6.0]] for x in (0.0, 4.0, 8.0)] + [[[-4.0, y], [8.0, y]] for y in (0.0, 3.0, 6.0)]
-    crossing = [[[x / 2, 0.4], [x / 2, 2.6]] for x in range(1, 8)] + [[[0.4, y], [3.6, y]] for y in (1.0, 2.0)]
+    crossing = [[[x, 0.0], [x, 3.0]] for x in (1.0, 2.0, 3.0)] + [[[0.0, 1.5], [4.0, 1.5]]]
     a = _place_scan(1, room)
     m = SH.build_place([a, _place_scan(2, grid + crossing)])
     assert m["scans"][1].get("left_out") == "not_lined_up" and "s2" not in m["moves"], m["scans"][1]

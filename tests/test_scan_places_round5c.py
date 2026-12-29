@@ -1,9 +1,10 @@
 """Scans of one place, fix round 5c (a re-check of round 5, 2026-12-28). Made-up scans only (no real house's data):
   - B    a scan's walls agree with the place's within a wall's thickness (FIT_AGREE_M): a whole floor's scan with both
          faces of every inner wall lines up with its own room's scan, either order, at an inner wall's 11 and 15 cm
-  - C-1  a place of one scan off the plan (a plan traced on the outer walls' lines) that its upload fitted keeps its room
-         links, drawn lighter all the same; the usage report counts the scans that won't line up and the places off
-         the plan (bands), and a walk refused because its scan was moved to another floor apart from one not placed
+  - C-1  the usage report counts the scans that won't line up and the places off the plan (bands), and a walk refused
+         because its scan was moved to another floor apart from one not placed. (5c's rule that a place off the plan its
+         upload fitted keeps its room links is gone, round 5d: tests/test_scan_places_round5d.py holds the case it meant,
+         a plan traced on the outer walls' lines, the other way: such a scan lies on the plan.)
   - C-2  two files of one capture are never two of one kind: two JSONs a minute apart are two captures
 """
 from __future__ import annotations
@@ -15,7 +16,7 @@ from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import ws_maps as WM
 from tests.test_house3d_edit import disk  # noqa: F401  (the on-disk store fixture)
 from tests.test_plan_build import _call
-from tests.test_scan_history import _box, _place_scan
+from tests.test_scan_history import _place_scan
 from tests.test_scan_places_round3 import _rec, _snap
 
 
@@ -43,23 +44,7 @@ def test_a_whole_floors_scan_with_both_faces_of_its_walls_lines_up_with_its_room
         assert m["scans"][1]["lined_up"] is True and not m["scans"][1].get("left_out"), (th, m["scans"][1])
 
 
-# ═══ C-1: a fitted scan off the plan keeps its links; the counts ═══════════════
-
-def test_a_fitted_scan_off_the_plan_keeps_its_room_links_and_is_drawn_lighter():
-    """A scan alone in its place, off the plan's rooms where it stands (a plan traced on the outer walls' lines, a wall's
-    thickness and more off): placed by its upload, it keeps its passage (its room link); drawn lighter, its card offering
-    the line-up, never re-placed by itself. One nobody fitted loses it."""
-    rooms = {"Living": ("main", _box(1.0, 0.0, 8.3, 10.2)), "Nook": ("main", _box(8.3, 0.0, 10.3, 10.2))}
-    for fit, links in ((True, 1), (False, 0)):
-        snap = _snap([_rec(1, 5.3, 2.0, 7.3, 10.0, objects=[("table", (7.3, 3.0, 8.5, 3.8))])], rooms)
-        snap["maps"]["s1"]["fit"] = fit
-        snap["maps"]["s1"]["plan"] = {"passages": [{"a": [0.4, 0.5], "b": [0.4, 0.55], "confirm": False}], "furniture": []}
-        (p,) = SH.places_of(snap)
-        assert p["off_plan"] is True and p["not_lined_up"] is True and len(p["passages"]) == links, (fit, p["passages"])
-        assert all(o["unsure"] and o["not_lined_up"] for o in p["objects"])
-        assert SH.counts_of([p])["off_plan"] == 1
-        assert len(WM.scan_passages_m([p])) == links
-
+# ═══ C-1: the counts ═══════════════════════════════════════════════════════════
 
 def test_the_usage_report_counts_scans_not_lined_up_and_places_off_the_plan_as_bands():
     got = T.plan_sources([{"id": "s", "kind": "scan", "floor_id": "main"}], {},
