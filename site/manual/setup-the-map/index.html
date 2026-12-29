@@ -248,20 +248,18 @@ layout</b>.</p>
 done once PadSpan follows one phone or watch as someone's: one with its key (IRK) registered, or a
 Companion-app phone you pressed Track for.</p>
 <p>The step opens the phone wizard, <b>Track your phone</b> (in Advanced, on
-<b>Bluetooth → IRK Manager</b>), with three ways in:</p>
+<b>Bluetooth → IRK Manager</b>), with two ways in:</p>
 <ul>
 <li><b>I have an Android phone</b>: in the Companion app, open
 <b>Settings → Companion app → Manage sensors → BLE Transmitter</b>, switch it on, set <b>Transmit power</b> to <b>High</b> and <b>Advertise mode</b> to
 <b>Low latency</b>. Then <b>Track it on the Overview →</b> opens the <b>Track Your Phone</b> card: choose
 <b>Track this phone</b> (in Basic, <b>Track</b>).</li>
-<li><b>I have an iPhone</b>: the steps to get its IRK, add it to Home Assistant's Private BLE Device, and
-check it: paste it and choose <b>Check</b>, and PadSpan says how many of the rotating addresses it
-hears now are this iPhone.</li>
-<li><b>I have an IRK Capture ESP32</b>: type the device's name and whose it is, pair the iPhone or Apple
-Watch with the ESP32, and save the key PadSpan finds. Then remove the pairing before the next
-device. Set the ESP32's <b>BLE Profile</b> to <b>Heart Sensor</b> in Home Assistant first. The same steps
-open, whatever the switches say, from <b>Setup</b> on the iPhone's row on the Overview's
-<b>Track Your Phone</b> card.</li>
+<li><b>I have an iPhone or Apple Watch</b>: PadSpan asks how, and lists the ways that work for your house:
+your key reader (an irk-capture ESP32 that PadSpan gets ready and watches while the phone pairs),
+your Mac's Keychain Access (your own devices), or how to make a key reader. Type the device's name
+and whose it is, and save the key PadSpan reads. The same choices open, whatever the switches say,
+from <b>Setup</b> on the iPhone's row on the Overview's <b>Track Your Phone</b> card
+(<a href="/manual/phones-and-watches/#iphone">chapter 6</a> has every step).</li>
 </ul>
 <p>On an older install with both phone switches off (<b>Phone Setup Wizard</b> and <b>iPhone Setup Path</b>,
 in <b>Settings → Features</b>), the step opens the Overview's <b>Track Your Phone</b> card instead.

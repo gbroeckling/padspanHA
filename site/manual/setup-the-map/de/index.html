@@ -277,20 +277,19 @@ kalibrieren kann. Der Schritt ist erledigt, sobald PadSpan einem Handy oder eine
 Person folgt: einem mit registriertem Schlüssel (IRK) oder einem Handy mit Companion App, für das du
 Verfolgen gedrückt hast.</p>
 <p>Der Schritt öffnet den Handy-Assistenten, <b>Dein Handy verfolgen</b> (im Modus Erweitert unter
-<b>Bluetooth → IRK-Verwaltung</b>), mit drei Wegen hinein:</p>
+<b>Bluetooth → IRK-Verwaltung</b>), mit zwei Wegen hinein:</p>
 <ul>
 <li><b>Ich habe ein Android-Handy</b>: Öffne in der Companion App
 <b>Einstellungen → Companion App → Sensoren verwalten → BLE Transmitter</b>, schalte ihn ein, stell <b>Transmit power</b> auf <b>High</b> und <b>Advertise mode</b> auf
 <b>Low latency</b>. Dann öffnet <b>In „Übersicht“ verfolgen →</b> die Karte <b>Dein Handy verfolgen</b>:
 Wähle <b>Dieses Handy verfolgen</b> (im Modus Einfach <b>Verfolgen</b>).</li>
-<li><b>Ich habe ein iPhone</b>: die Schritte, um seinen IRK zu bekommen, ihn in Home Assistants Private
-BLE Device einzutragen und ihn zu prüfen: Füg ihn ein und wähle <b>Prüfen</b>, und PadSpan sagt, wie
-viele der wechselnden Adressen, die es gerade hört, dieses iPhone sind.</li>
-<li><b>Ich habe einen IRK-Capture-ESP32</b>: Gib den Namen des Geräts ein und wem es gehört, kopple das
-iPhone oder die Apple Watch mit dem ESP32 und speichere den Schlüssel, den PadSpan findet. Entferne
-dann die Kopplung vor dem nächsten Gerät. Stell vorher <b>BLE Profile</b> des ESP32 in Home Assistant
-auf <b>Heart Sensor</b>. Dieselben Schritte öffnet, egal wie die Schalter stehen, <b>Einrichtung</b> in der
-Zeile des iPhones auf der Karte <b>Dein Handy verfolgen</b> in der Übersicht.</li>
+<li><b>Ich habe ein iPhone oder eine Apple Watch</b>: PadSpan fragt, wie, und listet die Wege, die bei dir
+funktionieren: deinen Schlüsselleser (einen irk-capture-ESP32, den PadSpan vorbereitet und
+beobachtet, während sich das Handy koppelt), die Schlüsselbundverwaltung deines Macs (deine eigenen
+Geräte) oder wie du einen Schlüsselleser baust. Gib den Namen des Geräts ein und wem es gehört, und
+speichere den Schlüssel, den PadSpan ausliest. Dieselbe Auswahl öffnet, egal wie die Schalter stehen,
+<b>Einrichtung</b> in der Zeile des iPhones auf der Karte <b>Dein Handy verfolgen</b> in der Übersicht
+(<a href="/manual/phones-and-watches/de/#iphone">Kapitel 6</a> hat jeden Schritt).</li>
 </ul>
 <p>Bei einer älteren Installation, bei der beide Handy-Schalter aus sind (<b>Phone Setup Wizard</b> und
 <b>iPhone-Einrichtungsweg</b>, unter <b>Einstellungen → Funktionen</b>), öffnet der Schritt stattdessen die
