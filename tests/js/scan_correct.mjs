@@ -83,6 +83,17 @@ function preview(p, o, h) {
     if (o.checkOff) pv.check = { agrees: false, off_pct: 6.2, size: SIZE([1, 0.94]), from: ["Kitchen scan"], at: "2026-12-20T10:00:00Z" };
     if (o.pick) pv.pick = { room: "Kitchen", state: o.pick };
     if (o.unplaced && p.scan_id === "s1") pv.unplaced = [{ scan_id: "s9", scan: "Den closet" }];
+    // Where the scans go (scan_correct._placing_said): the lounge's scan carried with the plan, the den's left, not placed.
+    if (o.placing && p.scan_id === "s1") {
+      pv.placing = { scan: { why: "laid", moved_m: null }, others: [{ scan_id: "s3", scan: "Lounge scan", moved_m: 0.11 }], left: [{ scan_id: "s2", scan: "Den scan" }] };
+    }
+    // The scan laid afresh, two ways of laying it tying (scan_correct._lays_said): each drawn, with its own picture.
+    if (o.lays && !h.applied) {
+      const way = (lay, pic) => ({ lay, match: 0.97, overlay: { crop: [0, 0, 1, 1], drawn: KITCHEN, scanned: KITCHEN, picture: pic } });
+      pv.lays = [way(0, [[0.13, 0.155], [0.47, 0.155], [0.13, 0.505]]), way(2, [[0.47, 0.455], [0.13, 0.455], [0.47, 0.105]])];
+      pv.which_lay = p.lay === undefined;
+      pv.lay = p.lay === undefined ? null : p.lay;
+    }
     // A whole floor's scan (scan_correct._floor_said): its plans, each ticked unless left out (`leave_plans`).
     if (o.floor) {
       const out = new Set(p.leave_plans || []);
@@ -132,7 +143,7 @@ function previewOne(p, o, h) {
     already: !!done, kept: { robovac_points: 3 },
     overlay: { crop: [0.05, 0.08, 0.55, 0.55], drawn: KITCHEN, rectangle: [[0.13, 0.155], [0.47, 0.155], [0.47, 0.455], [0.13, 0.455]],
       scanned: [[0.13, 0.155], [0.47, 0.155], [0.47, 0.455], [0.35, 0.455], [0.35, 0.505], [0.25, 0.505], [0.25, 0.455], [0.13, 0.455]] },
-    undo: done ? { map_id: "n1", plan: "Main plan", room: "Kitchen", at: "2026-12-20T10:00:00Z" } : null,
+    undo: done ? { map_id: "n1", plan: "Main plan", room: "Kitchen", at: "2026-12-20T10:00:00Z", ...(o.placing ? { placed: "carried" } : {}) } : null,
   };
 }
 
@@ -464,6 +475,66 @@ for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to mat
   const pv = sent(h, "padspan_ha/scan_correct_preview");
   check("Unplaced: Pick its room opens that scan's own check", JSON.stringify(pv[pv.length - 1]) === JSON.stringify(
     { type: "padspan_ha/scan_correct_preview", scan_id: "s9" }), pv);
+}
+// Where the scans go (scan_correct.py "Where a scan lies", 2026-12-29): a placed scan carried with the plan, said with how
+// far it moves, its turn kept; a scan used but not placed left as it is, named with a way to place it (its own check);
+// beside the Undo, what the correction did with this scan.
+{
+  const h = house({ placing: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const card = q(root, '[data-scanfix="card"]');
+  const moved = q(card, '[data-scanfix="placing-carried"]'), left = q(card, '[data-scanfix="placing-left"]');
+  check("Placing: a placed scan said carried with the plan, how far, its turn kept", !!moved && moved.textContent === "Lounge scan moves 11 cm with the plan, its turn kept.",
+    moved && moved.textContent);
+  check("Placing: a scan not placed said left as it is, with a way to place it", !!left
+    && left.textContent === "Den scan isn't placed in the house yet, so this correction leaves it where it is.Place it", left && left.textContent);
+  check("Placing: nothing said of the scan pressed, laid on its room", !q(card, '[data-scanfix="placing-own"]'));
+  q(left, '[data-scanfix="placing-open"]').click();
+  await settle();
+  const pv = sent(h, "padspan_ha/scan_correct_preview");
+  check("Placing: Place it opens that scan's own check", JSON.stringify(pv[pv.length - 1]) === JSON.stringify({ type: "padspan_ha/scan_correct_preview", scan_id: "s2" }), pv);
+}
+{
+  const h = house({ placing: true });
+  h.applied = true;
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  const said = q(root, '[data-scanfix="undo-placed"]');
+  check("Placing: beside the Undo, what the correction did with this scan", !!said && said.textContent === "It moved with the plan, its turn kept.", said && said.textContent);
+}
+// The scan laid afresh where two ways of laying it tie: both drawn, each with the scan's own picture where it would lie,
+// neither picked; the correction waits for his pick, which is sent as he made it.
+{
+  const h = house({ lays: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  let card = q(root, '[data-scanfix="card"]');
+  const box = q(card, '[data-scanfix="lays"]');
+  const pics = box ? all(box, '[data-scanfix="scan-picture"]') : [];
+  check("Lays: both ways drawn, each with the scan's own picture laid where it would lie", !!box && all(box, '[data-scanfix="drawing"]').length === 2 && pics.length === 2
+    && pics[0].getAttribute("transform") === "matrix(340.00 0.00 0.00 280.00 130.00 124.00)", pics.map(x => x.getAttribute("transform")));
+  check("Lays: neither picked, asked plainly", !all(box, 'input[type="radio"]').some(r => r.checked)
+    && box.textContent.startsWith("This scan covers the room as well either way round, so PadSpan can't tell which way it lies."), box && box.textContent);
+  const o = q(card, '[data-scanfix="outline-rectangle"]');
+  o.checked = true; o.dispatchEvent(new Event("change")); await settle(); root = await render(h); card = q(root, '[data-scanfix="card"]');
+  check("Lays: the button waits for his pick", q(card, '[data-scanfix="apply"]').disabled === true && card.textContent.includes("Pick which way the scan lies first."), card.textContent);
+  check("Report: the way round asked", h.told.includes("scan_correct:way_asked"), h.told);
+  const r2 = q(card, '[data-scanfix="lay-1"]');
+  r2.checked = true; r2.dispatchEvent(new Event("change")); await settle(); root = await render(h); card = q(root, '[data-scanfix="card"]');
+  const pv = sent(h, "padspan_ha/scan_correct_preview");
+  check("Lays: his pick asked again as he made it", pv[pv.length - 1].lay === 2, pv[pv.length - 1]);
+  const go = q(card, '[data-scanfix="apply"]');
+  check("Lays: picked, the button is ready", !!go && !go.disabled);
+  go.click(); await settle();
+  const ap = sent(h, "padspan_ha/scan_correct_apply");
+  check("Lays: apply sends his pick", ap.length === 1 && ap[0].lay === 2, ap);
 }
 for (const [name, o, said] of [["agrees", { check: true }, "Checked against the plan's correction: this scan agrees within 2%."],
   ["still off", { checkOff: true }, "Checked against the plan's correction: this scan says the plan is still 6% too tall."]]) {

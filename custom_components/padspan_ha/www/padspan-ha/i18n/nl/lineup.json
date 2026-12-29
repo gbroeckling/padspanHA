@@ -409,5 +409,13 @@
 "A scan of it turns {deg}° to line up.": "Een scan ervan draait {deg}° om uit te lijnen.",
 "Each scan that lines up on it is laid on it; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.": "Elke scan die erop uitlijnt wordt erop gelegd; een die niet uitlijnt blijft waar hij is tot je hem uitlijnt. Eerst wordt een back-up gemaakt, en “Ongedaan maken” zet ze terug. Ontvangers, kalibratiepunten en kameromtrekken blijven waar ze zijn.",
 "Lay this place's other scans on the scan it stands on?": "De andere scans van deze plek op de scan leggen waarop hij staat?",
-"Laid on the scan this place stands on.": "Op de scan gelegd waarop deze plek staat."
+"Laid on the scan this place stands on.": "Op de scan gelegd waarop deze plek staat.",
+"This scan moves {d} with the plan, its turn kept.": "Deze scan schuift {d} mee met de plattegrond, zijn draaiing blijft.",
+"{scan} moves {d} with the plan, its turn kept.": "{scan} schuift {d} mee met de plattegrond, zijn draaiing blijft.",
+"{scan} isn't placed in the house yet, so this correction leaves it where it is.": "{scan} is nog niet in het huis geplaatst, dus deze correctie laat hem waar hij is.",
+"Way {n}": "Richting {n}",
+"This scan covers the room as well either way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.": "Deze scan bedekt de kamer in beide richtingen even goed, dus PadSpan kan niet zeggen hoe hij ligt. Hoe ligt hij? Vergelijk de muren en deuren van de scan, licht getekend, met die van de plattegrond.",
+"It moved with the plan, its turn kept.": "Hij schoof mee met de plattegrond, zijn draaiing bleef.",
+"It wasn't placed in the house yet, so it was left where it was.": "Hij was nog niet in het huis geplaatst, dus hij bleef waar hij was.",
+"Pick which way the scan lies first.": "Kies eerst hoe de scan ligt."
 }

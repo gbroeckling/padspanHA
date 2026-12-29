@@ -1,0 +1,5 @@
+# A plan's correction keeps each room scan where it lies
+
+### Fixed
+- **Correcting a plan from one room's scan no longer turns another scan round.** Every other scan that helped work out the plan's size used to be laid on its room again, whichever way round covered the room most. A scan of two rooms in one outline could end up half round and metres away. Now a scan that is already placed only moves with the plan, by the same small amount as everything else on it, and keeps its turn. A scan that isn't placed in the house yet stays where it is, and the card names it with a Place it button. The card says how far each scan moves, and Undo still puts every scan back. A scan an earlier correction turned is not changed on its own: line it up by hand, or undo that correction.
+- **The scan you correct from keeps the way it lies.** If it is already placed on its room, it keeps its turn and moves with the plan. Only a scan not yet placed on its room is laid on it. If it fits as well either way round, the card shows both ways with the scan's own walls and doors drawn faintly, and waits for you to pick one.

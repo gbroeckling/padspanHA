@@ -409,5 +409,13 @@
 "A scan of it turns {deg}° to line up.": "Un de ses scans tourne de {deg}° pour s’aligner.",
 "Each scan that lines up on it is laid on it; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.": "Chaque scan qui s’aligne dessus y est posé ; celui qui ne s’aligne pas reste où il est jusqu’à ce que vous l’aligniez. Une sauvegarde est faite d’abord, et « Annuler » les remet en place. Les récepteurs, les points d’étalonnage et les contours des pièces restent où ils sont.",
 "Lay this place's other scans on the scan it stands on?": "Poser les autres scans de ce lieu sur le scan sur lequel il repose ?",
-"Laid on the scan this place stands on.": "Posé sur le scan sur lequel repose ce lieu."
+"Laid on the scan this place stands on.": "Posé sur le scan sur lequel repose ce lieu.",
+"This scan moves {d} with the plan, its turn kept.": "Ce scan se déplace de {d} avec le plan, son orientation gardée.",
+"{scan} moves {d} with the plan, its turn kept.": "{scan} se déplace de {d} avec le plan, son orientation gardée.",
+"{scan} isn't placed in the house yet, so this correction leaves it where it is.": "{scan} n’est pas encore placé dans la maison, donc cette correction le laisse où il est.",
+"Way {n}": "Sens {n}",
+"This scan covers the room as well either way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.": "Ce scan couvre la pièce aussi bien dans un sens que dans l’autre, donc PadSpan ne peut pas dire dans quel sens il est. Dans quel sens est-il ? Comparez les murs et les portes du scan, dessinés en pâle, avec ceux du plan.",
+"It moved with the plan, its turn kept.": "Il s’est déplacé avec le plan, son orientation gardée.",
+"It wasn't placed in the house yet, so it was left where it was.": "Il n’était pas encore placé dans la maison, donc il a été laissé où il était.",
+"Pick which way the scan lies first.": "Choisissez d’abord dans quel sens est le scan."
 }

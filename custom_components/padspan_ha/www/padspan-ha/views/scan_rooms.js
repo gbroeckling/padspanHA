@@ -11,7 +11,10 @@
 // rest is named with what each says; leaving it out is the owner's tick, never done for him. A scan of a room the plan
 // was not corrected from checks the correction already made: "agrees within 2%", or "says the plan is still 6% too tall".
 // Also the room picked for a scan at its upload ("Which room is this?"), where the card can't use it as traced: one
-// plain line (pickLine).
+// plain line (pickLine). And where the scans go (scan_correct.py "Where a scan lies", 2026-12-29): a placed scan carried
+// with the plan, its turn kept, said with how far it moves; a scan used but not placed yet left as it is, with a way to
+// place it (placingBlock); the scan laid afresh where ways of laying it tie, each drawn with its own picture, his to pick
+// (laysBlock); and what a correction did with this scan, beside its Undo (placedWords).
 // Its words are the "lineup" group's (scripts/i18n_coverage.py), as "plans" is near its budget.
 
 const V = new URL(import.meta.url).search;
@@ -128,3 +131,57 @@ export function pickLine(ctx, pv) {
       : t("{room} isn't traced on this plan; its shape from the house is used.", { room: p.room });
   return ctx.helpers.el("div", { "data-scanfix": "pick", style: "margin:6px 0;font-size:13px;line-height:1.5;color:" + (p.state === "gone" ? "#f59e0b" : "#cbd5e1") }, w);
 }
+
+/** Where the scans go (the server's `placing`, scan_correct._where_scans_go): a placed scan is carried with the plan, its
+ *  turn kept, said with how far it moves; a scan used for the plan's size but not placed in the house yet is left where it
+ *  is, named with a way to place it (`openScan(id)`, its own check, whose press lays it). null with nothing to say. */
+export function placingBlock(ctx, pv, openScan) {
+  const pl = pv && pv.placing;
+  if (!pl) return null;
+  const { el } = ctx.helpers, L = (m) => PM.shortLengthText(m, PM.feetOn(ctx)), rows = [], own = pl.scan || {};
+  if (own.why === "carried" && own.moved_m != null) {
+    rows.push(el("div", { "data-scanfix": "placing-own" }, t("This scan moves {d} with the plan, its turn kept.", { d: L(own.moved_m) })));
+  }
+  for (const o of pl.others || []) {
+    rows.push(el("div", { "data-scanfix": "placing-carried" }, t("{scan} moves {d} with the plan, its turn kept.", { scan: o.scan || o.scan_id, d: L(o.moved_m || 0) })));
+  }
+  for (const u of pl.left || []) {
+    rows.push(el("div", { "data-scanfix": "placing-left", style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:2px 0" }, [
+      el("span", {}, t("{scan} isn't placed in the house yet, so this correction leaves it where it is.", { scan: u.scan || u.scan_id })),
+      PM.btn(ctx, t("Place it"), () => openScan(u.scan_id), { attrs: { "data-scanfix": "placing-open" } })]));
+  }
+  return rows.length ? el("div", { "data-scanfix": "placing", style: "margin:6px 0;font-size:13px;line-height:1.5;color:#cbd5e1" }, rows) : null;
+}
+
+/** The scan laid afresh where ways of laying it on its room tie (the server's `lays`, `which_lay`): each drawn
+ *  (`draw(overlay)`, the card's drawing, with where the scan's own picture would lie), none picked for the owner; the
+ *  correction waits for his pick. `pick`: {lay: his pick or null, set(lay)}. null with no tie. */
+export function laysBlock(ctx, s, pv, draw, pick) {
+  const lays = Array.isArray(pv && pv.lays) ? pv.lays : [];
+  if (lays.length < 2) return null;
+  const { el } = ctx.helpers;
+  const side = el("div", { style: "display:flex;gap:10px;flex-wrap:wrap" });
+  lays.forEach((w, i) => {
+    const r = el("input", { type: "radio", name: "scanfix-lay", "data-scanfix": "lay-" + i });
+    r.checked = pick.lay === w.lay;
+    if (s.busy) r.disabled = true;
+    r.addEventListener("change", () => { if (r.checked && !s.busy) pick.set(w.lay); });
+    side.appendChild(el("label", { style: "flex:1;min-width:200px;padding:6px 8px;border:1px solid #1a4228;border-radius:6px;cursor:pointer" }, [
+      el("div", { style: "display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600;color:#e2e8f0" }, [r, el("span", {}, t("Way {n}", { n: i + 1 }))]),
+      draw(w.overlay || {})]));
+  });
+  return el("div", { "data-scanfix": "lays", style: "margin:8px 0" }, [
+    el("div", { style: "font-size:13px;line-height:1.5;color:#fbbf24" },
+      t("This scan covers the room as well either way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.")),
+    side]);
+}
+
+/** Beside the Undo: what that correction did with this scan (scan_correct._undo_info's `placed`), or null. */
+export function placedWords(placed) {
+  if (placed === "carried") return t("It moved with the plan, its turn kept.");
+  if (placed === "left") return t("It wasn't placed in the house yet, so it was left where it was.");
+  return null;
+}
+
+/** The hint under the button while the scan's way round is still to pick. */
+export const layHint = (ctx) => PM.MUTED(ctx, t("Pick which way the scan lies first."));
