@@ -45,6 +45,7 @@ const WHY = () => ({ backup_failed: t("The safety backup couldn't be made, so no
   nothing: t("There is nothing to undo for this room."),
   changed: t("What the card showed has changed since. Look at it again, then press again. Nothing was changed."),
   not_lined_up: t("This scan couldn't be lined up on the walls already known, so its outline isn't taken."),
+  not_saved: t("The room scans' records couldn't be saved, so nothing was changed. Check Home Assistant's storage and try again."),
   old_page: t("This page is from before PadSpan was updated. Reload the page, then press again. Nothing was changed.") });
 // The place over the rooms it covers: its own words for a refusal (scan_history.replace_press, replace_undo).
 const REPLACE_WHY = () => ({ nothing: t("This scan's place stands over the rooms it covers: there is nothing to re-place."),
@@ -197,8 +198,9 @@ function answeredBlock(ctx, c) {
 }
 
 /** The place over the rooms it covers (scan_history.replace_plan): re-placed, with Undo; suggested, with its press; or
- *  both, where a later scan makes a place re-placed before cover more (its Undo stays). Each press sends back the token
- *  the card was shown. */
+ *  both, where a later scan makes a place re-placed before cover more (its Undo stays). A place standing on a scan the
+ *  owner lined up by hand (fit.onto) is offered its other scans laid on that one instead. Each press sends back the
+ *  token the card was shown. */
 function replaceBlock(ctx, pv) {
   const rp = pv.replace, s = st(ctx);
   const offer = !!rp && ["suggest", "auto"].includes(rp.state);
@@ -208,17 +210,25 @@ function replaceBlock(ctx, pv) {
   if (rp.undo) {
     const done = offer ? el("div", { "data-place-replace": "replaced", style: "margin-bottom:6px" }) : box;
     const live = (rp.ledger || []).filter(e => !e.undone), last = live[live.length - 1] || {};
-    done.appendChild(P(ctx, t("Re-placed over {rooms}.", { rooms: andList(last.rooms_after || rp.placed_on || []) }), "color:#52b788"));
-    done.appendChild(MUTED(ctx, t("Every scan of this place that lines up moved together, after a backup; one that doesn't stayed where it is. Receivers, calibration points and room outlines stayed where they are.")));
+    done.appendChild(P(ctx, last.onto ? t("Lined up on the scan you placed by hand.")
+      : t("Re-placed over {rooms}.", { rooms: andList(last.rooms_after || rp.placed_on || []) }), "color:#52b788"));
+    done.appendChild(MUTED(ctx, last.onto ? t("This place's other scans that line up on it were laid on it, after a backup; one that doesn't stayed where it is. Receivers, calibration points and room outlines stayed where they are.")
+      : t("Every scan of this place that lines up moved together, after a backup; one that doesn't stayed where it is. Receivers, calibration points and room outlines stayed where they are.")));
     done.appendChild(row(ctx, [btn(ctx, t("Undo"), () => act(ctx, "replace_undo", null, { shown: rp.undo.shown || "" }),
       { disabled: s.busy, attrs: { "data-place": "replace-undo" } })]));
     if (!offer) return box;
     box.appendChild(done);
   }
   const rooms = (rp.fit && rp.fit.rooms) || [], n = rooms.length;
-  box.appendChild(P(ctx, n === 2 ? t("This scan covers {rooms}. Place it over both?", { rooms: andList(rooms) })
-    : tn(n, "This scan covers {rooms}. Place it there?", "This scan covers {rooms}. Place it over all {n}?", { rooms: andList(rooms) })));
-  box.appendChild(MUTED(ctx, t("Every scan of this place that lines up moves together; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.")));
+  if (rp.fit && rp.fit.onto) {
+    box.appendChild(P(ctx, t("This place stands on the scan you lined up by hand. Lay its other scans on it?")));
+    if (Math.abs(rp.fit.turn_deg || 0) >= 4) box.appendChild(MUTED(ctx, t("A scan of it turns {deg}° to line up.", { deg: Math.round(Math.abs(rp.fit.turn_deg)) })));
+    box.appendChild(MUTED(ctx, t("Each scan that lines up on it is laid on it; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.")));
+  } else {
+    box.appendChild(P(ctx, n === 2 ? t("This scan covers {rooms}. Place it over both?", { rooms: andList(rooms) })
+      : tn(n, "This scan covers {rooms}. Place it there?", "This scan covers {rooms}. Place it over all {n}?", { rooms: andList(rooms) })));
+    box.appendChild(MUTED(ctx, t("Every scan of this place that lines up moves together; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.")));
+  }
   box.appendChild(row(ctx, [btn(ctx, s.busy ? t("Working…") : t("Place it"), () => act(ctx, "replace", null, { shown: rp.shown || "" }),
     { primary: true, disabled: s.busy, attrs: { "data-place": "replace" } })]));
   return box;

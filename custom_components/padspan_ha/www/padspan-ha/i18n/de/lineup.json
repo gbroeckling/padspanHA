@@ -401,5 +401,11 @@
 "other": "{n} Details von zwei oder mehr Scans gesehen: dort platziert, wo sie übereinstimmen."
 },
 "{scan} isn't used here: nothing says which room it is of, and its name alone can't.": "{scan} wird hier nicht verwendet: Nichts sagt, welcher Raum es ist, und sein Name allein kann es nicht.",
-"Pick its room": "Raum wählen"
+"Pick its room": "Raum wählen",
+"The room scans' records couldn't be saved, so nothing was changed. Check Home Assistant's storage and try again.": "Die Aufzeichnungen der Raumscans konnten nicht gespeichert werden, also wurde nichts geändert. Prüfe den Speicher von Home Assistant und versuch es noch einmal.",
+"Lined up on the scan you placed by hand.": "Auf den Scan ausgerichtet, den du von Hand platziert hast.",
+"This place's other scans that line up on it were laid on it, after a backup; one that doesn't stayed where it is. Receivers, calibration points and room outlines stayed where they are.": "Die anderen Scans dieses Ortes, die sich darauf ausrichten lassen, wurden darauf gelegt, nach einer Sicherung; einer, der sich nicht ausrichten lässt, ist geblieben, wo er ist. Empfänger, Kalibrierpunkte und Raumumrisse sind geblieben, wo sie sind.",
+"This place stands on the scan you lined up by hand. Lay its other scans on it?": "Dieser Ort steht auf dem Scan, den du von Hand ausgerichtet hast. Seine anderen Scans darauf legen?",
+"A scan of it turns {deg}° to line up.": "Ein Scan davon dreht sich um {deg}°, um sich auszurichten.",
+"Each scan that lines up on it is laid on it; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.": "Jeder Scan, der sich darauf ausrichten lässt, wird darauf gelegt; einer, der sich nicht ausrichten lässt, bleibt, wo er ist, bis du ihn ausrichtest. Zuerst wird eine Sicherung angelegt, und „Rückgängig“ setzt sie zurück. Empfänger, Kalibrierpunkte und Raumumrisse bleiben, wo sie sind."
 }

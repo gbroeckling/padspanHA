@@ -401,5 +401,11 @@
 "other": "{n} details door twee scans of meer gezien: geplaatst waar ze het eens zijn."
 },
 "{scan} isn't used here: nothing says which room it is of, and its name alone can't.": "{scan} wordt hier niet gebruikt: niets zegt welke kamer het is, en de naam alleen kan dat niet.",
-"Pick its room": "Kies de kamer"
+"Pick its room": "Kies de kamer",
+"The room scans' records couldn't be saved, so nothing was changed. Check Home Assistant's storage and try again.": "De gegevens van de kamerscans konden niet worden opgeslagen, dus er is niets veranderd. Controleer de opslag van Home Assistant en probeer het opnieuw.",
+"Lined up on the scan you placed by hand.": "Uitgelijnd op de scan die je met de hand hebt geplaatst.",
+"This place's other scans that line up on it were laid on it, after a backup; one that doesn't stayed where it is. Receivers, calibration points and room outlines stayed where they are.": "De andere scans van deze plek die erop uitlijnen zijn erop gelegd, na een back-up; een die niet uitlijnt is gebleven waar hij is. Ontvangers, kalibratiepunten en kameromtrekken zijn gebleven waar ze zijn.",
+"This place stands on the scan you lined up by hand. Lay its other scans on it?": "Deze plek staat op de scan die je met de hand hebt uitgelijnd. De andere scans erop leggen?",
+"A scan of it turns {deg}° to line up.": "Een scan ervan draait {deg}° om uit te lijnen.",
+"Each scan that lines up on it is laid on it; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.": "Elke scan die erop uitlijnt wordt erop gelegd; een die niet uitlijnt blijft waar hij is tot je hem uitlijnt. Eerst wordt een back-up gemaakt, en “Ongedaan maken” zet ze terug. Ontvangers, kalibratiepunten en kameromtrekken blijven waar ze zijn."
 }

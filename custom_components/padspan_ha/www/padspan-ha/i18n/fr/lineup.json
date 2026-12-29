@@ -401,5 +401,11 @@
 "other": "{n} détails vus par deux scans ou plus : placés là où ils s’accordent."
 },
 "{scan} isn't used here: nothing says which room it is of, and its name alone can't.": "{scan} n'est pas utilisé ici : rien ne dit de quelle pièce il s'agit, et son nom seul ne le peut pas.",
-"Pick its room": "Choisir sa pièce"
+"Pick its room": "Choisir sa pièce",
+"The room scans' records couldn't be saved, so nothing was changed. Check Home Assistant's storage and try again.": "Les enregistrements des scans de pièces n’ont pas pu être sauvegardés, donc rien n’a été modifié. Vérifiez le stockage de Home Assistant et réessayez.",
+"Lined up on the scan you placed by hand.": "Aligné sur le scan que vous avez placé à la main.",
+"This place's other scans that line up on it were laid on it, after a backup; one that doesn't stayed where it is. Receivers, calibration points and room outlines stayed where they are.": "Les autres scans de ce lieu qui s’alignent dessus y ont été posés, après une sauvegarde ; celui qui ne s’aligne pas est resté où il est. Les récepteurs, les points d’étalonnage et les contours des pièces sont restés où ils sont.",
+"This place stands on the scan you lined up by hand. Lay its other scans on it?": "Ce lieu repose sur le scan que vous avez aligné à la main. Y poser ses autres scans ?",
+"A scan of it turns {deg}° to line up.": "Un de ses scans tourne de {deg}° pour s’aligner.",
+"Each scan that lines up on it is laid on it; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.": "Chaque scan qui s’aligne dessus y est posé ; celui qui ne s’aligne pas reste où il est jusqu’à ce que vous l’aligniez. Une sauvegarde est faite d’abord, et « Annuler » les remet en place. Les récepteurs, les points d’étalonnage et les contours des pièces restent où ils sont."
 }
