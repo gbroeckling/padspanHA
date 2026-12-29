@@ -552,6 +552,17 @@ async def test_after_a_restart_a_clean_not_yet_shown_to_be_padspans_is_never_sen
     assert h.words.count("not_sure") == (1 if said == "stands" else 0), h.words
 
 
+@pytest.mark.parametrize("now, time, sure", [
+    (1600.0, 900.0, True), (1600.0, 590.0, False), (999.0, 900.0, False), (500.0, 5000.0, False)],
+    ids=["clock-right-its-own", "clock-right-an-app-clean", "clock-back-past-the-reading", "clock-far-back"])
+def test_the_same_job_is_never_shown_by_a_clock_reading_earlier_than_the_count_kept(now, time, sure):
+    """Review of the round after 0.38.383, C1: same_job compares the robovac's time with the clock since PadSpan read the
+    count kept (at 1000 s). A clock that reads earlier than that reading has been stepped back, and the time since is
+    then unknown: not sure, whatever the robovac's time says. A smaller step back can't be told from outside."""
+    kept = {"area": 3.0, "time": 300.0, "task": None, "at": 1000.0}
+    assert RM.same_job(kept, {"status": "cleaning", "area": 9.0, "time": time, "task": None}, now) is sure
+
+
 @pytest.mark.parametrize("app, sends", [(False, 1), (True, 0)], ids=["its-own-clean-went-on", "an-app-clean-past-its-count"])
 async def test_after_time_away_the_same_clean_is_what_the_robovac_reports_not_the_count_kept(monkeypatch, tmp_path, app, sends):
     """Review of 0.38.382, C-new-8: after a restart, "the same job" rested on the count kept from before it, so a clean

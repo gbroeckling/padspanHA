@@ -88,11 +88,13 @@ def same_job(before: dict | None, after: dict | None, now: float) -> bool:
     than the time since that reading. A clean's own time never runs faster than the clock, so such a job was already
     going when PadSpan read its count, and the job going then was PadSpan's. A clean begun while Home Assistant was away
     has less; a count kept from before the restart can't tell the two apart by itself, once the other's count has passed
-    it (review of 0.38.382, C-new-8). A clean's time stands still on its dock while the clock runs, so a restart during a
-    stay there is never shown (not sure)."""
+    it (review of 0.38.382, C-new-8). A clean's time stands still on its dock while the clock runs, so after a restart
+    in a stay on its dock longer than the clean had run so far it is not shown (not sure). A clock that reads earlier
+    than that reading was stepped back, and the time since is unknown: not sure either. A smaller step back can't be
+    told from outside, and can make a clean begun while Home Assistant was away read as the same."""
     b, a = before or {}, after or {}
     return (continued(before, after) is True and _num(b.get("at")) and _num(a.get("time"))
-            and a["time"] > now - b["at"])
+            and now >= b["at"] and a["time"] > now - b["at"])
 
 
 def _robot(vs: Any) -> dict:
