@@ -1,6 +1,0 @@
-# Small fixes to alerts and Walk a room
-
-### Fixed
-- **Nobody is told to do what they can't.** With Enhanced security on, a member can't change the alerts, yet the alert forms in Follow and Manage still told them to pick where to send, to press "Use", to save, and showed Save and Delete. Now such a member sees each alert read-only, with how many places it goes to and that an administrator sets where it goes; nothing on the form asks them to do what they can't.
-- **A phone gets one message per alert or alarm.** Home Assistant knows a phone by two names: its notify entity and the Companion App's service for it. When both were among the places (a house still waiting for its save, or saved with Save now), the phone got every alarm twice. Now each phone is told once, and PadSpan asks Home Assistant which names are the same phone. Nobody new is told and nobody stops being told. Follow's Send Test says so of such a row: it is the same as the row above, so it got the test once.
-- **Walk a room stays as you set it.** Turning Walk a room on or off before PadSpan's one-time "Walk a room on by default" had run (it runs when calibration first loads) could be undone by it. Now a press of the switch counts as your choice, and the one-time default never runs over it.
