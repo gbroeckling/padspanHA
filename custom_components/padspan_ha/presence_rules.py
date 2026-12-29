@@ -599,42 +599,56 @@ def carry_evidence(hass: Any) -> tuple[set[tuple[str, str, str]], dict[str, str]
 
 
 def body_of(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None, *, persons: list[Any] | None = None,
-            phone_beacons: Any = None, guests: Any = None, app_keys: dict[str, str] | None = None,
+            phone_beacons: Any = None, app_keys: dict[str, str] | None = None,
             own_entity_id: str | None = None) -> str | None:
-    """Is someone with this device, and who: the radar distance's answer to "who may this reading be";
-    no other feature asks it (how long a thing keeps its room and the parked-things suggester keep their own rules,
-    is_carried and looks_parked, as the owner chose). Only on evidence of what the device is
-    or who has it; anything unknown is a thing (fail safe: the radar never moves a thing as a person). None: a thing
-    nobody is with (keys, a collar, a car's tag, an Apple TV, a sensor). Else who, one id for one body, so one person's
-    phone and watch are one:
+    """Is someone SURELY with this device, and who: the radar distance's answer to "whom may it move"; no other feature
+    asks it (how long a thing keeps its room and the parked-things suggester keep their own rules, is_carried and
+    looks_parked, as the owner chose). Only on evidence of what the device is or who has it. None: not known to be
+    carried (maybe_carried says whether it still may be). Else who, one id for one body, so one person's phone and
+    watch are one:
 
     - the Home Assistant person who carries it (carrier_of: People & devices' picks, their trackers, their names);
-    - else a guest tag lent to a visitor (`guests`: the keys Guests marks, guest_tags.tag_keys): "guest:<key>";
     - else a phone, a watch or earbuds by its own evidence (carried_kind), which nobody linked to a person (a child's
       phone, a housemate's): someone unknown, "worn:<key>".
 
-    `persons`, `guests`, `phone_beacons` and `app_keys` are read here when not given (carry_evidence; a caller asking
-    for many devices reads them once); a read that fails is none."""
+    `persons`, `phone_beacons` and `app_keys` are read here when not given (carry_evidence; a caller asking for many
+    devices reads them once); a read that fails is none."""
     if not isinstance(obj, dict):
         return None
     who = carrier_of(hass, obj, data, own_entity_id, persons)
     if who is not None:
         return who
-    key = str(obj.get("key") or "")
-    if guests is None:
-        try:
-            from .guest_tags import tag_keys  # noqa: PLC0415
-            guests = tag_keys(hass, {key: obj}) or ()       # this one device only: whether it is one of them
-        except Exception:  # noqa: BLE001 - Guests not readable: no guest tag
-            _quiet_error("presence_rules:body_guests")
-            guests = ()
-    if key and key in set(guests):
-        return f"guest:{key}"
     if phone_beacons is None or app_keys is None:
         read_beacons, read_keys = carry_evidence(hass)
         phone_beacons = read_beacons if phone_beacons is None else phone_beacons
         app_keys = read_keys if app_keys is None else app_keys
-    return f"worn:{key}" if carried_kind(obj, phone_beacons, app_keys) else None
+    return f"worn:{obj.get('key') or ''}" if carried_kind(obj, phone_beacons, app_keys) else None
+
+
+# Apple's records that are a tag's or another maker's own, never a phone's: iBeacon, Find My, HomeKit accessories.
+_NOT_PHONE_APPLE_RECORDS = frozenset({*_APPLE_TAG_RECORDS, 0x06})
+
+
+def maybe_carried(obj: dict[str, Any], guests: Any = ()) -> bool:
+    """May someone be with this device, though body_of is not sure? The radar counts these as possible people, so it
+    holds back where one may be in view (the owner's choice, Dec 28): never moved, only counted. Exactly:
+    - a key-tracked device (private BLE, but a Find My tag followed by its key): a phone's or a watch's key that no
+      Companion app ties to a model;
+    - a device sending any of Apple's phone-type records (Nearby Info, Handoff, AirDrop, AirPlay ...: anything but a
+      tag's iBeacon or Find My and another maker's HomeKit record): an iPhone, an iPad or a Mac, and also an Apple TV
+      or a HomePod, which sends the same records (the cost he accepted: one in view keeps that radar from placing);
+    - a tag lent in Guests (`guests`: the keys Guests marks): the visitor may have it, or have left it.
+    Not a name, not a kind unknown otherwise: a key tag, a car's tag, a Tile or a sensor is a thing."""
+    from .ble_enrichment import apple_records  # noqa: PLC0415
+    from .findmy import _payload_bytes  # noqa: PLC0415
+    if not isinstance(obj, dict):
+        return False
+    if obj.get("kind") == "private_ble" and not obj.get("findmy"):
+        return True
+    manuf = obj.get("manufacturer_data") or {}
+    if {r[0] for r in apple_records(_payload_bytes(manuf.get("76", manuf.get(76))) or b"")} - _NOT_PHONE_APPLE_RECORDS:
+        return True
+    return bool(obj.get("key")) and str(obj.get("key")) in set(guests or ())
 
 
 def looks_parked(hass: Any, obj: dict[str, Any], data: dict[str, Any] | None = None, *,

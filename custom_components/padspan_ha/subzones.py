@@ -553,18 +553,22 @@ def _floor_of(row: dict, rooms: dict[str, dict]) -> str:
 def bodies_in_view(hass: HomeAssistant, radars: dict[str, dict], rooms: dict[str, dict], rows: list[dict],
                    robots: list[tuple[str, float, float]]) -> dict[str, dict[str, list[int]]]:
     """Once per snapshot: for each radar, who is in its field (in_field),
-    {body: [row index]}. The rows that may be someone are the labelled tags
-    (as sub-zones count them), not away or outside and not a beacon pinned to
-    its spot, by who is with each (presence_rules.body_of, asked by the radar
-    only: a person's phone and watch are one body, a phone nobody
-    linked is someone unknown, keys, a collar, an Apple TV or a sensor are
-    nobody, and so is anything not known to be carried). One with no
-    spot of its own may be anywhere in its room: in view when any of that
-    room is (_room_in_field), and when it names no drawn room, anywhere on its
-    floor. A robovac
-    out and about (robovac_spots) in its field is a body too, "robovac:<n>",
-    with no row: the radar sees it as it sees a person."""
-    from .presence_rules import body_of, carry_evidence  # noqa: PLC0415
+    {body: [row index]}. The radar asks two questions here, in one place:
+    who COULD this reading be, and whom may it MOVE. The rows that may be
+    someone are the labelled tags (as sub-zones count them), not away or
+    outside and not a beacon pinned to its spot. A sure body
+    (presence_rules.body_of: a person carries it, or it says it is a phone, a
+    watch or earbuds; a person's phone and watch are one body) is "<who>"; one
+    that only may be carried (presence_rules.maybe_carried: a key-tracked
+    device, Apple's phone-type records, which an Apple TV or a HomePod sends
+    too, a tag lent in Guests) is "maybe:<key>": it counts as a possible
+    person, so the radar holds back, and it is never moved (radar_spots). Keys,
+    a car's tag, a sensor are nobody. One with no spot of its own may be
+    anywhere in its room: in view when any of that room is (_room_in_field),
+    and when it names no drawn room, anywhere on its floor. A robovac out and
+    about (robovac_spots) in its field is a body too, "robovac:<n>", with no
+    row: the radar sees it as it sees a person."""
+    from .presence_rules import body_of, carry_evidence, maybe_carried  # noqa: PLC0415
     cand = [i for i, o in enumerate(rows)
             if _tracked(o) and not o.get("away") and not o.get("outside") and not o.get("_pinned")]
     out: dict[str, dict[str, list[int]]] = {rid: {} for rid in radars}
@@ -583,9 +587,11 @@ def bodies_in_view(hass: HomeAssistant, radars: dict[str, dict], rooms: dict[str
             _quiet_error("subzones:radar_persons")
             persons = []
         for i in cand:
-            who = body_of(hass, rows[i], by_key, persons=persons, phone_beacons=beacons, guests=guests, app_keys=app_keys)
+            who = body_of(hass, rows[i], by_key, persons=persons, phone_beacons=beacons, app_keys=app_keys)
             if who is None:
-                continue
+                if not maybe_carried(rows[i], guests):
+                    continue
+                who = f"{_MAYBE}{rows[i].get('key') or i}"
             fl, spot, geo = _floor_of(rows[i], rooms), _spot_of(rows[i]), rooms.get(str(rows[i].get("room") or ""))
             for rid, rd in radars.items():
                 if in_field(rd, fl, *spot) if spot is not None else _room_in_field(rd, geo) if isinstance(geo, dict) \
@@ -596,6 +602,9 @@ def bodies_in_view(hass: HomeAssistant, radars: dict[str, dict], rooms: dict[str
             if in_field(rd, fl, x, y):
                 out[rid][f"robovac:{n}"] = []
     return out
+
+
+_MAYBE = "maybe:"      # a body that may be someone (presence_rules.maybe_carried): counted, never moved
 
 
 def _robovac(body: str) -> bool:
@@ -636,12 +645,14 @@ def radar_spots(radars: dict[str, dict], rooms: dict[str, dict], rows: list[dict
                 refused: dict[str, Any]) -> tuple[dict[int, tuple[float, float]], dict[str, str]]:
     """{row index: (x_m, y_m)} for the rows a radar places, and each radar's
     word. A reading places someone only when exactly one body is in the
-    radar's field (bodies: {radar: {body: rows}}, bodies_in_view) and it was
+    radar's field (bodies: {radar: {body: rows}}, bodies_in_view), that body
+    is a sure one (not "maybe:": counted, never moved), and it was
     measured after the last time a body left it (refused: {radar: that time or
     None}, radar_refused). Otherwise the radar can't say whose distance it has:
     "robovac", a robovac in its field; "crowd", two or more people in it;
     "waiting", no reading (radar_reading_m), one that may be someone's who
-    left, nobody in view, or none of its ring in the room they are shown in.
+    left, nobody in view, only a device that may be carried, or none of its
+    ring in the room they are shown in.
     "nearer": another radar has its ring nearer that person's spot and is used.
     All the one person's rows in view with a spot of their own go to one point
     of the ring, so their tags never take turns: inside the room they are
@@ -669,6 +680,8 @@ def radar_spots(radars: dict[str, dict], rooms: dict[str, dict], rows: list[dict
         # One spot per person: all their tags in view with a spot go to the ring point nearest where Bluetooth puts
         # them on average, so a phone and a watch never take turns (nor does one snap back while the other moves).
         person, idx = next(iter(seen.items()))
+        if person.startswith(_MAYBE):
+            continue                    # may be someone, not known to be: only a sure body is ever moved
         theirs = [i for i in idx if _spot_of(rows[i]) is not None]
         shown_in = {str(rows[i].get("room") or "") for i in theirs}
         geo = rooms.get(next(iter(shown_in))) if len(shown_in) == 1 else None

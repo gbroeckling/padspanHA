@@ -10,6 +10,11 @@ pairing record, Microsoft CDP's device type, a phone app's iBeacon, or a key tha
 the model the app registered). Never a name or a label, and anything unknown is a thing: an Apple TV, a HomePod,
 another maker's HomeKit sensor or an IRK-tracked Mac sends Apple's records too and is nobody's body (the review of
 0.38.382, B1: those had counted as someone).
+
+Who the radar may MOVE is that sure body only. Who it COUNTS (so it holds back) also takes in what may be carried
+(presence_rules.maybe_carried, the owner's choice of Dec 28): a key-tracked device, Apple's phone-type records (an Apple
+TV or a HomePod sends them too: one in view keeps the radar from placing anyone, the cost he accepted), a tag lent in
+Guests.
 """
 
 from __future__ import annotations
@@ -62,6 +67,8 @@ DEVICES = [
                                  "user_label": "Kid"}, "phone"),
 ]
 IDS = [d[0] for d in DEVICES]
+# Not sure, but may be carried: counted by the radar, never moved (presence_rules.maybe_carried).
+MAYBE = {"apple_tv", "homepod", "mac_by_its_key", "ipad_by_its_key", "key_nobody_tied"}
 HOUR = 3600.0
 
 
@@ -82,8 +89,10 @@ def _obj(name, dev):
 def test_what_it_is_decides_never_its_name(name, dev, kind):
     obj = _obj(name, dev)
     assert PR.carried_kind(obj, SENT, APP_KEYS) == kind
-    assert PR.body_of(_hass(), obj, persons=[], phone_beacons=SENT, guests=(), app_keys=APP_KEYS) == \
+    assert PR.body_of(_hass(), obj, persons=[], phone_beacons=SENT, app_keys=APP_KEYS) == \
         (f"worn:{obj['key']}" if kind else None)
+    if not kind:
+        assert PR.maybe_carried(obj) is (name in MAYBE)
 
 
 @pytest.mark.parametrize("name,dev,kind", DEVICES, ids=IDS)
@@ -106,19 +115,24 @@ DEN = {"type": "poly", "floor_id": "main", "points_m": [[0, 0], [6, 0], [6, 4], 
 
 @pytest.mark.parametrize("name,dev,kind", DEVICES, ids=IDS)
 def test_the_radar_for_each(monkeypatch, name, dev, kind):
-    """Alone in the radar's field: a thing is nobody, so it is never moved onto the ring; beside a person it never makes
-    a crowd. A phone, watch or earbuds is someone."""
+    """Alone in the radar's field: only a sure body (a phone, watch or earbuds) is moved onto the ring; one that may be
+    carried is counted and not moved; a thing is nobody. Beside a linked person: a sure or a maybe body makes a crowd
+    (the radar holds back), a thing never does."""
     monkeypatch.setattr(PR, "carry_evidence", lambda hass: (SENT, APP_KEYS), raising=False)
     alex = {"key": "alex", "kind": "private_ble", "user_label": "Alex", "room": "Den", "floor_id": "main",
             "x_m": 3.0, "y_m": 1.0, "age_s": 1.0}
     hass = _hass({"atlas_3d_carries": {"person.alex": ["alex"]}})
+    counted = bool(kind) or name in MAYBE
     alone = SZ.bodies_in_view(hass, {"rd_1": RADAR}, {"Den": DEN}, [_obj(name, dev)], [])["rd_1"]
-    assert bool(alone) is bool(kind)
+    assert bool(alone) is counted
     spots, status = SZ.radar_spots({"rd_1": RADAR}, {"Den": DEN}, [_obj(name, dev)], {"rd_1": alone},
                                    {"rd_1": (3.0, None)}, {})
     assert (0 in spots) is bool(kind)
-    both = SZ.bodies_in_view(hass, {"rd_1": RADAR}, {"Den": DEN}, [alex, _obj(name, dev)], [])["rd_1"]
-    assert len(both) == (2 if kind else 1)
+    rows = [alex, _obj(name, dev)]
+    both = SZ.bodies_in_view(hass, {"rd_1": RADAR}, {"Den": DEN}, rows, [])["rd_1"]
+    assert len(both) == (2 if counted else 1)
+    spots, status = SZ.radar_spots({"rd_1": RADAR}, {"Den": DEN}, rows, {"rd_1": both}, {"rd_1": (3.0, None)}, {})
+    assert status["rd_1"] == ("crowd" if counted else "placed") and (spots == {}) is counted
 
 
 @pytest.mark.parametrize("name,dev,kind", DEVICES, ids=IDS)
@@ -133,11 +147,13 @@ def test_the_suggester_still_refuses_on_doubt(name, dev, kind):
         assert PR.looks_parked(_hass(), obj, phone_beacons=SENT) is False, "named like a worn thing: still refused"
 
 
-def test_a_person_or_a_guest_tag_is_someone_whatever_the_device():
+def test_a_person_is_someone_and_a_lent_guest_tag_may_be_whatever_the_device():
     tv = _obj("tv", DEVICES[0][1])
     hass = _hass({"atlas_3d_carries": {"person.alex": [tv["key"]]}})
-    assert PR.body_of(hass, tv, persons=[], phone_beacons=(), guests=(), app_keys={}) == "person.alex"
-    assert PR.body_of(_hass(), tv, persons=[], phone_beacons=(), guests={tv["key"]}, app_keys={}) == f"guest:{tv['key']}"
+    assert PR.body_of(hass, tv, persons=[], phone_beacons=(), app_keys={}) == "person.alex"
+    tile = _obj("winder", DEVICES[6][1])
+    assert PR.body_of(_hass(), tile, persons=[], phone_beacons=(), app_keys={}) is None
+    assert PR.maybe_carried(tile, {tile["key"]}) and not PR.maybe_carried(tile, set())
 
 
 def test_a_key_is_a_phone_s_by_the_model_its_app_registered(monkeypatch):
