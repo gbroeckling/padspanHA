@@ -500,12 +500,13 @@ async def test_a_restart_sends_only_for_an_error_already_seen(monkeypatch, tmp_p
 
 async def test_the_mark_is_kept_through_a_restart_on_its_dock_but_what_follows_is_not_shown_to_be_the_same_clean(monkeypatch,
                                                                                                                tmp_path):
-    """PadSpan's clean on a robovac with no job flag that gives its count: back on its dock to recharge, Home Assistant
-    restarts (the store read back from its file). The mark is kept over the dock stay, still waiting to be decided. When
-    it cleans again, its clean's own time stood still on its dock while the clock ran, so what it reports can't show it
-    is the clean PadSpan read before the restart: a clean begun from its app while Home Assistant was away, gone back to
-    recharge, would read the same. Not sure, so never sent home, either way (the owner, 2026-12-28, "Only when sure";
-    review of 0.38.382, C-new-8)."""
+    """PadSpan's clean on a robovac with no job flag that gives its count: a minute of clean, then back on its dock to
+    recharge for an hour, and Home Assistant restarts (the store read back from its file). The mark is kept over the
+    dock stay, still waiting to be decided. When it cleans again, its clean's own time stood still on its dock while the
+    clock ran, and the stay was longer than the clean had run so far, so what it reports can't show it is the clean
+    PadSpan read before the restart: a clean begun from its app while Home Assistant was away, gone back to recharge,
+    would read the same. Not sure, so never sent home, either way (the owner, 2026-12-28, "Only when sure"; review of
+    0.38.382, C-new-8)."""
     import json
     for app in (False, True):
         h = House(monkeypatch, tmp_path, {60: "returning", 100: "docked", 3700: "cleaning", 4000: "error"}, [HOME],
@@ -520,6 +521,19 @@ async def test_the_mark_is_kept_through_a_restart_on_its_dock_but_what_follows_i
         assert RM.mark(h.vs)["restart"] == "check" and RM.padspans(h.vs) and not RM.padspans(h.vs, sure=True)
         await h.play(4300, start=False)
         assert h.sent == [] and RM.mark(h.vs) is None, app
+
+
+async def test_after_a_long_clean_a_short_stay_on_its_dock_over_a_restart_is_still_padspans_clean(monkeypatch, tmp_path):
+    """Review of the round after 0.38.383, C8, the other side of the rule above: 2400 s of clean, then 600 s on its
+    dock with a restart in it. Its own time is longer than the time since PadSpan read its count, so the clean that
+    goes on is shown to be PadSpan's, and its error is sent home."""
+    import json
+    h = House(monkeypatch, tmp_path, {2400: "returning", 2440: "docked", 3040: "cleaning", 3400: "error"}, [HOME],
+              active=None, count=True)
+    await h.play(2500)
+    h.vs.data = json.loads(json.dumps(h.vs.data))
+    del h.vs._mark_known                                                     # a new Home Assistant run
+    assert await h.restart(3900) == "home" and len(h.sent) == 1
 
 
 @pytest.mark.parametrize("first, kind, app, sends, said", [
