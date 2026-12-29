@@ -369,7 +369,8 @@ class CaptureStore:
         self.data.setdefault("sessions", []).append(sess)
         self._prune()
         await self.store.async_save(self.data)
-        await self.hass.async_add_executor_job(self._delete_files_sync, self._orphans())
+        known = self._known()
+        await self.hass.async_add_executor_job(lambda: self._delete_files_sync(self._orphans(known)))
         _LOGGER.debug("Capture session %s stopped (%s, %d frames, %d bytes)",
                       sess["id"], reason, sess["frames"], sess["bytes"])
         return dict(sess)
@@ -835,11 +836,16 @@ class CaptureStore:
                 return dict(s)
         return None
 
-    def _orphans(self) -> list[str]:
-        """Session ids whose manifest row is gone — their files must go too."""
+    def _known(self) -> set[str]:
+        """The session ids the manifest holds, and the open one's (read on the event loop, which owns them)."""
         known = {str(s.get("id")) for s in self.data.get("sessions") or []}
         if self._session is not None:
             known.add(str(self._session["id"]))
+        return known
+
+    def _orphans(self, known: set[str]) -> list[str]:
+        """Session ids whose manifest row is gone (not in `known`): their files must go too. EXECUTOR ONLY: it lists
+        the folder, a blocking call on the event loop."""
         try:
             return [p.stem for p in self._seg_dir.glob("*.jsonl") if p.stem not in known]
         except OSError:
