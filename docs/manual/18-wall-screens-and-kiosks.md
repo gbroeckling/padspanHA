@@ -49,6 +49,10 @@ too, use a kiosk add-on (such as kiosk-mode from HACS) or the tablet's kiosk bro
 **After an update**, a screen opened with `?kiosk=1` reloads itself once, so it never runs old code.
 Any other browser shows a bar with a **Reload** button instead.
 
+**When the house changes**, every open screen (a wall, a phone, a PC) draws it again within a few seconds,
+whichever device saved it: a room scan and its furniture, a plan, a room's outline, what was saved in
+Live Aboard. Nothing is reloaded, and an edit open on a screen keeps what isn't saved yet.
+
 ## The Overview as a wall: `/padspan-ha?kiosk=1`
 
 Open the Overview with `?kiosk=1` and it becomes a wall screen, as the Atlas does:

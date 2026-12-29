@@ -99,6 +99,17 @@ def test_a_page_holds_one_sensor_reports_subscription_however_many_views_want_it
     assert sh == {"live": 1, "bothFed": True, "liveOneLeft": 1, "liveNone": 0}, sh
 
 
+def test_another_devices_save_reads_the_house_again_on_an_open_atlas(result) -> None:
+    """2026-12-28: the iPhone app saved a scan's furniture at 21:41 and the wall kept the old house until it was
+    reloaded the next afternoon. The Atlas page holds one padspan_ha/house_rev subscription (house_rev.py), kept across a
+    restart: the revision it opened with reads nothing, nor the same one again; a burst of saves reads the model once;
+    after a restart the new start's revision reads it again, and the page has what another device saved. Gone with
+    the page. Subscribed before the boot's first read, so a save landing between the two is heard."""
+    h = result["houseLive"]
+    assert h == {"subscribedBeforeReads": True, "live": 1, "readsFirst": 0, "readsSame": 0, "readsBurst": 1, "liveAfterRestart": 1, "readsRestart": 2,
+                 "drawnAfterChange": True, "liveAfterDisconnect": 0, "listenersAfterDisconnect": 0}, h
+
+
 def test_both_panels_subscribe_through_keep_subscribed() -> None:
     """panel.js (Mapping) has the same subscription and is too heavy to boot
     here; it must use the same restart-proof helper the test above runs, never
@@ -108,6 +119,7 @@ def test_both_panels_subscribe_through_keep_subscribed() -> None:
         src = (_WWW / name).read_text(encoding="utf-8")
         assert "keepSubscribed(hass.connection," in src and "padspan_ha/motion_reconnects" in src, name
         assert 'sharedSubscription(hass.connection, { type: "padspan_ha/sensor_reports" }' in src.replace("type:\"", "type: \""), name
+        assert 'sharedSubscription(hass.connection, { type: "padspan_ha/house_rev" }, HOUSE_LIVE.sawPush)' in src.replace("type:\"", "type: \""), name
         assert "subscribeMessage(" not in src, f"{name} subscribes without keepSubscribed"
 
 

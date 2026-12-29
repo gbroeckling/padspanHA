@@ -64,19 +64,25 @@ export function sharedSubscription(conn, msg, onMessage) {
     const fresh = { listeners: new Set(), last: undefined, stop: null };
     fresh.stop = keepSubscribed(conn, msg, (m) => { fresh.last = m; for (const fn of [...fresh.listeners]) { try { fn(m); } catch (_) { /* one view's */ } } });
     byType.set(msg.type, s = fresh);
-  } else if (s.last !== undefined) {
-    const last = s.last;
-    Promise.resolve().then(() => { if (s.listeners.has(onMessage)) onMessage(last); });
   }
-  s.listeners.add(onMessage);
+  // Each join its own entry, whatever function it hands in: two views of a page may hand the same one (the panel and
+  // the Atlas its Overview embeds both hand house_live.js's sawPush), and in a Set that was one entry, so the first to
+  // leave stopped the page's subscription for the other.
+  const mine = (m) => onMessage(m);
+  if (s.last !== undefined) {
+    const last = s.last;
+    Promise.resolve().then(() => { if (s.listeners.has(mine)) mine(last); });
+  }
+  s.listeners.add(mine);
   let left = false;
   return () => {
     if (left) return;
     left = true;
-    s.listeners.delete(onMessage);
+    s.listeners.delete(mine);
     if (s.listeners.size) return;
     s.stop();
-    byType.delete(msg.type);
-    if (!byType.size) _shared.delete(conn);
+    // Only this subscription's own entry: one made since (a join after it was stopped) stays.
+    if (byType.get(msg.type) === s) byType.delete(msg.type);
+    if (!byType.size && _shared.get(conn) === byType) _shared.delete(conn);
   };
 }

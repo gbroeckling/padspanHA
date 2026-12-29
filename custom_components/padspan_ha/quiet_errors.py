@@ -344,6 +344,7 @@ guest_tags:notify
 guest_tags:refresh
 heldout:room_of
 house3d_heights:move_heights
+house_rev:send
 licence_homes:machine_id
 lidar_walk:answer
 lidar_walk:pair
@@ -617,6 +618,7 @@ robot_tighten:load
 robot_tighten:start
 robot_valetudo_names:refresh
 roomplan_import:scan3d
+safe_store:house_rev
 safe_store:notice
 scan_correct:invalidate
 scan_correct:load_more

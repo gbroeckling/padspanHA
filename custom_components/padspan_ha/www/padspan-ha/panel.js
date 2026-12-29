@@ -52,7 +52,7 @@ const _FIRST_OPEN = [
   "views/status_dot.js", "views/alarm_panel.js", "views/light_codes.js", "views/held_objects.js",
   "views/device_name.js", "views/house_shape.js", "views/map_text.js", "views/dialog_keys.js", "sample_data.js",
   "help_content.js", "views/overview.js", "views/follow.js", "views/room_color.js", "views/placed.js",
-  "views/evidence_diagram.js", "views/push_subscription.js", "views/screens_client.js", "views/i18n.js",
+  "views/evidence_diagram.js", "views/push_subscription.js", "views/house_live.js", "views/screens_client.js", "views/i18n.js",
   "views/iso_lights.js", "views/room_controls.js", "views/atlas_fit.js", "views/plan_viewer.js",
   "views/iso_motion.js", "views/iphone_irk.js", "views/whos_where.js", "views/location_health.js",
   "views/room_spot.js", "views/marker_groups.js", "views/switched_off.js", "views/locate.js",
@@ -446,7 +446,7 @@ function _sampleKind(payload){
     + "notify_services_list object_label_list occupancy_estimate positioning_diag private_ble_status propagation_health radio_audit "
     + "room_connections_get room_tags rooms_overlap setup_phones setup_tips status store_backup_list subzones_list system_critics tags_status tester_preview tester_status traceback_get "
     + "traceback_objects vacation_log_get vacation_preview vacuum_cal_pending_list vacuum_robot_status vacuum_status wled_backups wled_devices "
-    + "wled_exact_list wled_get wled_look_get wled_teams_get power_teams_get lights_follow_get motion_reconnects sensor_reports vacuum_import_preview irk_validate "
+    + "wled_exact_list wled_get wled_look_get wled_teams_get power_teams_get lights_follow_get motion_reconnects sensor_reports house_rev vacuum_import_preview irk_validate "
     + "companion_discover energy_get energy_spikes ripple_links").split(" ").map(t => "padspan_ha/" + t));
   for (const t of ["config/entity_registry/list", "config/entity_registry/list_for_display", "config/entity_registry/get",
                    "config/device_registry/list", "config/area_registry/list", "config/floor_registry/list",
@@ -777,6 +777,7 @@ const [
   { placedLine },
   { buildEvidenceSvg, roomScoreBars },
   { keepSubscribed, sharedSubscription },
+  HOUSE_LIVE,
 ] = await Promise.all([
   // Room colour lives in views/room_color.js — ONE implementation, shared with
   // the lights renderer. panel.js hands it to every view as ctx.helpers.roomColor.
@@ -788,6 +789,8 @@ const [
   import(`./views/evidence_diagram.js?b=${BUILD_ID}`),
   // A push subscription kept across HA restarts (motion_reconnects, below).
   import(`./views/push_subscription.js?b=${BUILD_ID}`),
+  // Every open screen reads the house again when another device saves it (views/house_live.js, house_rev.py).
+  import(`./views/house_live.js?b=${BUILD_ID}`),
 ]);
 // This page as an open screen (screens.py, off by default). Optional: if it
 // fails to load, the page simply isn't listed.
@@ -939,21 +942,8 @@ class PadSpanHaApp extends HTMLElement {
     if(this.state?.settings?.theme_follow_sun === true && (hass?.states?.["sun.sun"]?.state || null) !== (this._sunSeen ?? null)) this._applyTheme();
     // The panel's own words in the profile's language: at once, and again when it changes (_loadPanelLanguage).
     if(hass && langSeen !== this._panelLangSeen){ this._panelLangSeen = langSeen; this._loadPanelLanguage(); }
-    // Motion sensors back from an offline blip (motion_reconnects.py), pushed
-    // on every change — one subscription per connection (a new connection,
-    // or a re-entry after disconnectedCallback, subscribes afresh), kept
-    // across HA restarts on the same connection (push_subscription.js).
-    if(hass && hass.connection && this._reconnectsConn !== hass.connection){
-      if(this._reconnectsStop) this._reconnectsStop();
-      this._reconnectsConn = hass.connection;
-      this._reconnectsStop = keepSubscribed(hass.connection, { type: "padspan_ha/motion_reconnects" },
-        m => { this.state._motionReconnects = m || {}; });
-      // When each temperature and humidity reading last counts as given (sensor_reports.py): a steady reading stays
-      // shown. One subscription a page, shared with the Atlas the Overview embeds (sharedSubscription).
-      if(this._reportsStop) this._reportsStop();
-      this._reportsStop = sharedSubscription(hass.connection, { type: "padspan_ha/sensor_reports" },
-        m => { this.state._sensorReports = m || {}; });
-    }
+    // The backend's pushes, before any boot read (_subscribePushes).
+    this._subscribePushes(hass);
     // Listed as an open screen while Settings → Wall screens → Open screens is on (screens_client.js).
     this._screenSync();
     if(!this._booted){
@@ -1010,8 +1000,38 @@ class PadSpanHaApp extends HTMLElement {
   // (sidebar, topbar, content area, modal/toast containers), wires up event
   // listeners, and kicks off the initial data load. Also called as a "nuclear
   // recovery" path by the watchdog when the DOM is irrecoverably corrupted.
+  /** The backend's push subscriptions for this connection, asked for before the page reads anything (the first
+   *  boot in set hass, a re-entry in connectedCallback): the house's revision the page opens with is then from
+   *  before its reads, so a save landing between the two is a change it hears (views/house_live.js). */
+  _subscribePushes(hass){
+    // Motion sensors back from an offline blip (motion_reconnects.py), pushed
+    // on every change — one subscription per connection (a new connection,
+    // or a re-entry after disconnectedCallback, subscribes afresh), kept
+    // across HA restarts on the same connection (push_subscription.js).
+    if(hass && hass.connection && this._reconnectsConn !== hass.connection){
+      if(this._reconnectsStop) this._reconnectsStop();
+      this._reconnectsConn = hass.connection;
+      this._reconnectsStop = keepSubscribed(hass.connection, { type: "padspan_ha/motion_reconnects" },
+        m => { this.state._motionReconnects = m || {}; });
+      // When each temperature and humidity reading last counts as given (sensor_reports.py): a steady reading stays
+      // shown. One subscription a page, shared with the Atlas the Overview embeds (sharedSubscription).
+      if(this._reportsStop) this._reportsStop();
+      this._reportsStop = sharedSubscription(hass.connection, { type: "padspan_ha/sensor_reports" },
+        m => { this.state._sensorReports = m || {}; });
+      // The house's revision (house_rev.py): once another device has saved the house, the plans and the model are
+      // read again (_houseChanged) and the 3D file's readers read theirs. Shared with the embedded Atlas, as above.
+      if(this._houseStop) this._houseStop();
+      this._houseStop = sharedSubscription(hass.connection, { type: "padspan_ha/house_rev" }, HOUSE_LIVE.sawPush);
+    }
+  }
+
   connectedCallback(){
     if(!this.shadowRoot) this.attachShadow({mode:"open"});
+    // Another device saved the house (views/house_live.js): the plans and the model read again (_houseChanged).
+    if(!this._houseHeard){
+      this._houseHeard = () => { this._houseChanged(); };
+      window.addEventListener(HOUSE_LIVE.HOUSE_CHANGED, this._houseHeard);
+    }
     // The rebuild below drops the theme's stylesheets and the skin link:
     // forget them, so _applyTheme and _applySkin put them back on the new page.
     if (this._dayOff) { this._dayOff(); this._dayOff = null; }
@@ -1314,6 +1334,7 @@ class PadSpanHaApp extends HTMLElement {
       // On reconnect (not first boot), refresh data to recover from stale state
       if(this._booted && this._hass){
         this._pollInFlight = false;
+        this._subscribePushes(this._realHass);          // before the reads, as on the first boot
         this._refreshAll(false);
       }
     } else {
@@ -2192,7 +2213,9 @@ class PadSpanHaApp extends HTMLElement {
     this._pollInFlight = false;
     if(this._reconnectsStop) this._reconnectsStop();
     if(this._reportsStop) this._reportsStop();
-    this._reconnectsStop = null; this._reportsStop = null; this._reconnectsConn = null;
+    if(this._houseStop) this._houseStop();
+    this._reconnectsStop = null; this._reportsStop = null; this._houseStop = null; this._reconnectsConn = null;
+    if(this._houseHeard){ window.removeEventListener(HOUSE_LIVE.HOUSE_CHANGED, this._houseHeard); this._houseHeard = null; }
     if(this._screen) this._screen.leave();
     if(this._activityTimer){ clearInterval(this._activityTimer); this._activityTimer = null; }
     if(this._watchdogTimer){ clearInterval(this._watchdogTimer); this._watchdogTimer = null; }
@@ -2734,6 +2757,8 @@ class PadSpanHaApp extends HTMLElement {
       return;
     }
     if(this._pollInFlight) return;
+    // The house saved elsewhere while this page was mid-task (_houseChanged): read now that it is not.
+    if(this._houseStale && !this._midTask()) this._houseChanged();
     // Optimize for scale: a page nobody can see (display off, tab in the
     // background) asks for nothing; it catches up when it is shown again.
     if(this.state.settings && this.state.settings.optimize_for_scale && document.visibilityState === "hidden") return;
@@ -4003,6 +4028,18 @@ class PadSpanHaApp extends HTMLElement {
     }
   }
 
+
+  /** Another device saved the house (views/house_live.js): the plans and the model read again, and the view drawn by
+   *  the poll's own render (its guards) only if they changed. Mid-task (_midTask) it waits, and the first poll after
+   *  reads them (_houseStale): nothing is changed under an upload, an edit or a drag. Only the real house's. */
+  async _houseChanged(){
+    if(!this._hass || this.state.dataMode !== "live") return;
+    if(this._midTask()){ this._houseStale = true; return; }
+    this._houseStale = false;
+    const was = JSON.stringify([this.state.maps.list, this.state.model]);
+    await Promise.allSettled([this._getMapsList(false), this._getModel()]);
+    if(JSON.stringify([this.state.maps.list, this.state.model]) !== was) this._scheduleRender(true);
+  }
 
   async _getModel(){
     const gen = this._houseGen;  // as in _getMapsList
@@ -6309,12 +6346,16 @@ class PadSpanHaApp extends HTMLElement {
     this._screen.sync(this.isConnected && this._hass ? this._hass.connection : null, on);
   }
 
-  /** Someone may be mid-work on this page: touched in the last two minutes, a
-   *  drag or a confirm, an upload or an edit in Mapping, or Calibration open
-   *  (a walk records while nobody touches the page). */
+  /** Someone may be mid-work on this page: touched in the last two minutes, or mid-task (_midTask). */
   _screenBusy(){
+    return !untouchedFor(120000) || this._midTask();
+  }
+
+  /** Mid-task on this page: a drag or a confirm, an upload or an edit in Mapping, or Calibration open (a walk records
+   *  while nobody touches the page). */
+  _midTask(){
     const s = this.state || {};
-    return !untouchedFor(120000) || s.view === "calibration"
+    return s.view === "calibration"
       || !!(s._calibTune?._dragging || s._calibBeacon?._dragging || s._calibTune?._confirming || s._calibBeacon?._confirming
       || s.maps?._stackDragging || s.maps?._editDragging || s.maps?._drawing || s.maps?._szDrawing
       || (s.view === "maps" && (s.mapsTab === "upload" || s.mapsTab === "stack" || s.mapsTab === "edit")));

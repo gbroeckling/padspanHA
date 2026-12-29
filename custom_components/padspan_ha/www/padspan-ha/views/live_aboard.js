@@ -6898,13 +6898,19 @@ function createSlot(slotKey){
     if (fileLoad || typeof p.load !== "function") return;
     const mine = fileLoad = Promise.resolve().then(() => p.load()).then((r) => {
       if (fileLoad !== mine) return false;
+      const sp = r && r.scan_pieces && typeof r.scan_pieces === "object" ? r.scan_pieces : null;
+      const rp = r && r.robot_pieces && typeof r.robot_pieces === "object" ? r.robot_pieces : null;
+      const rm = r && r.robot_map && typeof r.robot_map === "object" ? r.robot_map : null;
+      // Sample mode's house is read-only for its own reason (sample_house.js), not a newer file.
+      const errNow = DRAFT.writable(r && r.data, r && r.writable) ? null : (r && r.sample ? "house3d_sample" : "house3d_newer");
+      // Read again and nothing changed (another screen saved something else, or this one saved it and drew it then:
+      // views/house_live.js): nothing is built again.
+      if (fileRaw && errNow === ((fileErr && fileErr.code) || null)
+          && JSON.stringify([(r && r.data) || null, sp, rp, rm]) === JSON.stringify([fileRaw, scanPieces, robotPieces, robotMap])) return true;
       fileRaw = (r && r.data) || null;
       file = DRAFT.ownedOf(r && r.data);
-      scanPieces = r && r.scan_pieces && typeof r.scan_pieces === "object" ? r.scan_pieces : null;
-      robotPieces = r && r.robot_pieces && typeof r.robot_pieces === "object" ? r.robot_pieces : null;
-      robotMap = r && r.robot_map && typeof r.robot_map === "object" ? r.robot_map : null;
-      // Sample mode's house is read-only for its own reason (sample_house.js), not a newer file.
-      setFileErr(DRAFT.writable(r && r.data, r && r.writable) ? null : (r && r.sample ? "house3d_sample" : "house3d_newer"));
+      scanPieces = sp; robotPieces = rp; robotMap = rm;
+      setFileErr(errNow);
       if (editor) editor.fileChanged();                   // an open draft follows what was removed elsewhere
       redraw();
       return true;

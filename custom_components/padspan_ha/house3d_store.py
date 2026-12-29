@@ -753,6 +753,8 @@ async def async_restore_absent(hass: HomeAssistant) -> None:
     else:
         await st.async_remove()
     hass.data.get(DOMAIN, {}).pop(DATA_HOUSE3D, None)
+    from .house_rev import wrote  # noqa: PLC0415
+    wrote(hass, [HOUSE3D_STORE_KEY])                 # every open screen reads it again (house_rev.py)
 
 
 # ── People figures and beacon and scanner looks (P6) ──────────────────────────
