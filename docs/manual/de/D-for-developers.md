@@ -247,7 +247,9 @@ Profile auf Heart Sensor (es startet neu; `status` sagt `restarting`), sein Adve
 war, und Refresh BLE Identity gedrückt. Solange PadSpan wartet, beobachtet es die Entitäten Status und
 IRK des Boards, bietet jeden erfassten Schlüssel so an, wie es `irk_offer` tut, löst `state: no_irk`
 mit der `board_id` aus, wenn ein Handy gekoppelt hat, ohne seinen Schlüssel zu teilen, und drückt nach
-jedem Handy Refresh BLE Identity. Disarm, das Ende der Minuten oder das Entladen von PadSpan stellen
+jedem Handy Refresh BLE Identity; das Board bleibt `preparing`, bis es seinen neuen Namen zeigt
+(höchstens 10 Sekunden). Jedes Angebot nennt in `key_reader_state` und im Ereignis seine `source`
+(`irk_capture`, `pasted` oder `iphone_reader`) und, wenn es von einem Board kommt, dessen `board_id`. Disarm, das Ende der Minuten oder das Entladen von PadSpan stellen
 zurück, was es geändert hat. Ein Board, das offline ist, wird mit `board_offline` abgelehnt. Ein
 eingefügter Schlüssel von überall, auch alles aus dem Passwortfeld des Schlüsselbund-Eintrags des
 Macs, wird mit `padspan_ha/irk_offer_text` angeboten, ohne zu warten.

@@ -420,7 +420,8 @@ The key reader: PadSpan starts or stops waiting for a phone to pair with the rea
 | `offer_id` | For `offer`: the offer's id, to save or discard it by. |
 | `name_hint` | For `offer`: the name the reader read for the phone, or empty. |
 | `matched_count` | For `offer`: how many rotating addresses on the air the key matches now. |
-| `board_id` | For `no_irk`: the Home Assistant device id of the irk-capture board. |
+| `source` | For `offer`: where the key came from: `irk_capture` (a board), `pasted`, or `iphone_reader` (the iPhone key reader's Mac). |
+| `board_id` | For `no_irk`, and for an `offer` from a board: the Home Assistant device id of the irk-capture board (null for an offer from anywhere else). |
 <!-- /generated:events -->
 
 With **Room-change tag events** on, each `padspan_room_change` also comes as Home Assistant's own
