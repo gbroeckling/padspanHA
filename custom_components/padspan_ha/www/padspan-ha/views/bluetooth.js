@@ -17,11 +17,11 @@
 // our own module URL so the ?b= cache-buster propagates.
 // If it can't load, the page goes on as it always was (the guide reads as off).
 const { deviceName, deviceWhat, listWhat, addressBadge, serviceWords, serviceHow, fillHowKnown } = await import(`./device_name.js${new URL(import.meta.url).search}`);
-// renderCaptureSteps: the IRK Capture ESP32's steps in the phone wizard. personPicker and linkKey: a saved key's
-// name and whose it is, the one way every save does it.
-const { iphoneGuideOn, isApplePhone, renderIphonePath, renderCaptureSteps, phoneConsent, personPicker, linkKey, linkFailedText, irkAdd, alreadyText } =
+// renderAddPhone: Add a phone, the phone wizard's iPhone and Apple Watch path. personPicker and linkKey: a saved
+// key's name and whose it is, the one way every save does it.
+const { iphoneGuideOn, renderAddPhone, phoneConsent, personPicker, linkKey, linkFailedText, irkAdd, alreadyText } =
   await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
-    .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, renderIphonePath: () => {}, renderCaptureSteps: () => {}, phoneConsent: () => "",
+    .catch(() => ({ iphoneGuideOn: () => false, renderAddPhone: () => {}, phoneConsent: () => "",
                     personPicker: () => document.createElement("select"), linkKey: async () => [], linkFailedText: () => "",
                     irkAdd: (ctx, msg) => ctx.actions.wsCall("padspan_ha/irk_add", msg), alreadyText: () => "" }));
 // The panel's words in its language (views/i18n.js; English is the key). So far
@@ -2831,25 +2831,23 @@ function renderIrkPanel(ctx, snap) {
     const wizCard = el("div", { class: "bt-panel", style: "margin-bottom:12px", "data-focus-part": "phone_wizard" });
     wizCard.appendChild(el("div", { class: "bt-panel-head" }, [
       el("div", { class: "bt-panel-title" }, t("Track your phone")),
-      el("div", { class: "bt-panel-sub" }, (t("Three ways in, depending on what you have.") + " " + phoneConsent()).trim()),
+      el("div", { class: "bt-panel-sub" }, (t("Two ways in, depending on what you have.") + " " + phoneConsent()).trim()),
       el("span", { class: "bt-chip ok" }, t("wizard")),
     ]));
 
-    // One shape for the three paths, so they read as alternatives rather than
-    // three differently-coloured cards.
+    // One shape for the two paths, so they read as alternatives rather than
+    // differently-coloured cards.
     const _path = (title, tone) => {
       const d = el("div", { style: "padding:11px 12px;background:var(--bt-inset);border:1px solid var(--bt-line);border-radius:10px;margin-bottom:8px" });
       d.appendChild(el("div", { style: `font-weight:700;font-size:13px;color:var(--bt-${tone});margin-bottom:5px` }, title));
       return d;
     };
 
-    // Path A — IRK Capture ESP32: name and person first, iPhone or Apple
-    // Watch, save, remove the pairing, a new identity before the next device
-    // (iphone_irk.js renderCaptureSteps). Saved through _addIrk, so the same
-    // live check as Add & validate.
-    const pathA = _path(t("I have an IRK Capture ESP32"), "info");
+    // Path A — an iPhone or Apple Watch: Add a phone (iphone_irk.js renderAddPhone), the ways that work for this
+    // house now: its key reader, the owner's Mac, or making a key reader.
+    const pathA = _path(t("I have an iPhone or Apple Watch"), "info");
     pathA.setAttribute("data-focus-part", "iphone_capture");     // Basic: an iPhone row's Setup shows only this (focus.js)
-    renderCaptureSteps(ctx, pathA, (name, irk, msgEl, after, via, extra) => _addIrk(ctx, name, irk, msgEl, after, false, via, extra));
+    renderAddPhone(ctx, pathA);
     wizCard.appendChild(pathA);
     if (ctx.state._iphoneSetupScroll) {
       ctx.state._iphoneSetupScroll = false;
@@ -2873,26 +2871,6 @@ function renderIrkPanel(ctx, snap) {
     trackRow.appendChild(trackBtn);
     pathB.appendChild(trackRow);
     wizCard.appendChild(pathB);
-
-    // Path C — iPhone. With the iPhone setup path on: the IRK steps and a
-    // check, and never the Android-only BLE Transmitter.
-    const pathC = _path(t("I have an iPhone"), "ok");
-    if (_iphoneOn) {
-      renderIphonePath(ctx, pathC, mobileApps.filter(n => isApplePhone({ name: n })));
-    } else {
-      pathC.appendChild(el("div", { class: "muted", style: "font-size:12px;line-height:1.55;margin-bottom:6px" },
-        t("For iPhone tracking you need the IRK (Identity Resolving Key). The easiest method is the IRK Capture ESP32 tool.") + " " +
-        t("Alternative: if you have a Mac, extract the IRK from Keychain Access.")));
-      const irkLink = el("a", {
-        href: "https://github.com/DerekSeaman/irk-capture",
-        target: "_blank",
-        rel: "noopener noreferrer",
-        class: "bt-link",
-        style: "font-size:12px",
-      }, "github.com/DerekSeaman/irk-capture");
-      pathC.appendChild(irkLink);
-    }
-    wizCard.appendChild(pathC);
 
     wrap.appendChild(wizCard);
   }
@@ -2950,7 +2928,7 @@ function renderIrkPanel(ctx, snap) {
       el("dt", {}, t("Android")),
       el("dd", {}, t("None needed: the Companion app's BLE Transmitter (Overview \u2192 Track Your Phone)")),
       el("dt", {}, t("iPhone / iPad")),
-      el("dd", {}, t("On a Mac: sudo defaults read /private/var/root/Library/Preferences/com.apple.bluetoothd.plist")),
+      el("dd", {}, t("Track your phone above: a key reader (an ESP32 running irk-capture), or Keychain Access on your Mac")),
       el("dt", {}, t("Linux bonds")),
       el("dd", {}, t("Found for you by Auto-detect, above")),
       el("dt", {}, t("Anything else")),

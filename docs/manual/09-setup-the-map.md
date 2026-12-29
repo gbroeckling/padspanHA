@@ -214,20 +214,18 @@ done once PadSpan follows one phone or watch as someone's: one with its key (IRK
 Companion-app phone you pressed Track for.
 
 The step opens the phone wizard, **Track your phone** (in Advanced, on
-**Bluetooth → IRK Manager**), with three ways in:
+**Bluetooth → IRK Manager**), with two ways in:
 
 - **I have an Android phone**: in the Companion app, open
   **Settings → Companion app → Manage sensors → BLE Transmitter**, switch it on, set **Transmit power** to **High** and **Advertise mode** to
   **Low latency**. Then **Track it on the Overview →** opens the **Track Your Phone** card: choose
   **Track this phone** (in Basic, **Track**).
-- **I have an iPhone**: the steps to get its IRK, add it to Home Assistant's Private BLE Device, and
-  check it: paste it and choose **Check**, and PadSpan says how many of the rotating addresses it
-  hears now are this iPhone.
-- **I have an IRK Capture ESP32**: type the device's name and whose it is, pair the iPhone or Apple
-  Watch with the ESP32, and save the key PadSpan finds. Then remove the pairing before the next
-  device. Set the ESP32's **BLE Profile** to **Heart Sensor** in Home Assistant first. The same steps
-  open, whatever the switches say, from **Setup** on the iPhone's row on the Overview's
-  **Track Your Phone** card.
+- **I have an iPhone or Apple Watch**: PadSpan asks how, and lists the ways that work for your house:
+  your key reader (an irk-capture ESP32 that PadSpan gets ready and watches while the phone pairs),
+  your Mac's Keychain Access (your own devices), or how to make a key reader. Type the device's name
+  and whose it is, and save the key PadSpan reads. The same choices open, whatever the switches say,
+  from **Setup** on the iPhone's row on the Overview's **Track Your Phone** card
+  ([chapter 6](06-phones-and-watches.md#iphone) has every step).
 
 On an older install with both phone switches off (**Phone Setup Wizard** and **iPhone Setup Path**,
 in **Settings → Features**), the step opens the Overview's **Track Your Phone** card instead.

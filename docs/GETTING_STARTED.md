@@ -144,11 +144,11 @@ The Training Hub has a dedicated walkthrough: **Private BLE (Apple Devices)**.
 
 **There is no "BLE Transmitter" on an iPhone.** That sensor is in the Android Companion App only, so an iPhone is followed by its IRK instead:
 
-1. **Get the IRK.** Pair the iPhone with an ESP32 running [irk-capture](https://github.com/DerekSeaman/irk-capture), then press **Auto-detect IRKs** in Bluetooth → IRK Manager (Bluetooth is under More tools). Or, on a Mac signed into the same iCloud account, run `sudo defaults read /private/var/root/Library/Preferences/com.apple.bluetoothd.plist` and copy the IRK under the iPhone's name. **Settings → Tracking → Phones and guest tags → Phone Tracking (Private BLE) → Detailed Setup Guide** has these and the Keychain way, step by step.
+1. **Get the IRK.** Press **Setup** on the iPhone's row in Overview → Track Your Phone. PadSpan offers the ways that work for your house: your key reader (an ESP32 running [irk-capture](https://github.com/DerekSeaman/irk-capture), which PadSpan gets ready and watches while the phone pairs), your Mac's Keychain Access (only for devices on the same Apple Account as the Mac), or how to make a key reader ([the key reader page](https://padspan.traks.ca/guides/iphone-key-reader/)). Its Save keeps the key in PadSpan, named and given to its person, so step 2 is only for a key you add by hand.
 2. **Add it** in HA: Settings → Devices & services → Add integration → **Private BLE Device**, and paste the IRK. PadSpan reads Private BLE Device's keys every 5 minutes, so it can take up to five minutes to pick it up. A key added through PadSpan itself (the Phone Tracking (Private BLE) card, or Bluetooth → IRK Manager) is used straight away.
 3. **Check it resolves.** With the iPhone awake near a scanner it appears under **Registered IRK devices** in the IRK Manager, and the Resolved count goes up. **Test only** there checks a key without saving it.
 
-Turn on **iPhone Setup Path** in Settings → Features and PadSpan walks you through these steps itself: an iPhone in Overview's phone list gets them behind its Setup button, and the IRK Manager's phone wizard gets an "I have an iPhone" path with a Check button. It is off by default; Android phones see the same BLE Transmitter steps either way.
+An iPhone in Overview's phone list always gets these choices behind its Setup button. Turn on **iPhone Setup Path** in Settings → Features and the IRK Manager's phone wizard shows them too, as "I have an iPhone or Apple Watch". It is off by default; Android phones see the same BLE Transmitter steps either way.
 
 ## Step 10: Occupancy Estimation
 

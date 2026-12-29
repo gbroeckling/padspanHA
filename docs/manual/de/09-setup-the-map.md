@@ -242,20 +242,19 @@ Person folgt: einem mit registriertem Schlüssel (IRK) oder einem Handy mit Comp
 Verfolgen gedrückt hast.
 
 Der Schritt öffnet den Handy-Assistenten, **Dein Handy verfolgen** (im Modus Erweitert unter
-**Bluetooth → IRK-Verwaltung**), mit drei Wegen hinein:
+**Bluetooth → IRK-Verwaltung**), mit zwei Wegen hinein:
 
 - **Ich habe ein Android-Handy**: Öffne in der Companion App
   **Einstellungen → Companion App → Sensoren verwalten → BLE Transmitter**, schalte ihn ein, stell **Transmit power** auf **High** und **Advertise mode** auf
   **Low latency**. Dann öffnet **In „Übersicht“ verfolgen →** die Karte **Dein Handy verfolgen**:
   Wähle **Dieses Handy verfolgen** (im Modus Einfach **Verfolgen**).
-- **Ich habe ein iPhone**: die Schritte, um seinen IRK zu bekommen, ihn in Home Assistants Private
-  BLE Device einzutragen und ihn zu prüfen: Füg ihn ein und wähle **Prüfen**, und PadSpan sagt, wie
-  viele der wechselnden Adressen, die es gerade hört, dieses iPhone sind.
-- **Ich habe einen IRK-Capture-ESP32**: Gib den Namen des Geräts ein und wem es gehört, kopple das
-  iPhone oder die Apple Watch mit dem ESP32 und speichere den Schlüssel, den PadSpan findet. Entferne
-  dann die Kopplung vor dem nächsten Gerät. Stell vorher **BLE Profile** des ESP32 in Home Assistant
-  auf **Heart Sensor**. Dieselben Schritte öffnet, egal wie die Schalter stehen, **Einrichtung** in der
-  Zeile des iPhones auf der Karte **Dein Handy verfolgen** in der Übersicht.
+- **Ich habe ein iPhone oder eine Apple Watch**: PadSpan fragt, wie, und listet die Wege, die bei dir
+  funktionieren: deinen Schlüsselleser (einen irk-capture-ESP32, den PadSpan vorbereitet und
+  beobachtet, während sich das Handy koppelt), die Schlüsselbundverwaltung deines Macs (deine eigenen
+  Geräte) oder wie du einen Schlüsselleser baust. Gib den Namen des Geräts ein und wem es gehört, und
+  speichere den Schlüssel, den PadSpan ausliest. Dieselbe Auswahl öffnet, egal wie die Schalter stehen,
+  **Einrichtung** in der Zeile des iPhones auf der Karte **Dein Handy verfolgen** in der Übersicht
+  ([Kapitel 6](06-phones-and-watches.md#iphone) hat jeden Schritt).
 
 Bei einer älteren Installation, bei der beide Handy-Schalter aus sind (**Phone Setup Wizard** und
 **iPhone-Einrichtungsweg**, unter **Einstellungen → Funktionen**), öffnet der Schritt stattdessen die

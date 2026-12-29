@@ -3,10 +3,10 @@
 // Licensed under the GNU General Public License v3.0
 //
 // An iPhone tracked without outside help (2026-12-13), run for real on the shipped views:
-//   row:      an iPhone's row on the Overview (Basic and Advanced) never gets the Android steps, its Setup opens the
-//             key reader's steps already named and given to its person, and a linked key shows it done with its room
+//   row:      an iPhone's row on the Overview (Basic and Advanced) never gets the Android steps, its Setup opens
+//             Add a phone already named and given to its person, and a linked key shows it done with its room
 //   save:     a key saved from a row, or from the IRK Manager's Add & validate, is named and given to its person
-//   manager:  the IRK Manager draws the key reader's steps for an iPhone row, whatever its switches say
+//   manager:  the IRK Manager draws Add a phone for an iPhone row, whatever its switches say
 //   config:   the key reader's ready-made config in Bluetooth → ESPHome Configs
 //   lidar:    the room-scan walk-through says up front which of this person's phones can scan
 //
@@ -161,58 +161,62 @@ for (const mode of ["basic", "advanced"]) {
     && !("device_id" in adds[1][1]) && !("follow" in adds[1][1]) && /IRK saved/.test(sam.textContent), [adds, sam.textContent]);
 }
 
-// ── save: the steps send their phone only while they are open from its row ───────────────────────────────────────
-for (const open of [true, false]) {
-  const { ctx, calls } = makeCtx({ view: "bluetooth", btTab: "irk_panel", complexity: "advanced", settings: { phone_wizard_enabled: true },
-    _irkPanelStatus: { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true } });
-  ctx.state._iphoneSetup = open;
-  ctx.state._irkCapture = { name: "Jordan's iPhone", person: "person.sam", deviceId: "dev-alex", kind: "iphone", found: null, devices: [], done: "" };
-  const root = BT.render(ctx);
-  const steps = find(root, n => attr(n, "data-focus-part") === "iphone_capture");
-  find(steps, n => attr(n, "data-capture") === "paste").value = "ffeeddccbbaa99887766554433221100";
-  find(steps, n => attr(n, "data-capture") === "paste-save").click();
-  for (let i = 0; i < 8; i++) await wait();
-  const add = calls.find(c => c[0] === "padspan_ha/irk_add");
-  check(`save: steps ${open ? "open from the row" : "left"}: ${open ? "tied to that phone" : "no leftover phone"}`,
-    add && (open ? add[1].device_id === "dev-alex" : !("device_id" in add[1])) && add[1].follow === true, add);
-}
-
-// ── save: a key PadSpan already has, found on the board, is tied only by the person's own choice ─────────────────
-for (const open of [true, false]) {
-  const { ctx, calls } = makeCtx({ view: "bluetooth", btTab: "irk_panel", complexity: "advanced", settings: { phone_wizard_enabled: true },
-    _irkPanelStatus: { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true } });
-  ctx.state._iphoneSetup = open;
-  ctx.state._irkCapture = { name: "Sam's iPhone", nameTyped: false, person: "person.sam", deviceId: open ? "dev-sam" : "", kind: "iphone", found: null, devices: [], done: "" };
+// ── save: Add a phone sends its phone only while it is open from its row ─────────────────────────────────────────
+// A key pasted from the Mac's Keychain Access (irk_offer_text), saved by its offer (irk_offer_save).
+const offerWs = (ctx, sent, over = {}) => {
   const base = ctx.actions.wsCall;
-  const sent = [];
   ctx.actions.wsCall = async (type, msg) => {
     sent.push([type, msg]);
-    if (type === "padspan_ha/irk_auto_detect") return { found: [{ name: "irk-capture", irk_hex: "ffeeddccbbaa99887766554433221100", source: "irk_capture",
-      already_registered: true, registered_as: "Sam's Watch", verified: true }], capture_devices: [{ name: "irk-capture", has_key: true, refresh: "" }] };
-    if (type === "padspan_ha/irk_add" && msg.tie) return { ok: true, already: true, tied: "now", name: "Sam's Watch", canonical_id: "irk:ffeeddccbbaa99887766554433221100", verified: false, followed: true };
+    if (type === "padspan_ha/key_reader_state") return { armed: false, readers: [], offers: [], boards: [] };
+    if (type === "padspan_ha/irk_offer_text") return { offer_id: "offer_m", matched_count: 0, verified: false, ...(over.savedAs ? { already_saved_as: over.savedAs } : {}) };
+    if (type === "padspan_ha/irk_offer_save") return { saved_as: msg.name, padspan_id: "ps_1", verified: false, already: !!over.savedAs, tracker: over.tracker || "",
+      could_not: over.couldNot || [] };
     return base(type, msg);
   };
-  let root = BT.render(ctx);
-  find(root, n => attr(n, "data-capture") === "find").click();
+};
+async function pasted(ctx) {
+  BT.render(ctx);
+  for (let i = 0; i < 6; i++) await wait();                // the boards asked for
+  let steps = find(BT.render(ctx), n => attr(n, "data-focus-part") === "iphone_capture");
+  find(steps, n => attr(n, "data-capture") === "use-mac").click();
+  steps = find(BT.render(ctx), n => attr(n, "data-focus-part") === "iphone_capture");
+  find(steps, n => attr(n, "data-capture") === "paste").value = "<key>Remote IRK</key><data>ESIzRFVmd4iZqrvM3e7/AA==</data>";
+  find(steps, n => attr(n, "data-capture") === "read").click();
   for (let i = 0; i < 6; i++) await wait();
-  root = BT.render(ctx);
-  const steps = find(root, n => attr(n, "data-focus-part") === "iphone_capture");
-  const known = find(steps, n => attr(n, "data-capture-known") === "");
-  const plainSave = all(steps, n => attr(n, "data-capture-key") !== null && attr(n, "data-capture-key") !== undefined);
+  return find(BT.render(ctx), n => attr(n, "data-focus-part") === "iphone_capture");
+}
+const wizardState = () => ({ view: "bluetooth", btTab: "irk_panel", complexity: "advanced", settings: { phone_wizard_enabled: true },
+  _irkPanelStatus: { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true } });
+for (const open of [true, false]) {
+  const { ctx } = makeCtx(wizardState());
+  const sent = [];
+  offerWs(ctx, sent);
+  ctx.state._iphoneSetup = open;
+  ctx.state._irkCapture = { name: "Jordan's iPhone", person: "person.sam", deviceId: "dev-alex", kind: "iphone", way: "", offers: [], done: "" };
+  const steps = await pasted(ctx);
+  find(steps, n => attr(n, "data-capture") === "offer-save").click();
+  for (let i = 0; i < 8; i++) await wait();
+  const save = sent.find(c => c[0] === "padspan_ha/irk_offer_save");
+  check(`save: Add a phone ${open ? "open from the row" : "left"}: ${open ? "tied to that phone" : "no leftover phone"}`,
+    save && (open ? save[1].device_id === "dev-alex" : !("device_id" in save[1])) && save[1].follow === true && save[1].person_entity_id === "person.sam", save);
+}
+
+// ── save: a key PadSpan already has says as what, and Save names it again for this phone ──────────────────────────
+for (const open of [true, false]) {
+  const { ctx } = makeCtx(wizardState());
+  const sent = [];
+  offerWs(ctx, sent, { savedAs: "Sam's Watch" });
+  ctx.state._iphoneSetup = open;
+  ctx.state._irkCapture = { name: "Sam's iPhone", nameTyped: false, person: "person.sam", deviceId: open ? "dev-sam" : "", kind: "iphone", way: "", offers: [], done: "" };
+  const steps = await pasted(ctx);
+  const row = find(steps, n => attr(n, "data-capture-offer") === "offer_m");
+  check(`save: known key (${open ? "from the row" : "not from a row"}): named, Save names it again`, !!row
+    && /PadSpan already has this key as “Sam's Watch”\. Saving names it again\./.test(row.textContent), row && row.textContent);
   if (open) {
-    check("save: known key: named, with an explicit choice, never a plain Save", !!known && /PadSpan already has this key as “Sam's Watch”/.test(known.textContent)
-      && /Not this phone's\? Do step 5/.test(known.textContent) && !plainSave.length, steps && steps.textContent.slice(0, 600));
-    find(known, n => attr(n, "data-capture") === "tie").click();
+    find(row, n => attr(n, "data-capture") === "offer-save").click();
     for (let i = 0; i < 8; i++) await wait();
-    const add = sent.find(c => c[0] === "padspan_ha/irk_add");
-    const label = sent.find(c => c[0] === "padspan_ha/object_label_set");
-    check("save: known key: tied by that press, followed", add && add[1].tie === true && add[1].device_id === "dev-sam" && add[1].follow === true, add);
-    check("save: known key: keeps its own name (nothing typed)", label && label[1].label === "Sam's Watch", label);
-    ctx.state._irkPanelStatus = { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true };
-    root = BT.render(ctx);
-    check("save: known key: what it did outlasts the redraw", /PadSpan already had this key, as “Sam's Watch”: it is now this phone's\./.test(find(root, n => attr(n, "data-capture") === "msg").textContent));
-  } else {
-    check("save: known key, steps not from a row: the old advice, nothing to tie", !known && /one PadSpan already has \(“Sam's Watch”\)/.test(steps.textContent));
+    const save = sent.find(c => c[0] === "padspan_ha/irk_offer_save");
+    check("save: known key: saved for this phone by its offer, followed", save && save[1].offer_id === "offer_m" && save[1].device_id === "dev-sam" && save[1].follow === true, save);
   }
 }
 
@@ -220,24 +224,28 @@ for (const open of [true, false]) {
 {
   const { ctx } = makeCtx({ view: "bluetooth", btTab: "irk_panel", complexity: "advanced",
     _irkPanelStatus: { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: false } });
+  const sent = [];
+  offerWs(ctx, sent);
   const before = BT.render(ctx);
   check("manager: without the Setup, no wizard as before", !find(before, n => attr(n, "data-focus-part") === "iphone_capture"));
   check("manager: no entries is not called not installed", /No Private BLE Device entries in Home Assistant/.test(before.textContent) && !/not installed/.test(before.textContent));
   ctx.state._iphoneSetup = true;
-  ctx.state._irkCapture = { name: "Sam's iPhone", person: "person.sam", kind: "iphone", found: null, devices: [], done: "" };
-  const after = BT.render(ctx);
-  const steps = find(after, n => attr(n, "data-focus-part") === "iphone_capture");
-  check("manager: the key reader's steps are drawn", !!steps && /First, on the ESP32's page in Home Assistant, set BLE Profile to Heart Sensor/.test(steps.textContent) && /IRK Capture/.test(steps.textContent) && !/Other Devices/.test(steps.textContent));
+  ctx.state._irkCapture = { name: "Sam's iPhone", person: "person.sam", kind: "iphone", way: "", offers: [], done: "" };
+  BT.render(ctx);
+  for (let i = 0; i < 6; i++) await wait();
+  let steps = find(BT.render(ctx), n => attr(n, "data-focus-part") === "iphone_capture");
+  check("manager: Add a phone's choice is drawn, none of the old steps", !!steps && /How do you want to add this phone\?/.test(steps.textContent)
+    && !/BLE Profile|Heart Sensor|Find the key|defaults read/.test(steps.textContent), steps && steps.textContent.slice(0, 400));
   check("manager: a house with no key reader is sent to its page", !!steps && !!find(steps, n => n.localName === "a" && attr(n, "href") === "https://padspan.traks.ca/guides/iphone-key-reader/"));
+  find(steps, n => attr(n, "data-capture") === "use-mac").click();
+  steps = find(BT.render(ctx), n => attr(n, "data-focus-part") === "iphone_capture");
   const nm = steps && find(steps, n => attr(n, "data-capture") === "name"), pp = steps && find(steps, n => attr(n, "data-capture") === "person");
   check("manager: named and given to its person already", nm && nm.value === "Sam's iPhone" && pp && pp.value === "person.sam");
-  const link = find(after, n => n.localName === "a" && attr(n, "href") === "https://github.com/DerekSeaman/irk-capture");
-  check("manager: irk-capture is a link", !!link);
-  // Basic: only the steps, under the bar back.
+  // Basic: only Add a phone, under the bar back.
   ctx.state.complexity = "basic";
   ctx.state._focus = { view: "bluetooth", tab: "irk_panel", part: "iphone_capture", title: "Track Sam's iPhone", back: { view: "overview", label: "Overview" } };
   const basic = BT.render(ctx);
-  check("manager: Basic shows only the steps", !!find(basic, n => attr(n, "data-focus-part") === "iphone_capture") && !/Registered IRK devices/.test(basic.textContent));
+  check("manager: Basic shows only Add a phone", !!find(basic, n => attr(n, "data-focus-part") === "iphone_capture") && !/Registered IRK devices/.test(basic.textContent));
 }
 
 // ── save: the IRK Manager's Add & validate asks the name and whose it is ─────────────────────────────────────────
@@ -346,7 +354,7 @@ for (const open of [true, false]) {
   check("lidar: walk: one with LiDAR, named above the question", /iPhone 15 Pro\) has LiDAR/.test(c.card.textContent) && find(c.card, n => attr(n, "data-rough") === "walk-title").textContent === "Is this the right phone?");
 }
 
-// ── nits (2026-12-13 check): the row's tie after a duplicate, the steps' line red and the rename said, the old
+// ── nits (2026-12-13 check): the row's tie after a duplicate, Add a phone's save line red or green, the old
 // backend's tie told to restart ─────────────────────────────────────────────────────────────────────────────────
 {
   const { ctx, calls } = makeCtx({ complexity: "advanced" });
@@ -373,39 +381,25 @@ for (const open of [true, false]) {
     && /IRK saved/.test(sam.textContent), adds.map(c => c[1]));
 }
 {
-  const { ctx } = makeCtx({ view: "bluetooth", btTab: "irk_panel", complexity: "advanced", settings: { phone_wizard_enabled: true },
-    _irkPanelStatus: { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true } });
-  ctx.state._iphoneSetup = true;
-  ctx.state._irkCapture = { name: "Sam's iPhone 15", nameTyped: true, person: "person.sam", deviceId: "dev-sam", kind: "iphone", found: null, devices: [], done: "" };
-  const base = ctx.actions.wsCall;
-  let labelFails = true;
-  ctx.actions.wsCall = async (type, msg) => {
-    if (type === "padspan_ha/irk_auto_detect") return { found: [{ name: "irk-capture", irk_hex: "ffeeddccbbaa99887766554433221100", source: "irk_capture",
-      already_registered: true, registered_as: "Sam's Watch", verified: true }], capture_devices: [{ name: "irk-capture", has_key: true, refresh: "" }] };
-    if (type === "padspan_ha/irk_add" && msg.tie) return { ok: true, already: true, tied: "now", name: "Sam's Watch", canonical_id: "irk:ffeeddccbbaa99887766554433221100", verified: false, followed: true };
-    if (type === "padspan_ha/object_label_set" && labelFails) throw new Error("no");
-    return base(type, msg);
-  };
+  // Add a phone's save line: red when its name wasn't saved, green with the tracker to come.
   const status = () => ({ devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true });
-  const press = async () => {
-    ctx.state._irkPanelStatus = status();     // a save clears it (the manager reads it again): as the case above does
-    let root = BT.render(ctx);
-    find(root, n => attr(n, "data-capture") === "find").click();
-    for (let i = 0; i < 6; i++) await wait();
-    root = BT.render(ctx);
-    find(root, n => attr(n, "data-capture") === "tie").click();
+  const press = async (over) => {
+    const { ctx } = makeCtx({ view: "bluetooth", btTab: "irk_panel", complexity: "advanced", settings: { phone_wizard_enabled: true }, _irkPanelStatus: status() });
+    offerWs(ctx, [], over);
+    ctx.state._iphoneSetup = true;
+    ctx.state._irkCapture = { name: "Sam's iPhone 15", nameTyped: true, person: "person.sam", deviceId: "dev-sam", kind: "iphone", way: "", offers: [], done: "" };
+    const steps = await pasted(ctx);
+    find(steps, n => attr(n, "data-capture") === "offer-save").click();
     for (let i = 0; i < 8; i++) await wait();
     ctx.state._irkPanelStatus = status();
     return find(BT.render(ctx), n => attr(n, "data-capture") === "msg");
   };
-  let m = await press();
-  check("nits: steps: its name not saved: the line is red and says so, no rename claimed", m && m.style.color === "var(--bt-bad)"
-    && /Could not save its name/.test(m.textContent) && !/Now named/.test(m.textContent), m && [m.style.color, m.textContent]);
-  labelFails = false;
-  ctx.state._irkCapture = { name: "Sam's iPhone 15", nameTyped: true, person: "", deviceId: "dev-sam", kind: "iphone", found: null, devices: [], done: "" };
-  m = await press();
-  check("nits: steps: a name typed for a key it had: the rename said, the line green", m && m.style.color === "var(--bt-good)"
-    && /as “Sam's Watch”: it is now this phone's\. Now named “Sam's iPhone 15”\./.test(m.textContent), m && [m.style.color, m.textContent]);
+  let m = await press({ couldNot: ["name"] });
+  check("nits: steps: its name not saved: the line is red and says so", m && m.style.color === "var(--bt-bad)"
+    && /Could not save its name/.test(m.textContent), m && [m.style.color, m.textContent]);
+  m = await press({ tracker: "when_heard" });
+  check("nits: steps: saved, the tracker once the phone is heard: the line green", m && m.style.color === "var(--bt-good)"
+    && /✓ Saved “Sam's iPhone 15”\. The person gets its tracker once PadSpan hears the phone\./.test(m.textContent), m && [m.style.color, m.textContent]);
 }
 {
   // Another phone's key, pressed as this phone's: refused, and nothing to press again until another key is typed.
