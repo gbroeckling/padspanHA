@@ -122,6 +122,10 @@ class Refused(Exception):
 FIT_CELL_M = RP.PLACE_CELL_M     # the grid the fixed lines are stamped on
 FIT_NEAR_M = (0.5, 0.2)          # a sample's credit falls to 0 this far from a fixed line: to search, then to score
 FIT_ON_M = 0.1                   # a sample this near a fixed line is on it
+FIT_AGREE_M = 0.3                # ...and agrees with it this near (fit_lines' agree): a wall's thickness away, the other
+                                 # face of an interior wall (11-15 cm) or an outer one (up to 30 cm, OUTSIDE_M), which a
+                                 # scan walking through several rooms sees as well (review 2026-12-28, round 5c: at
+                                 # FIT_ON_M a whole floor's scan with both faces of each wall disagreed with its own room)
 FIT_SAMPLES = 1500               # moving samples scored at most
 FIT_MARKS = 0.2                  # the share of the score the marks (doors) carry, where both sides have them
 FIT_SAMPLES_FINE = 800           # ...and settled at the centimetre on this many
@@ -230,7 +234,8 @@ def fit_lines(fixed: list, moving: list, *, turn_max: float = math.radians(4), s
         reach, FIT_NEAR_M[0] round its lines' extent), that lie on the other side's lines: a scan of a whole floor over
         a room known so far is lined up when the room's walls lie on it, though most of its own walls lie on nothing
         known yet. (the share, apart: no samples meet at all, agree: the lesser of the two sides' shares there, so a
-        line-up where one side's walls lie on the other's and the other's mostly don't, a match by chance, says so)."""
+        line-up where one side's walls lie on the other's and the other's mostly don't, a match by chance, says so;
+        within FIT_AGREE_M, so a wall's other face agrees)."""
         mv = placed(th, dx, dy, every)
         back = [((x - dx - about[0]) * math.cos(-th) - (y - dy - about[1]) * math.sin(-th) + about[0],
                  (x - dx - about[0]) * math.sin(-th) + (y - dy - about[1]) * math.cos(-th) + about[1]) for x, y in fixed_pts]
@@ -243,12 +248,17 @@ def fit_lines(fixed: list, moving: list, *, turn_max: float = math.radians(4), s
         theirs = [q for q, p in zip(back, fixed_pts) if inside(p, bm)]  # the fixed samples where the moving lines are
         if not mine or not theirs:
             return 0.0, True, 0.0
-        on_mine = sum(1 for x, y in mine if near.dist(x, y) <= FIT_ON_M) / len(mine)
-        on_theirs = sum(1 for x, y in theirs if back_near.dist(x, y) <= FIT_ON_M) / len(theirs)
-        return (on_mine if len(mine) <= len(theirs) else on_theirs), False, min(on_mine, on_theirs)
+        if len(mine) <= len(theirs):
+            share_ = sum(1 for x, y in mine if near.dist(x, y) <= FIT_ON_M) / len(mine)
+        else:
+            share_ = sum(1 for x, y in theirs if back_near.dist(x, y) <= FIT_ON_M) / len(theirs)
+        agree = min(sum(1 for x, y in mine if near_agree.dist(x, y) <= FIT_AGREE_M) / len(mine),
+                    sum(1 for x, y in theirs if back_agree.dist(x, y) <= FIT_AGREE_M) / len(theirs))
+        return share_, False, agree
 
     fixed_pts = RP._samples(fixed, FIT_CELL_M)  # noqa: SLF001
     back_near = _Near(moving, FIT_NEAR_M[1])
+    near_agree, back_agree = _Near(fixed, FIT_AGREE_M + 0.05), _Near(moving, FIT_AGREE_M + 0.05)
     found = []
     for th0, (sx, sy) in starts or [(0.0, (0.0, 0.0))]:
         th, dx, dy = th0, sx, sy
@@ -1632,10 +1642,11 @@ def _when_s(at: Any) -> float | None:
 def _one_session(a: dict, b: dict) -> bool:
     """Whether two scans' files may be one capture by where they came from (review 2026-12-28, round 5: by geometry
     alone, two good scans of one room passed as one, and a rescan counted as no new capture): the same file (its sha)
-    always; two added within PAIR_S of each other; two that say no time (read from their plans, from before records
-    were kept), by their geometry alone, as before; never one that says when it was added with one that doesn't (a
-    scan added since records were kept is a new capture of a place scanned before them). _same_capture's geometry must
-    still confirm it: it never makes one on its own."""
+    always; two files of different kinds (a DXF with its JSON, a JSON with its USDZ: one capture's exports are never
+    two of one kind, review 2026-12-28, round 5c) added within PAIR_S of each other; two that say no time (read from
+    their plans, from before records were kept), by their geometry alone, as before; never one that says when it was
+    added with one that doesn't (a scan added since records were kept is a new capture of a place scanned before them).
+    _same_capture's geometry must still confirm it: it never makes one on its own."""
     if a.get("sha") and a.get("sha") == b.get("sha"):
         return True
     ta, tb = _when_s(a.get("at")), _when_s(b.get("at"))
@@ -1643,7 +1654,7 @@ def _one_session(a: dict, b: dict) -> bool:
         return True
     if ta is None or tb is None:
         return False
-    return abs(ta - tb) <= PAIR_S
+    return abs(ta - tb) <= PAIR_S and bool(a.get("file")) and bool(b.get("file")) and a["file"] != b["file"]
 
 
 def _same_capture(A: list, B: list) -> bool:
@@ -2526,17 +2537,18 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
         if put is not None and put[1] and _stands(t, put[0]) and not _floor_moved(r, m):
             placed, known = "upload", True                 # where PadSpan's re-place put it, as its record says
         rows.append({"id": r["id"], "name": r.get("name"), "at": r.get("at"), "app": r.get("app"), "file": r.get("file"), "day": r.get("day"),
-                     "sha": r.get("sha"), "backfilled": bool(r.get("backfilled")),
+                     "sha": r.get("sha"), "backfilled": bool(r.get("backfilled")), "fit": bool(m.get("fit")),
                      "placed": placed, "known": known, "dropped": r["id"] in dropped, "t": t, "map_id": r.get("map_id"),
                      "rooms": list(r.get("rooms") or []), "plan": m.get("plan"), "stale": bool(m.get("stale"))})
-    key = json.dumps([pid, [[x["id"], x["placed"], x["known"], x["dropped"], x["t"], x["plan"], x["stale"]] for x in rows], dec, gone, drawn, doors,
+    key = json.dumps([pid, [[x["id"], x["placed"], x["known"], x["dropped"], x["t"], x["plan"], x["stale"], x["fit"], x["file"], x["sha"], x["at"]]
+                            for x in rows], dec, gone, drawn, doors,
                       away], sort_keys=True, default=str)
     cache = snap["cache"]
     with _CACHE_LOCK:
         hit = cache.get(key)
     if hit is not None:
         return hit
-    members = [{k: x[k] for k in ("id", "map_id", "placed", "known", "dropped", "rooms", "t")} for x in rows]
+    members = [{k: x[k] for k in ("id", "map_id", "placed", "known", "dropped", "rooms", "t", "fit")} for x in rows]
     for x, r in zip(rows, scans):
         x["details"] = _house_details(r, x.pop("t"), x.pop("plan"))
     model = {"id": pid, **build_place(rows, dec, drawn), "gone": gone, "floor_id": floor, "members": members, "away": away}
@@ -2762,9 +2774,12 @@ def _place_now(model: dict, not_lined_up: bool = False) -> dict[str, Any]:
     """A place's model as places_now answers it (that function's words). Not lined up (scans heard apart because they
     won't line up with the rest of their place, `not_lined_up`, or a place of one capture whose walls don't lie on the
     plan, off_plan): every piece unsure and not_lined_up (drawn lighter), and no passage (a doorway where a scan was
-    dropped wrong is no link of the rooms there)."""
+    dropped wrong is no link of the rooms there), except a place off the plan that its upload fitted: it keeps its
+    passages (review 2026-12-28, round 5c: a plan traced on the outer walls' lines sits a wall's thickness off a
+    corner room's scan placed right, and its room links went), drawn lighter and offered its line-up all the same."""
     pid = model["id"]
     off = bool(not_lined_up or model.get("off_plan"))
+    links = not not_lined_up and (not model.get("off_plan") or any(m.get("fit") and not m.get("dropped") for m in model.get("members") or []))
     cap = model.get("capture") or {}
     rows = {r["id"]: r for r in model.get("scans") or []}
     members = []
@@ -2797,9 +2812,9 @@ def _place_now(model: dict, not_lined_up: bool = False) -> dict[str, Any]:
             "anchor": next((m["map_id"] for m in members if m["anchor"]), None), "members": members, "captures": list(captures.values()),
             "walls": [line(x, ("foot", "top", "profile")) for x in model.get("walls") or []],
             "openings": [line(x, ("kind", "sill", "head")) for x in model.get("openings") or []],
-            "passages": [] if off else [{**line(x, ("confirm", "pocket")), "id": f"scan:{pid}:{x['uid']}", "width_m": round(math.dist(*x["line"]), 2)}
-                                        for x in model.get("passages") or []],
-            "not_lined_up": off, "plan_agree": model.get("plan_agree"),
+            "passages": [] if not links else [{**line(x, ("confirm", "pocket")), "id": f"scan:{pid}:{x['uid']}", "width_m": round(math.dist(*x["line"]), 2)}
+                                              for x in model.get("passages") or []],
+            "not_lined_up": off, "off_plan": bool(model.get("off_plan")), "plan_agree": model.get("plan_agree"),
             "objects": [piece(x) for x in model.get("objects") or [] if x.get("c") != "stairs"],
             "stairs": [piece(x) for x in model.get("objects") or [] if x.get("c") == "stairs"],
             "floors": [{"poly": [list(p) for p in x["poly"]], "h": x.get("h"), **seen(x)} for x in model.get("floors") or []],
@@ -3002,10 +3017,14 @@ PLACES_COUNTS = "scan_places_counts"
 
 
 def counts_of(places: list[dict[str, Any]]) -> dict[str, int]:
-    """Pure. {places, captures, files}: the places (an entry apart from its place, places_of's apart_of, is no place of
-    its own), the captures (scanning sessions) and the scan files heard in them."""
+    """Pure. {places, captures, files, not_lined_up, off_plan}: the places (an entry apart from its place, places_of's
+    apart_of, is no place of its own), the captures (scanning sessions) and the scan files heard in them; the groups of
+    scans heard apart because they won't line up with the rest of their place, and the places of one capture whose
+    walls don't lie on the plan where they stand (2026-12-28: how often real houses meet either)."""
     return {"places": sum(1 for p in places if not p.get("apart_of")), "captures": sum(len(p.get("captures") or []) for p in places),
-            "files": sum(len(c.get("files") or []) for p in places for c in p.get("captures") or [])}
+            "files": sum(len(c.get("files") or []) for p in places for c in p.get("captures") or []),
+            "not_lined_up": sum(1 for p in places if p.get("apart_of") and p.get("not_lined_up")),
+            "off_plan": sum(1 for p in places if p.get("off_plan"))}
 
 
 def _inside_share(A: list, B: list) -> float:

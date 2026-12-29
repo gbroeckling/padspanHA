@@ -1530,12 +1530,16 @@ def plans_section(latest: dict[str, dict]) -> list[str]:
         c = Counter(p[src] for p in told.values() if p.get(src) in _PLAN_STAGES)
         if c:
             out.append(f"    {src:<10}{sum(c.values()):>9}  " + "".join(f"{c[s]:>11}" for s in _PLAN_STAGES))
-    # The room scans counted apart (telemetry.PLAN_SCAN_COUNTS, 2026-12-27): files (scan_n), scanning sessions and places.
-    scans = {k: Counter(p[k] for p in told.values() if p.get(k)) for k in ("scan_n", "scan_captures_n", "scan_places_n")}
+    # The room scans counted apart (telemetry.PLAN_SCAN_COUNTS, 2026-12-27): files (scan_n), scanning sessions and places;
+    # 2026-12-28, the groups of scans that won't line up with their place and the places of one scan off the plan.
+    rows_ = (("scan_n", "files"), ("scan_captures_n", "captures"), ("scan_places_n", "places"), ("scan_not_lined_up_n", "not lined up"),
+             ("scan_off_plan_n", "off the plan"))
+    scans = {k: Counter(p[k] for p in told.values() if p.get(k)) for k, _w in rows_}
     if any(scans.values()):
-        out.append("  room scans counted apart: installs by how many (files, the captures they come from, the places they make)")
+        out.append("  room scans counted apart: installs by how many (files, the captures they come from, the places they make, "
+                   "scans that won't line up with their place, places of one scan off the plan)")
         out.append(f"    {'':<16}" + "".join(f"{b:>8}" for b in ("1", "2_3", "4_plus")))
-        for k, word in (("scan_n", "files"), ("scan_captures_n", "captures"), ("scan_places_n", "places")):
+        for k, word in rows_:
             out.append(f"    {word:<16}" + "".join(f"{scans[k][b]:>8}" for b in ("1", "2_3", "4_plus")))
     out.append("  tier by how far the house's furthest plan has got (no plan told: its own row)")
     tiers = sorted({str(r.get("tier") or "?") for r in latest.values()})
@@ -2460,7 +2464,7 @@ _IPHONE_APP = ((("app_page:opened", "the app's page opened (page loads)"),)
                    "started", "start_refused_no_scan", "start_refused_not_placed", "start_refused_unknown_device",
                    "saved_1_5", "saved_6_20", "saved_21_up", "saved_none", "off_floor", "stop_refused_not_ready",
                    "stop_refused_not_placed", "stop_refused_no_scan", "backup_failed", "ended_silent", "ended_replaced",
-                   "ended_failed", "arkit_read"))
+                   "ended_failed", "arkit_read", "start_refused_line_up_here", "stop_refused_line_up_here"))
                + (("robot_cleanup:walk_removed", "a LiDAR walk removed on the Cleanup card"),))
 _ID_RENAME = (("id_rename:renamed", "entities renamed"), ("id_rename:aside", "entities set aside"),
               ("id_rename:devices", "devices changed"))

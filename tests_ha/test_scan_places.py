@@ -52,7 +52,8 @@ async def test_two_files_of_one_capture_draw_one_set_of_furniture(hass, admin, m
     monkeypatch.setattr(licence, "addon_on_sale", lambda name, now=None: False)
     raw = json.dumps(_kitchen()).encode("utf-8")
     ids = []
-    for body in (raw, raw + b"\n"):                             # two files of one capture: the same scan, another file
+    for body in (raw, raw):                                     # the same file of one capture added twice: one voice (two
+                                                                # files of one kind are never one capture's otherwise)
         reply = await call(admin, {"type": "padspan_ha/maps_scan_create", "floor_id": "main", "name": "Kitchen scan",
                                    "file_base64": base64.b64encode(body).decode("ascii")})
         assert reply["success"] and reply["result"]["ok"] is True, reply

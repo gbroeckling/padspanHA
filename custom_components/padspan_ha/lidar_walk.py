@@ -575,8 +575,9 @@ async def ws_walk_start(hass: HomeAssistant, connection, msg) -> None:
         _count(hass, "start_refused_no_scan")
         return _no(connection, msg, "no_scan_world")
     if not scan["placed"]:
-        _count(hass, "start_refused_not_placed")
-        return _no(connection, msg, "line_up_here" if scan.get("line_up_here") else "not_placed")
+        why = "line_up_here" if scan.get("line_up_here") else "not_placed"
+        _count(hass, "start_refused_" + why)
+        return _no(connection, msg, why)
     dom = hass.data.get(DOMAIN, {})
     key = _device_key(dom, msg["device_id"])
     if key is None:
@@ -660,7 +661,7 @@ async def ws_walk_stop(hass: HomeAssistant, connection, msg) -> None:
         ready = await _async_pair(hass, w)
     except _Refused as e:
         w.saving = False
-        _count(hass, {"not_ready": "stop_refused_not_ready", "not_placed": "stop_refused_not_placed", "line_up_here": "stop_refused_not_placed",
+        _count(hass, {"not_ready": "stop_refused_not_ready", "not_placed": "stop_refused_not_placed", "line_up_here": "stop_refused_line_up_here",
                       "no_scan_world": "stop_refused_no_scan"}.get(e.code, ""))
         return _no(connection, msg, e.code)
     except Exception:

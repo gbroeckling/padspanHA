@@ -44,12 +44,14 @@ def test_a_rescan_that_meets_its_place_and_wont_line_up_is_drawn_apart_as_not_li
 
 
 def test_a_scan_whose_walls_mostly_lie_on_nothing_of_the_place_is_not_lined_up():
-    """A floor's scan dropped over the room where its own walls cross the room's floor: the room's four walls lie on
-    lines of it (the smaller side agrees), but most of its walls there lie on nothing of the room's. Not lined up: left
-    out, never merged where it was dropped. Laid over the room where none of its walls cross it, it lines up."""
+    """A floor's scan dropped over the room where its own walls stand all over the room's floor (none of them within a
+    wall's thickness of the room's walls): the room's four walls lie on lines of it (the smaller side agrees), but most
+    of its walls there lie on nothing of the room's. Not lined up: left out, never merged where it was dropped. Laid over
+    the room where none of its walls stand in it, it lines up. (Round 5c: a wall's other face, or a wall's first 0.3 m
+    where it meets the room's, agrees: FIT_AGREE_M.)"""
     room = [[list(a), list(b)] for a, b in _square(0.0, 0.0, 4.0, 3.0)]
     grid = [[[x, -3.0], [x, 6.0]] for x in (0.0, 4.0, 8.0)] + [[[-4.0, y], [8.0, y]] for y in (0.0, 3.0, 6.0)]
-    crossing = [[[x, 0.0], [x, 3.0]] for x in (1.0, 2.0, 3.0)] + [[[0.0, 1.5], [4.0, 1.5]]]
+    crossing = [[[x / 2, 0.4], [x / 2, 2.6]] for x in range(1, 8)] + [[[0.4, y], [3.6, y]] for y in (1.0, 2.0)]
     a = _place_scan(1, room)
     m = SH.build_place([a, _place_scan(2, grid + crossing)])
     assert m["scans"][1].get("left_out") == "not_lined_up" and "s2" not in m["moves"], m["scans"][1]
@@ -93,15 +95,16 @@ def _captures(recs):
 
 def test_two_good_scans_of_one_room_added_days_apart_are_two_captures_whatever_their_walls_say():
     """Two scans of one room whose walls lie on each other to the millimetre: added two days apart they are two captures
-    (the later a rescan); added a minute apart, one session's pair, one; the same file twice, one; one added since
-    records were kept and one read from its plan, never one."""
+    (the later a rescan); a DXF and a JSON added a minute apart, one session's pair, one (two JSONs a minute apart, a
+    quick rescan, two: round 5c); the same file twice, one; one added since records were kept and one read from its
+    plan, never one."""
     def pair(at1, at2, **two):
         a, b = _rec(1, 0.0, 0.0, 4.0, 3.0), _rec(2, 0.0, 0.0, 4.0, 3.0)
         a["at"], b["at"] = at1, at2
         b.update(two)
         return [a, b]
-    assert _captures(pair("2026-12-21T10:00:00Z", "2026-12-23T10:00:00Z")) == [["s1"], ["s2"]]
-    assert _captures(pair("2026-12-21T10:00:00Z", "2026-12-21T10:01:00Z")) == [["s1", "s2"]]
+    assert _captures(pair("2026-12-21T10:00:00Z", "2026-12-23T10:00:00Z", file="dxf")) == [["s1"], ["s2"]]
+    assert _captures(pair("2026-12-21T10:00:00Z", "2026-12-21T10:01:00Z", file="dxf")) == [["s1", "s2"]]
     assert _captures(pair("2026-12-21T10:00:00Z", "2026-12-25T10:00:00Z", sha="sha1")) == [["s1", "s2"]], "the same file"
     a, b = pair(None, "2026-12-28T20:47:00Z")
     a.update(backfilled=True)

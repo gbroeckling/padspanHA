@@ -50,9 +50,15 @@ def _b64(w=4.0, low=False, stairs=False, pad="") -> str:
     return base64.b64encode(_bytes(doc) + pad.encode()).decode("ascii")
 
 
-def _up(h, conn, b64, room="Kitchen"):
+def _up(h, conn, b64, room="Kitchen", kind=None):
+    """A scan uploaded; `kind`: the file kind its record says (another file of the same capture is another kind: its
+    USDZ beside its JSON, scan_history._one_session), as a USDZ of the same scan would be read."""
     out = _call(WM.ws_maps_scan_create, h, conn, floor_id="main", file_base64=b64, name="", room=room)
     assert out["ok"] is True, out
+    if kind:
+        for rid, r in list(_recs(h).items()):
+            if r["map_id"] == out["map"]["id"]:
+                _recs(h)[rid] = {**r, "file": kind}
     return out["map"]["id"]
 
 
@@ -68,7 +74,7 @@ def test_furniture_from_scans_draws_each_piece_once_twins_and_captures_alike(mon
     first = _run(HI.scan_pieces(h))
     (pid,) = first
     assert first[pid]["scan_seen"] == {"captures": 1, "unsure": True}, "RoomPlan was unsure of it, and no other capture saw it: lighter"
-    _up(h, conn, _b64(low=True, pad=" "))                       # the same capture's other file: one voice, still one box
+    _up(h, conn, _b64(low=True, pad=" "), kind="usdz")          # the same capture's other file: one voice, still one box
     twin = _run(HI.scan_pieces(h))
     assert list(twin) == [pid] and twin[pid]["scan_seen"] == {"captures": 1, "unsure": True}
     _up(h, conn, _b64(4.04))                                   # another capture of the room, 4 cm wider: one box, now sure
@@ -134,7 +140,7 @@ def test_a_scan_that_wont_line_up_with_its_place_is_heard_once_where_it_stands()
     assert sorted(p["recipe"]["kind"] for p in pieces.values()) == ["sofa", "table"]
     sofa = next(p for p in pieces.values() if p["recipe"]["kind"] == "sofa")
     assert sofa["x_m"] == pytest.approx(14.0, abs=0.01), "where its plan stands"
-    assert SH.counts_of(got) == {"places": 1, "captures": 2, "files": 2}
+    assert SH.counts_of(got) == {"places": 1, "captures": 2, "files": 2, "not_lined_up": 0, "off_plan": 0}
     dropped = _snap([one, far], fit=True)
     dropped["places"] = {"imp_1": {"dropped": ["imp_2"]}}
     assert len(SH.places_of(dropped)) == 1, "one the owner left out of its place is heard nowhere"
@@ -172,7 +178,7 @@ def test_one_flight_a_place_is_offered_on_one_card_twins_and_captures_alike(monk
     from custom_components.padspan_ha import scan_stairs as SS
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     a = _up(h, conn, _b64(stairs=True))
-    b = _up(h, conn, _b64(stairs=True, pad=" "))               # the same capture's other file
+    b = _up(h, conn, _b64(stairs=True, pad=" "), kind="usdz")  # the same capture's other file
     c = _up(h, conn, _b64(4.04, stairs=True))                   # another capture of the room
     rows = {m: _call(SS.ws_scan_stairs_preview, h, conn, map_id=m)["stairs"] for m in (a, b, c)}
     assert all(len(r) == 1 for r in rows.values()), rows
@@ -247,8 +253,8 @@ def test_floor_stacking_hears_one_vote_a_capture():
     levels = [{"id": "story_0", "n": 1}, {"id": "story_1", "n": 2}]
     recs = []
     for i, pad in ((1, 0.0), (2, 0.0)):                        # two files of one capture: the same walls to the millimetre,
-        r = _rec(i, pad, at="2026-12-01T00:0%d:00Z")            # added a minute apart (one session's pair)
-        r.update(level=levels[0], levels=levels, other_storeys=[{**levels[1], "walls": [[0.0, 0.0, 0.2, 0.0]]}])
+        r = _rec(i, pad, at="2026-12-01T00:0%d:00Z")            # added a minute apart (one session's pair: a JSON and its USDZ)
+        r.update(level=levels[0], levels=levels, other_storeys=[{**levels[1], "walls": [[0.0, 0.0, 0.2, 0.0]]}], file="json" if i == 1 else "usdz")
         recs.append(r)
     inp = {"floors": [{"id": "main", "name": "Main", "storey": 0}, {"id": "upper", "name": "Upper", "storey": 1}], "rooms": [], "snap": _snap(recs)}
     main = next(f for f in FS.floors_of(inp) if f["id"] == "main")
@@ -264,7 +270,7 @@ def test_floor_stacking_hears_one_vote_a_capture():
 def test_the_storeys_an_upload_remembers_are_one_voice_a_capture(monkeypatch, tmp_path, disk):  # noqa: F811
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     a = _up(h, conn, _b64())
-    b = _up(h, conn, _b64(pad=" "))
+    b = _up(h, conn, _b64(pad=" "), kind="usdz")
     mdl.data["floors"] = [{"id": "main", "name": "Main", "level": 0}, {"id": "upper", "name": "Upper", "level": 1}]
     levels = [{"id": "story_0", "n": 1, "name": "Storey 1", "elevation_m": 0.0}, {"id": "story_1", "n": 2, "name": "Storey 2", "elevation_m": 2.8}]
     for rid, r in list(_recs(h).items()):
@@ -284,10 +290,10 @@ def test_the_report_counts_places_captures_and_files_apart(monkeypatch, tmp_path
     from custom_components.padspan_ha import telemetry as T
     h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk)
     _up(h, conn, _b64())
-    _up(h, conn, _b64(pad=" "))
+    _up(h, conn, _b64(pad=" "), kind="usdz")
     _up(h, conn, _b64(4.04))
     _run(T.ensure_scan_places(h))
-    assert h.data[SH.DOMAIN][SH.PLACES_COUNTS] == {"places": 1, "captures": 2, "files": 3}
+    assert h.data[SH.DOMAIN][SH.PLACES_COUNTS] == {"places": 1, "captures": 2, "files": 3, "not_lined_up": 0, "off_plan": 0}
     plans = T.build_payload(h)["env"]["plans"]
     assert (plans["scan_n"], plans["scan_captures_n"], plans["scan_places_n"]) == ("2_3", "2_3", "1")
     T.assert_shareable(T.build_payload(h))

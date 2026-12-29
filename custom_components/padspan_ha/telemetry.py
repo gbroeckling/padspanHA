@@ -1922,11 +1922,13 @@ YESTERDAY_HOME_EVENTS: frozenset[str] = frozenset(f"yesterday_home:{k}" for k in
 # A plan is a "picture" unless the person said otherwise (maps_store.PLAN_KINDS). Words only, a count as a band.
 # 2026-12-27 (scans of one place fused): the room scans counted apart, each as a band: the scan files (scan_n, a plan
 # each), the scanning sessions they come from (scan_captures_n: two files of one capture are one) and the places they
-# make (scan_places_n: two captures of one room are one place).
+# make (scan_places_n: two captures of one room are one place); 2026-12-28, how many groups of scans won't line up with
+# the rest of their place (scan_not_lined_up_n) and how many places of one capture don't lie on the plan where they
+# stand (scan_off_plan_n), each where there is one.
 PLAN_SOURCES: tuple[str, ...] = ("picture", "sketch", "blank", "scan")
 PLAN_STAGES: tuple[str, ...] = ("unscaled", "scaled", "receivers", "rooms", "full")       # in order: the furthest wins
 PLAN_COUNT_WORDS: tuple[str, ...] = ("1", "2_3", "4_plus")
-PLAN_SCAN_COUNTS: tuple[str, ...] = ("scan_places_n", "scan_captures_n")
+PLAN_SCAN_COUNTS: tuple[str, ...] = ("scan_places_n", "scan_captures_n", "scan_not_lined_up_n", "scan_off_plan_n")
 
 
 def _band(n: int) -> str:
@@ -1937,7 +1939,8 @@ def plan_sources(maps: Any, transforms: Any, scans: Any = None) -> dict[str, str
     """{source: its furthest stage, source_n: how many, as a band} for the plans of the house, Outside's left out.
     unscaled: no scale; scaled: a scale and nothing on it; receivers / rooms: one of them placed or drawn on it; full:
     both. Empty with no plan. `scans`: the room scans counted apart (scan_history.counts_of, the last whole-house
-    places_now's): their places and captures as bands beside scan_n (PLAN_SCAN_COUNTS), where there is a scan."""
+    places_now's): their places and captures as bands beside scan_n, and their scans that won't line up and places off
+    the plan (PLAN_SCAN_COUNTS), where there is a scan, each where there is one."""
     from .presence_rules import is_outdoor_floor  # noqa: PLC0415
     got: dict[str, list[int]] = {}
     for m in maps or []:
@@ -1954,7 +1957,7 @@ def plan_sources(maps: Any, transforms: Any, scans: Any = None) -> dict[str, str
         out[src] = PLAN_STAGES[max(stages)]
         out[src + "_n"] = _band(len(stages))
     if "scan" in out and isinstance(scans, dict):
-        for key, k in zip(PLAN_SCAN_COUNTS, ("places", "captures")):
+        for key, k in zip(PLAN_SCAN_COUNTS, ("places", "captures", "not_lined_up", "off_plan")):
             if isinstance(scans.get(k), int) and scans[k] > 0:
                 out[key] = _band(scans[k])
     return out
@@ -2872,14 +2875,16 @@ KEY_READER_EVENTS: frozenset[str] = frozenset(f"key_reader:{w}" for w in KEY_REA
 # start_refused_not_placed, start_refused_unknown_device); a Stop saved, by the points it added in bands, or none
 # (saved_1_5, saved_6_20, saved_21_up, saved_none), and one that left poses out for being off the scan's floor
 # (off_floor); a Stop refused: PadSpan loading, the scan not placed or gone, no backup (stop_refused_not_ready,
-# stop_refused_not_placed, stop_refused_no_scan, backup_failed); a walk ended unsaved: the app silent an hour, a new walk
+# stop_refused_not_placed, stop_refused_no_scan, backup_failed); a start or a Stop refused because the scan's plan was
+# moved to another floor and not lined up there since (start_refused_line_up_here, stop_refused_line_up_here: 2026-12-28,
+# counted apart from not placed); a walk ended unsaved: the app silent an hour, a new walk
 # of the same phone, a save that failed partway (ended_silent, ended_replaced, ended_failed); a scan's placement read
 # again (arkit_read). And a LiDAR walk removed on the Cleanup card (robot_cleanup:walk_removed, cleanup.async_act).
 LIDAR_WALK_WORDS: tuple[str, ...] = ("started", "start_refused_no_scan", "start_refused_not_placed",
                                      "start_refused_unknown_device", "saved_1_5", "saved_6_20", "saved_21_up",
                                      "saved_none", "off_floor", "stop_refused_not_ready", "stop_refused_not_placed",
                                      "stop_refused_no_scan", "backup_failed", "ended_silent", "ended_replaced",
-                                     "ended_failed", "arkit_read")
+                                     "ended_failed", "arkit_read", "start_refused_line_up_here", "stop_refused_line_up_here")
 IPHONE_APP_EVENTS: frozenset[str] = frozenset({"app_page:opened", "robot_cleanup:walk_removed"}
                                               | {f"lidar_walk:{w}" for w in LIDAR_WALK_WORDS})
 # Backups before presses that change calibration (calibration_store.async_backup_first, 0.38.371-374): a press refused
