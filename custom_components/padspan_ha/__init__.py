@@ -782,6 +782,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         presence_keepalive(hass, bool(_st and _st.data.get("bright_reveal_presence")))
         entry.async_on_unload(lambda: presence_keepalive(hass, False))
 
+    # The usage report's declaration, built whole once in the executor before anything asks it: its parts import
+    # the modules their words live in, which reads files, and a first build would do that on the event loop.
+    try:
+        from .report_schema import build_all
+        await hass.async_add_executor_job(build_all)
+    except Exception:  # noqa: BLE001 — built when first asked instead, as before
+        _quiet_error("setup:entry_report_declaration")
+
     # Daily update check (disclosed in README; update_check_enabled setting)
     try:
         from .update_check import async_setup_update_check
