@@ -59,17 +59,44 @@ def _padspan_line(frame) -> str | None:
 
 
 @contextmanager
-def on_the_loop() -> Iterator[list[str]]:
+def on_the_loop(first_imports: bool = False) -> Iterator[list[str]]:
     """Inside: the list of PadSpan's blocking calls on the event loop ("listdir at report_schema.py:420"), each place
-    once. Enter it on the loop's thread (an async test)."""
+    once. Enter it on the loop's thread (an async test).
+
+    first_imports: also each of PadSpan's modules imported for the first time on the loop by an import statement
+    ("import energy at report_schema.py:439"). Home Assistant does not watch those (an import reads its files through
+    importlib's own os and io), but it is disk on the event loop all the same; off by default, since a lazy import in
+    a command is common and harmless once the module is loaded."""
     loop_thread = threading.get_ident()
     seen: list[str] = []
+    depth = [0]
+
+    def on_loop() -> bool:
+        return threading.get_ident() == loop_thread and asyncio._get_running_loop() is not None
+
+    def importer(real):
+        @functools.wraps(real)
+        def guarded(name, globals=None, locals=None, fromlist=(), level=0):
+            if depth[0] or not on_loop():
+                return real(name, globals, locals, fromlist, level)
+            before = set(sys.modules)
+            depth[0] += 1                                    # what this import imports in turn is its own doing
+            try:
+                return real(name, globals, locals, fromlist, level)
+            finally:
+                depth[0] -= 1
+                where = _padspan_line(sys._getframe(1))
+                for mod in sorted(set(sys.modules) - before):
+                    path = os.path.normcase(str(getattr(sys.modules.get(mod), "__file__", None) or ""))
+                    note = f"import {mod.rsplit('.', 1)[-1]} at {where}"
+                    if where is not None and path.startswith(_PREFIX) and note not in seen:
+                        seen.append(note)
+        return guarded
 
     def guard(func, name):
         @functools.wraps(func)
         def guarded(*args, **kwargs):
-            if (threading.get_ident() == loop_thread and asyncio._get_running_loop() is not None
-                    and not _allowed(name, args)):
+            if on_loop() and not _allowed(name, args):
                 where = _padspan_line(sys._getframe(1))
                 if where is not None and f"{name} at {where}" not in seen:
                     seen.append(f"{name} at {where}")
@@ -77,10 +104,14 @@ def on_the_loop() -> Iterator[list[str]]:
         return guarded
 
     real = [(owner, name, getattr(owner, name)) for owner, name in WATCHED]
+    real_import = builtins.__import__
     try:
         for owner, name, func in real:
             setattr(owner, name, guard(func, name))
+        if first_imports:
+            builtins.__import__ = importer(real_import)
         yield seen
     finally:
+        builtins.__import__ = real_import
         for owner, name, func in real:
             setattr(owner, name, func)

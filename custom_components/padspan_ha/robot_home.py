@@ -16,10 +16,11 @@ on; never a battery number). One started anywhere else only with robot.home_on_e
 on (ws_vacuum.ws_vacuum_robot_home_set): such a clean is over once the robot is at rest with no word that its job goes on
 (the next Cleaning opens anew), or LIMIT_S old. So on a robovac that can't say, an error after its own clean went back
 to its dock is answered only with robot.home_on_error_all on: what follows can't be told from a clean started in its
-maker's app (Home Assistant never sees the app's start), and unknown is never PadSpan's; after a restart, too, only
-where its count kept over it shows the same job (robot_mark.home_answers: "Only when sure", the owner, 2026-12-28). A
-robovac that reports its job is answered after a restart as before. A stop already being answered
-is answered to its end. A room location run sends its robot home itself.
+maker's app (Home Assistant never sees the app's start), and unknown is never PadSpan's. After a restart such a clean is
+still watched, but sent home only once what the robovac reports has shown it is the same job (robot_mark.home_answers:
+"Only when sure", the owner, 2026-12-28); a stop before that is said to stand. A robovac that reports its job is
+answered after a restart as before. A stop already being answered is answered to its end. A room location run sends its
+robot home itself.
 
 This stop. The first error while it is out on that clean, until it cleans, docks or is on its way. It lasts
 ERROR_WAIT_S (most errors of a second go by themselves; one that turns into a robot standing paused has not gone), then
@@ -250,6 +251,9 @@ class HomeWatch:
             elif fresh and s != "error" and not stop["left"]:
                 stop["left"] = True                       # not as PadSpan left it: someone may have it
                 self._tell("stands", stop)
+            elif fresh and not stop["left"] and not (stop.get("reports") is True and "sure" in stop):
+                stop["sure"] = RM.home_answers(self.vs)   # asked again: a robovac that doesn't report its job (S1), or a
+                self._save()                              # stop saved without its answer (by 0.38.383)
             await self._answer(c, stop, s, now)
 
     def _resting(self, c: dict, stop: dict | None, j: dict, docked: bool) -> None:
@@ -266,11 +270,11 @@ class HomeWatch:
             self._over()
 
     def _ours(self, c: dict, s: str | None, j: dict) -> bool:
-        """Is the clean it watches still going? PadSpan's: as long as robot_mark.home_answers says it is PadSpan's (on a
-        robovac that doesn't report its job, only when sure). Someone else's (robot.home_on_error_all): until it is at
+        """Is the clean it watches still going? PadSpan's: as long as it carries robot_mark's mark (whether a stop in it
+        may be sent home is the stop's own answer, "sure"). Someone else's (robot.home_on_error_all): until it is at
         rest with no word that its job goes on; the next Cleaning opens anew."""
         if c["by"] == "padspan":
-            return RM.home_answers(self.vs)
+            return RM.padspans(self.vs)
         at_rest = s in ("docked", "idle") or j.get("on_power") is True
         return not (c["seen"] and at_rest and j.get("active") is not True)
 
@@ -278,12 +282,24 @@ class HomeWatch:
         if not c["seen"] or self.prev in ("docked", "idle"):
             return                                        # on its dock, or stopped by someone before it: not this clean's
         left = self.prev == "paused" or self.hands >= now - HANDS_S
+        # Is it PadSpan's clean, sure (robot_mark.home_answers)? Asked once, here, and kept with the stop, so a stop
+        # already being answered is answered to its end whatever its clean's mark does meanwhile (review of the round
+        # after 0.38.383, B1); after a restart asked again only where the robovac doesn't report its job. Acted on
+        # only where the send would be (_answer).
         c["stop"] = stop = {"at": now, "room": self.room, "error": str(j.get("error") or "")[:80], "sent": 0, "at_sent": None,
-                            "left": left or fresh, "counted": False, "going": False, "told": False}
+                            "left": left or fresh, "counted": False, "going": False, "told": False,
+                            "sure": RM.home_answers(self.vs), "reports": (RM.mark(self.vs) or {}).get("flag") is True}
         self.going_on = self.down = None
         if fresh and not left:
             self._tell("stands", stop)
         self._save()
+
+    def _not_sure(self, stop: dict) -> None:
+        """Where it would be sent: not sure the clean is PadSpan's (after a restart, not yet shown to be the same job),
+        and the switch for all cleans off. Never sent; it stands."""
+        stop["left"] = True
+        vi.count_event(self.hass, "robot_home:not_sure")
+        self._tell("stands", stop)
 
     async def _answer(self, c: dict, stop: dict, s: str | None, now: float) -> None:
         if s == "cleaning" or (s == "moving" and not stop["sent"]):
@@ -304,7 +320,10 @@ class HomeWatch:
             vi.count_event(self.hass, "robot_home:error_seen")
         if not stop["sent"]:
             if not stop["left"] and s != "returning" and not (c["by"] != "padspan" and not self.all_on) and self._allowed():
-                await self._send(stop, now)
+                if c["by"] != "padspan" or self.all_on or stop.get("sure") is True:     # the switch read now
+                    await self._send(stop, now)
+                else:
+                    self._not_sure(stop)
         elif not stop["going"]:
             await self._shows(stop, s, now)
         elif s in ("error", "paused", "idle"):

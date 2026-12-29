@@ -632,8 +632,9 @@ _NOT_PHONE_APPLE_RECORDS = frozenset({*_APPLE_TAG_RECORDS, 0x06})
 def maybe_carried(obj: dict[str, Any], guests: Any = ()) -> bool:
     """May someone be with this device, though body_of is not sure? The radar counts these as possible people, so it
     holds back where one may be in view (the owner's choice, Dec 28): never moved, only counted. Exactly:
-    - a key-tracked device (private BLE, but a Find My tag followed by its key): a phone's or a watch's key that no
-      Companion app ties to a model;
+    - every key-tracked device (private BLE, but a Find My tag followed by its key), whatever it is: one no Companion
+      app ties to a model, and also one an app ties to an iPad or a Mac (the safe side: it may be carried; one tied to
+      a phone or a watch is a sure body already, body_of);
     - a device sending any of Apple's phone-type records (Nearby Info, Handoff, AirDrop, AirPlay ...: anything but a
       tag's iBeacon or Find My and another maker's HomeKit record): an iPhone, an iPad or a Mac, and also an Apple TV
       or a HomePod, which sends the same records (the cost he accepted: one in view keeps that radar from placing);

@@ -451,7 +451,7 @@ async def test_pruning_evicts_by_age_then_count_and_unlinks_the_files(tmp_path) 
     cap._seg_dir.mkdir(parents=True, exist_ok=True)
     for sid in ("s1", "orphan"):
         cap._path(sid).write_text("{}\n", encoding="utf-8")
-    cap._delete_files_sync(cap._orphans(cap._known()))
+    cap._delete_files_sync(cap._orphans(cap._listed_sync()))
     assert cap._path("s1").exists(), "a live session's file was deleted"
     assert not cap._path("orphan").exists(), "an evicted session leaked its file"
 
@@ -476,6 +476,44 @@ async def test_stopping_lists_the_folder_off_the_event_loop(tmp_path) -> None:
         await cap.async_stop("manual", now=T0 + 10)
     assert blocking == [], blocking
     assert cap._path(sid).exists(), "the stopped session's own file was deleted"
+    assert not cap._path("orphan").exists(), "a file whose session is gone was kept"
+
+
+async def test_a_capture_started_while_the_stop_lists_the_folder_keeps_its_file(tmp_path) -> None:
+    """Review of 0.38.383, C1: the stop read which sessions it knows on the event loop, then listed the folder later,
+    when its executor job ran. A capture started and flushed in between had a file the listing saw and the snapshot
+    did not know, so it was deleted as an orphan. Known is read once the listing is back: a file listed existed
+    before, so its session is known by then."""
+    import asyncio  # noqa: PLC0415
+
+    class _Late(_ThreadedHass):
+        """The stop's job after its save waits in the queue while another capture starts and writes its first lines."""
+        armed = False
+
+        async def async_add_executor_job(self, func, *args):
+            if self.armed:
+                self.armed = False
+                late["sid"] = cap.start_session(_hdr(), sources=["S2"], source_to_area={"S2": "Office"},
+                                                source_to_floor={"S2": "main"}, now=T0 + 11)
+                await cap.async_flush(now=T0 + 11)
+            return await asyncio.get_running_loop().run_in_executor(None, func, *args)
+
+    late: dict[str, str] = {}
+    hass = _Late(tmp_path)
+    cap = CaptureStore(hass)
+    cap.store = MockStore()
+    saved = cap.store.async_save
+
+    async def save(data):
+        await saved(data)
+        hass.armed = cap._session is None                # the stop's own save: what comes next is its listing
+    cap.store.async_save = save
+    await cap.async_load()
+    await _start(cap, ["S1"])
+    cap._path("orphan").write_text("{}\n", encoding="utf-8")
+    await cap.async_stop("manual", now=T0 + 10)
+    assert late, "the capture between the snapshot and the listing never started"
+    assert cap._path(late["sid"]).exists(), "a capture started during the stop lost its file"
     assert not cap._path("orphan").exists(), "a file whose session is gone was kept"
 
 

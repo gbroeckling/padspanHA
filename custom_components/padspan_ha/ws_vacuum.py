@@ -1155,7 +1155,7 @@ async def ws_vacuum_robot_start_mode_set(hass: HomeAssistant, connection, msg) -
 @robot_known
 async def ws_vacuum_robot_home_set(hass: HomeAssistant, connection, msg) -> None:
     """Home on an error (robot_home.py; the owner, 2026-12-15) also for cleans started outside PadSpan: off until
-    turned on, per robot. Without it, only a clean PadSpan knows is its own goes home on one (robot_mark.padspans:
+    turned on, per robot. Without it, only a clean PadSpan knows is its own goes home on one (robot_mark.home_answers:
     the owner's "Only when sure", 2026-12-28)."""
     if msg["on"] and _refused(hass, connection, msg):       # turning it off is never refused
         return
