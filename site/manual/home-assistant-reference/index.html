@@ -483,7 +483,8 @@ devices you have named.</p>
   <tr><td><code>offer_id</code></td><td>For <code>offer</code>: the offer's id, to save or discard it by.</td></tr>
   <tr><td><code>name_hint</code></td><td>For <code>offer</code>: the name the reader read for the phone, or empty.</td></tr>
   <tr><td><code>matched_count</code></td><td>For <code>offer</code>: how many rotating addresses on the air the key matches now.</td></tr>
-  <tr><td><code>board_id</code></td><td>For <code>no_irk</code>: the Home Assistant device id of the irk-capture board.</td></tr>
+  <tr><td><code>source</code></td><td>For <code>offer</code>: where the key came from: <code>irk_capture</code> (a board), <code>pasted</code>, or <code>iphone_reader</code> (the iPhone key reader's Mac).</td></tr>
+  <tr><td><code>board_id</code></td><td>For <code>no_irk</code>, and for an <code>offer</code> from a board: the Home Assistant device id of the irk-capture board (null for an offer from anywhere else).</td></tr>
 </table>
 </div>
 <p>With <b>Room-change tag events</b> on, each <code>padspan_room_change</code> also comes as Home Assistant's own

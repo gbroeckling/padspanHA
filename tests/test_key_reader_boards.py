@@ -80,9 +80,9 @@ class _Board:
     advertising on as start_on_boot turns it on)."""
 
     def __init__(self, rig, monkeypatch, *, profile="Keyboard", advertising="off", status="advertising",
-                 irk="unknown", missing=(), comes_back=True) -> None:
+                 irk="unknown", missing=(), comes_back=True, renames=True) -> None:
         self.rig, self.calls, self.listeners, self.fail = rig, [], [], set()
-        self.comes_back = comes_back
+        self.comes_back, self.renames, self.names = comes_back, renames, 0
         rig.reg.entities = {}
         for role, (eid, original) in _ENTS.items():
             if role in missing:
@@ -105,6 +105,7 @@ class _Board:
             return lambda: self.listeners.remove(entry)
         monkeypatch.setattr(KR, "_track", _track)
         monkeypatch.setattr(KR, "BOARD_RESTART_S", 0.2)
+        monkeypatch.setattr(KR, "BOARD_NAME_S", 0.2)
         rig.hass.async_create_background_task = lambda coro, name: asyncio.get_running_loop().create_task(coro)
 
         async def _service(domain, service, data, blocking=False, **kw):
@@ -116,8 +117,9 @@ class _Board:
                 self.put(data["entity_id"], "on")
             elif (domain, service) == ("switch", "turn_off"):
                 self.put(data["entity_id"], "off")
-            elif (domain, service) == ("button", "press"):
-                self.put(_eid("ble_name"), "IRK HR 7F3B")
+            elif (domain, service) == ("button", "press") and self.renames:
+                self.names += 1                           # a new identity, a new name: "IRK HR 7F3B", "IRK HR 7F3C"…
+                asyncio.get_running_loop().call_soon(self.put, _eid("ble_name"), f"IRK HR 7F3{chr(65 + self.names)}")
             elif (domain, service) == ("select", "select_option"):
                 self.put(data["entity_id"], data["option"])
                 asyncio.get_running_loop().call_soon(self.reboot)
@@ -312,7 +314,8 @@ async def test_a_capture_after_arming_becomes_one_offer_then_a_new_identity(rig,
     assert len(offers) == 1 and offers[0]["verified"] is True and offers[0]["name_hint"] == ""
     assert [e for e in rig.events if e[1]["state"] == "offer"] == [
         ("padspan_key_reader", {"state": "offer", "offer_id": offers[0]["offer_id"], "name_hint": "",
-                                "matched_count": 1})]
+                                "matched_count": 1, "source": "irk_capture", "board_id": _DEV})]
+    assert offers[0]["source"] == "irk_capture" and offers[0]["board_id"] == _DEV
     assert b.did() == [("button", "press"), ("button", "press")]
     assert _counted(rig)["key_reader:board_offer_verified"] == 1
     # Several phones in one sitting: the next one's key is its own offer.
@@ -365,6 +368,101 @@ async def test_nothing_is_watched_once_disarmed(rig, monkeypatch):
     b.put(_eid("status"), "captured")
     await _settle()
     assert (await _state(rig))["offers"] == [] and b.did() == [("button", "press")]
+
+
+# ── preparing until the board's new name shows ──────────────────────────────
+
+async def test_preparing_lasts_until_the_new_name_shows(rig, monkeypatch):
+    """The app connects by ble_name the moment preparing ends: never by the name from before the press."""
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on")
+    monkeypatch.setattr(KR, "BOARD_NAME_S", 5)
+    b.renames = False                                               # the name comes later than the press
+    await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)
+    await _settle()
+    row = (await _state(rig))["boards"][0]
+    assert b.did() == [("button", "press")] and row["preparing"] is True and row["ble_name"] == "IRK HR 7F3A"
+    b.put(_eid("ble_name"), "unavailable")                          # no name yet is not a new name
+    await _settle()
+    assert (await _state(rig))["boards"][0]["preparing"] is True
+    b.put(_eid("ble_name"), "IRK HR 9C01")
+    await _settle()
+    row = (await _state(rig))["boards"][0]
+    assert row["preparing"] is False and row["ble_name"] == "IRK HR 9C01" and row["problem"] is None
+
+
+async def test_a_name_that_never_changes_stops_the_wait_after_its_seconds(rig, monkeypatch):
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on", renames=False)
+    await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)
+    await _settle()
+    assert (await _state(rig))["boards"][0]["preparing"] is True
+    await asyncio.sleep(0.3)
+    row = (await _state(rig))["boards"][0]
+    assert row["preparing"] is False and row["problem"] is None and row["ble_name"] == "IRK HR 7F3A"
+    assert b.did() == [("button", "press")]
+
+
+async def test_a_board_with_no_name_entity_does_not_wait(rig, monkeypatch):
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on", missing=("ble_name",))
+    monkeypatch.setattr(KR, "BOARD_NAME_S", 5)
+    await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)
+    await _settle()
+    row = (await _state(rig))["boards"][0]
+    assert b.did() == [("button", "press")] and row["preparing"] is False and row["ble_name"] is None
+
+
+async def test_a_failed_press_does_not_wait_for_a_name(rig, monkeypatch):
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on")
+    monkeypatch.setattr(KR, "BOARD_NAME_S", 5)
+    b.fail.add(("button", "press"))
+    await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)
+    await _settle()
+    row = (await _state(rig))["boards"][0]
+    assert row["preparing"] is False and row["problem"] == "identity"
+
+
+async def test_after_a_capture_the_board_prepares_again_until_its_new_name_shows(rig, monkeypatch):
+    """"Add another phone": the name the panel shows next is the board's new one."""
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on")
+    await _arm(rig, board_id=_DEV)
+    row = (await _state(rig))["boards"][0]
+    assert row["preparing"] is False and row["ble_name"] == "IRK HR 7F3B"
+    monkeypatch.setattr(KR, "BOARD_NAME_S", 5)
+    b.renames = False
+    b.put(_eid("status"), "pairing")
+    b.put(_eid("irk"), _KEY)
+    b.put(_eid("status"), "captured")
+    await _settle()
+    st = await _state(rig)
+    assert len(st["offers"]) == 1 and b.did() == [("button", "press"), ("button", "press")]
+    assert st["boards"][0]["preparing"] is True and st["boards"][0]["ble_name"] == "IRK HR 7F3B"
+    b.put(_eid("ble_name"), "IRK HR 7F3C")
+    await _settle()
+    row = (await _state(rig))["boards"][0]
+    assert row["preparing"] is False and row["ble_name"] == "IRK HR 7F3C"
+
+
+# ── where an offer came from ────────────────────────────────────────────────
+
+async def test_each_offer_says_where_it_came_from_and_never_the_key(rig, monkeypatch, caplog):
+    """A board's own capture, a pasted key and the Mac reader's, told apart in the state and the event."""
+    caplog.set_level(logging.DEBUG)
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on")
+    await _arm(rig, board_id=_DEV)
+    b.put(_eid("status"), "pairing")
+    b.put(_eid("irk"), _KEY)
+    b.put(_eid("status"), "captured")
+    await _settle()
+    pasted = (await _ws(KR.ws_irk_offer_text, rig.hass, text=_MAC_TEXT)).result
+    mac = (await _ws(KR.ws_irk_offer, rig.hass, irk_hex=_OTHER, source="iphone_reader", reader_name="Hall reader")).result
+    st = await _state(rig)
+    by_id = {o["offer_id"]: (o["source"], o["board_id"]) for o in st["offers"]}
+    board_offer = next(o for o in by_id if o not in (pasted["offer_id"], mac["offer_id"]))
+    assert by_id == {board_offer: ("irk_capture", _DEV), pasted["offer_id"]: ("pasted", None),
+                     mac["offer_id"]: ("iphone_reader", None)}
+    fired = {e[1]["offer_id"]: (e[1]["source"], e[1]["board_id"]) for e in rig.events if e[1]["state"] == "offer"}
+    assert fired == by_id
+    assert "source" not in pasted and "board_id" not in mac                 # the answers are as before
+    _none_of_the_keys_in(st, rig.events, pasted, mac, caplog.text)
 
 
 # ── putting back what PadSpan changed ───────────────────────────────────────
@@ -516,5 +614,5 @@ def test_each_new_word_is_counted_where_it_happens_and_declared():
 def test_the_board_calls_go_through_one_place_to_the_armed_boards_own_entities():
     src = (_CC / "ws_key_reader.py").read_text(encoding="utf-8")
     assert src.count("hass.services.async_call(") == 1
-    call = src[src.index("async def _call("):src.index("class _Reboot")]
+    call = src[src.index("async def _call("):src.index("class _Watch")]
     assert "eid = sess.ents.get(role)" in call and "blocking=True" in call and "BOARD_CALL_S" in call

@@ -333,10 +333,10 @@ async def test_an_offer_is_read_like_irk_validate_and_never_says_the_key(rig, ca
     oid = c.result["offer_id"]
     assert c.result == {"offer_id": oid, "matched_count": 1, "verified": True}
     assert rig.events[-1] == ("padspan_key_reader", {"state": "offer", "offer_id": oid, "name_hint": "Kim's iPhone",
-                                                     "matched_count": 1})
+                                                     "matched_count": 1, "source": "iphone_reader", "board_id": None})
     st = (await _ws(KR.ws_key_reader_state, rig.hass)).result
     assert st["offers"] == [{"offer_id": oid, "name_hint": "Kim's iPhone", "matched_count": 1, "verified": True,
-                             "age_s": 0}]
+                             "age_s": 0, "source": "iphone_reader", "board_id": None}]
     # Kept as read: PadSpan's resolver tries both byte orders (private_ble_resolver._address_matches_irk).
     assert rig.hass.data[DOMAIN][KR.DATA_KEY_READER]["offers"][oid]["irk"].hex() in (_SECRETS[0], _SECRETS[1])
     _no_key_in(c.result, st, rig.events, caplog.text)
