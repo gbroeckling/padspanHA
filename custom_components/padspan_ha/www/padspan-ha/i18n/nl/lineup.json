@@ -419,7 +419,7 @@
 "It wasn't placed in the house yet, so it was left where it was.": "Hij was nog niet in het huis geplaatst, dus hij bleef waar hij was.",
 "Pick which way the scan lies first.": "Kies eerst hoe de scan ligt.",
 "Picked as the scan lies on the room now. If it lies the other way, pick that: the scan turns with it.": "Gekozen zoals de scan nu op de kamer ligt. Ligt hij andersom, kies dat: de scan draait mee.",
-"This scan isn't on this room yet, so it is laid on it: it moves {d}.": "Deze scan ligt nog niet op deze kamer, dus wordt hij erop gelegd: hij verschuift {d}.",
+"This scan isn't on this room yet, so it is laid on it: turned {deg}°, moved {d}.": "Deze scan ligt nog niet op deze kamer, dus wordt hij erop gelegd: {deg}° gedraaid, {d} verschoven.",
 "This scan isn't on {room} yet. Place it there: only the scan moves, the plan stays as it is.": "Deze scan ligt nog niet op {room}. Leg hem daar: alleen de scan verschuift, de plattegrond blijft zoals hij is.",
 "Place the scan on {room}": "Scan op {room} leggen",
 "The scan now lies on {room}.": "De scan ligt nu op {room}.",

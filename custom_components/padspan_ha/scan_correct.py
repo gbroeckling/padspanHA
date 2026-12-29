@@ -1972,7 +1972,9 @@ def _where_scans_go(mdl: Any, ms: Any, scan_id: str, S: list, lies: bool, fresh:
         sp = _carried(st, P, move) if carry else {k: fresh[k] for k in ("origin_x_m", "origin_y_m", "rotation_rad")}
         was = _is_placed(st) and fabric_truth.placement_is_readable(st)
         out[sid] = {"placement": sp, "why": "carried" if carry else "laid", "name": name,
-                    "moved_m": round(math.dist(_middle(_in_house(st, P)), _middle(_in_house({**st, **sp}, P))), 3) if was else None}
+                    "moved_m": round(math.dist(_middle(_in_house(st, P)), _middle(_in_house({**st, **sp}, P))), 3) if was else None,
+                    "turned_deg": round(math.degrees(math.atan2(math.sin(float(sp["rotation_rad"]) - float(st.get("rotation_rad") or 0.0)),
+                                                                math.cos(float(sp["rotation_rad"]) - float(st.get("rotation_rad") or 0.0)))), 1) if was else None}
     return {"scans": out, "left": left}
 
 
@@ -2016,7 +2018,7 @@ def _placing_said(p: dict) -> dict[str, Any] | None:
         return None
     sid = str(p["scan"]["id"])
     own = pl["scans"].get(sid) or {}
-    return {"scan": {"why": own.get("why"), "moved_m": own.get("moved_m")},
+    return {"scan": {"why": own.get("why"), "moved_m": own.get("moved_m"), "turned_deg": own.get("turned_deg")},
             "others": [{"scan_id": k, "scan": v["name"], "moved_m": v["moved_m"]} for k, v in pl["scans"].items() if k != sid],
             "left": list(pl["left"])}
 

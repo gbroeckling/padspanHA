@@ -436,6 +436,7 @@ def test_a_scan_a_quarter_off_its_long_room_is_not_carried_off_it(monkeypatch, t
     _placed(mdl, "s1", k * math.pi / 2, (1.7, 1.2), (3.0, 2.5))
     p = _preview(h, conn, map_id="n1", room="Kitchen", outline="rectangle")
     assert p["placing"]["scan"]["why"] == "laid" and p["which_lay"] is True, p.get("placing")
+    assert abs(abs(p["placing"]["scan"]["turned_deg"]) - 90) < 0.5, "the card is told it turns (recheck C-a)"
     assert _apply(h, conn, outline="rectangle")["ok"] is True
     assert abs(math.cos(mdl.map_transform("s1")["rotation_rad"] - k * math.pi / 2)) < 0.01, "turned a quarter onto its room"
     assert S.overlap(_scan_m(mdl, "s1", _RECT(3.4, 2.4)), _room_m(ms, mdl)) > 0.95, "the scan and the corrected room agree"
@@ -592,6 +593,9 @@ def test_a_left_scan_is_placed_by_its_own_press_once_the_plan_is_right(monkeypat
     assert led["placements"]["plan"]["why"] == "laid" and led["on"] == "n1" and led["room"] == "Den" and led["lay"] == way["lay"]
     q2 = _call(S.ws_scan_correct_preview, h, conn, scan_id="s2")
     assert q2["undo"]["placed_on"] == "Den" and q2["undo"]["placed"] == "laid" and q2["placing"]["scan"]["why"] == "carried"
+    from custom_components.padspan_ha import scan_history as SH
+    rows = SH._ledger_rows(mdl, ms, "s2")  # noqa: SLF001
+    assert [r["map_id"] for r in rows] == ["n1"], ("the kitchen's correction it helped, never itself: placed (recheck C-c)", rows)
     assert _call(S.ws_scan_correct_apply, h, conn, **kw)["code"] == "already", "placed: nothing more to do"
     assert _call(S.ws_scan_correct_undo, h, conn, map_id=q2["undo"]["map_id"])["ok"] is True
     assert json.loads(_everything(h, mdl, ms, cal)) == before

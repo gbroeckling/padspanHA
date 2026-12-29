@@ -100,7 +100,7 @@ function preview(p, o, h) {
     if (o.unplaced && p.scan_id === "s1") pv.unplaced = [{ scan_id: "s9", scan: "Den closet" }];
     // Where the scans go (scan_correct._placing_said): the lounge's scan carried with the plan, the den's left, not placed.
     if (o.placing && p.scan_id === "s1") {
-      pv.placing = { scan: { why: "laid", moved_m: o.placedElsewhere ? 2.4 : null }, others: [{ scan_id: "s3", scan: "Lounge scan", moved_m: 0.11 }], left: [{ scan_id: "s2", scan: "Den scan" }] };
+      pv.placing = { scan: { why: "laid", moved_m: o.placedElsewhere ? 2.4 : null, turned_deg: o.placedElsewhere ? -90 : null }, others: [{ scan_id: "s3", scan: "Lounge scan", moved_m: 0.11 }], left: [{ scan_id: "s2", scan: "Den scan" }] };
     }
     // The scan laid afresh, two ways of laying it tying (scan_correct._lays_said): each drawn, with its own picture.
     if (o.lays && !h.applied) {
@@ -572,7 +572,7 @@ for (const [name, o] of [["Refused (no fit)", { noFit: true }], ["No room to mat
   root = await render(h);
   const own = q(root, '[data-scanfix="placing-own"]');
   check("Placing: a placed scan laid on this room said, with how far it moves", !!own
-    && own.textContent === "This scan isn't on this room yet, so it is laid on it: it moves 2.4 m.", own && own.textContent);
+    && own.textContent === "This scan isn't on this room yet, so it is laid on it: turned 90°, moved 2.4 m.", own && own.textContent);
 }
 // Place it, the whole way (review 2026-12-29 B5): the left scan's own check, the plan right already, offers to place it
 // alone; the way it lies asked first; pressed, only the scan is placed, said, and its Undo says where.
