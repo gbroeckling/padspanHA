@@ -740,6 +740,9 @@ def _carry_scans(ms: Any, floor: str, place: dict[str, Any], was: dict[str, Any]
                 sc["stairs_pose"] = _moved_pose(sc["stairs_pose"], before, after, move)
             if isinstance(sc.get("floor_pose"), list):    # where it stood when moved to this floor (scan_history.mark_floor_move)
                 sc["floor_pose"] = _moved_pose(sc["floor_pose"], before, after, move)
+            hl = sc.get(SH.HAND_LINEUP)                  # the owner's line-up of it by hand (scan_history.async_mark_lined_up)
+            if isinstance(hl, dict):
+                sc[SH.HAND_LINEUP] = {**hl, **{k: _moved_pose(hl[k], before, after, move) for k in ("pose", "before") if isinstance(hl.get(k), list)}}
         for lf in sc.get("lofts") or []:
             k = lf.get("kept") if isinstance(lf, dict) and lf.get("state") == "kept" else None
             if not isinstance(k, dict) or str(k.get("floor_id") or "") != floor:

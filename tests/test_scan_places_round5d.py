@@ -173,8 +173,9 @@ def _owner_and_turned():
 def test_the_scan_the_owner_lined_up_is_where_its_place_stands_and_the_older_one_is_laid_on_it():
     """The owner's line-up anchors the place (6c2a70ede anchored the oldest, placed half turned by its upload, and left his
     line-up out as not lined up). The older one is looked for wide, lined up half turned with no other way round that
-    fits as well, one sofa drawn; its re-place lays it on his line-up, by itself (it was placed by its upload), his own
-    plan never moved."""
+    fits as well, one sofa drawn; its re-place lays it on his line-up, offered (round 5e: his line-up here is told only by
+    its placement, no line-up of his kept on it, and a half turn is past the room fit's limits), his own plan never
+    moved."""
     snap = _owner_and_turned()
     every = SH._records_of(snap)
     model = SH.place_model(snap, every[0], every)
@@ -184,26 +185,28 @@ def test_the_scan_the_owner_lined_up_is_where_its_place_stands_and_the_older_one
     (p,) = SH.places_of(snap)
     assert [o["c"] for o in p["objects"]] == ["sofa"] and p["anchor"] == "s2"
     rp = model["replace"]
-    assert rp["state"] == "auto" and rp["fit"]["onto"] == "s2" and [w["map_id"] for w in rp["writes"]] == ["s1"]
+    assert rp["state"] == "suggest" and rp["fit"]["onto"] == "s2" and [w["map_id"] for w in rp["writes"]] == ["s1"]
     assert fabric_truth.placement_disagreement_m(rp["writes"][0]["after"], _T12) < 0.03, "laid where the owner's scan stands"
 
 
 def test_a_scan_a_correction_placed_is_the_owners_and_is_only_offered_its_line_up():
     """A scan read from its plan (added before records were kept), its upload's placement kept nowhere: where a correction
-    that stands placed it (scan_correct's ledger), or a line-up by hand is kept on its plan (HAND_AT), it reads lined up
-    by hand (6c2a70ede read it as placed by its upload): never moved by itself; laid on a newer line-up of the owner only
-    on press."""
+    that stands placed it (scan_correct's ledger: the scan it was made from, or one it moved laying another's rooms), or
+    a line-up by hand is kept on its plan (HAND_LINEUP), it reads lined up by hand (6c2a70ede read it as placed by its
+    upload): never moved by itself; laid on a newer line-up of the owner only on press."""
     rec = {"id": "old_s1", "backfilled": True, "placement": dict(_T12), "placement_known": False}
     assert SH._placed(rec, {"fit": True}, dict(_T12)) == "upload"
     assert SH._placed(rec, {"fit": True, "hand_at": "2026-12-28T04:41:28Z"}, dict(_T12)) == "hand"
+    assert SH._placed(rec, {"fit": True, "carried_at": "2026-12-28T04:41:28Z"}, dict(_T12)) == "hand"
     known = {"id": "imp_1", "placement": dict(_T12)}
     assert SH._placed(known, {"fit": True, "hand_at": "2026-12-28T04:41:28Z"}, dict(_T12)) == "upload", "put back where its upload had it"
     ledger = {"plan_a": {"scan_id": "c1", "at": "2026-12-28T04:41:28Z", "placements": {"plan": {}, "scan": {}, "scan:s1": {}}},
               "c9": {"scan_id": "c9", "at": "2026-12-29T01:00:00Z", "placements": {"plan": {}}},
               "plan_b": {"with": "plan_a"}}
     from types import SimpleNamespace
-    got = SH._placed_by_corrections(SimpleNamespace(data={"scan_corrections": ledger}))
-    assert got == {"c1": "2026-12-28T04:41:28Z", "s1": "2026-12-28T04:41:28Z", "c9": "2026-12-29T01:00:00Z"}
+    got = SH._placed_by_corrections(SimpleNamespace(data={"scan_corrections": ledger}, map_transform=lambda mid: None))
+    assert got == {"c1": {"own": ("2026-12-28T04:41:28Z", False)}, "s1": {"side": "2026-12-28T04:41:28Z"},
+                   "c9": {"own": ("2026-12-29T01:00:00Z", False)}}
     snap = _owner_and_turned()
     snap["maps"]["s1"]["hand_at"] = "2026-12-01T10:00:00Z"            # the older one placed by a correction since
     snap["stored"]["imp_1"]["placement"] = {**_FLIP, "origin_x_m": 19.0}
@@ -213,18 +216,21 @@ def test_a_scan_a_correction_placed_is_the_owners_and_is_only_offered_its_line_u
 
 
 def test_a_line_up_by_hand_is_kept_on_its_scan_plan(monkeypatch, tmp_path, disk):  # noqa: F811
-    """fabric_map_reanchor (Mapping's Align editor, the iPhone app's line-up page) on a room scan's plan keeps when the
-    owner lined it up (scan.hand_at), saved; on a drawn plan it writes nothing of it. (6c2a70ede kept nothing: a scan
-    read from its plan read as placed by its upload after his line-up.)"""
+    """fabric_map_reanchor (Mapping's Align editor, the iPhone app's line-up page) on a room scan's plan keeps the owner's
+    line-up (scan.hand_lineup: when, where it left the plan, where the plan stood before), saved; on a drawn plan it
+    writes nothing of it. (6c2a70ede kept nothing: a scan read from its plan read as placed by its upload after his
+    line-up.)"""
     h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)
     sid = _upload_living(h, conn, room="Living")
     t = mdl.map_transform(sid)
     out = _call(WF.ws_fabric_map_reanchor, h, conn, map_id=sid, origin_x_m=t["origin_x_m"] + 0.3, origin_y_m=t["origin_y_m"], rotation_rad=t["rotation_rad"])
     assert out.get("ok") is True, out
-    assert isinstance(ms.get_map(sid)["scan"][SH.HAND_AT], str)
+    hl = ms.get_map(sid)["scan"][SH.HAND_LINEUP]
+    assert isinstance(hl["at"], str) and fabric_truth.placement_disagreement_m(SH._pose_t(hl["pose"]), mdl.map_transform(sid)) < 0.002
+    assert fabric_truth.placement_disagreement_m(SH._pose_t(hl["before"]), t) < 0.002
     saved = json.loads((tmp_path / ".storage" / MAPS_STORE_KEY).read_text(encoding="utf-8"))["data"]["maps"]
-    assert next(m for m in saved if m["id"] == sid)["scan"][SH.HAND_AT] == ms.get_map(sid)["scan"][SH.HAND_AT], "saved"
-    assert SH.mark_lined_up(h, "n1") is False and "scan" not in (ms.get_map("n1") or {})
+    assert next(m for m in saved if m["id"] == sid)["scan"][SH.HAND_LINEUP] == hl, "saved"
+    assert _run(SH.async_mark_lined_up(h, "n1", None)) is False and "scan" not in (ms.get_map("n1") or {})
 
 
 def test_the_updates_pass_lays_the_older_scan_on_the_owners_line_up_after_a_backup_with_undo(monkeypatch, tmp_path, disk):  # noqa: F811

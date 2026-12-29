@@ -317,21 +317,22 @@ PARALLEL = math.sin(math.radians(8))
 DOOR_SAME_M = 0.5
 # The free-space test of a line-up (review 2026-12-28 of round 5c: two scans "agreed" by how near their walls came,
 # and no nearness tells a match by chance from a line-up): what each scan measured as OPEN FLOOR is the evidence. A
-# wall can't stand where another scan saw open floor, so two scans laid on each other agree only where neither's walls
-# stand in the floor the other saw open inside its own outline. A wall beside one of the other's (within WALL_FAR_M: the
-# same wall, its other face, a closet's front, a wall moved) is what the place's matching asks about (build_place's
-# "differ"), never this; one further from every wall the other saw, standing in the floor it saw open, is no line-up of
-# the two, however near the rest of their walls lie. Walls only: a scan measures every wall it sees, and misses pieces
+# wall can't run across floor another scan saw open, so two scans laid on each other agree only where neither's walls
+# cut the floor the other saw open inside its own outline: from one side of it to another (that scan saw floor on both
+# sides, and no wall between), or round part of it. A wall beside one of the other's (within WALL_FAR_M: the same wall,
+# its other face, a closet's front, a wall moved) is what the place's matching asks about (build_place's "differ"),
+# never this, and so is one that only reaches into that floor or stands free in it (glass, a half wall, a stub: one a
+# scan misses, re-check 2026-12-29 of round 5d, B-2). Walls only: a scan measures every wall it sees, and misses pieces
 # (on the owner's house a scan of 12-22 has no stairs where the scan of 12-28 has them, and its outline runs under them),
 # so a piece one scan has and the other hasn't says nothing of the floor the other saw.
 FREE_WALL_M = WALL_FAR_M    # the floor a scan saw open: further than this from each of its own walls
-FREE_CONFLICT_M = 1.0       # ...and walls standing in it along this much, all told, refuse a line-up: a metre of wall where
-                            # the floor was seen open; less is a stray piece of a scan (a door's jamb, a cabinet's side read
-                            # as a wall), never a wall the scans disagree on
+FREE_CONFLICT_M = 1.0       # ...and walls cutting it along this much, all told, refuse a line-up: a metre of wall across the
+                            # floor seen open; less is a stray piece of a scan, never a wall the scans disagree on
 FREE_GAP_M = 0.45           # a scan with no outline or floor surface of its own: what its walls enclose, stamped this wide each
                             # side so a doorway (up to 0.9 m) between them closes
 FREE_FOOT_M = 0.5           # a wall whose foot stands this high over its floor or higher stands on none of it (a loft's railing
                             # or fascia, a bulkhead): never across the floor seen open
+FREE_JOIN_M = 0.15          # two walls' ends this near are one corner (a scan's walls meet within centimetres)
 
 
 def _enclosed(lines: list) -> set:
@@ -354,14 +355,75 @@ def _enclosed(lines: list) -> set:
     return {(i, j) for i in range(i0, i1 + 1) for j in range(j0, j1 + 1) if (i, j) not in out and (i, j) not in wall}
 
 
+def _sides(polys: list) -> list:
+    return [[P[k - 1], P[k]] for P in polys if len(P) >= 3 for k in range(len(P))]
+
+
 def open_floor(side: dict[str, list]) -> set:
     """Pure. The floor a scan saw open, as FIT_CELL_M cells (roomplan_import's grid: a cell's middle is its index times
     the cell): inside its outlines (`region`: its rooms' outlines, else its floor surfaces; with none, what its `walls`
-    enclose, _enclosed), further than FREE_WALL_M from each of its `walls`. Its pieces stand on it: a wall can't stand
-    through one either."""
+    enclose, _enclosed), further than FREE_WALL_M from each of its `walls` and from its outline's own edges (an outline
+    closed across an opening ends where the scan stopped looking: a wall along it, or at it, is one it may not have
+    seen; re-check 2026-12-29 of round 5d, B-2)."""
     region = RP._fill(side.get("region") or []) if side.get("region") else _enclosed(side.get("walls") or [])  # noqa: SLF001
-    near = [(tuple(a[:2]), tuple(b[:2])) for a, b in side.get("walls") or [] if math.dist(a[:2], b[:2]) > 0.01]
+    near = [(tuple(a[:2]), tuple(b[:2])) for a, b in [*(side.get("walls") or []), *_sides(side.get("region") or [])] if math.dist(a[:2], b[:2]) > 0.01]
     return region - RP._stamp(RP._samples(near, FIT_CELL_M), FREE_WALL_M) if region and near else region  # noqa: SLF001
+
+
+def _wall_graph(lines: list) -> tuple[list[tuple[float, float]], list[list[int]]]:
+    """Pure. Walls as a graph of their samples (every FIT_CELL_M along each, each joined to the next, and two walls' ends
+    within FREE_JOIN_M of each other joined: a corner): (points, each point's neighbours)."""
+    pts: list[tuple[float, float]] = []
+    nbr: list[list[int]] = []
+    ends: list[int] = []
+    for a, b in lines:
+        if math.dist(a[:2], b[:2]) <= 0.01:
+            continue
+        n = max(1, int(math.dist(a[:2], b[:2]) / FIT_CELL_M))
+        i0 = len(pts)
+        pts += [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n + 1)]
+        nbr += [[i0 + k - 1] * (k > 0) + [i0 + k + 1] * (k < n) for k in range(n + 1)]
+        ends += [i0, i0 + n]
+    buckets: dict[tuple[int, int], list[int]] = {}
+    for i in ends:
+        buckets.setdefault((int(pts[i][0] // FREE_JOIN_M), int(pts[i][1] // FREE_JOIN_M)), []).append(i)
+    for i in ends:
+        bx, by = int(pts[i][0] // FREE_JOIN_M), int(pts[i][1] // FREE_JOIN_M)
+        for j in (j for dx in (-1, 0, 1) for dy in (-1, 0, 1) for j in buckets.get((bx + dx, by + dy), ())):
+            if j > i and j not in nbr[i] and math.dist(pts[i], pts[j]) <= FREE_JOIN_M:
+                nbr[i].append(j)
+                nbr[j].append(i)
+    return pts, nbr
+
+
+def _cutting(inside: list[bool], nbr: list[list[int]]) -> int:
+    """Pure. How many of a wall graph's samples standing in the other scan's open floor (`inside`) cut it: each piece of
+    the walls in it (its samples joined along walls and at corners) that leaves it at two places or more (a wall across
+    the floor the other saw open, from one side of it to another: that scan saw floor on both sides, and no wall) or
+    closes on itself there (walls round part of that floor). A piece that leaves it at one place only (a stub from a wall,
+    glass, a half wall, a railing) or nowhere (one standing free: a piece of furniture read as a wall) is one the other
+    scan may have missed, never evidence against the line-up (re-check 2026-12-29 of round 5d, B-2)."""
+    seen = [False] * len(inside)
+    n = 0
+    for i, on in enumerate(inside):
+        if not on or seen[i]:
+            continue
+        seen[i] = True
+        todo, piece, exits, links = [i], 0, 0, 0
+        while todo:
+            k = todo.pop()
+            piece += 1
+            for j in nbr[k]:
+                if not inside[j]:
+                    exits += 1
+                else:
+                    links += 1
+                    if not seen[j]:
+                        seen[j] = True
+                        todo.append(j)
+        if exits >= 2 or (exits == 0 and links // 2 >= piece):
+            n += piece
+    return n
 
 
 def free_space(fixed: dict[str, list], moving: dict[str, list]) -> Any:
@@ -369,24 +431,21 @@ def free_space(fixed: dict[str, list], moving: dict[str, list]) -> Any:
     accept(turn, about, shift), the line-up moving's details by the move (as `moved` reads it). Each side (_side): {walls
     (every wall it has), solid (the walls it measured standing on its floor: never the edges of an outline standing in
     for walls, which may close an opening, a scan read from its plan), region}, in the house's metres where it stands. A
-    line-up is refused where the one side's solid stands in the other's open floor (open_floor) along more than
-    FREE_CONFLICT_M, the two sides' together."""
-    samples = lambda lines: RP._samples([(tuple(a[:2]), tuple(b[:2])) for a, b in lines or [] if math.dist(a[:2], b[:2]) > 0.01], FIT_CELL_M)  # noqa: E731, SLF001
+    line-up is refused where the one side's solid cuts the other's open floor (open_floor, _cutting: across it, or round
+    part of it) along more than FREE_CONFLICT_M, the two sides' together."""
     fo, mo = open_floor(fixed), open_floor(moving)
-    mine, theirs = samples(moving.get("solid")) if fo else [], samples(fixed.get("solid")) if mo else []
+    (mp, mn), (fp, fn) = _wall_graph(moving.get("solid") or []) if fo else ([], []), _wall_graph(fixed.get("solid") or []) if mo else ([], [])
     cell = lambda x, y: (int(round(x / FIT_CELL_M)), int(round(y / FIT_CELL_M)))  # noqa: E731
     most = int(FREE_CONFLICT_M / FIT_CELL_M)
 
     def accept(turn: float, about: tuple, shift: tuple) -> bool:
         c, s = math.cos(turn), math.sin(turn)
-        n = 0
-        for x, y in mine:                              # the moving side's, moved, on the floor the fixed side saw open
-            u, v = x - about[0], y - about[1]
-            n += cell(about[0] + u * c - v * s + shift[0], about[1] + u * s + v * c + shift[1]) in fo
-        for x, y in theirs:                            # the fixed side's, laid back on the moving side as it stood
-            u, v = x - shift[0] - about[0], y - shift[1] - about[1]
-            n += cell(about[0] + u * c + v * s, about[1] - u * s + v * c) in mo
-        return n <= most
+        # the moving side's, moved, on the floor the fixed side saw open; the fixed side's, laid back on the moving side
+        mine = [cell(about[0] + (x - about[0]) * c - (y - about[1]) * s + shift[0], about[1] + (x - about[0]) * s + (y - about[1]) * c + shift[1]) in fo
+                for x, y in mp]
+        theirs = [cell(about[0] + (x - shift[0] - about[0]) * c + (y - shift[1] - about[1]) * s,
+                       about[1] - (x - shift[0] - about[0]) * s + (y - shift[1] - about[1]) * c) in mo for x, y in fp]
+        return _cutting(mine, mn) + _cutting(theirs, fn) <= most
     return accept
 
 
@@ -1055,12 +1114,12 @@ def _snapshot(hass: HomeAssistant, rooms: bool = False, also: dict[str, dict] | 
         sc = m.get("scan") if isinstance(m.get("scan"), dict) else {}
         placed = sc.get("placed") if isinstance(sc.get("placed"), dict) else {}
         rb = m.get("room_bounds") if isinstance(m.get("room_bounds"), dict) else {}
-        hand = max([x for x in (sc.get(HAND_AT) if isinstance(sc.get(HAND_AT), str) else None, corrected.get(str(m["id"]))) if x], default=None)
+        by = _owner_placed(sc, corrected.get(str(m["id"])) or {}, mdl.map_transform(m["id"]) if mdl is not None else None) if m.get("kind") == "scan" else {}
         maps[m["id"]] = {"id": m["id"], "kind": m.get("kind"), "name": str(m.get("name") or ""), "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID),
                          "fit": bool(placed.get("fit")), "traced": list(rb), "lofts": len(sc.get("lofts") or []),
                          "scan": _scan_copy(sc) if m.get("kind") == "scan" and m["id"] not in have else None,
                          **({"plan": _plan_copy(sc), "answers": _answers_copy(sc)} if m.get("kind") == "scan" else {}),
-                         **({"hand_at": hand} if m.get("kind") == "scan" and hand else {}),
+                         **by,
                          **({"stale": True} if m.get("kind") == "scan" and isinstance(m.get("scan"), dict) and not picture_kept(sc) else {})}
         tr = mdl.map_transform(m["id"]) if mdl is not None else None
         if isinstance(tr, dict):
@@ -1080,41 +1139,95 @@ def _snapshot(hass: HomeAssistant, rooms: bool = False, also: dict[str, dict] | 
     return out
 
 
-HAND_AT = "hand_at"          # on a scan plan (maps store, scan.hand_at): when the owner last lined it up by hand (mark_lined_up)
+HAND_LINEUP = "hand_lineup"  # on a scan plan (maps store, scan.hand_lineup): the owner's last line-up of it by hand, {at, pose
+                             # (where it left the plan), before (where the plan stood before it)}, as scan_lofts.pose keeps a
+                             # placement (async_mark_lined_up; a floor's move carries both, floor_stack._carry_scans)
 
 
-def mark_lined_up(hass: HomeAssistant, map_id: str) -> bool:
-    """A scan plan the owner has just lined up by hand (ws_fabric.ws_fabric_map_reanchor, the one writer of a placement
-    by hand: Mapping's Align editor and the iPhone app's line-up page both save through it; review 2026-12-28 of round
-    5c, on the owner's house: his line-up on the phone's page told the scans' records nothing): when, kept on its plan
-    (scan.hand_at, HAND_AT), so the scan reads lined up by hand for certain (_placed: one read from its plan, whose
-    upload's placement nobody kept, too) and its place stands on the scan he lined up last (build_place's anchor). True
-    where it wrote; the caller saves the maps store."""
-    ms = _stores(hass)[0]
+def _pose_t(p: Any) -> dict | None:
+    """A placement kept as scan_lofts.pose keeps it, as a placement record again (None for none)."""
+    from .scan_lofts import POSE_KEYS  # noqa: PLC0415
+    try:
+        return dict(zip(POSE_KEYS, (float(v) for v in p))) if isinstance(p, list) and len(p) == len(POSE_KEYS) else None
+    except (TypeError, ValueError):
+        return None
+
+
+async def async_mark_lined_up(hass: HomeAssistant, map_id: str, was: Any) -> bool:
+    """A scan plan just placed through fabric_map_reanchor (the one writer of a placement by hand: Mapping's Align editor
+    and the iPhone app's line-up page both save through it; review 2026-12-28 of round 5c, on the owner's house: his
+    line-up on the phone's page told the scans' records nothing), `was` its placement before. Where it moved, the
+    owner's line-up is kept on its plan (HAND_LINEUP), so the scan reads lined up by hand for certain (_placed: one read
+    from its plan, whose upload's placement nobody kept, too) and its place may stand on it (build_place's anchor); where
+    nothing moved (an Align Save with nothing changed), nothing is kept; where it was put back where its upload had it, or
+    where his last line-up of it found it (the app's own Undo), his line-up is gone, never kept as a new one (re-check
+    2026-12-29 of round 5d, C-1). True where it wrote; the caller saves the maps store."""
+    from .scan_lofts import pose  # noqa: PLC0415
+    ms, mdl, _fab = _stores(hass)
     m = ms.get_map(map_id) if ms is not None and map_id else None
-    if not isinstance(m, dict) or m.get("kind") != "scan" or not isinstance(m.get("scan"), dict):
+    if not isinstance(m, dict) or m.get("kind") != "scan" or not isinstance(m.get("scan"), dict) or mdl is None:
         return False
-    m["scan"][HAND_AT] = _now()
+    now = mdl.map_transform(map_id)
+    if not fabric_truth.placement_is_readable(now) or _stands(now, was):
+        return False
+    sc = m["scan"]
+    old = sc.get(HAND_LINEUP) if isinstance(sc.get(HAND_LINEUP), dict) else None
+    await async_get_store(hass)
+    rec = record_of(hass, map_id)
+    upload = rec.get("placement") if rec is not None and (not rec.get("backfilled") or rec.get("placement_known")) else _pose_t(_scan_copy(sc)["pose"])
+    if _stands(now, upload) or (old is not None and _stands(now, _pose_t(old.get("before")))):
+        sc.pop(HAND_LINEUP, None)                     # put back: no line-up of his stands
+        return old is not None
+    sc[HAND_LINEUP] = {"at": _now(), "pose": pose(now), "before": pose(was)}
     return True
 
 
-def _placed_by_corrections(mdl: Any) -> dict[str, str]:
-    """Each scan plan a correction that stands placed (scan_correct's ledger, LEDGER: its own scan, the scan of a whole
-    floor's, and each other scan whose rooms it laid on theirs, placements "scan" and "scan:<id>"; a scan lined up by hand
-    on a measured map, its own entry's "plan"), with when: the owner's
-    press, so the scan reads lined up by hand (_placed), whatever its record says it came with (review 2026-12-28 of
-    round 5c: on the owner's house a correction from one room's scan turned another scan, read from its plan, half round,
-    and it still read as placed by its upload). A correction undone is out of the ledger, and says nothing."""
-    from .scan_correct import LEDGER  # noqa: PLC0415
-    out: dict[str, str] = {}
+def _placed_by_corrections(mdl: Any) -> dict[str, dict[str, Any]]:
+    """Each scan plan a correction that stands placed (scan_correct's ledger, LEDGER), {map id: {own: (when, stands),
+    side: when}}: `own` where the correction was made from that scan (its own entry's "scan", a whole floor's scan, or a
+    scan lined up by hand on a measured map, its entry's "plan"), the owner's press placing that scan, and whether it still
+    stands as the correction left it (the entry's fingerprint, scan_correct._fp); `side` where a correction laid another
+    scan whose rooms it used on them ("scan:<id>": review 2026-12-28 of round 5c, on the owner's house a correction from one
+    room's scan turned another scan, read from its plan, half round, and it still read as placed by its upload). Either
+    makes the scan the owner's to move (_placed); only `own` makes it one he placed himself (_owner_placed: re-check
+    2026-12-29 of round 5d, B-1: a side effect is never what a place is carried onto). A correction undone is out of the
+    ledger, and says nothing."""
+    from .scan_correct import LEDGER, _fp  # noqa: PLC0415
+    out: dict[str, dict[str, Any]] = {}
     led = (getattr(mdl, "data", None) or {}).get(LEDGER) if mdl is not None else None
+    t = lambda mid: mdl.map_transform(mid) if callable(getattr(mdl, "map_transform", None)) else None  # noqa: E731
     for key, e in (led or {}).items() if isinstance(led, dict) else ():
         if not isinstance(e, dict) or e.get("with") or not isinstance(e.get("placements"), dict):
             continue
+        pl, at = e["placements"], str(e.get("at") or "")
         own = e.get("scan_id") or e.get("floor_scan")
-        for mid in ([own] if own and "scan" in e["placements"] else []) + ([key] if key == e.get("scan_id") and "plan" in e["placements"] else []) \
-                + [k[5:] for k in e["placements"] if str(k).startswith("scan:")]:
-            out[str(mid)] = max(out.get(str(mid), ""), str(e.get("at") or ""))
+        mine = [(own, "scan")] if own and "scan" in pl else []
+        mine += [(key, "plan")] if key == e.get("scan_id") and "plan" in pl else []
+        for mid, k in mine:
+            stands = isinstance(pl[k], dict) and pl[k].get("after") == _fp(t(str(mid)))
+            if (out.get(str(mid), {}).get("own") or ("",))[0] <= at:
+                out.setdefault(str(mid), {})["own"] = (at, stands)
+        for k in pl:
+            if str(k).startswith("scan:"):
+                mid = str(k)[5:]
+                out.setdefault(mid, {})["side"] = max(out.get(mid, {}).get("side") or "", at)
+    return out
+
+
+def _owner_placed(sc: dict, corr: dict[str, Any], t: Any) -> dict[str, Any]:
+    """Pure. What a scan plan's snapshot says of who placed it since its upload: hand_at (when the owner last placed it
+    himself: his line-up kept on it, HAND_LINEUP, or a correction made from it), owner (it still stands where that left
+    it: a place may be laid on it by itself, _onto_owner), carried_at (a correction moved it laying another scan's rooms,
+    and he placed it himself no later: it is his to move, never one a place is carried onto)."""
+    hl = sc.get(HAND_LINEUP) if isinstance(sc.get(HAND_LINEUP), dict) else None
+    said = [(str(hl.get("at") or ""), _stands(t, _pose_t(hl.get("pose"))))] if hl else []
+    said += [corr["own"]] if corr.get("own") else []
+    out: dict[str, Any] = {}
+    if said:
+        at, stands = max(said, key=lambda x: x[0])
+        out.update(hand_at=at, owner=bool(stands))
+    if corr.get("side") and corr["side"] > str(out.get("hand_at") or ""):
+        out["carried_at"] = corr["side"]
     return out
 
 
@@ -1519,7 +1632,7 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
 #   line up   each scan is laid on the walls already known (fit_lines: walls, with doors to say where walls alone could
 #             slide; furniture never), the house's coordinates fixed: the first scan lies where it was placed, and the
 #             first is the one the owner lined up by hand last (its placement no longer the one its upload gave it, or
-#             his line-up or a correction of it on record: _placed, HAND_AT), else the oldest. A scan placed by its
+#             his line-up or a correction of it on record: _placed, HAND_LINEUP), else the oldest. A scan placed by its
 #             upload, or lined up by hand since, is looked for near where it stands; one placed by neither, wide
 #             (REG_GLOBAL, each quarter turn), and so is one placed by its upload that doesn't line up there or lines
 #             up where its window ends, and an older line-up by hand on a newer one (drawn there; moved only when he
@@ -1720,8 +1833,10 @@ def _house_details(rec: dict, t: Any, plan: dict | None = None) -> dict[str, lis
                 for q in plan.get("passages") or []]
     d = rec.get("s3") if isinstance(rec.get("s3"), dict) else None
     if d is None:
-        # Its walls are its rooms' outlines' edges (_backfilled), `traced`: a line an outline was closed along, across an
-        # opening too, never a wall it measured (the free-space test never takes one for a wall standing in open floor).
+        # A record with no details kept (s3): its walls are its rooms' outlines' edges, `traced`: a line an outline was
+        # closed along, across an opening too, never a wall it measured (the free-space test never takes one for a wall).
+        # Records and their details came in one version (0.38.369), so in a house these are the scans read from their
+        # plans (_backfilled); such a scan's own walls are never evidence against a line-up, only the other's are.
         return {"walls": [{"line": line(q), "i": n, "traced": True} for n, q in enumerate(rec.get("walls") or [])],
                 "openings": [{"line": line(q), "kind": "door"} for q in rec.get("doors") or []], "outlines": outlines,
                 "objects": _beyond(_furniture_objects(plan, t), [o["poly"] for o in outlines]), "passages": passages}
@@ -2256,13 +2371,17 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
         # (review 2026-12-28 of round 5c: nearness alone merged a match by chance, and a rescan a metre off along its
         # room, two sofas and walls across the room's floor).
         here = [o["poly"] for o in d.get("outlines") or []] or [f["poly"] for f in d.get("floors") or []]
-        free = free_space(_side(_model_walls(model), laid), _side(d["walls"], here))
+        # A scan the owner placed himself (`owner`) is where he put it: refined near there, never judged by the free-space
+        # test again (re-check 2026-12-29 of round 5d, B-2: a wall one scan measured and the other missed kept his own
+        # line-up out), and never looked for wide; it is lined up where its walls lie on the place's.
+        free = None if sc.get("owner") else free_space(_side(_model_walls(model), laid), _side(d["walls"], here))
         fit = fit_lines(known, walls, turn_max=tm, shift_max=sm, starts=starts, fixed_marks=fm, moving_marks=mm, accept=free)
         # Lined up: most of what the scan and the place share lies on the other, the smaller side's (REG_MIN), on neither
         # side do most of its walls there lie on nothing (REG_AGREE: review 2026-12-28, round 5), and neither stands a
         # wall in the floor the other saw open (the free-space test: `conflict`).
         good = lambda f: f is not None and not f["apart"] and not f.get("conflict") and f["overlap"] >= REG_MIN and f.get("agree", 1.0) >= REG_AGREE  # noqa: E731
-        if (placed == "upload" or (placed == "hand" and by_hand)) and (not good(fit) or (fit or {}).get("edge")) and not (fit and fit["apart"]):
+        if (placed == "upload" or (placed == "hand" and by_hand)) and not sc.get("owner") and (not good(fit) or (fit or {}).get("edge")) \
+                and not (fit and fit["apart"]):
             # Placed by its upload, and not lined up near there (or lined up where its window ended: where it lies best
             # may be further): looked for wide (doors and all). One lined up by hand only where the place stands on a
             # scan the owner lined up since (the anchor, his newest line-up): there it is drawn where it lies on that one,
@@ -2274,9 +2393,14 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
             row["left_out"] = "apart" if fit and fit["apart"] else "not_lined_up"
             return None
         move = (fit["turn"], tuple(fit["about"]), tuple(fit["shift"]))
+        # How much of the scan's own floor its line-up keeps where it stood (REPLACE_KEEP's measure): a line-up laid on
+        # the place by itself is held to the room fit's own limits (_onto_owner).
+        cells = _cells_of(here)
+        keep = len(cells & _cells_of([[moved(p, *move) for p in P] for P in here])) / len(cells) if cells else None
         row.update(overlap=fit["overlap"], doors=fit["doors"], turn_deg=round(math.degrees(fit["turn"]), 1),
                    shift_m=round(math.hypot(*fit["shift"]), 2), moved_m=round(max((math.dist(p, moved(p, *move)) for q in walls for p in q), default=0.0), 2),
-                   ask=abs(fit["turn"]) > REG_TURN_ASK + 1e-6, flip=abs(fit["turn"]) >= FLIP, ambiguous=bool(fit.get("ambiguous")))
+                   ask=abs(fit["turn"]) > REG_TURN_ASK + 1e-6, flip=abs(fit["turn"]) >= FLIP, ambiguous=bool(fit.get("ambiguous")),
+                   keep=None if keep is None else round(keep, 3))
         return move
 
     def merge(sc: dict, row: dict, move: tuple) -> None:
@@ -2456,11 +2580,17 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
     # placed turned round by its upload, and the scan he had lined up that evening was left out as not lined up against
     # it): his line-up is where the place stands, and the scans placed by their uploads are lined up on it. With none
     # lined up by hand, the oldest.
-    hand = [x for x in todo if x[0].get("placed") == "hand"]
+    # Of those: one he placed himself and that stands there still (his line-up kept on it, or a correction made from it:
+    # `owner`), the newest; else one placed since its upload some other way (a line-up from before PadSpan kept them, a
+    # Take: placed "hand"), the newest, never one a correction only moved laying another scan's rooms (`carried`: re-check
+    # 2026-12-29 of round 5d, B-1); else the oldest.
+    owner = [x for x in todo if x[0].get("owner")]
+    hand = owner or [x for x in todo if x[0].get("placed") == "hand" and not x[0].get("carried")]
     by_hand = bool(hand)
     if hand:
         first = max(hand, key=lambda x: str(x[0].get("hand_at") or x[0].get("at") or ""))
         todo = [first, *(x for x in todo if x is not first)]
+    anchored_by = ("owner" if owner else "hand", first[0]["id"]) if hand else (None, None)
     anchor = None
     while todo:
         waiting = []
@@ -2521,7 +2651,8 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
     caps = set(capture.values())
     agree = plan_agreement(geo[next(iter(caps))]["walls"], drawn) if drawn and len(caps) == 1 else None
     return {"scans": rows, **model, "objects_gone": gone, "changes": changes, "answered": answered, "moves": moves, "capture": capture,
-            "rank": rank, "anchor": anchor, "rooms": rooms, "outlines": [[list(p) for p in P] for P in laid], "outside": out_of,
+            "rank": rank, "anchor": anchor, "anchored_by": anchored_by[0] if anchor is not None and anchor == anchored_by[1] else None,
+            "rooms": rooms, "outlines": [[list(p) for p in P] for P in laid], "outside": out_of,
             "plan_agree": None if agree is None else round(agree, 3), "off_plan": agree is not None and agree < PLAN_AGREE}
 
 
@@ -2661,9 +2792,9 @@ def _placed(rec: dict, m: dict, t: Any) -> str | bool:
         gap = fabric_truth.placement_disagreement_m(t, was) if fabric_truth.placement_is_readable(was) else None
         if gap is None or gap > HAND_SAME_M:
             return "hand"
-    if m.get("hand_at") and rec.get("backfilled") and not rec.get("placement_known"):
-        return "hand"                                  # read from its plan, its upload's placement kept nowhere: the owner
-                                                       # lined it up since, as its plan (HAND_AT) or a correction's ledger says
+    if (m.get("hand_at") or m.get("carried_at")) and rec.get("backfilled") and not rec.get("placement_known"):
+        return "hand"                                  # read from its plan, its upload's placement kept nowhere: placed by
+                                                       # the owner since, as its plan (HAND_LINEUP) or a correction's ledger says
     if m.get("fit") or rec.get("backfilled"):
         return "upload"
     return False
@@ -2761,9 +2892,10 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
         rows.append({"id": r["id"], "name": r.get("name"), "at": r.get("at"), "app": r.get("app"), "file": r.get("file"), "day": r.get("day"),
                      "sha": r.get("sha"), "backfilled": bool(r.get("backfilled")), "fit": bool(m.get("fit")),
                      "placed": placed, "known": known, "dropped": r["id"] in dropped, "t": t, "map_id": r.get("map_id"),
-                     "rooms": list(r.get("rooms") or []), "plan": m.get("plan"), "stale": bool(m.get("stale")), "hand_at": m.get("hand_at")})
+                     "rooms": list(r.get("rooms") or []), "plan": m.get("plan"), "stale": bool(m.get("stale")), "hand_at": m.get("hand_at"),
+                     "owner": bool(m.get("owner")), "carried": bool(m.get("carried_at"))})
     key = json.dumps([pid, [[x["id"], x["placed"], x["known"], x["dropped"], x["t"], x["plan"], x["stale"], x["fit"], x["file"], x["sha"], x["at"],
-                             x["hand_at"]]
+                             x["hand_at"], x["owner"], x["carried"]]
                             for x in rows], dec, gone, drawn, doors,
                       away], sort_keys=True, default=str)
     cache = snap["cache"]
@@ -2771,7 +2903,7 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
         hit = cache.get(key)
     if hit is not None:
         return hit
-    members = [{k: x[k] for k in ("id", "map_id", "placed", "known", "dropped", "rooms", "t", "fit")} for x in rows]
+    members = [{k: x[k] for k in ("id", "map_id", "placed", "known", "dropped", "rooms", "t", "fit", "owner")} for x in rows]
     for x, r in zip(rows, scans):
         x["details"] = _house_details(r, x.pop("t"), x.pop("plan"))
     model = {"id": pid, **build_place(rows, dec, drawn), "gone": gone, "floor_id": floor, "members": members, "away": away}
@@ -2818,11 +2950,11 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
 # cover more rooms (async_after_upload); any other place that wants one gets the suggestion instead, the same
 # re-place on press (replace_press). Each re-place is a ledger entry in scan_places (old and new placements, rooms
 # before and after, when, how), and Undo puts every member back while each still stands as it left it. A place standing
-# on a scan the owner lined up by hand (review 2026-12-28 of round 5c) is never fitted to the drawn rooms by itself: it
-# stands where he put it, and its other scans that line up on it, away from it, are laid on it (_onto_owner, the
-# ledger's `onto`): by itself, at the update's pass (or an upload that makes it cover more rooms), where each was
-# placed by its upload and its turn is beyond doubt;
-# else on press. Nothing else moves, the plan he lined up least of all.
+# on a scan placed by hand (review 2026-12-28 of round 5c) is never fitted to the drawn rooms by itself: it stands where
+# it was put, and its other scans that line up on it, away from it, are laid on it (_onto_owner, the ledger's `onto`): by
+# itself, at the update's pass (or an upload that makes it cover more rooms), only onto a scan the owner placed himself
+# and where each was placed by its upload for certain, turned REG_TURN_ASK at most and keeping REPLACE_KEEP of its floor
+# where it stood; else on press. Nothing else moves, the scan he placed least of all.
 REPLACE_CLEAR = RP.PLACE_CLEAR   # a re-place covers its rooms by this much more than where the place stands: the margin
                                  # autoplace calls one place clearly better than another
 REPLACE_NEAR_M = REG_LOCAL[1]    # drawn rooms this near the place (their boxes) are rooms it may be laid over
@@ -2959,9 +3091,10 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
     if live is not None:                               # its Undo stays offered whatever comes next
         out.update(state="replaced", undo={"shown": shown_token(_what_undo_writes(pid, live))})
     rows = {r["id"]: r for r in model.get("scans") or []}
-    # A place standing on a scan the owner lined up by hand (its anchor: review 2026-12-28 of round 5c) stands where he
-    # put it; each other scan of it that lines up on it, away from it, is laid on it (_onto_owner): by itself where each
-    # was placed by its upload (the owner's pick, "Re-place by itself"), else his to press. Nothing else moves.
+    # A place standing on a scan placed by hand (its anchor: review 2026-12-28 of round 5c) stands where it was put; each
+    # other scan of it that lines up on it, away from it, is laid on it (_onto_owner): by itself only onto one the owner
+    # placed himself, where each was placed by its upload for certain and within the room fit's limits (the owner's pick,
+    # "Re-place by itself"), else his to press. Nothing else moves.
     onto = _onto_owner(model, rows)
     if onto is not None and onto[0]:
         writes, alone = onto
@@ -3014,26 +3147,30 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
 
 
 def _onto_owner(model: dict, rows: dict[str, dict]) -> tuple[list[dict], bool] | None:
-    """Pure. A place standing on a scan the owner lined up by hand (its anchor, placed "hand"): each other scan of it that
-    lines up on it and stands away from where that puts it (its line-up moving it further than AGREE_M somewhere) laid
-    there, [{map_id, before, after, upload}], and whether every one of them may be by itself: placed by its upload (known
-    for certain, or read from its plan and placed by its upload as the plan says: no line-up by hand nor correction of it
-    on record, _placed), and turned only as its walls say beyond doubt (not a flip that another way round lines up about
-    as well, `ambiguous`). One lined up by hand is his to press; one that won't line up, or the owner left out, stays
-    where it is (heard apart, waiting for its own line-up). None for a place standing on no line-up of his."""
-    members = {m["id"]: m for m in model.get("members") or []}
-    a = members.get(model.get("anchor"))
-    if a is None or a.get("placed") != "hand":
+    """Pure. A place standing on a scan placed by hand since its upload (its anchor: build_place's anchored_by "owner" or
+    "hand"): each other scan of it that lines up on it and stands away from where that puts it (its line-up moving it
+    further than AGREE_M somewhere) laid there, [{map_id, before, after, upload}], and whether every one of them may be
+    by itself. By itself only onto a scan the owner placed himself and that stands there still ("owner": his line-up
+    kept on it, or a correction made from it; never a scan a correction only moved laying another's rooms, nor one placed
+    some way PadSpan didn't keep: re-check 2026-12-29 of round 5d, B-1), each laid one placed by its upload for certain
+    (_upload_known: a scan read from its plan whose upload's placement nobody kept never is, as for the room fit: A-1),
+    within the room fit's own limits (a turn of REG_TURN_ASK at most, `ask`; REPLACE_KEEP of its floor kept where it
+    stood, `keep`: never carried across the house nor turned round by itself). Anything else is offered on its card. One
+    that won't line up, or the owner left out, stays where it is (heard apart, waiting for its own line-up). None for a
+    place standing on no scan placed by hand: its room fit is replace_plan's."""
+    by = model.get("anchored_by")
+    if by not in ("owner", "hand"):
         return None
-    writes, alone = [], True
+    a = model.get("anchor")
+    writes, alone = [], by == "owner"
     for m in model.get("members") or []:
         line, row = model["moves"].get(m["id"]), rows.get(m["id"]) or {}
-        if m["id"] == a["id"] or m["dropped"] or line is None or not fabric_truth.placement_is_readable(m.get("t")) or (row.get("moved_m") or 0.0) <= AGREE_M:
+        if m["id"] == a or m["dropped"] or line is None or not fabric_truth.placement_is_readable(m.get("t")) or (row.get("moved_m") or 0.0) <= AGREE_M:
             continue
-        sure = m["placed"] == "upload" and bool(m.get("known") or m.get("fit"))
-        if not sure or (row.get("flip") and row.get("ambiguous")):
+        upload = m["placed"] == "upload" and bool(m.get("known"))
+        if not (upload and not row.get("ask") and (row.get("keep") or 0.0) >= REPLACE_KEEP):
             alone = False
-        writes.append({"map_id": m["map_id"], "before": m["t"], "after": compose(m["t"], *line), "upload": sure})
+        writes.append({"map_id": m["map_id"], "before": m["t"], "after": compose(m["t"], *line), "upload": upload})
     return writes, alone
 
 
