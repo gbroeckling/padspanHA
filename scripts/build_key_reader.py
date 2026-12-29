@@ -10,25 +10,35 @@ read the key is irk-capture (github.com/DerekSeaman/irk-capture) on an ESP32.
 Until now that meant installing ESPHome and writing YAML. The guide page installs
 a ready-made firmware from the browser instead, with ESP Web Tools, and this
 script makes that firmware: one build per chip, from the public configs in
-site/guides/iphone-key-reader/firmware/<chip>.yaml, each chip's
-firmware.factory.bin copied to firmware/<chip>/firmware.factory.bin, where
-firmware/manifest.json (and so the installer) looks for it. Commit the four
-.bin files with the configs they were built from.
+site/guides/iphone-key-reader/firmware/<chip>.factory.yaml (which take in
+<chip>.yaml and add the update check). For each chip it copies two images:
+
+  firmware/<chip>/firmware.factory.bin   the whole flash, for the page's installer
+  firmware/<chip>/firmware.ota.bin       the app alone, for the update Home Assistant offers
+
+and writes firmware/manifest.json: its name and version, and per chip the OTA
+image's path and MD5. A board compares the manifest's version with its own
+(esphome.project.version) and offers an update when they differ. Commit the
+eight .bin files and the manifest with the configs they were built from.
 
 It runs where ESPHome builds (a Linux machine with internet access: ESPHome
-fetches irk-capture v1.7.12 and the ESP-IDF toolchain), with exactly ESPHome
-2026.11.2, the version irk-capture was tested with. Any other version is refused
-before anything is built:
+fetches irk-capture v1.8.2 and the ESP-IDF toolchain), with exactly ESPHome
+2026.12.3, the version this firmware was built and checked with. Any other
+version is refused before anything is built:
 
-    pip install esphome==2026.11.2
+    pip install esphome==2026.12.3
 
 Each chip builds in its own folder under build/key-reader/ (ignored by git), so
 the four builds don't overwrite each other. A built image whose header names
-another chip is refused rather than copied.
+another chip is refused rather than copied. Building only some chips is refused
+after a version change, so the manifest never names a version that some chips'
+images aren't.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
 import pathlib
 import re
@@ -39,15 +49,27 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FIRMWARE = ROOT / "site" / "guides" / "iphone-key-reader" / "firmware"
 WORK = ROOT / "build" / "key-reader"
-ESPHOME_VERSION = "2026.11.2"
+ESPHOME_VERSION = "2026.12.3"
+# irk-capture's release: both refs and esphome.project.version in each <chip>.yaml, and the manifest's version.
+IRK_VERSION = "1.8.2"
+RELEASE_URL = f"https://github.com/DerekSeaman/irk-capture/releases/tag/v{IRK_VERSION}"
+SUMMARY = (f"irk-capture {IRK_VERSION}: advertising stays off when you turn it off, Bluetooth recovers when it "
+           "never starts, and the firmware is smaller.")
+MANIFEST = FIRMWARE / "manifest.json"
 # chip -> (where the bootloader image starts in firmware.factory.bin, the chip id in its header).
-# The ESP-IDF image header: byte 0 is 0xE9, bytes 12-13 the chip id (little-endian).
+# The ESP-IDF image header: byte 0 is 0xE9, bytes 12-13 the chip id (little-endian). firmware.ota.bin is the app
+# image alone, with the same header at offset 0.
 CHIPS = {"esp32": (0x1000, 0x0000), "esp32c3": (0x0, 0x0005), "esp32s3": (0x0, 0x0009), "esp32c6": (0x0, 0x000D)}
 
 
 def output_path(chip: str) -> pathlib.Path:
-    """Where firmware/manifest.json expects this chip's firmware."""
+    """Where firmware/manifest.json expects this chip's factory image (the page's installer)."""
     return FIRMWARE / chip / "firmware.factory.bin"
+
+
+def ota_output_path(chip: str) -> pathlib.Path:
+    """Where firmware/manifest.json expects this chip's OTA image (the update in Home Assistant)."""
+    return FIRMWARE / chip / "firmware.ota.bin"
 
 
 def esphome_version() -> str:
@@ -60,9 +82,10 @@ def esphome_version() -> str:
     return m.group(1) if m else ""
 
 
-def image_problem(chip: str, data: bytes) -> str | None:
-    """None when data is a factory image for this chip."""
+def image_problem(chip: str, data: bytes, ota: bool = False) -> str | None:
+    """None when data is a factory image (or, with ota, an OTA image) for this chip."""
     start, chip_id = CHIPS[chip]
+    start = 0 if ota else start
     head = data[start:start + 16]
     if len(head) < 16 or head[0] != 0xE9:
         return f"no ESP image at offset {start:#x}"
@@ -70,35 +93,63 @@ def image_problem(chip: str, data: bytes) -> str | None:
     return None if found == chip_id else f"the image is for chip id {found:#x}, not {chip} ({chip_id:#x})"
 
 
-def build(chip: str) -> pathlib.Path:
+def _one(chip: str, roots: list[pathlib.Path], name: str) -> pathlib.Path:
+    built = [p for r in roots if r.is_dir() for p in r.rglob(name)]
+    if len(built) != 1:
+        raise SystemExit(f"{chip}: expected one {name} under {', '.join(map(str, roots))}, found {len(built)}")
+    return built[0]
+
+
+def build(chip: str) -> str:
+    """Build one chip, copy its two images, and return the OTA image's MD5."""
     work = WORK / chip
     work.mkdir(parents=True, exist_ok=True)
-    config = work / f"{chip}.yaml"
-    shutil.copyfile(FIRMWARE / f"{chip}.yaml", config)
+    for name in (f"{chip}.yaml", f"{chip}.factory.yaml"):    # the factory file takes in the chip's file
+        shutil.copyfile(FIRMWARE / name, work / name)
+    config = work / f"{chip}.factory.yaml"
     print(f"\n=== {chip}: esphome compile {config.relative_to(ROOT).as_posix()} ===\n", flush=True)
     if subprocess.run(["esphome", "compile", str(config)]).returncode != 0:
         raise SystemExit(f"{chip}: esphome compile failed (above); nothing was copied for it")
     roots = [work / ".esphome"] + ([pathlib.Path(os.environ["ESPHOME_DATA_DIR"])]
                                    if os.environ.get("ESPHOME_DATA_DIR") else [])
-    built = [p for r in roots if r.is_dir() for p in r.rglob("firmware.factory.bin")]
-    if len(built) != 1:
-        raise SystemExit(f"{chip}: expected one firmware.factory.bin under {', '.join(map(str, roots))}, "
-                         f"found {len(built)}")
-    data = built[0].read_bytes()
-    problem = image_problem(chip, data)
-    if problem:
-        raise SystemExit(f"{chip}: {built[0]}: {problem}; nothing was copied for it")
-    out = output_path(chip)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(data)
-    print(f"  {chip}: {len(data):,} bytes -> {out.relative_to(ROOT).as_posix()}")
-    return out
+    images = {}
+    for name, ota, out in (("firmware.factory.bin", False, output_path(chip)),
+                           ("firmware.ota.bin", True, ota_output_path(chip))):
+        found = _one(chip, roots, name)
+        data = found.read_bytes()
+        problem = image_problem(chip, data, ota=ota)
+        if problem:
+            raise SystemExit(f"{chip}: {found}: {problem}; nothing was copied for it")
+        images[out] = data
+    for out, data in images.items():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(data)
+        print(f"  {chip}: {len(data):,} bytes -> {out.relative_to(ROOT).as_posix()}")
+    return hashlib.md5(images[ota_output_path(chip)]).hexdigest()
+
+
+def manifest_name() -> str:
+    return f"IRK Capture (irk-capture {IRK_VERSION}, ESPHome {ESPHOME_VERSION})"
+
+
+def write_manifest(md5s: dict[str, str]) -> None:
+    """The manifest's name and version, and each built chip's OTA image."""
+    m = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    m["name"], m["version"] = manifest_name(), IRK_VERSION
+    for b in m["builds"]:
+        chip = pathlib.PurePosixPath(b["parts"][0]["path"]).parts[0]
+        if chip in md5s:
+            b["ota"] = {"path": ota_output_path(chip).relative_to(FIRMWARE).as_posix(), "md5": md5s[chip],
+                        "summary": SUMMARY, "release_url": RELEASE_URL}
+    MANIFEST.write_text(json.dumps(m, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    print(f"  manifest.json: version {IRK_VERSION}, {len(md5s)} OTA image(s)")
 
 
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(
-        description="Build the key reader firmware (irk-capture v1.7.12) for each chip with ESPHome "
-                    f"{ESPHOME_VERSION} and put each firmware.factory.bin where the installer's manifest expects it.")
+        description=f"Build the key reader firmware (irk-capture v{IRK_VERSION}) for each chip with ESPHome "
+                    f"{ESPHOME_VERSION}, put each chip's firmware.factory.bin and firmware.ota.bin where the "
+                    "installer's manifest expects them, and write the manifest's version and MD5s.")
     ap.add_argument("--chip", choices=sorted(CHIPS), action="append",
                     help="build only this chip (may be given more than once); default: all four")
     args = ap.parse_args(argv)
@@ -106,8 +157,13 @@ def main(argv: list[str] | None = None) -> None:
     if have != ESPHOME_VERSION:
         raise SystemExit(f"ESPHome {ESPHOME_VERSION} is needed, found {have or 'none'}: "
                          f"pip install esphome=={ESPHOME_VERSION}")
-    done = [build(chip) for chip in (args.chip or list(CHIPS))]
-    print(f"\n{len(done)} firmware image(s) ready. Commit them with the configs they were built from.")
+    chips = sorted(set(args.chip or CHIPS), key=list(CHIPS).index)
+    if len(chips) < len(CHIPS) and json.loads(MANIFEST.read_text(encoding="utf-8")).get("version") != IRK_VERSION:
+        raise SystemExit(f"The manifest isn't at {IRK_VERSION} yet: build all four chips, so every chip's image "
+                         "is the version the manifest names")
+    md5s = {chip: build(chip) for chip in chips}
+    write_manifest(md5s)
+    print(f"\n{len(md5s)} chip(s) ready. Commit the images and manifest.json with the configs they were built from.")
 
 
 if __name__ == "__main__":

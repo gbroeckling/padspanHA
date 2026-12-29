@@ -1,12 +1,18 @@
 # IRK Capture, ready-made for the PadSpan key reader page
-# (https://padspan.traks.ca/guides/iphone-key-reader/). The installer there
-# flashes the firmware built from this file, by scripts/build_key_reader.py,
-# with ESPHome 2026.11.2. One file per chip: esp32.yaml, esp32c3.yaml,
-# esp32s3.yaml and esp32c6.yaml differ only in esp32.variant and the
-# dashboard_import address.
+# (https://padspan.traks.ca/guides/iphone-key-reader/). One file per chip:
+# esp32.yaml, esp32c3.yaml, esp32s3.yaml and esp32c6.yaml differ only in
+# esp32.variant and the dashboard_import address.
+#
+# This is the file the ESPHome Device Builder adopts a board into, so it has
+# no update check of its own: an adopted board has its own API key, and an
+# over-the-air install of the page's generic firmware would drop that key and
+# cut the board off from Home Assistant. The page's firmware is built, by
+# scripts/build_key_reader.py with ESPHome 2026.12.3, from <chip>.factory.yaml,
+# which takes this file in and adds the update check against the page's
+# manifest.json.
 #
 # Everything the board does comes from irk-capture by Derek Seaman,
-# https://github.com/DerekSeaman/irk-capture, pinned to its v1.7.12 tag and
+# https://github.com/DerekSeaman/irk-capture, pinned to its v1.8.2 tag and
 # used under the MIT License: Copyright (c) 2026 Derek Seaman. The full
 # licence text is in LICENSE-irk-capture.txt beside this file. This file only
 # adds what a ready-made firmware needs, the way ESPHome's own ready-made
@@ -25,16 +31,17 @@
 substitutions:
   # Must match the package ref below: irk-capture-base.yaml pulls its
   # component with this ref (default main).
-  irk_component_ref: v1.7.12
+  irk_component_ref: v1.8.2
 
 esphome:
   name: irk-capture
   friendly_name: IRK Capture
-  min_version: 2026.9.0
+  # irk-capture 1.8.x needs ESPHome 2026.12 or newer.
+  min_version: 2026.12.0
   name_add_mac_suffix: true
   project:
     name: padspan.irk_capture
-    version: "1.7.12"
+    version: "1.8.2"
 
 esp32:
   variant: esp32
@@ -67,5 +74,5 @@ dashboard_import:
 packages:
   irk_capture:
     url: https://github.com/DerekSeaman/irk-capture
-    ref: v1.7.12
+    ref: v1.8.2
     file: ESPHome Devices/irk-capture-base.yaml

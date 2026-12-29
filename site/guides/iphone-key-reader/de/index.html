@@ -103,6 +103,8 @@ footer p{margin:4px 0}
 <ul>
   <li>Das Board kann nicht gleichzeitig ein Bluetooth-Proxy sein. Nimm ein freies, oder spiel den Schlüsselleser für einen Nachmittag auf einen Proxy und installier danach wieder die Proxy-Firmware.</li>
   <li>Ein Schlüssel ändert sich in der Regel nicht. Sind alle iPhones und Uhren erledigt, kann das Board zurück in die Schublade.</li>
+  <li>Updates kommen in Home Assistant an: Gibt es eine neue Version, öffne die Seite des Boards, wähl <b>Firmware</b> und dann <b>Installieren</b>.</li>
+  <li>Ein Board, das du schon früher von dieser Seite installiert hast, mit Version 1.7.12, bekommt diese Updates noch nicht. Installier es noch einmal von dieser Seite, dann kommen sie ab da.</li>
   <li>Android-Handys brauchen keinen Schlüssel. Sie nutzen stattdessen den BLE Transmitter der Companion-App: Wie das geht, steht in <a href="/guides/phone-room-presence/de/">In welchem Raum ist mein Handy?</a></li>
 </ul>
 
@@ -110,7 +112,7 @@ footer p{margin:4px 0}
 <p>Der Schlüssel geht vom Board über dein eigenes Netz zu deinem eigenen Home Assistant und bleibt dort. Er wird nie an PadSpan geschickt, und diese Seite bekommt ihn nie zu sehen. Dein WLAN-Passwort geht von deinem Browser über das USB-Kabel zum Board und sonst nirgendwohin.</p>
 
 <h2>Was auf das Board kommt</h2>
-<p>Die Firmware ist irk-capture in Version 1.7.12, gebaut mit ESPHome 2026.11.2, plus die wenigen Zeilen, mit denen du sie von dieser Seite aus installierst und ihr dein WLAN gibst. Du kannst genau nachlesen, was auf das Board kommt: Die Konfiguration für jeden Chip ist öffentlich, ohne Passwörter oder Schlüssel darin (<a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32.yaml">ESP32</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32c3.yaml">ESP32-C3</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32s3.yaml">ESP32-S3</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32c6.yaml">ESP32-C6</a>; auf Englisch). Nutzt du den ESPHome Device Builder, kannst du das Board dort übernehmen und ihm einen eigenen Schlüssel geben.</p>
+<p>Die Firmware ist irk-capture in Version 1.8.2, gebaut mit ESPHome 2026.12.3, plus die wenigen Zeilen, mit denen du sie von dieser Seite aus installierst, ihr dein WLAN gibst und sie ihre Updates bekommt. Du kannst genau nachlesen, was auf das Board kommt: Die Konfiguration für jeden Chip ist öffentlich, ohne Passwörter oder Schlüssel darin (<a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32.factory.yaml">ESP32</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32c3.factory.yaml">ESP32-C3</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32s3.factory.yaml">ESP32-S3</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32c6.factory.yaml">ESP32-C6</a>; auf Englisch). Nutzt du den ESPHome Device Builder, kannst du das Board dort übernehmen und ihm einen eigenen Schlüssel geben; seine Updates bekommt es dann vom Builder.</p>
 
 <h2>Dank</h2>
 <p>Der Schlüsselleser ist <a href="https://github.com/DerekSeaman/irk-capture">irk-capture</a> von Derek Seaman, genutzt unter der MIT-Lizenz. PadSpan verpackt ihn nur so, dass du ihn aus deinem Browser installieren kannst. Das Installationsprogramm ist <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a> von ESPHome. Der Lizenztext gilt im englischen Original:</p>
@@ -135,7 +137,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.</pre>
-<p>Die Firmware wird außerdem aus <a href="https://github.com/esphome/esphome/tree/2026.11.2">ESPHome 2026.11.2</a> gebaut, dessen Teil, der auf dem Board läuft, unter der GNU GPL Version 3 steht, und aus <a href="https://github.com/espressif/esp-idf/tree/v5.5.6">ESP-IDF v5.5.6</a> mit seinem <a href="https://github.com/espressif/esp-idf/tree/v5.5.6/components/bt/host/nimble">Bluetooth-Stack NimBLE</a>, unter der Apache License 2.0. Ihr Quellcode in genau diesen Versionen liegt hinter diesen Links.</p>
+<p>Die Firmware wird außerdem aus <a href="https://github.com/esphome/esphome/tree/2026.12.3">ESPHome 2026.12.3</a> gebaut, dessen Teil, der auf dem Board läuft, unter der GNU GPL Version 3 steht, und aus <a href="https://github.com/espressif/esp-idf/tree/v6.1.1">ESP-IDF v6.1.1</a> mit seinem <a href="https://github.com/espressif/esp-idf/tree/v6.1.1/components/bt/host/nimble">Bluetooth-Stack NimBLE</a>, unter der Apache License 2.0. Ihr Quellcode in genau diesen Versionen liegt hinter diesen Links.</p>
 <p style="font-size:13px;color:var(--mut)">Ist hier etwas veraltet? <a href="https://github.com/gbroeckling/padspanHA/issues">Eröffne ein Issue</a>, dann wird es korrigiert.</p>
 
 <div class="cta">

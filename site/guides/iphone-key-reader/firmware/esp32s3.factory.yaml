@@ -1,0 +1,27 @@
+# The firmware the PadSpan key reader page installs
+# (https://padspan.traks.ca/guides/iphone-key-reader/), built from this file by
+# scripts/build_key_reader.py. It is esp32s3.yaml beside it, taken in whole,
+# plus an update check: Home Assistant shows a "Firmware" update on the
+# board's page, and installs a new version over the air when the owner
+# selects Install. Both images come from the page's manifest.json, which
+# names each version and the MD5 of each chip's image.
+#
+# esp32s3.yaml stays the file the ESPHome Device Builder adopts a board into,
+# without this check: an adopted board has its own API key, and this generic
+# firmware would drop it. An adopted board gets its updates from the Builder.
+#
+# No secrets here either. The update check reads a public address over HTTPS,
+# checking its certificate with ESP-IDF's certificate bundle.
+
+packages:
+  padspan: !include esp32s3.yaml
+
+http_request:
+
+ota:
+  - platform: http_request
+
+update:
+  - platform: http_request
+    name: Firmware
+    source: https://padspan.traks.ca/guides/iphone-key-reader/firmware/manifest.json
