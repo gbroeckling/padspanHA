@@ -1,0 +1,9 @@
+# The robovac after a restart: only when sure
+
+### Fixed
+- **After a Home Assistant restart, a robovac that does not report its job is sent home on an error only once PadSpan is sure the clean is its own.** Until its first Cleaning since the restart shows it is the same clean, PadSpan sends it nothing, and its card says it needs a hand where it stands. Before, such a robovac first seen on its way home after the restart, or still standing on an error from before it, was sent home. A robovac that reports its job (a Dreame or a Valetudo robovac) is sent home as before.
+- **The same clean after a restart is told by what the robovac reports now.** A clean begun in the robovac's app while Home Assistant was away could pass the count PadSpan had kept and read as PadSpan's own. Now the clean's own time must also be longer than the time since PadSpan last read it. A clean that recharged on its dock across a restart can't show that. On a robovac that does not report its job it is then not sent home on an error, and on any robovac the Beacon program treats the rest of that clean as one started elsewhere, so it makes no pauses in it.
+- **The Beacon program waits for the restart to be decided too.** A first Cleaning after a restart that also says the robovac is on power no longer counts as PadSpan's clean.
+- **A damaged saved mark no longer stops home on an error.** A mark with a part missing is now treated as no mark, and the next clean PadSpan starts is watched as usual.
+- **An RSSI capture started while another one stops keeps its file.** The stop now checks which captures it knows after it has looked in the folder.
+- **The usage report's list is built once at start, off Home Assistant's event loop.** Its first build read seven of PadSpan's files on the event loop. Nothing changes in the report.
