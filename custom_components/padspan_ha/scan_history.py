@@ -332,7 +332,9 @@ FREE_GAP_M = 0.45           # a scan with no outline or floor surface of its own
                             # side so a doorway (up to 0.9 m) between them closes
 FREE_FOOT_M = 0.5           # a wall whose foot stands this high over its floor or higher stands on none of it (a loft's railing
                             # or fascia, a bulkhead): never across the floor seen open
-FREE_JOIN_M = 0.15          # two walls' ends this near are one corner (a scan's walls meet within centimetres)
+FREE_JOIN_M = 0.15          # a wall's end this near another wall meets it: a corner, a T-junction (a scan's walls meet within
+                            # centimetres)
+FREE_DOOR_M = 2 * FREE_GAP_M  # ...and two walls' ends this near are one wall with a doorway between them
 
 
 def _enclosed(lines: list) -> set:
@@ -371,11 +373,14 @@ def open_floor(side: dict[str, list]) -> set:
 
 
 def _wall_graph(lines: list) -> tuple[list[tuple[float, float]], list[list[int]]]:
-    """Pure. Walls as a graph of their samples (every FIT_CELL_M along each, each joined to the next, and two walls' ends
-    within FREE_JOIN_M of each other joined: a corner): (points, each point's neighbours)."""
+    """Pure. Walls as a graph of their samples (every FIT_CELL_M along each, each joined to the next): a wall's end joined
+    to the nearest sample of another wall within FREE_JOIN_M (a corner, a T-junction: re-check 2026-12-29 of round 5e,
+    B-2, an end meeting another wall's middle was left loose), else to another wall's end within FREE_DOOR_M (a doorway
+    between them, as _enclosed closes one), and two walls that cross joined where they cross. (points, each point's
+    neighbours)."""
     pts: list[tuple[float, float]] = []
     nbr: list[list[int]] = []
-    ends: list[int] = []
+    segs: list[tuple[int, int, tuple, tuple]] = []
     for a, b in lines:
         if math.dist(a[:2], b[:2]) <= 0.01:
             continue
@@ -383,26 +388,53 @@ def _wall_graph(lines: list) -> tuple[list[tuple[float, float]], list[list[int]]
         i0 = len(pts)
         pts += [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n + 1)]
         nbr += [[i0 + k - 1] * (k > 0) + [i0 + k + 1] * (k < n) for k in range(n + 1)]
-        ends += [i0, i0 + n]
+        segs.append((i0, n, (float(a[0]), float(a[1])), (float(b[0]), float(b[1]))))
+    seg_of = [s for s, (i0, n, _a, _b) in enumerate(segs) for _k in range(n + 1)]
+
+    def join(i: int, j: int) -> None:
+        if i != j and j not in nbr[i]:
+            nbr[i].append(j)
+            nbr[j].append(i)
+    cell = lambda p: (int(p[0] // FREE_DOOR_M), int(p[1] // FREE_DOOR_M))  # noqa: E731
     buckets: dict[tuple[int, int], list[int]] = {}
-    for i in ends:
-        buckets.setdefault((int(pts[i][0] // FREE_JOIN_M), int(pts[i][1] // FREE_JOIN_M)), []).append(i)
-    for i in ends:
-        bx, by = int(pts[i][0] // FREE_JOIN_M), int(pts[i][1] // FREE_JOIN_M)
-        for j in (j for dx in (-1, 0, 1) for dy in (-1, 0, 1) for j in buckets.get((bx + dx, by + dy), ())):
-            if j > i and j not in nbr[i] and math.dist(pts[i], pts[j]) <= FREE_JOIN_M:
-                nbr[i].append(j)
-                nbr[j].append(i)
+    for i, p in enumerate(pts):
+        buckets.setdefault(cell(p), []).append(i)
+    ends = {i for i0, n, _a, _b in segs for i in (i0, i0 + n)}
+    for e in ends:
+        cx, cy = cell(pts[e])
+        near = [j for dx in (-1, 0, 1) for dy in (-1, 0, 1) for j in buckets.get((cx + dx, cy + dy), ()) if seg_of[j] != seg_of[e]]
+        touch = min(near, key=lambda j: math.dist(pts[e], pts[j]), default=None)
+        if touch is not None and math.dist(pts[e], pts[touch]) <= FREE_JOIN_M:
+            join(e, touch)
+            continue
+        door = min((j for j in near if j in ends), key=lambda j: math.dist(pts[e], pts[j]), default=None)
+        if door is not None and math.dist(pts[e], pts[door]) <= FREE_DOOR_M + 0.01:   # a centimetre: the stores' rounding
+            join(e, door)
+    for s1 in range(len(segs)):                      # walls that cross: joined where they cross
+        i0, n0, a, b = segs[s1]
+        for s2 in range(s1 + 1, len(segs)):
+            j0, n1, c, d = segs[s2]
+            if max(a[0], b[0]) < min(c[0], d[0]) or max(c[0], d[0]) < min(a[0], b[0]) or max(a[1], b[1]) < min(c[1], d[1]) \
+                    or max(c[1], d[1]) < min(a[1], b[1]):
+                continue
+            den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0])
+            if abs(den) < 1e-12:
+                continue
+            u = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den
+            v = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den
+            if 0.0 <= u <= 1.0 and 0.0 <= v <= 1.0:
+                join(i0 + round(u * n0), j0 + round(v * n1))
     return pts, nbr
 
 
 def _cutting(inside: list[bool], nbr: list[list[int]]) -> int:
     """Pure. How many of a wall graph's samples standing in the other scan's open floor (`inside`) cut it: each piece of
-    the walls in it (its samples joined along walls and at corners) that leaves it at two places or more (a wall across
-    the floor the other saw open, from one side of it to another: that scan saw floor on both sides, and no wall) or
-    closes on itself there (walls round part of that floor). A piece that leaves it at one place only (a stub from a wall,
-    glass, a half wall, a railing) or nowhere (one standing free: a piece of furniture read as a wall) is one the other
-    scan may have missed, never evidence against the line-up (re-check 2026-12-29 of round 5d, B-2)."""
+    the walls in it (its samples joined along walls, at corners, T-junctions and crossings, and across a doorway:
+    _wall_graph) that leaves it at two places or more (a wall across the floor the other saw open, from one side of it
+    to another: that scan saw floor on both sides, and no wall) or holds a loop there (walls round part of that floor,
+    whatever leaves it: re-check 2026-12-29 of round 5e, B-2). A piece that leaves it at one place only (a stub from a
+    wall, glass, a half wall, a railing) or nowhere, holding no loop (one standing free: a piece of furniture read as a
+    wall), is one the other scan may have missed, never evidence against the line-up (re-check of round 5d, B-2)."""
     seen = [False] * len(inside)
     n = 0
     for i, on in enumerate(inside):
@@ -421,7 +453,7 @@ def _cutting(inside: list[bool], nbr: list[list[int]]) -> int:
                     if not seen[j]:
                         seen[j] = True
                         todo.append(j)
-        if exits >= 2 or (exits == 0 and links // 2 >= piece):
+        if exits >= 2 or links // 2 >= piece:
             n += piece
     return n
 
@@ -2380,12 +2412,13 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
         # side do most of its walls there lie on nothing (REG_AGREE: review 2026-12-28, round 5), and neither stands a
         # wall in the floor the other saw open (the free-space test: `conflict`).
         good = lambda f: f is not None and not f["apart"] and not f.get("conflict") and f["overlap"] >= REG_MIN and f.get("agree", 1.0) >= REG_AGREE  # noqa: E731
-        if (placed == "upload" or (placed == "hand" and by_hand)) and not sc.get("owner") and (not good(fit) or (fit or {}).get("edge")) \
-                and not (fit and fit["apart"]):
+        if (placed == "upload" or (placed == "hand" and (by_hand or sc.get("carried")))) and not sc.get("owner") \
+                and (not good(fit) or (fit or {}).get("edge")) and not (fit and fit["apart"]):
             # Placed by its upload, and not lined up near there (or lined up where its window ended: where it lies best
-            # may be further): looked for wide (doors and all). One lined up by hand only where the place stands on a
-            # scan the owner lined up since (the anchor, his newest line-up): there it is drawn where it lies on that one,
-            # and moved only when he presses it (replace_plan); else never: the owner's line-up stands.
+            # may be further): looked for wide (doors and all). One placed by hand only where the place stands on a scan
+            # placed by hand since (the anchor), or where a correction only carried it (no line-up of his at all): there
+            # it is drawn where it lies on the place, and moved only when he presses it (replace_plan); never one he
+            # placed himself, whose placement stands.
             s2, tm2, sm2 = _starts(known, walls, False)
             wide = fit_lines(known, walls, turn_max=tm2, shift_max=sm2, starts=s2, fixed_marks=fm, moving_marks=mm, accept=free)
             fit = wide if wide and (fit is None or (good(wide), wide["overlap"]) > (good(fit), fit["overlap"])) else fit
@@ -2582,15 +2615,21 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
     # lined up by hand, the oldest.
     # Of those: one he placed himself and that stands there still (his line-up kept on it, or a correction made from it:
     # `owner`), the newest; else one placed since its upload some other way (a line-up from before PadSpan kept them, a
-    # Take: placed "hand"), the newest, never one a correction only moved laying another scan's rooms (`carried`: re-check
-    # 2026-12-29 of round 5d, B-1); else the oldest.
+    # Take: placed "hand"), the newest; else the oldest. Never one a correction only moved laying another scan's rooms
+    # (`carried`: re-check 2026-12-29 of round 5d, B-1, and of round 5e, B-1: the oldest was taken carried or not, and a
+    # scan placed right was drawn turned round onto one a correction had turned); only where every scan of it is so is
+    # the oldest of those what it stands on, and nothing is laid on it but on his press (`carried`).
     owner = [x for x in todo if x[0].get("owner")]
     hand = owner or [x for x in todo if x[0].get("placed") == "hand" and not x[0].get("carried")]
+    free_ = [x for x in todo if not x[0].get("carried")]
     by_hand = bool(hand)
     if hand:
         first = max(hand, key=lambda x: str(x[0].get("hand_at") or x[0].get("at") or ""))
+    elif todo:
+        first = (free_ or todo)[0]
+    if todo:
         todo = [first, *(x for x in todo if x is not first)]
-    anchored_by = ("owner" if owner else "hand", first[0]["id"]) if hand else (None, None)
+    anchored_by = ("owner" if owner else "hand" if hand else None if free_ else "carried", first[0]["id"]) if todo else (None, None)
     anchor = None
     while todo:
         waiting = []
@@ -2903,7 +2942,7 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
         hit = cache.get(key)
     if hit is not None:
         return hit
-    members = [{k: x[k] for k in ("id", "map_id", "placed", "known", "dropped", "rooms", "t", "fit", "owner")} for x in rows]
+    members = [{k: x[k] for k in ("id", "map_id", "placed", "known", "dropped", "rooms", "t", "fit", "owner", "carried")} for x in rows]
     for x, r in zip(rows, scans):
         x["details"] = _house_details(r, x.pop("t"), x.pop("plan"))
     model = {"id": pid, **build_place(rows, dec, drawn), "gone": gone, "floor_id": floor, "members": members, "away": away}
@@ -3100,7 +3139,7 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
         writes, alone = onto
         moved_ = [rows.get(next(m["id"] for m in model["members"] if m["map_id"] == w["map_id"])) or {} for w in writes]
         out.update(fit={"rooms": list(model.get("rooms") or []), "move": (0.0, (0.0, 0.0), (0.0, 0.0)), "score": None, "before": None,
-                        "onto": next(m["map_id"] for m in model["members"] if m["id"] == model["anchor"]),
+                        "onto": next(m["map_id"] for m in model["members"] if m["id"] == model["anchor"]), "onto_by": model.get("anchored_by"),
                         "turn_deg": max((abs(r.get("turn_deg") or 0.0) for r in moved_), default=0.0),
                         "shift_m": max((r.get("moved_m") or 0.0 for r in moved_), default=0.0), "doors": 0},
                    writes=writes, state="auto" if alone else "suggest")
@@ -3124,7 +3163,7 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
         row = rows.get(m["id"]) or {}
         if m["dropped"]:
             continue                                   # left out by the owner: not part of the place, left where it is
-        sure = m["placed"] == "upload" and bool(m.get("known"))
+        sure = m["placed"] == "upload" and bool(m.get("known")) and not m.get("owner")   # one he placed himself is his (re-check of 5e, C-1)
         if not fabric_truth.placement_is_readable(m.get("t")):
             by_upload = False                          # standing nowhere: nothing to move, and the owner's to look at
             continue
@@ -3147,30 +3186,35 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
 
 
 def _onto_owner(model: dict, rows: dict[str, dict]) -> tuple[list[dict], bool] | None:
-    """Pure. A place standing on a scan placed by hand since its upload (its anchor: build_place's anchored_by "owner" or
-    "hand"): each other scan of it that lines up on it and stands away from where that puts it (its line-up moving it
-    further than AGREE_M somewhere) laid there, [{map_id, before, after, upload}], and whether every one of them may be
-    by itself. By itself only onto a scan the owner placed himself and that stands there still ("owner": his line-up
-    kept on it, or a correction made from it; never a scan a correction only moved laying another's rooms, nor one placed
-    some way PadSpan didn't keep: re-check 2026-12-29 of round 5d, B-1), each laid one placed by its upload for certain
-    (_upload_known: a scan read from its plan whose upload's placement nobody kept never is, as for the room fit: A-1),
-    within the room fit's own limits (a turn of REG_TURN_ASK at most, `ask`; REPLACE_KEEP of its floor kept where it
-    stood, `keep`: never carried across the house nor turned round by itself). Anything else is offered on its card. One
-    that won't line up, or the owner left out, stays where it is (heard apart, waiting for its own line-up). None for a
-    place standing on no scan placed by hand: its room fit is replace_plan's."""
+    """Pure. A place's other scans laid on the scan it stands on (its anchor, build_place's anchored_by): each that lines up
+    on it and stands away from where that puts it (its line-up moving it further than AGREE_M somewhere), [{map_id,
+    before, after, upload}], and whether every one of them may be by itself (all of them, or none: a place's scans stand
+    together). By itself only onto a scan the owner placed himself and that stands there still ("owner": his line-up kept
+    on it, or a correction made from it; never a scan a correction only moved laying another's rooms, nor one placed some
+    way PadSpan didn't keep: re-check 2026-12-29 of round 5d, B-1), each laid one placed by its upload for certain
+    (_upload_known: a scan read from its plan whose upload's placement nobody kept never is, as for the room fit: A-1)
+    and not placed by him itself (a correction made from it may have left it where its upload had it: re-check of round
+    5e, C-1), within the room fit's own limits (a turn of REG_TURN_ASK at most, `ask`; REPLACE_KEEP of its floor kept
+    where it stood, `keep`: never carried across the house nor turned round by itself). Anything else is offered on its
+    card: onto one placed by hand some other way ("hand"), onto the oldest where a correction only moved every scan of
+    the place ("carried"), and, on a place standing on a scan its upload placed (None), each scan of it a correction
+    only moved (re-check of round 5e, B-1: laid back where it lines up, on his press). One that won't line up, or the
+    owner left out, stays where it is (heard apart, waiting for its own line-up). None where there is nothing of this
+    to lay: its room fit is replace_plan's."""
     by = model.get("anchored_by")
-    if by not in ("owner", "hand"):
-        return None
     a = model.get("anchor")
     writes, alone = [], by == "owner"
     for m in model.get("members") or []:
         line, row = model["moves"].get(m["id"]), rows.get(m["id"]) or {}
-        if m["id"] == a or m["dropped"] or line is None or not fabric_truth.placement_is_readable(m.get("t")) or (row.get("moved_m") or 0.0) <= AGREE_M:
+        if m["id"] == a or m["dropped"] or line is None or not fabric_truth.placement_is_readable(m.get("t")) or (row.get("moved_m") or 0.0) <= AGREE_M \
+                or (by is None and not m.get("carried")):
             continue
-        upload = m["placed"] == "upload" and bool(m.get("known"))
+        upload = m["placed"] == "upload" and bool(m.get("known")) and not m.get("owner")
         if not (upload and not row.get("ask") and (row.get("keep") or 0.0) >= REPLACE_KEEP):
             alone = False
         writes.append({"map_id": m["map_id"], "before": m["t"], "after": compose(m["t"], *line), "upload": upload})
+    if by is None and not writes:
+        return None
     return writes, alone
 
 

@@ -221,7 +221,8 @@ function replaceBlock(ctx, pv) {
   }
   const rooms = (rp.fit && rp.fit.rooms) || [], n = rooms.length;
   if (rp.fit && rp.fit.onto) {
-    box.appendChild(P(ctx, t("This place stands on the scan you lined up by hand. Lay its other scans on it?")));
+    box.appendChild(P(ctx, rp.fit.onto_by === "owner" ? t("This place stands on the scan you lined up by hand. Lay its other scans on it?")
+      : t("Lay this place's other scans on the scan it stands on?")));
     if (Math.abs(rp.fit.turn_deg || 0) >= 4) box.appendChild(MUTED(ctx, t("A scan of it turns {deg}° to line up.", { deg: Math.round(Math.abs(rp.fit.turn_deg)) })));
     box.appendChild(MUTED(ctx, t("Each scan that lines up on it is laid on it; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.")));
   } else {
