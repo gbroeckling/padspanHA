@@ -138,7 +138,12 @@ def test_each_store_the_screens_draw_the_house_from_moves_it(monkeypatch, tmp_pa
     assert HR.rev(h) != before and disk.writes, make
     moved = HR.rev(h)
     disk.fail.append("swallowed")
-    _run(save())
+    if cls == "ScanHistoryStore":
+        from custom_components.padspan_ha.scan_history import SaveFailed
+        with pytest.raises(SaveFailed):            # the records' store says so (tests/test_scan_history_save.py)
+            _run(save())
+    else:
+        _run(save())
     assert HR.rev(h) == moved, f"{make}: a save that did not reach the disk moved it"
 
 

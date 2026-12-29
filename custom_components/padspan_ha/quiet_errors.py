@@ -162,10 +162,12 @@ room_connections:scans
 room_connections:watch
 telemetry:payload_room_connections
 floor_stack:invalidate
+floor_stack:put_back_save
 floor_stack:report
 floor_stack:voices
 scan_history:answers
 scan_history:count
+scan_history:history_save
 scan_history:invalidate
 scan_history:lofts
 scan_history:place
@@ -181,6 +183,7 @@ scan_history:replace_undo_put_back_save
 scan_history:replace_update_place
 scan_history:replace_upload
 scan_history:report
+scan_history:undo_save
 scan_stairs:allowed
 scan_stairs:preview_house
 scan_stairs:report

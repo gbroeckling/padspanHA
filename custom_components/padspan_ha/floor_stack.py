@@ -1192,8 +1192,14 @@ async def _put_back(hass: HomeAssistant, items: list[dict], force: bool = False,
         if lf and it["store"].startswith(ROBOVAC) and RF.name_of(hass, s_) not in names:
             names.append(RF.name_of(hass, s_))
     d, lf = await SC._put_back(hass, [it for it in items if not is_mine(it)], force=force)  # noqa: SLF001
+    # Every store put back is saved, one failed save never keeping the others from theirs, nor the caller from putting
+    # the plans' placements back: memory is put back whole, and the next save of a store that failed writes it (the
+    # records' raises, scan_history.ScanHistoryStore.async_save; SafeStore puts each failure in the log and Repairs).
     for s_ in touched.values():
-        await s_.async_save()
+        try:
+            await s_.async_save()
+        except Exception:  # noqa: BLE001
+            _quiet_error("floor_stack:put_back_save")
     return done + d, left + lf, names
 
 

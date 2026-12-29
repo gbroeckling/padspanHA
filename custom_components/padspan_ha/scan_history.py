@@ -106,6 +106,10 @@ APPS: tuple[tuple[bytes, str], ...] = ((b"openplanPrepared", "OpenPlan3D"), (b"W
 _LOCK = "scan_history_lock"
 
 
+class SaveFailed(Exception):
+    """The records' store wasn't saved (ScanHistoryStore.async_save): the file holds what it held before."""
+
+
 class Refused(Exception):
     """Why nothing was done: a code (the card says each in the panel's language) and a sentence."""
 
@@ -721,7 +725,11 @@ class ScanHistoryStore:
         return self._data
 
     async def async_save(self) -> None:
-        await self.store.async_save(self._data)
+        """The records saved, or SaveFailed: SafeStore says whether the file holds what was written (a failed save is
+        in the log and Repairs, and the file holds what it held), so a caller that writes its ledger entry first (a
+        re-place, its Undo) stops before anything moves, and one putting back knows the file didn't take it."""
+        if not await self.store.async_save(self._data):
+            raise SaveFailed("the room scans' records couldn't be saved")
 
 
 
@@ -1338,7 +1346,10 @@ async def history(hass: HomeAssistant) -> dict[str, Any]:
             stored[rid] = {**rec, "corrected": new}
             changed = True
     if changed:
-        await hs.async_save()
+        try:
+            await hs.async_save()
+        except Exception:  # noqa: BLE001 — what the corrections say now is read again each time; the next save writes it
+            _quiet_error("scan_history:history_save")
     every = await hass.async_add_executor_job(_records_of, _snapshot(hass))
     # Each scan's place over the rooms it covers (2026-12-27): its row says a re-place done (with Undo on its card) or
     # suggested, for a place of one scan too, so the card is opened for it (places_now: the models kept while nothing
@@ -3432,7 +3443,15 @@ async def undo(hass: HomeAssistant, map_id: str, room: str) -> dict[str, Any]:
         _invalidate(hass)
         _report(hass, ["undone"])
     _answer_room(hs, rec["id"], room, None)
-    await hs.async_save()
+    try:
+        await hs.async_save()
+    except Exception:
+        if took.get("state") != "taken":
+            _answer_room(hs, rec["id"], room, took)        # nothing else was done: memory as the file is, Undo offered again
+            raise
+        # The take is put back already: the Undo stands, memory says so (as a floor's Undo's ledger), and the next save of
+        # the records writes it.
+        _quiet_error("scan_history:undo_save")
     return {"ok": True, "put_back": done, "left_as_is": left}
 
 
