@@ -481,7 +481,15 @@ A room, an open area or a floor scanned more than once is one place (the same ro
 mostly cover each other), and its scans build on one another, oldest first:
 
 - Each scan is lined up on the walls already known and their doors, in the house's own frame; the
-  first lies where it was placed, and the house never moves.
+  first lies where it was placed, and the house never moves. The first is the scan you lined up by
+  hand last (on Mapping's Align editor or the iPhone app's line-up page, which PadSpan notes on the
+  scan; one a room scan's correction placed counts as yours too), else the oldest. Two scans are laid on
+  each other only where neither's walls stand in the floor the other saw open: more than a metre of
+  wall, all told, standing over 0.6 m from every wall the other scan saw, inside its outline, refuses
+  the line-up, however near the rest of their walls lie (a line an older scan's outline was only closed
+  along, across an opening, is no wall). A scan placed by its upload that doesn't line up near where
+  it stands is looked for further (turned too), and so is an older scan you lined up by hand on a newer
+  one of yours.
 - Each detail is matched by where it is (never by the scanning app's own ids, which change between
   scans): a wall within a scan's own error (5 cm) of a known wall, a door or window within 0.5 m, a
   piece of furniture or a stair of the same kind within 0.6 m (the nearest first, each piece once), a
@@ -499,9 +507,11 @@ mostly cover each other), and its scans build on one another, oldest first:
   a DXF's guesses).
 - Furniture follows the newest scan (by when it was made: the day its file says, else when it was
   added) that saw a room whole (its walls and its floor) and has furniture there: a piece it saw
-  stands, and a piece only older scans had in that room is gone. A piece two scans saw further apart
-  than 15 cm (moved, or one scan's box a little off) is drawn once, never twice and never halfway:
-  where the newest of them that saw its room whole saw it, else where it was seen before. A newer scan
+  stands, and a piece only older scans had in that room is gone (whole: its walls along the walls a
+  scan measured there, and its floor). A piece two scans saw further apart than 15 cm, up to 0.6 m
+  (moved, or one scan's box a little off), is drawn once, never twice and never halfway: where the
+  newest of them that saw its room whole saw it, else where it was seen before. Two seen further apart
+  are two pieces, unless the newer scan saw that room whole: then only its piece stands. A newer scan
   that saw only part of a room adds its pieces and removes or moves nothing, and so does a scan with no
   furniture there (a DXF exported without its pieces). Furniture is never asked about.
 - A detail only one scan saw, and that scan was unsure of, is drawn lighter, never left out. So is a
@@ -514,11 +524,13 @@ scans**, Furnish's **Place the scan's guess** and **Size to the scan**, the room
 stairs and lofts a scan offers (each once a place, on one scan's row; the other says which), a plan's
 size check (another file of the same scan is no second opinion), the floors' stacking check and the
 usage report. A scan that won't line up with the rest of its place (most of its walls there lie on
-nothing the others saw) takes no part in it until you line it up: it is shown where it stands, on its
-own, drawn lighter, with no room connection from it. A place of one scan whose walls don't lie on the
-plan's rooms where it stands is drawn lighter too (keeping its room connections where its upload placed
-it: a plan traced on the outer walls' lines sits a wall's thickness off), its card says to line it up,
-and it is never re-placed by itself. A scan whose plan you moved to another floor is shown on that floor, on its
+nothing the others saw, or stand where they saw open floor) takes no part in it until you line it up:
+it is shown where it stands, on its own, drawn lighter, with no room connection from it, and none of
+its pieces standing on the place is drawn (never a second set over the place's own). A place of one
+scan whose walls don't lie on the plan's rooms where it stands is drawn lighter too, with no room
+connection from it, its card says to line it up, and it is never re-placed by itself. A plan traced on
+the outer walls' outer lines is read as such: a room's scan placed right lies on it (its walls up to
+0.5 m inside the plan's outside edge). A scan whose plan you moved to another floor is shown on that floor, on its
 own (it is never laid on this floor's rooms). A scan whose picture you cut, turn or extend after adding it is left out of its place: what it saw
 would land in the wrong spot, so it isn't used (its furniture guide goes too, as before).
 
@@ -527,20 +539,33 @@ stands now, on the floor its scans were added to (while a plan of it is still th
 inside it. A scan placed by an older
 version on fewer rooms than it covers, or poking out of the rooms it is placed on (an open living room
 and kitchen placed on the living room alone pokes into its neighbours), is placed again, once, by
-itself, after the update, where every scan of the place still stands where its upload put it, for
-certain: after a PadSpan backup, over every room it covers, every file and scan of the place together.
+itself, after the update, where both hold: every scan of the place still stands where its upload put
+it, for certain, and its fit over every room it covers covers them clearly better than where it stands
+(never a place of one scan whose walls don't lie on the plan's rooms). Then, after a PadSpan backup, it
+is placed over every room it covers, every file and scan of the place together; otherwise it is drawn
+where it stands, its parts outside the drawn rooms lighter, and its card offers **Place it**.
 It is settled where it stands, never carried to another room and never turned more than 15°. Its row
 says **Re-placed over …**, and its card has **Undo** (while nothing moved it since). A new scan that
 makes its place cover more rooms re-places it the same way, even one re-placed before (unless you
 undid a re-place of it); the earlier Undo stays. A new scan that adds no room moves nothing by itself
 (the card still offers it). A scan you lined up by hand or moved to another floor, or one whose upload
 PadSpan can't tell (added before scans had records, with no note of where its upload put it), is never
-moved by itself: its card asks **This scan covers … Place it over both?**, and **Place it** does the
+placed over the rooms by itself: its card asks **This scan covers … Place it over both?**, and **Place it** does the
 same, with a backup and Undo, every scan of the place that lines up together (one that won't stays
 where it is until you line it up; a scan you lined up by hand stays yours afterwards: a later scan never
 re-places it by itself). A PadSpan
-backup restored never re-places anything by itself, whenever it was made. Calibration points, receivers and room outlines never move with a scan; a room's outline
-changes only when you press **Take the new outline**.
+backup restored never re-places anything by itself, whenever it was made. Calibration points, receivers and room outlines never move with a scan (on a scan's plan
+placed again they are drawn again where they are); a room's outline changes only when you press **Take
+the new outline**.
+
+**A place stands where you lined it up.** A place standing on a scan you lined up by hand is never
+fitted to the drawn rooms by itself: its other scans that line up on yours, away from it, are laid on
+it. Once after the update (and when a new scan makes the place cover more rooms), each of them its
+upload placed (one added before scans had records: where its plan says its upload placed it and no
+line-up or correction of yours is on record) is laid on yours by itself, where its turn is beyond doubt
+(no other way round lines up about as well), after a PadSpan backup; its card says **Lined up on the
+scan you placed by hand.** and has **Undo**. Any other is offered: **This place stands on the scan you
+lined up by hand. Lay its other scans on it?** Your own scan never moves.
 
 The scan's row says **A new scan of …**, and **See the place** draws what the scans know together
 over this scan, says how many scan files and captures (scanning sessions) it has, how many details two

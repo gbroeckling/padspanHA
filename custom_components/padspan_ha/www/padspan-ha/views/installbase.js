@@ -1590,8 +1590,8 @@ function word(kind, k) {
         taken_turned: "...taken turned", refused_not_lined_up: "a take refused: the scan isn't lined up",
         refused_changed: "a take refused: the card changed since", refused_old_page: "a take refused: the page is from before an update",
         seen_by_2: "details two scans or more saw, counted at a later scan (count)", unsure: "details one scan saw and was unsure of, counted at a later scan (count)",
-        replaced_auto: "a scan's place moved over every room it covers, by itself once after the update", replaced_upload: "...by itself when a new scan made it cover more rooms",
-        replaced_pressed: "...when its card's suggestion was pressed", replace_suggested: "the card suggested moving a scan over every room it covers",
+        replaced_auto: "a scan's place moved over every room it covers, or its scans laid on the one the owner lined up by hand, by itself once after the update", replaced_upload: "...by itself when a new scan made it cover more rooms",
+        replaced_pressed: "...when its card's suggestion was pressed", replace_suggested: "the card suggested moving a scan over every room it covers, or onto the one the owner lined up by hand",
         replace_undone: "a scan's place put back where it was (Undo)", replace_undo_refused: "that Undo refused: a scan of the place was moved since",
         replace_waits: "that move waited: its safety backup couldn't be made", refused_nothing: "a press refused: nothing left to move" }[b] || b}`;
       if (a === "floor_stack") return `Floor stacking: ${{ seen_offset: "a floor said to sit off the one below (page loads)", seen_lined_up: "the floors said to line up (page loads)",

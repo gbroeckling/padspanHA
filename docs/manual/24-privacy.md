@@ -73,8 +73,8 @@ well a room scan matched, a wall kind's or a floor's loss in dB, rooms right bef
 house's own test; how many room scans, the scanning sessions they come from, the places they make, the
 scans that won't line up with their place and the places of one scan that don't lie on the plan, as
 bands); for room scans of one place, how many details two scans saw and how many one scan was unsure
-of, and a place placed again over the rooms it covers (by itself after an update, at an upload or
-pressed), its suggestion shown and its Undo, as counts; how the Enhanced security question was answered; and, for the newer features,
+of, and a place placed again over the rooms it covers or laid on the scan you lined up by hand (by itself
+after an update, at an upload or pressed), its suggestion shown and its Undo, as counts; how the Enhanced security question was answered; and, for the newer features,
 which of their buttons were used and how each ended (worked, refused or fell back): the Atlas's own
 controls by layout, the key reader, the iPhone app's walks, the alerts (how many the house has and
 how they are addressed, and how many were sent, as numbers, never who or where; and whether a notice

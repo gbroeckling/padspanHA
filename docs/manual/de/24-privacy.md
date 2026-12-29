@@ -81,7 +81,7 @@ nach dem eigenen Test des Hauses; wie viele Raumscans, aus wie vielen Scan-Durch
 viele Orte sie bilden, wie viele Scans sich nicht an ihrem Ort ausrichten lassen und wie viele Orte aus
 einem Scan nicht auf dem Plan liegen, als Stufen); bei Raumscans eines Ortes, wie viele Details zwei Scans gesehen
 haben und bei wie vielen ein Scan unsicher war, und ein Ort, der neu über die Räume gelegt wurde, die er
-abdeckt (von selbst nach einem Update, bei einem Hochladen oder auf Knopfdruck), der angezeigte Vorschlag
+abdeckt, oder auf den Scan, den du von Hand ausgerichtet hast (von selbst nach einem Update, bei einem Hochladen oder auf Knopfdruck), der angezeigte Vorschlag
 und sein Rückgängig, als Zahlen; wie die Frage zur Erweiterten Sicherheit beantwortet wurde; und bei
 den neueren Funktionen, welche ihrer Schaltflächen benutzt wurden und wie jede ausging (geklappt,
 abgelehnt oder ausgewichen): die eigenen Bedienelemente des Atlas je Layout, der Schlüsselleser, die
