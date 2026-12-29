@@ -2251,8 +2251,9 @@ def build_place(scans: list[dict], decisions: dict | None = None, drawn: dict[st
         fm, mm = marks(model["openings"]), marks(d.get("openings") or [])
         placed = sc.get("placed")
         starts, tm, sm = _starts(known, walls, bool(placed))
-        # The free-space test (free_space): no line-up that stands a wall of either where the other saw open floor (review 2026-12-28 of round 5c: nearness alone merged a match by chance, and a rescan a
-        # metre off along its room, two sofas and walls across the room's floor).
+        # The free-space test (free_space): no line-up that stands a wall of either where the other saw open floor
+        # (review 2026-12-28 of round 5c: nearness alone merged a match by chance, and a rescan a metre off along its
+        # room, two sofas and walls across the room's floor).
         here = [o["poly"] for o in d.get("outlines") or []] or [f["poly"] for f in d.get("floors") or []]
         free = free_space(_side(_model_walls(model), laid), _side(d["walls"], here))
         fit = fit_lines(known, walls, turn_max=tm, shift_max=sm, starts=starts, fixed_marks=fm, moving_marks=mm, accept=free)
