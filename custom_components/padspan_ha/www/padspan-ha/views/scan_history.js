@@ -21,7 +21,7 @@
 // part standing outside every drawn room, and the place over the rooms it covers: "Re-placed over …" with Undo (done
 // by itself once after the update, or at an upload that makes it cover more rooms, only where every scan of it stands
 // where its upload put it for certain), or, for a place with a scan lined up by hand or one whose upload PadSpan can't
-// tell, the suggestion and its press, every scan of the place moving together (and both, where a later scan makes a
+// tell, the suggestion and its press, every scan of the place that lines up moving together (and both, where a later scan makes a
 // place re-placed before cover more); each sends back the token the card was shown (`shown`), as Take does. A place
 // over several rooms offers each room its own part of the outline to Take (never a room its scans saw too little of).
 // A scan's row opens the card for that too, a place of one scan included.
@@ -209,7 +209,7 @@ function replaceBlock(ctx, pv) {
     const done = offer ? el("div", { "data-place-replace": "replaced", style: "margin-bottom:6px" }) : box;
     const live = (rp.ledger || []).filter(e => !e.undone), last = live[live.length - 1] || {};
     done.appendChild(P(ctx, t("Re-placed over {rooms}.", { rooms: andList(last.rooms_after || rp.placed_on || []) }), "color:#52b788"));
-    done.appendChild(MUTED(ctx, t("Every scan of this place moved together, after a backup. Receivers, calibration points and room outlines stayed where they are.")));
+    done.appendChild(MUTED(ctx, t("Every scan of this place that lines up moved together, after a backup; one that doesn't stayed where it is. Receivers, calibration points and room outlines stayed where they are.")));
     done.appendChild(row(ctx, [btn(ctx, t("Undo"), () => act(ctx, "replace_undo", null, { shown: rp.undo.shown || "" }),
       { disabled: s.busy, attrs: { "data-place": "replace-undo" } })]));
     if (!offer) return box;
@@ -218,7 +218,7 @@ function replaceBlock(ctx, pv) {
   const rooms = (rp.fit && rp.fit.rooms) || [], n = rooms.length;
   box.appendChild(P(ctx, n === 2 ? t("This scan covers {rooms}. Place it over both?", { rooms: andList(rooms) })
     : tn(n, "This scan covers {rooms}. Place it there?", "This scan covers {rooms}. Place it over all {n}?", { rooms: andList(rooms) })));
-  box.appendChild(MUTED(ctx, t("Every scan of this place moves together. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.")));
+  box.appendChild(MUTED(ctx, t("Every scan of this place that lines up moves together; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.")));
   box.appendChild(row(ctx, [btn(ctx, s.busy ? t("Working…") : t("Place it"), () => act(ctx, "replace", null, { shown: rp.shown || "" }),
     { primary: true, disabled: s.busy, attrs: { "data-place": "replace" } })]));
   return box;

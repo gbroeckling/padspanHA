@@ -229,7 +229,8 @@ die <code>padspan_id</code>, die der Live-Snapshot ihm gibt (<code>ps_</code> un
 Schlüssel; eine Adresse, die das Handy gerade benutzt, wird auch genommen. Ab dann werden seine Pakete live
 aufgezeichnet, auf jeder Adresse, die es benutzt. Antwortet mit <code>walk_id</code>, <code>map_id</code>, <code>floor_id</code>, <code>poll_s</code>,
 <code>silent_s</code>, <code>hold_s</code>, <code>max_s</code>, <code>addresses</code>, <code>sampler</code>, <code>floor_band_m</code> und <code>arkit</code> (der Block oben).
-Abgelehnt: <code>no_scan_world</code>, <code>not_placed</code>, <code>unknown_device</code>, <code>busy</code>, <code>stopping</code>.</li>
+Abgelehnt: <code>no_scan_world</code>, <code>not_placed</code>, <code>line_up_here</code> (sein Grundriss wurde seit dem Platzieren auf ein anderes
+Stockwerk verschoben: erst dort ausrichten), <code>unknown_device</code>, <code>busy</code>, <code>stopping</code>.</li>
 <li><code>padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}</code>: eine Pose, <code>t</code> auf der Uhr des Handys in Unix-Sekunden,
 <code>x y z</code> in der Welt der Sitzung in Metern, <code>yaw</code> in Radiant um +Y. Antwortet mit <code>poses</code>. Schick sie, sobald
 sie aufgenommen sind: Der Unterschied der Uhren wird daraus genommen, wann sie ankommen. Solange das Tracking
@@ -244,7 +245,7 @@ da ist, und wird nie platziert oder gespeichert. Abgelehnt: <code>not_found</cod
 zurückhaltende Test noch einmal gelaufen; die Punkte eines Gangs sind auch Testpunkte, sein Ergebnis steht
 also für sich, nicht als Vorher und Nachher). Vom selben Benutzer noch einmal gefragt, dieselbe Antwort mit
 <code>again</code>. Abgelehnt, bevor etwas geschrieben wird, und der Gang bleibt für einen weiteren Stopp: <code>no_scan_world</code>,
-<code>not_placed</code>, <code>not_ready</code>, <code>backup_failed</code>. Außerdem abgelehnt: <code>stopping</code>, <code>ended</code>, <code>not_found</code>.</li>
+<code>not_placed</code>, <code>line_up_here</code>, <code>not_ready</code>, <code>backup_failed</code>. Außerdem abgelehnt: <code>stopping</code>, <code>ended</code>, <code>not_found</code>.</li>
 <li>Das Stockwerk einer Pose richtet sich nach den Füßen: Die Tragehöhe des Gangs (<code>carry_m</code>) wird dort gemessen,
 wo das Handy auf keinem anderen Stockwerk sein kann, im Raum des Scans, so hoch über seinem Boden, wie eine Hand
 ein Handy beim Gehen hält (0,9 bis 2,1 m), und unter seiner Oberkante (der Oberkante seiner Wände oder einem
@@ -600,7 +601,7 @@ Sie ändern sich zwischen Versionen. Für Automationen nimm die Entitäten, Dien
   <tr><td><code>padspan_ha/scan_lofts_undo</code></td><td><code>map_id</code>, <code>loft</code></td><td>always</td><td><code>scan_lofts.py</code></td><td>Undo a loft's Keep (what it wrote, while still as it left it) or its Not a loft.</td></tr>
   <tr><td><code>padspan_ha/scan_place_change</code></td><td><code>map_id</code>, <code>key</code>, <code>answer</code></td><td>always</td><td><code>scan_history.py</code></td><td>Answer a change a later scan shows (a wall moved, stairs found elsewhere; furniture is never asked about): take the later one, keep what th…</td></tr>
   <tr><td><code>padspan_ha/scan_place_drop</code></td><td><code>map_id</code>, <code>scan</code>, <code>drop</code></td><td>always</td><td><code>scan_history.py</code></td><td>Leave one scan's contribution out of its place's model, or put it back (a backup first): the house is not changed.</td></tr>
-  <tr><td><code>padspan_ha/scan_place_replace</code></td><td><code>map_id</code>, <code>shown</code> (optional)</td><td>always</td><td><code>scan_history.py</code></td><td>Place a scan's place over every room it covers, as its card suggests (a backup first, Undo after): every scan of it moves together, nothing…</td></tr>
+  <tr><td><code>padspan_ha/scan_place_replace</code></td><td><code>map_id</code>, <code>shown</code> (optional)</td><td>always</td><td><code>scan_history.py</code></td><td>Place a scan's place over every room it covers, as its card suggests (a backup first, Undo after): every scan of it that lines up moves tog…</td></tr>
   <tr><td><code>padspan_ha/scan_place_replace_undo</code></td><td><code>map_id</code>, <code>shown</code> (optional)</td><td>always</td><td><code>scan_history.py</code></td><td>Undo a scan's place's last re-place (by itself or pressed), a backup first: every scan put back while each still stands as the re-place lef…</td></tr>
   <tr><td><code>padspan_ha/scan_rescan_keep</code></td><td><code>map_id</code>, <code>room</code></td><td>always</td><td><code>scan_history.py</code></td><td>Keep a room as drawn against a new scan of it: nothing in the house changes.</td></tr>
   <tr><td><code>padspan_ha/scan_rescan_preview</code></td><td><code>map_id</code></td><td>always</td><td><code>scan_history.py</code></td><td>The place a scan belongs to, every scan of it built on the ones before in the house's frame: its scans and what each added, the changes wai…</td></tr>

@@ -12,7 +12,7 @@ house's data):
          began before a step of it failed is put back too, by a re-place and by an Undo; a re-place that failed, put
          everything back and couldn't save that is never finished at the next start; a floor's move carries the re-place
          ledger; a member lined up by hand stays the owner's after a pressed re-place; Place it moves every scan of the
-         place, one that won't line up too; a room the scans saw less than 60 % of is never offered a shrunken outline,
+         place that lines up, and leaves one that won't where it is (2026-12-28); a room the scans saw less than 60 % of is never offered a shrunken outline,
          and no undrawn hall joins a room; a passage's link id is its own, never its place in the list; the Library
          row's rooms are the standing re-place's
 """
@@ -320,10 +320,10 @@ def test_after_a_pressed_re_place_a_scan_lined_up_by_hand_is_still_the_owners(mo
 _T = {"origin_x_m": -1.5, "origin_y_m": -0.4, "rotation_rad": 0.0, "scale_x_m": 10.3, "scale_y_m": 11.0}
 
 
-def test_place_it_moves_every_scan_of_the_place_one_that_wont_line_up_too():
-    """A place of two scans, the second not lined up with the first: the card says every scan of the place moves
-    together, so the second moves with it, by the fit alone (it keeps where it stands to the rest); a suggestion, never
-    by itself. One the owner left out stays."""
+def test_place_it_moves_every_scan_of_the_place_that_lines_up_and_leaves_one_that_wont_where_it_is():
+    """A place of two scans, the second not lined up with the first: it takes no part in the place (2026-12-28,
+    superseding round 3's move by the fit alone), so Place it moves the first and leaves the second where it is,
+    waiting for its own line-up; a suggestion, never by itself. One the owner left out stays too."""
     S = _box(-1.0, 0.1, 8.3, 10.1)
     t2 = {**_T, "origin_y_m": 3.0}
     member = lambda i, t, **kw: {"id": f"s{i}", "map_id": f"m{i}", "placed": "upload", "known": True, "dropped": False, "rooms": ["Living"], "t": dict(t), **kw}  # noqa: E731
@@ -333,11 +333,10 @@ def test_place_it_moves_every_scan_of_the_place_one_that_wont_line_up_too():
              "members": [member(1, _T), member(2, t2), member(3, _T, dropped=True)]}
     drawn = {"Living": _box(0, 0, 7.3, 10.2), "Nook": _box(7.3, 0, 9.3, 10.2)}
     plan = SH.replace_plan(model, drawn, [], {})
-    assert plan["state"] == "suggest" and [w["map_id"] for w in plan["writes"]] == ["m1", "m2"], plan["writes"]
-    w1, w2 = plan["writes"]
+    assert plan["state"] == "suggest" and [w["map_id"] for w in plan["writes"]] == ["m1"], plan["writes"]
+    (w1,) = plan["writes"]
     d1 = fabric_truth.placement_metres(w1["after"], 0.0, 0.0)[0] - fabric_truth.placement_metres(w1["before"], 0.0, 0.0)[0]
-    d2 = fabric_truth.placement_metres(w2["after"], 0.0, 0.0)[0] - fabric_truth.placement_metres(w2["before"], 0.0, 0.0)[0]
-    assert d1 == pytest.approx(1.0, abs=0.06) and d2 == pytest.approx(d1, abs=0.01), "together, by the same move"
+    assert d1 == pytest.approx(1.0, abs=0.06)
 
 
 # ═══ C: a room the scans saw half of; an undrawn hall ══════════════════════════

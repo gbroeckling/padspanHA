@@ -428,9 +428,44 @@ async def async_arkit_now(hass: HomeAssistant, map_id: str) -> dict[str, Any] | 
         return None
     sc = m.get("scan") if isinstance(m.get("scan"), dict) else {}
     tops = [w["top"] for w in (rec.get("s3") or {}).get("walls") or () if _num(w.get("top")) is not None]
-    return {**got, "map_id": map_id, "floor_id": str(m.get("floor_id") or DEFAULT_FLOOR_ID),
-            "placed": _placed(rec, {"fit": bool((sc.get("placed") or {}).get("fit"))}, t), "top_m": max(tops) if tops else None,
-            "rooms": [str(r) for r in rec.get("rooms") or () if r], "outlines_m": _outlines_m(rec, t)}
+    here = str(m.get("floor_id") or DEFAULT_FLOOR_ID)
+    placed = _placed(rec, {"fit": bool((sc.get("placed") or {}).get("fit"))}, t)
+    # A plan moved to another floor since its upload is not placed there until it is lined up on that floor (2026-12-28:
+    # a walk would lay calibration points through a placement fitted to another floor's rooms): line_up_here says why.
+    elsewhere = bool(placed) and _floor_moved(rec, {"floor_id": here}) and not _lined_up_here(rec, sc, t)
+    return {**got, "map_id": map_id, "floor_id": here, "placed": False if elsewhere else placed, **({"line_up_here": True} if elsewhere else {}),
+            "top_m": max(tops) if tops else None, "rooms": [str(r) for r in rec.get("rooms") or () if r], "outlines_m": _outlines_m(rec, t)}
+
+
+def _lined_up_here(rec: dict, sc: dict, t: Any) -> bool:
+    """Whether a scan plan moved to another floor has been lined up since the move: its placement no longer the one it
+    had when it was moved (floor_pose, mark_floor_move: by more than HAND_SAME_M at a corner of its picture). Moved before
+    PadSpan kept that (no floor_pose): moved since its upload's placement at all ("hand")."""
+    from .scan_lofts import POSE_KEYS  # noqa: PLC0415
+    fp = sc.get("floor_pose")
+    if isinstance(fp, list) and len(fp) == len(POSE_KEYS):
+        try:
+            was = {k: float(v) for k, v in zip(POSE_KEYS, fp)}
+        except (TypeError, ValueError):
+            return False
+        gap = fabric_truth.placement_disagreement_m(t, was) if fabric_truth.placement_is_readable(t) else None
+        return gap is not None and gap > HAND_SAME_M
+    return _placed(rec, {}, t) == "hand"
+
+
+def mark_floor_move(hass: HomeAssistant, map_id: str, to: Any) -> bool:
+    """A scan plan about to be moved to another floor `to` (ws_maps.ws_maps_update, plan_ai_write's refile, each just
+    before the maps store's own update, which saves it): where it stands at the move kept on its plan (scan.floor_pose,
+    scan_lofts.pose), so a line-up made on its new floor since is told from one made before (_lined_up_here; a floor's
+    move carries it as it carries the upload's pose: floor_stack._carry_scans). True where it wrote."""
+    from .scan_lofts import pose  # noqa: PLC0415
+    ms, mdl, _fab = _stores(hass)
+    m = ms.get_map(map_id) if ms is not None and map_id else None
+    if to is None or not isinstance(m, dict) or m.get("kind") != "scan" or not isinstance(m.get("scan"), dict) \
+            or str(m.get("floor_id") or DEFAULT_FLOOR_ID) == str(to or DEFAULT_FLOOR_ID):
+        return False
+    m["scan"]["floor_pose"] = pose(mdl.map_transform(map_id) if mdl is not None else None)
+    return True
 
 
 def _longest(lines: list, most: int, length: Any = None) -> list:
@@ -2538,9 +2573,9 @@ def place_model(snap: dict, rec: dict, every: list[dict], only: set | None = Non
 # clearly better (REPLACE_CLEAR) than any set of other rooms (a place standing half on each of two rooms is neither's),
 # and it is taken only where it covers them clearly better than the place covers the best of those sets where it stands. The
 # fit is one move of the house's metres: the anchor (the scan lying
-# where it stands) takes it, and every member on its floor follows (a lined-up one its own line-up composed with it, one
-# that won't line up the move alone; one the owner left out stays), so the files and captures of one place always
-# stand together. Only the scans' plans move: calibration points, receivers, room
+# where it stands) takes it, and every lined-up member on its floor follows (its own line-up composed with it; one that
+# won't line up, or one the owner left out, stays where it is), so the files and captures of one place always stand
+# together. Only the scans' plans move: calibration points, receivers, room
 # outlines, sub-zones and the 3D file's pieces are in the house's metres and stay. Done by itself once after the update
 # (async_replace_after_update: every member placed by its upload for certain, none lined up by hand, none whose upload's
 # placement isn't known (a scan with no record, its plan keeping no pose of it), none to ask about; after a
@@ -2665,9 +2700,9 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
     waits: pressed, it is done), or "fits" (nothing to do); rooms: the drawn rooms it
     covers now; placed_on: the rooms it is placed on (recorded at its last re-place, else its scans' uploads'); pokes:
     the share of its outline outside them (pokes_out); fit (replace_fit's, where worked out); writes [{map_id, before,
-    after, upload}]: every member's placement now and after (every scan of the place moves together: a lined-up one by
-    its line-up and the fit, one that won't line up, or whose picture was cut since, by the fit alone, keeping where it
-    stands to the rest; one the owner left out stays), and whether it moves as placed by its upload for certain; shown
+    after, upload}]: every lined-up member's placement now and after (by its line-up and the fit; one that won't line up,
+    or whose picture was cut since, stays where it is, waiting for its own line-up, as does one the owner left out), and
+    whether it moves as placed by its upload for certain; shown
     (the press's token); ledger [{at, how, rooms_before, rooms_after, undone}]; once: the update's once-only marker}. A
     place whose last re-place stands and that wants another (a later scan made it cover more) is "auto" or "suggest" with
     its `undo` still there."""
@@ -2707,10 +2742,10 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
             continue
         line = model["moves"].get(m["id"])
         if line is None:
-            # One that won't line up (or whose picture was cut since): it waits for the owner, and moves with the rest by
-            # the fit alone, so "every scan of this place moves together" holds (review 2026-12-27, round 3).
+            # One that won't line up (or whose picture was cut since) takes no part in the place (2026-12-28, superseding
+            # round 3's move by the fit alone): it stays where it is, waiting for its own line-up, and the place is the
+            # owner's to press, never moved by itself.
             by_upload = False
-            writes.append({"map_id": m["map_id"], "before": m["t"], "after": compose(m["t"], *fit["move"]), "upload": sure})
             continue
         if not sure or row.get("ask"):
             by_upload = False                          # lined up by hand, its upload's placement not known for certain, or a
@@ -3901,7 +3936,7 @@ _SHOWN = vol.All(str, vol.Length(max=64))
 @websocket_api.async_response
 async def ws_scan_place_replace(hass: HomeAssistant, connection, msg) -> None:
     """Place a scan's place over every room it covers, as its card suggests (a backup first, Undo after): every scan of
-    it moves together, nothing else in the house does. shown: the suggestion's token from the card, refused when the
+    it that lines up moves together, nothing else in the house does. shown: the suggestion's token from the card, refused when the
     re-place would now write something else."""
     async def work() -> dict[str, Any]:
         async with _lock(hass):

@@ -156,7 +156,8 @@ Its commands are administrators' only, as a room scan is.
     `padspan_id` the live snapshot gives it (`ps_` and 12 hex), so the app never sends a key; an address the phone
     uses now is taken too. Its packets are sampled live from then on, on every address it uses. Answers
     `walk_id`, `map_id`, `floor_id`, `poll_s`, `silent_s`, `hold_s`, `max_s`, `addresses`, `sampler`,
-    `floor_band_m` and `arkit` (the block above). Refused: `no_scan_world`, `not_placed`, `unknown_device`,
+    `floor_band_m` and `arkit` (the block above). Refused: `no_scan_world`, `not_placed`, `line_up_here` (its
+    plan was moved to another floor since it was placed: line it up on that floor first), `unknown_device`,
     `busy`, `stopping`.
   - `padspan_ha/walk_pose {walk_id, t, x, y, z, yaw}`: one pose, `t` on the phone's clock in unix seconds, `x y z`
     in the session's world in metres, `yaw` in radians about +Y. Answers `poses`. Send them as they are taken:
@@ -170,7 +171,7 @@ Its commands are administrators' only, as a room scan is.
     `cadence_s`, `carry_m`, `clock_offset_s`, `floor_id`, `floor_band_m`, `backup_id` and `heldout_seq` (the
     held-out test run again; a walk's points are test spots too, so its score is its own, not a before and
     after). Asked again by the same user, the same answer with `again`. Refused before anything is written, the
-    walk kept for another stop: `no_scan_world`, `not_placed`, `not_ready`, `backup_failed`. Also refused:
+    walk kept for another stop: `no_scan_world`, `not_placed`, `line_up_here`, `not_ready`, `backup_failed`. Also refused:
     `stopping`, `ended`, `not_found`.
   - A pose's floor goes by the feet: the walk's carry height (`carry_m`) is measured where the phone can be on no
     other floor, in the scan's own room, as high over its floor there as a hand holds a phone on a walk (0.9 to
@@ -523,7 +524,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/scan_lofts_undo` | `map_id`, `loft` | always | `scan_lofts.py` | Undo a loft's Keep (what it wrote, while still as it left it) or its Not a loft. |
 | `padspan_ha/scan_place_change` | `map_id`, `key`, `answer` | always | `scan_history.py` | Answer a change a later scan shows (a wall moved, stairs found elsewhere; furniture is never asked about): take the later one, keep what th… |
 | `padspan_ha/scan_place_drop` | `map_id`, `scan`, `drop` | always | `scan_history.py` | Leave one scan's contribution out of its place's model, or put it back (a backup first): the house is not changed. |
-| `padspan_ha/scan_place_replace` | `map_id`, `shown` (optional) | always | `scan_history.py` | Place a scan's place over every room it covers, as its card suggests (a backup first, Undo after): every scan of it moves together, nothing… |
+| `padspan_ha/scan_place_replace` | `map_id`, `shown` (optional) | always | `scan_history.py` | Place a scan's place over every room it covers, as its card suggests (a backup first, Undo after): every scan of it that lines up moves tog… |
 | `padspan_ha/scan_place_replace_undo` | `map_id`, `shown` (optional) | always | `scan_history.py` | Undo a scan's place's last re-place (by itself or pressed), a backup first: every scan put back while each still stands as the re-place lef… |
 | `padspan_ha/scan_rescan_keep` | `map_id`, `room` | always | `scan_history.py` | Keep a room as drawn against a new scan of it: nothing in the house changes. |
 | `padspan_ha/scan_rescan_preview` | `map_id` | always | `scan_history.py` | The place a scan belongs to, every scan of it built on the ones before in the house's frame: its scans and what each added, the changes wai… |

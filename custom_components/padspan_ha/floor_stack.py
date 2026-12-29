@@ -738,6 +738,8 @@ def _carry_scans(ms: Any, floor: str, place: dict[str, Any], was: dict[str, Any]
                 sc["lofts_pose"] = SL.pose(after)       # never recorded, and where a new plan starts: the gate's own default
             if isinstance(sc.get("stairs_pose"), list):
                 sc["stairs_pose"] = _moved_pose(sc["stairs_pose"], before, after, move)
+            if isinstance(sc.get("floor_pose"), list):    # where it stood when moved to this floor (scan_history.mark_floor_move)
+                sc["floor_pose"] = _moved_pose(sc["floor_pose"], before, after, move)
         for lf in sc.get("lofts") or []:
             k = lf.get("kept") if isinstance(lf, dict) and lf.get("state") == "kept" else None
             if not isinstance(k, dict) or str(k.get("floor_id") or "") != floor:

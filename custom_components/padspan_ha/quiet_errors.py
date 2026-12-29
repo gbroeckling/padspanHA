@@ -1109,6 +1109,7 @@ ws_maps:update_beacons_removed
 ws_maps:update_calibration
 ws_maps:import_area_names
 ws_maps:update_old_map
+ws_maps:update_scan_floor
 ws_notify:notices_view
 ws_notify:services_list
 ws_notify:waiting_for

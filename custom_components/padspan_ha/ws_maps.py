@@ -368,6 +368,14 @@ async def ws_maps_update(hass: HomeAssistant, connection, msg) -> None:
                                   "Only one Outside map is allowed.")
             return
 
+    # A room scan moved to another floor: where it stands now, kept on it by the update below, so a walk waits for its
+    # line-up there (scan_history.mark_floor_move).
+    try:
+        from . import scan_history as SH  # noqa: PLC0415
+        SH.mark_floor_move(hass, map_id, new_floor_id)
+    except Exception:  # noqa: BLE001 — the move stands; a walk on it then needs any line-up since its upload
+        _quiet_error("ws_maps:update_scan_floor")
+
     # ── Capture old beacon keys BEFORE update (to detect removals) ────────
     _old_beacon_keys: set[str] = set()
     _beacons = msg.get("beacons")
@@ -401,7 +409,6 @@ async def ws_maps_update(hass: HomeAssistant, connection, msg) -> None:
     except KeyError:
         connection.send_error(msg["id"], "not_found", "Map not found")
         return
-
     # Diagnostic: confirm what was actually saved
     _saved_rb = updated.get("room_bounds") or {}
     if _incoming_rb is not None:
