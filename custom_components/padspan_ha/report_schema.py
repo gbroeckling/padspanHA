@@ -32,6 +32,7 @@ words live in the modules that own them, so the tree is built on first use
 from __future__ import annotations
 
 import math
+import pkgutil
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -410,14 +411,20 @@ TOP_KEYS: tuple[str, ...] = (
 )
 
 
+# PadSpan's own module names, as the log counts cut them (ws_common._RingLogHandler: 32 letters), for errors' keys.
+# Listed here, when this module is imported: Home Assistant imports an integration in its executor, and this module
+# comes in with it (telemetry imports it). The report is built and pruned on the event loop, where listing a folder
+# is a blocking call Home Assistant logs as a bug (0.38.382: "Detected blocking call to listdir").
+_MODULES = frozenset(m.name[:32] for m in pkgutil.iter_modules([str(Path(__file__).parent)]))
+
+
 def _log_words() -> Words:
     """errors' keys: "LEVEL:module", as ws_common._RingLogHandler counts them: a level from WARNING up, and the first
     part of the logger's name below the package, which is one of PadSpan's own module names (every module logs as
     getLogger(__name__)), or ws_common.PACKAGE_LOGGER for the package's own logger (__init__.py)."""
     import logging  # noqa: PLC0415
-    import pkgutil  # noqa: PLC0415
     from .ws_common import PACKAGE_LOGGER  # noqa: PLC0415
-    mods = frozenset({PACKAGE_LOGGER, *(m.name[:32] for m in pkgutil.iter_modules([str(Path(__file__).parent)]))})
+    mods = frozenset({PACKAGE_LOGGER, *_MODULES})
     levels = tuple(logging.getLevelName(n) for n in (logging.WARNING, logging.ERROR, logging.CRITICAL))
 
     def ok(w: str) -> bool:
