@@ -554,15 +554,22 @@ der älteste zuerst:</p>
 <ul>
 <li>Jeder Scan wird an den schon bekannten Wänden und ihren Türen ausgerichtet, im Rahmen des Hauses;
 der erste liegt, wo er hingelegt wurde, und das Haus bewegt sich nie. Der erste ist der Scan, den du
-zuletzt von Hand ausgerichtet hast (im Ausrichten-Editor unter Karten oder auf der Ausrichten-Seite der
-iPhone-App, was PadSpan beim Scan vermerkt; einer, den die Korrektur eines Raumscans platziert hat,
-zählt auch als deiner), sonst der älteste. Zwei Scans werden nur dort aufeinandergelegt, wo die Wände
-keines von beiden auf dem Boden stehen, den der andere frei gesehen hat: mehr als ein Meter Wand,
-zusammengerechnet, mehr als 0,6 m von jeder Wand entfernt, die der andere Scan gesehen hat, innerhalb
-seines Umrisses, verhindert das Ausrichten, wie nah die übrigen Wände auch liegen (eine Linie, an der
-der Umriss eines älteren Scans nur über eine Öffnung geschlossen wurde, ist keine Wand). Ein Scan, den
-sein Hochladen platziert hat und der sich nahe seiner Stelle nicht ausrichten lässt, wird weiter
-gesucht (auch gedreht), ebenso ein älterer, von Hand ausgerichteter Scan auf einem neueren von dir.</li>
+zuletzt selbst platziert hast, solange er dort liegt (im Ausrichten-Editor unter Karten oder auf der
+Ausrichten-Seite der iPhone-App ausgerichtet, was PadSpan beim Scan vermerkt, wo er bewegt wurde, und
+vergisst, wenn ein Rückgängig ihn zurücklegt; oder der Scan, von dem aus die Korrektur eines Raumscans
+gemacht wurde); sonst einer, der auf andere Weise von Hand platziert wurde (ein Ausrichten vor dieser
+Version, ein Übernehmen), der neueste; sonst der älteste. Ein Scan, den eine Korrektur nur verschoben hat,
+als sie die Räume eines anderen Scans auf ihre legte, ist deiner zum Verschieben, aber nie der erste.
+Zwei Scans werden nur dort aufeinandergelegt, wo die Wände keines von beiden den Boden durchschneiden,
+den der andere frei gesehen hat: mehr als ein Meter Wand, zusammengerechnet, quer über diesen Boden von
+einer Seite zur anderen oder rund um einen Teil davon (innerhalb seines Umrisses, mehr als 0,6 m von
+seinen Wänden und den Rändern seines Umrisses entfernt), verhindert das Ausrichten, wie nah die übrigen
+Wände auch liegen. Eine Wand, die nur in diesen Boden hineinreicht oder frei darin steht (Glas, eine
+halbhohe Wand), eine Wand 0,5 m oder mehr über dem Boden (das Geländer einer Galerie) und eine Linie, an
+der der Umriss eines älteren Scans nur über eine Öffnung geschlossen wurde, zählen nicht; und ein Scan,
+den du selbst platziert hast, wird genommen, wo du ihn hingelegt hast (ein wenig nachgerückt), nie
+dadurch abgelehnt. Ein Scan, den sein Hochladen platziert hat und der sich nahe seiner Stelle nicht
+ausrichten lässt, wird weiter gesucht (auch gedreht), ebenso ein älterer, von Hand platzierter.</li>
 <li>Jedes Detail wird nach seiner Lage zugeordnet (nie nach den IDs der Scan-App, die sich von Scan zu
 Scan ändern): eine Wand innerhalb des eigenen Fehlers eines Scans (5 cm) von einer bekannten Wand,
 eine Tür oder ein Fenster innerhalb 0,5 m, ein Möbel oder eine Treppe derselben Art innerhalb 0,6 m
@@ -621,8 +628,8 @@ wo er jetzt liegt, auf dem Stockwerk, zu dem seine Scans hinzugefügt wurden (so
 ihm noch dort ist): ein gezeichneter Raum, der zu 60 % darin liegt. Ein Scan, den eine ältere Version auf weniger Räume gelegt hat, als er abdeckt, oder
 der aus den Räumen ragt, auf die er gelegt ist (ein offenes Wohnzimmer mit Küche, nur auf das
 Wohnzimmer gelegt, ragt in die Nachbarräume), wird nach dem Update einmal von selbst neu platziert,
-wo beides gilt: Jeder Scan des Ortes liegt sicher noch dort, wo sein Hochladen ihn hingelegt hat, und
-seine Lage über jedem Raum, den er abdeckt, deckt sie deutlich besser ab als dort, wo er liegt (nie ein
+wo beides gilt: Jeder Scan des Ortes liegt sicher noch dort, wo sein Hochladen ihn hingelegt hat,
+richtet sich am Ort aus und dreht sich dabei höchstens um 4°, und seine Lage über jedem Raum, den er abdeckt, deckt sie deutlich besser ab als dort, wo er liegt (nie ein
 Ort aus einem Scan, dessen Wände nicht auf den Räumen des Plans liegen). Dann wird er nach einer
 PadSpan-Sicherung über jeden Raum gelegt, den er abdeckt, alle Dateien und Scans des Ortes zusammen;
 sonst wird er gezeichnet, wo er liegt, seine Teile außerhalb der gezeichneten Räume heller, und seine
@@ -644,16 +651,17 @@ PadSpan-Sicherung platziert nie etwas von selbst neu, wann immer sie gemacht wur
 Kalibrierpunkte, Empfänger und Raumumrisse bewegen sich nie mit einem Scan (auf dem Grundriss eines neu
 platzierten Scans werden sie dort neu gezeichnet, wo sie sind); der Umriss eines Raums ändert sich nur,
 wenn du <b>Neuen Umriss übernehmen</b> drückst.</p>
-<p><b>Ein Ort liegt, wo du ihn ausgerichtet hast.</b> Ein Ort, der auf einem Scan liegt, den du von Hand
-ausgerichtet hast, wird nie von selbst an die gezeichneten Räume angepasst: Seine anderen Scans, die
-sich daran ausrichten lassen und daneben liegen, werden darauf gelegt. Einmal nach dem Update (und wenn
-ein neuer Scan den Ort mehr Räume abdecken lässt) wird jeder von ihnen, den sein Hochladen platziert hat
-(einer, der hinzugefügt wurde, bevor Scans Einträge hatten: wo sein Grundriss sagt, dass sein Hochladen
-ihn platziert hat, und kein Ausrichten oder keine Korrektur von dir vermerkt ist), von selbst auf deinen
-gelegt, wo seine Drehung außer Zweifel ist (keine andere Richtung passt etwa so gut), nach einer
-PadSpan-Sicherung; seine Karte sagt <b>Auf den Scan ausgerichtet, den du von Hand platziert hast.</b> und
-hat <b>Rückgängig</b>. Jeder andere wird angeboten: <b>Dieser Ort steht auf dem Scan, den du von Hand
-ausgerichtet hast. Seine anderen Scans darauf legen?</b> Dein eigener Scan bewegt sich nie.</p>
+<p><b>Ein Ort liegt, wo du ihn platziert hast.</b> Ein Ort, der auf einem von Hand platzierten Scan liegt,
+wird nie von selbst an die gezeichneten Räume angepasst: Seine anderen Scans, die sich daran ausrichten
+lassen und daneben liegen, werden darauf gelegt. Einmal nach dem Update (und wenn ein neuer Scan den Ort
+mehr Räume abdecken lässt) wird jeder von ihnen von selbst auf einen Scan gelegt, den du selbst platziert
+hast, nach einer PadSpan-Sicherung, nur wo sein Hochladen ihn sicher platziert hat (nie einer, der
+hinzugefügt wurde, bevor Scans Einträge hatten, und dessen Platzierung beim Hochladen niemand vermerkt
+hat), er sich höchstens um 4° dreht und die Hälfte seines Bodens dort behält, wo er lag; seine Karte sagt
+<b>Auf den Scan ausgerichtet, den du von Hand platziert hast.</b> und hat <b>Rückgängig</b>. Jeder andere, und
+jeder auf einem Scan, der auf andere Weise von Hand platziert wurde, wird angeboten, anstelle von
+<b>Platzieren</b>: <b>Dieser Ort steht auf dem Scan, den du von Hand ausgerichtet hast. Seine anderen Scans
+darauf legen?</b> Der Scan, auf dem er liegt, bewegt sich nie.</p>
 <p>Die Zeile des Scans sagt <b>Ein neuer Scan von …</b>, und <b>Den Ort ansehen</b> zeichnet, was die Scans
 zusammen wissen, über diesen Scan, sagt, wie viele Scan-Dateien und Aufnahmen (Scan-Durchgänge) er hat,
 wie viele Details zwei oder mehr Scans gesehen haben und bei wie vielen ein Scan unsicher war, listet

@@ -493,15 +493,20 @@ from their plans as they are.</p>
 mostly cover each other), and its scans build on one another, oldest first:</p>
 <ul>
 <li>Each scan is lined up on the walls already known and their doors, in the house's own frame; the
-first lies where it was placed, and the house never moves. The first is the scan you lined up by
-hand last (on Mapping's Align editor or the iPhone app's line-up page, which PadSpan notes on the
-scan; one a room scan's correction placed counts as yours too), else the oldest. Two scans are laid on
-each other only where neither's walls stand in the floor the other saw open: more than a metre of
-wall, all told, standing over 0.6 m from every wall the other scan saw, inside its outline, refuses
-the line-up, however near the rest of their walls lie (a line an older scan's outline was only closed
-along, across an opening, is no wall). A scan placed by its upload that doesn't line up near where
-it stands is looked for further (turned too), and so is an older scan you lined up by hand on a newer
-one of yours.</li>
+first lies where it was placed, and the house never moves. The first is the scan you placed yourself
+last, while it stands there (lined up on Mapping's Align editor or the iPhone app's line-up page,
+which PadSpan notes on the scan where it moved and forgets when an Undo puts it back; or the scan a
+room scan's correction was made from); else one placed by hand some other way (a line-up from before
+this version, a Take), the newest; else the oldest. A scan a correction only moved, laying another
+scan's rooms on theirs, is yours to move but never the first. Two scans are laid on each other only
+where neither's walls cut the floor the other saw open: more than a metre of wall, all told, running
+across that floor from one side to another, or round part of it (inside its outline, over 0.6 m from
+its walls and its outline's edges), refuses the line-up, however near the rest of their walls lie. A
+wall that only reaches into that floor or stands free in it (glass, a half wall), a wall 0.5 m or more
+above the floor (a loft's railing) and a line an older scan's outline was only closed along, across
+an opening, are no evidence; and a scan you placed yourself is taken where you put it (refined a
+little), never refused by this. A scan placed by its upload that doesn't line up near where it stands
+is looked for further (turned too), and so is an older one placed by hand.</li>
 <li>Each detail is matched by where it is (never by the scanning app's own ids, which change between
 scans): a wall within a scan's own error (5 cm) of a known wall, a door or window within 0.5 m, a
 piece of furniture or a stair of the same kind within 0.6 m (the nearest first, each piece once), a
@@ -551,7 +556,8 @@ inside it. A scan placed by an older
 version on fewer rooms than it covers, or poking out of the rooms it is placed on (an open living room
 and kitchen placed on the living room alone pokes into its neighbours), is placed again, once, by
 itself, after the update, where both hold: every scan of the place still stands where its upload put
-it, for certain, and its fit over every room it covers covers them clearly better than where it stands
+it, for certain, lines up with the place and turns 4° at most there, and its fit over every room it
+covers covers them clearly better than where it stands
 (never a place of one scan whose walls don't lie on the plan's rooms). Then, after a PadSpan backup, it
 is placed over every room it covers, every file and scan of the place together; otherwise it is drawn
 where it stands, its parts outside the drawn rooms lighter, and its card offers <b>Place it</b>.
@@ -568,14 +574,15 @@ re-places it by itself). A PadSpan
 backup restored never re-places anything by itself, whenever it was made. Calibration points, receivers and room outlines never move with a scan (on a scan's plan
 placed again they are drawn again where they are); a room's outline changes only when you press <b>Take
 the new outline</b>.</p>
-<p><b>A place stands where you lined it up.</b> A place standing on a scan you lined up by hand is never
-fitted to the drawn rooms by itself: its other scans that line up on yours, away from it, are laid on
-it. Once after the update (and when a new scan makes the place cover more rooms), each of them its
-upload placed (one added before scans had records: where its plan says its upload placed it and no
-line-up or correction of yours is on record) is laid on yours by itself, where its turn is beyond doubt
-(no other way round lines up about as well), after a PadSpan backup; its card says <b>Lined up on the
-scan you placed by hand.</b> and has <b>Undo</b>. Any other is offered: <b>This place stands on the scan you
-lined up by hand. Lay its other scans on it?</b> Your own scan never moves.</p>
+<p><b>A place stands where you placed it.</b> A place standing on a scan placed by hand is never fitted to
+the drawn rooms by itself: its other scans that line up on that one, away from it, are laid on it. Once
+after the update (and when a new scan makes the place cover more rooms), each of them is laid on a scan
+you placed yourself by itself, after a PadSpan backup, only where its upload placed it for certain
+(never one added before scans had records whose upload's placement nobody kept), it turns 4° at most
+and it keeps half its floor where it stood; its card says <b>Lined up on the scan you placed by hand.</b>
+and has <b>Undo</b>. Any other, and any on a scan placed by hand some other way, is offered, in place of
+<b>Place it</b>: <b>This place stands on the scan you lined up by hand. Lay its other scans on it?</b> The
+scan it stands on never moves.</p>
 <p>The scan's row says <b>A new scan of …</b>, and <b>See the place</b> draws what the scans know together
 over this scan, says how many scan files and captures (scanning sessions) it has, how many details two
 scans or more saw and how many one scan was unsure of, lists each scan with what it added (one
