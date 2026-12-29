@@ -15,7 +15,10 @@ phones are told this is not their way.
 
 The people count places an IRK phone with the person it was picked for.
 
-tests/js/irk_capture_steps.mjs runs the shipped bluetooth.js and iphone_irk.js.
+2026-12-29: the phone wizard's iPhone path is Add a phone (views/iphone_irk.js renderAddPhone): the key reader that
+PadSpan prepares and watches (key_reader_arm with board_id), the owner's Mac (Keychain Access, pasted: irk_offer_text),
+or making a key reader. tests/js/irk_capture_steps.mjs runs the shipped bluetooth.js and iphone_irk.js against a
+mocked server; the Mac's old Terminal command, dead since macOS 12, is gone from the repo.
 """
 
 from __future__ import annotations
@@ -174,10 +177,33 @@ def run() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix,least", [("steps:", 7), ("save:", 6), ("findings:", 4), ("manager:", 2), ("card:", 1), ("marker:", 8),
-                                           ("reader:", 9)])
-def test_the_capture_steps(run: dict, prefix: str, least: int) -> None:
+@pytest.mark.parametrize("prefix,least", [("choice:", 11), ("reader:", 34), ("mac:", 16), ("leave:", 5), ("manager:", 2), ("card:", 1),
+                                           ("marker:", 4)])
+def test_add_a_phone(run: dict, prefix: str, least: int) -> None:
     got = {k: v for k, v in run["cases"].items() if k.startswith(prefix)}
     assert len(got) >= least, f"{prefix} ran {len(got)} of {least}: {sorted(run['cases'])}"
     bad = [f for f in run["failures"] if f["name"].startswith(prefix)]
     assert all(got.values()) and not bad, json.dumps(bad[:4], indent=2, ensure_ascii=False)
+
+
+# ── The Mac's old Terminal command is gone everywhere ───────────────────────
+# It has not worked since macOS 12 (Monterey), yet the panel, the setup guide and the docs showed it. Pieced together
+# here so this file is not a hit itself. The release history (CHANGELOG.md, the site's release notes) may still say
+# what was removed.
+_DEAD = ("defaults read /private/var/root/Library/Preferences/com.apple." + "bluetoothd", "MAC_IRK_" + "COMMAND",
+         "iphoneIrk" + "Steps", "renderCapture" + "Steps", "renderIphone" + "Path")
+_HISTORY = {"CHANGELOG.md", "site/index.html"}
+
+
+def test_no_dead_mac_command_anywhere():
+    tracked = subprocess.run(["git", "ls-files"], cwd=_ROOT, capture_output=True, text=True, encoding="utf-8", check=True).stdout.split("\n")
+    hits = []
+    for rel in filter(None, tracked):
+        if rel in _HISTORY or rel.startswith(("changelog.d/", ".git")):
+            continue
+        p = _ROOT / rel
+        if p.suffix not in {".js", ".mjs", ".py", ".md", ".json", ".html", ".yaml", ".txt"} or not p.is_file():
+            continue
+        text = p.read_text(encoding="utf-8", errors="ignore")
+        hits += [f"{rel}: {d}" for d in _DEAD if d in text]
+    assert not hits, hits
