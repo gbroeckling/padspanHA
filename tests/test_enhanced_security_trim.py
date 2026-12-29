@@ -436,6 +436,25 @@ def test_a_trimmed_answer_is_counted_and_labelled():
     assert "nonadmin_trimmed:" in src and "enhanced_security: \"Enhanced security\"" in src
 
 
+@pytest.mark.parametrize("on, admin, answers, counted", [
+    (True, False, 1, 1), (True, False, 3, 3), (True, True, 1, 0), (False, False, 1, 0), (None, False, 1, 0),
+], ids=["member-trimmed", "each-answer-once", "administrator", "switch-off", "switch-unset"])
+def test_the_guard_counts_each_trimmed_answer_once(monkeypatch, on, admin, answers, counted):
+    """Review of 0.38.382's last fixes, N4 (and the recheck's B-new-2): the count of a trimmed answer moved to the
+    registered command's guard (ws_common, send_result), so the settings golden, which calls a command past the guard,
+    no longer records it. Here behind the guard: each answer a member gets trimmed counts nonadmin_trimmed once, and an
+    administrator's answer or one with Enhanced security off counts nothing."""
+    from custom_components.padspan_ha import telemetry as T
+    seen: list[str] = []
+    monkeypatch.setattr(T, "bump", lambda hass, event, n=1: seen.append(event) or True)
+
+    async def _handler(hass, connection, msg):
+        for _ in range(answers):
+            connection.send_result(msg["id"], {"settings": {}})
+    _guarded(_handler, _house(on), {"type": "padspan_ha/settings_get"}, admin=admin)
+    assert seen.count("nonadmin_trimmed") == counted, seen
+
+
 def test_the_settings_card_says_what_a_non_admin_no_longer_gets():
     src = (_WWW / "views" / "settings.js").read_text(encoding="utf-8")
     card = src[src.index("// ── Enhanced security"):src.index("// ── Help improve PadSpan")]
