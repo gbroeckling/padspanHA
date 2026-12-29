@@ -29,7 +29,9 @@ _CHIPS = {"esp32": "ESP32", "esp32c3": "ESP32-C3", "esp32s3": "ESP32-S3", "esp32
 _REPO_RAW = "https://raw.githubusercontent.com/gbroeckling/padspanHA/main/"
 _IRK_TAG = "v1.8.2"
 _ESPHOME = "2026.12.3"
-_SOURCE = "https://padspan.traks.ca/guides/iphone-key-reader/firmware/manifest.json"
+# The update check reads the manifest the page's installer reads: on GitHub's main branch, served with a Content-Length
+# (ESPHome's http_request update can't read a chunked manifest).
+_SOURCE = _REPO_RAW + "site/guides/iphone-key-reader/firmware/manifest.json"
 
 pytestmark = pytest.mark.skipif(not (_PAGE.is_dir() and _SCRIPT.is_file()), reason="no key reader page in this tree")
 
@@ -246,8 +248,11 @@ def test_the_factory_config_is_the_chip_config_plus_the_update_check(chip: str) 
         "ota": [{"platform": "http_request"}],                     # beside the chip config's esphome OTA
         "update": [{"platform": "http_request", "name": "Firmware", "source": _SOURCE}],
     }
-    page = _pages()["en"]
-    assert f'<link rel="canonical" href="{_SOURCE.rsplit("firmware/", 1)[0]}">' in page    # the page's own address
+    assert _SOURCE == ("https://raw.githubusercontent.com/gbroeckling/padspanHA/main/"
+                       "site/guides/iphone-key-reader/firmware/manifest.json")
+    for lang, html in _pages().items():   # the same manifest as the page's installer
+        assert f'<esp-web-install-button manifest="{_SOURCE}">' in html, lang
+    assert "padspan.traks.ca" not in _code_lines(text)
     code = _code_lines(text)
     for word in ("password", "encryption", "key:", "!secret", "verify_ssl"):
         assert word not in code, (chip, word)

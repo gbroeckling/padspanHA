@@ -8,8 +8,8 @@
 # over-the-air install of the page's generic firmware would drop that key and
 # cut the board off from Home Assistant. The page's firmware is built, by
 # scripts/build_key_reader.py with ESPHome 2026.12.3, from <chip>.factory.yaml,
-# which takes this file in and adds the update check against the page's
-# manifest.json.
+# which takes this file in and adds the update check against manifest.json
+# on this repository's main branch.
 #
 # Everything the board does comes from irk-capture by Derek Seaman,
 # https://github.com/DerekSeaman/irk-capture, pinned to its v1.8.2 tag and

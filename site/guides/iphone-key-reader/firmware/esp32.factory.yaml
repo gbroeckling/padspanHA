@@ -3,15 +3,20 @@
 # scripts/build_key_reader.py. It is esp32.yaml beside it, taken in whole,
 # plus an update check: Home Assistant shows a "Firmware" update on the
 # board's page, and installs a new version over the air when the owner
-# selects Install. Both images come from the page's manifest.json, which
-# names each version and the MD5 of each chip's image.
+# selects Install. The check reads firmware/manifest.json on this repository's
+# main branch, the same file the page's installer reads, which names the
+# version and each chip's OTA image (beside it) and its MD5. So an update is
+# offered once a new version reaches the main branch: the board offers one
+# whenever the manifest's version differs from its own, so the manifest's
+# version only ever moves forward.
 #
 # esp32.yaml stays the file the ESPHome Device Builder adopts a board into,
 # without this check: an adopted board has its own API key, and this generic
 # firmware would drop it. An adopted board gets its updates from the Builder.
 #
 # No secrets here either. The update check reads a public address over HTTPS,
-# checking its certificate with ESP-IDF's certificate bundle.
+# checking its certificate with ESP-IDF's certificate bundle. It needs the
+# manifest served with a Content-Length, as GitHub's raw address does.
 
 packages:
   padspan: !include esp32.yaml
@@ -24,4 +29,4 @@ ota:
 update:
   - platform: http_request
     name: Firmware
-    source: https://padspan.traks.ca/guides/iphone-key-reader/firmware/manifest.json
+    source: https://raw.githubusercontent.com/gbroeckling/padspanHA/main/site/guides/iphone-key-reader/firmware/manifest.json

@@ -14,7 +14,7 @@
       ],
       "ota": {
         "path": "esp32/firmware.ota.bin",
-        "md5": "1bd5a38be2305760c971893922bf6236",
+        "md5": "3bdf8832c50eec519610842109ab1b11",
         "summary": "irk-capture 1.8.2: advertising stays off when you turn it off, Bluetooth recovers when it never starts, and the firmware is smaller.",
         "release_url": "https://github.com/DerekSeaman/irk-capture/releases/tag/v1.8.2"
       }
@@ -29,7 +29,7 @@
       ],
       "ota": {
         "path": "esp32c3/firmware.ota.bin",
-        "md5": "707b35db16074675f7801dc7dfbbf233",
+        "md5": "64cd0c1b990da2aed160da99d3fcddfc",
         "summary": "irk-capture 1.8.2: advertising stays off when you turn it off, Bluetooth recovers when it never starts, and the firmware is smaller.",
         "release_url": "https://github.com/DerekSeaman/irk-capture/releases/tag/v1.8.2"
       }
@@ -44,7 +44,7 @@
       ],
       "ota": {
         "path": "esp32s3/firmware.ota.bin",
-        "md5": "b3f294b12c8e4d6ce8e6186d0b6dfdad",
+        "md5": "cd5b141869d562d2d95fed8a2189bef7",
         "summary": "irk-capture 1.8.2: advertising stays off when you turn it off, Bluetooth recovers when it never starts, and the firmware is smaller.",
         "release_url": "https://github.com/DerekSeaman/irk-capture/releases/tag/v1.8.2"
       }
@@ -59,7 +59,7 @@
       ],
       "ota": {
         "path": "esp32c6/firmware.ota.bin",
-        "md5": "d8ec3d75580c7718e01c793419e1ee59",
+        "md5": "2438a59a9c2a477ed3d3f83d5925e5a4",
         "summary": "irk-capture 1.8.2: advertising stays off when you turn it off, Bluetooth recovers when it never starts, and the firmware is smaller.",
         "release_url": "https://github.com/DerekSeaman/irk-capture/releases/tag/v1.8.2"
       }

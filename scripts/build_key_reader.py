@@ -17,9 +17,11 @@ site/guides/iphone-key-reader/firmware/<chip>.factory.yaml (which take in
   firmware/<chip>/firmware.ota.bin       the app alone, for the update Home Assistant offers
 
 and writes firmware/manifest.json: its name and version, and per chip the OTA
-image's path and MD5. A board compares the manifest's version with its own
-(esphome.project.version) and offers an update when they differ. Commit the
-eight .bin files and the manifest with the configs they were built from.
+image's path and MD5. A board reads the manifest on the main branch
+(raw.githubusercontent.com) and offers an update when its version differs from
+the board's own (esphome.project.version), so updates go out once a new version
+reaches main. Commit the eight .bin files and the manifest with the configs they
+were built from.
 
 It runs where ESPHome builds (a Linux machine with internet access: ESPHome
 fetches irk-capture v1.8.2 and the ESP-IDF toolchain), with exactly ESPHome
@@ -51,6 +53,9 @@ FIRMWARE = ROOT / "site" / "guides" / "iphone-key-reader" / "firmware"
 WORK = ROOT / "build" / "key-reader"
 ESPHOME_VERSION = "2026.12.3"
 # irk-capture's release: both refs and esphome.project.version in each <chip>.yaml, and the manifest's version.
+# Only ever move it forward. A board installed from the page reads manifest.json on the main branch and offers an
+# update whenever the manifest's version differs from its own (ESPHome compares the two strings for equality, not
+# order), so an older version here would be offered as an "update" too. Updates go out when this reaches main.
 IRK_VERSION = "1.8.2"
 RELEASE_URL = f"https://github.com/DerekSeaman/irk-capture/releases/tag/v{IRK_VERSION}"
 SUMMARY = (f"irk-capture {IRK_VERSION}: advertising stays off when you turn it off, Bluetooth recovers when it "
