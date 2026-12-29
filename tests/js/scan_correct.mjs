@@ -130,7 +130,8 @@ function previewOne(p, o, h) {
   return {
     ...(warned ? { warning: { code: "poor_match", message: "This scan and Kitchen as traced share only 59% of their area once fitted (85% is usual for the same room), so the size it gives may be wrong." },
       rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }, PANTRY] } : {}),
-    ...(o.square && !done ? { ways: SQUARE, which_way: p.turn === undefined, turn: p.turn === undefined ? null : p.turn } : {}),
+    ...(o.square && !done ? { ways: SQUARE, which_way: p.turn === undefined && !o.placedWay, turn: p.turn === undefined ? (o.placedWay ? true : null) : p.turn,
+      ...(o.placedWay && p.turn === undefined ? { turn_placed: true } : {}) } : {}),
     maps: FLOOR_MAPS,
     ok: true, rooms: [{ map_id: "n1", plan: "Main plan", room: "Kitchen", score: 6.9, suggested: true }, ...(warned ? [PANTRY] : [])], map_id: "n1", plan: "Main plan", room: p.room || "Kitchen", floor_id: "main",
     fit: done ? { factor: [1, 1], size: SIZE([1, 1]), how: "measured", why_one: null, room_m: { scan: [3.4, 2.4], plan: [3.4, 2.4] }, scan_rect: [3.4, 2.4] }
@@ -287,6 +288,33 @@ for (const [name, o] of [["a non-administrator", { admin: false }], ["Sample", {
   root = await render(h);
   const text = (q(root, '[data-scanfix="card"]') || {}).textContent || "";
   check("No room: said plainly, no button to press", text.includes("No plan of this floor has a room traced that this scan could be.") && !q(root, '[data-scanfix="apply"]'), text);
+}
+
+// ── The scan placed on its room already says which way round it lies (scan_correct.py turn_placed, review 2026-12-29 B4):
+// that way shown picked and said so, nothing waits; his other pick is sent as his answer, and the scan turns with it ──
+{
+  const h = house({ square: true, placedWay: true });
+  let root = await render(h);
+  q(rowOf(root, "Main plan"), '[data-scanfix="open"]').click();
+  await settle();
+  root = await render(h);
+  let card = q(root, '[data-scanfix="card"]');
+  check("Placed way: the way the scan lies shown picked, and said", q(card, '[data-scanfix="way-1"]').checked && !q(card, '[data-scanfix="way-0"]').checked
+    && card.textContent.includes("Picked as the scan lies on the room now. If it lies the other way, pick that: the scan turns with it."), card.textContent);
+  const r0 = q(card, '[data-scanfix="outline-rectangle"]');
+  r0.checked = true; r0.dispatchEvent(new Event("change"));
+  await settle(); root = await render(h); card = q(root, '[data-scanfix="card"]');
+  check("Placed way: nothing waits for a pick", !q(card, '[data-scanfix="apply"]').disabled && !card.textContent.includes("Pick which way the room lies first."));
+  const w0 = q(card, '[data-scanfix="way-0"]');
+  w0.checked = true; w0.dispatchEvent(new Event("change"));
+  await settle(); root = await render(h); card = q(root, '[data-scanfix="card"]');
+  const pv = sent(h, "padspan_ha/scan_correct_preview");
+  check("Placed way: his other pick asked as his answer", pv[pv.length - 1].turn === false && q(card, '[data-scanfix="way-0"]').checked
+    && !card.textContent.includes("Picked as the scan lies on the room now."), pv[pv.length - 1]);
+  q(card, '[data-scanfix="apply"]').click();
+  await settle();
+  const ap = sent(h, "padspan_ha/scan_correct_apply");
+  check("Placed way: apply sends his answer", ap.length === 1 && ap[0].turn === false, ap);
 }
 
 // ── A room that could lie either way round: both said and drawn, neither picked; the correction waits for the pick ──

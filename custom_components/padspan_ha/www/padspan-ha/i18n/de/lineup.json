@@ -417,5 +417,6 @@
 "This scan covers the room as well either way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.": "Dieser Scan deckt den Raum in beiden Richtungen gleich gut ab, darum kann PadSpan nicht sagen, wie herum er liegt. Wie liegt er? Vergleiche die Wände und Türen des Scans, blass gezeichnet, mit denen des Grundrisses.",
 "It moved with the plan, its turn kept.": "Er rückte mit dem Grundriss mit, seine Drehung blieb.",
 "It wasn't placed in the house yet, so it was left where it was.": "Er war noch nicht im Haus platziert, darum blieb er, wo er war.",
-"Pick which way the scan lies first.": "Wähle zuerst, wie herum der Scan liegt."
+"Pick which way the scan lies first.": "Wähle zuerst, wie herum der Scan liegt.",
+"Picked as the scan lies on the room now. If it lies the other way, pick that: the scan turns with it.": "Gewählt, wie der Scan jetzt auf dem Raum liegt. Liegt er andersherum, wähle das: Der Scan dreht sich mit."
 }

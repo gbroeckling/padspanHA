@@ -352,7 +352,7 @@ def test_another_rooms_correction_carries_a_placed_scan_and_never_lays_it_again(
     assert now == before, [k for k in before if now[k] != before[k]]
 
 
-@pytest.mark.parametrize("k", _TURNS, ids=_TURN_IDS)
+@pytest.mark.parametrize("k", [0, 2], ids=["as_laid", "half"])
 def test_the_pressed_scan_keeps_the_way_its_upload_laid_it(monkeypatch, tmp_path, disk, k):  # noqa: F811
     """A rectangle fits its room either way round alike. Its upload laid it on its room one way (by the house's doors,
     or the owner's answer); the correction changes the plan's size, never which wall the scan's door is on: it is
@@ -424,6 +424,64 @@ def test_the_owners_pick_of_how_the_scan_lies_is_the_way_it_is_written(monkeypat
     corners = [[round(v, 4) for v in S._frac(n1, FT.placement_metres(st, *c))] for c in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0))]  # noqa: SLF001
     assert all(math.dist(a, b) < 0.002 for a, b in zip(corners, way["overlay"]["picture"])), (corners, way["overlay"]["picture"])
     assert mdl.data[S.LEDGER]["n1"]["lay"] == way["lay"]
+
+
+@pytest.mark.parametrize("k", [1, 3], ids=["quarter", "three_quarters"])
+def test_a_scan_a_quarter_off_its_long_room_is_not_carried_off_it(monkeypatch, tmp_path, disk, k):  # noqa: F811
+    """Review 2026-12-29 B4: the kitchen (3.4 x 2.4 m) placed over its room with its long side down, where the room's long
+    side runs across. It covers half the room, but no plan corrected from it can have it lie that way round: carried, it
+    would stay a quarter turn off the room the plan is corrected to. So it doesn't lie on its room yet: its press lays
+    it, the plan and the scan agreeing, and the tie in how it lies (its door on which long wall) is asked."""
+    h, conn, mdl, ms, cal = _house(monkeypatch, tmp_path, disk, scan=_RECT(3.4, 2.4))
+    _placed(mdl, "s1", k * math.pi / 2, (1.7, 1.2), (3.0, 2.5))
+    p = _preview(h, conn, map_id="n1", room="Kitchen", outline="rectangle")
+    assert p["placing"]["scan"]["why"] == "laid" and p["which_lay"] is True, p.get("placing")
+    assert _apply(h, conn, outline="rectangle")["ok"] is True
+    assert abs(math.cos(mdl.map_transform("s1")["rotation_rad"] - k * math.pi / 2)) < 0.01, "turned a quarter onto its room"
+    assert S.overlap(_scan_m(mdl, "s1", _RECT(3.4, 2.4)), _room_m(ms, mdl)) > 0.95, "the scan and the corrected room agree"
+
+
+def _room_m(ms, mdl, room: str = "Kitchen", plan: str = "n1") -> list:
+    return S._on_plan(mdl.map_transform(plan), ms.get_map(plan)["room_bounds"][room]["points"])  # noqa: SLF001
+
+
+def _scan_m(mdl, sid: str, P: list) -> list:
+    st = mdl.map_transform(sid)
+    return [FT.placement_metres(st, x / st["scale_x_m"], y / st["scale_y_m"]) for x, y in P]
+
+
+@pytest.mark.parametrize("joined", [False, True], ids=["alone", "with_another_room"])
+@pytest.mark.parametrize("k", _TURNS, ids=_TURN_IDS)
+def test_a_placed_scan_says_which_way_round_it_lies_and_his_answer_turns_it(monkeypatch, tmp_path, disk, k, joined):  # noqa: F811
+    """Review 2026-12-29 B4: the near-square kitchen (3.24 x 3.0 m) on a plan off unevenly fits either way round, and each
+    way gives the plan another size. Placed on its room, the scan already says which way round it lies: that way is taken
+    (said, not asked), the plan corrected so, the scan carried, the two agreeing. His other answer is his press: the plan
+    corrected that way and the scan turned with it, never left a quarter turn off the room he said. Alone, and with the
+    den's near-square room beside it (the rooms together can't say either)."""
+    h, conn, mdl, ms, cal = _uneven(monkeypatch, tmp_path, disk)
+    if joined:
+        _trace(ms, "Den", 0.55, 0.5, 0.88, 0.8875)                # 3.3 x 3.1 m truly
+        _scan(ms, mdl, "s2", "Den scan", [("Den", _RECT(3.3, 3.1))], pick="Den")
+    _placed(mdl, "s1", k * math.pi / 2, (1.62, 1.5), ((_K[0] + _K[2]) / 2 * 11.4, (_K[1] + _K[3]) / 2 * 10.64))
+    p = _preview(h, conn, map_id="n1", room="Kitchen", outline="drawn")
+    assert bool(p.get("rooms_used")) is joined
+    assert p["which_way"] is False and p["turn_placed"] is True and p["turn"] is (k % 2 == 1), (p.get("which_way"), p.get("turn"))
+    as_laid = [1 / 1.14, 1 / 1.33] if k % 2 == 0 else [3.0 / 3.6936, 3.24 / 3.99]
+    assert p["fit"]["factor"] == pytest.approx(as_laid, abs=0.003), "the plan corrected the way the scan lies"
+    assert p["placing"]["scan"]["why"] == "carried"
+    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s1", map_id="n1", room="Kitchen", outline="drawn")["ok"] is True
+    assert _same_turn(mdl.map_transform("s1")["rotation_rad"], k * math.pi / 2), "carried, its turn kept"
+    assert S.overlap(_scan_m(mdl, "s1", _RECT(3.24, 3.0)), _room_m(ms, mdl)) > 0.95, "the scan and the corrected room agree"
+    assert "turn" not in mdl.data[S.LEDGER]["n1"], "not an answer of his"
+    assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
+    out = _apply_any(h, conn, scan_id="s1", map_id="n1", room="Kitchen", outline="drawn", turn=not p["turn"])
+    assert out["ok"] is True, out
+    assert out["plan_m"]["new"] != pytest.approx(p["fit"]["plan_m"]["new"], abs=0.05), "corrected the way he said"
+    st = mdl.map_transform("s1")
+    assert abs(math.cos(st["rotation_rad"] - k * math.pi / 2)) < 0.01, "turned a quarter with his answer"
+    assert S.overlap(_scan_m(mdl, "s1", _RECT(3.24, 3.0)), _room_m(ms, mdl)) > 0.95, "the scan and the corrected room agree"
+    led = mdl.data[S.LEDGER]["n1"]
+    assert led["turn"] is (not p["turn"]) and led["placements"]["scan"]["why"] == "laid"
 
 
 def test_a_scan_whose_shape_says_how_it_lies_is_laid_with_no_question(monkeypatch, tmp_path, disk):  # noqa: F811

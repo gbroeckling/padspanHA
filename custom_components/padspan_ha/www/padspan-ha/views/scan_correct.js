@@ -466,9 +466,11 @@ function card(ctx, scan, maps, opts) {
   { const c = ROOMS.checkLine(ctx, pv); if (c) box.appendChild(c); }
   if (ways) {
     box.appendChild(waysBlock(ctx, s, pv.ways, (maps || []).find(m => m.id === (pv.ways_map_id || pv.map_id)),   // the plan asked about
-      { picked: s.turnPicked, turn: !!s.turn, set: (v) => { s.turn = v; s.turnPicked = true; s.lay = null; load(ctx); } },
+      // Where the scan already lies on the room, that way is picked (the server's turn_placed); his other pick turns it.
+      { picked: s.turnPicked || pv.turn_placed === true, turn: s.turnPicked ? !!s.turn : !!pv.turn, set: (v) => { s.turn = v; s.turnPicked = true; s.lay = null; load(ctx); } },
       pv.floor ? t("These rooms together are nearly square, so the scan could lie either way round on them, and each way gives the plans another size. Which way does it lie? Compare the green outline with the rooms.")
         : t("This room is nearly square, so the scan could lie either way round on it, and each way gives the plan another size. Which way does it lie? Compare the green outline with the room.")));
+    if (pv.turn_placed && !s.turnPicked) box.appendChild(ROOMS.placedWayHint(ctx));
   } else box.appendChild(offBlock(ctx, fit));
   { const b = ROOMS.block(ctx, s, pv, () => load(ctx), (w) => tell(ctx, w)); if (b) box.appendChild(b); }
   if (lays) {

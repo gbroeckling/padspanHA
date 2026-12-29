@@ -417,5 +417,6 @@
 "This scan covers the room as well either way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.": "Deze scan bedekt de kamer in beide richtingen even goed, dus PadSpan kan niet zeggen hoe hij ligt. Hoe ligt hij? Vergelijk de muren en deuren van de scan, licht getekend, met die van de plattegrond.",
 "It moved with the plan, its turn kept.": "Hij schoof mee met de plattegrond, zijn draaiing bleef.",
 "It wasn't placed in the house yet, so it was left where it was.": "Hij was nog niet in het huis geplaatst, dus hij bleef waar hij was.",
-"Pick which way the scan lies first.": "Kies eerst hoe de scan ligt."
+"Pick which way the scan lies first.": "Kies eerst hoe de scan ligt.",
+"Picked as the scan lies on the room now. If it lies the other way, pick that: the scan turns with it.": "Gekozen zoals de scan nu op de kamer ligt. Ligt hij andersom, kies dat: de scan draait mee."
 }

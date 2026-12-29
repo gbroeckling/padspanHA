@@ -183,5 +183,9 @@ export function placedWords(placed) {
   return null;
 }
 
+/** Under both ways round, where the scan already lies on the room one way (the server's `turn_placed`): that way is
+ *  picked, and the other is his to pick, the scan turned with it. */
+export const placedWayHint = (ctx) => PM.MUTED(ctx, t("Picked as the scan lies on the room now. If it lies the other way, pick that: the scan turns with it."));
+
 /** The hint under the button while the scan's way round is still to pick. */
 export const layHint = (ctx) => PM.MUTED(ctx, t("Pick which way the scan lies first."));
