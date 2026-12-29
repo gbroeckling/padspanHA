@@ -450,7 +450,7 @@ def fit_plan(drawn: list, t: dict, img: tuple[int, int], scan: list, size: tuple
     # Ways that cover the drawn room within TIE of the best are a tie: the owner's to pick (`lay`, one of them), never
     # the fit's (the section "Where a scan lies").
     tied = [x for x in tries if x[0] >= tries[0][0] - TIE]
-    best = next((x for x in tied if x[1] == lay), tries[0])
+    best = next((x for x in tries if x[1] == lay), tries[0])
 
     def placement_of(x: tuple) -> dict[str, float]:
         a = math.atan2(math.sin(x[2]), math.cos(x[2]))
@@ -475,6 +475,8 @@ def fit_plan(drawn: list, t: dict, img: tuple[int, int], scan: list, size: tuple
             "scan_placement": placement_of(best),
             "lays": [{"lay": x[1], "match": round(x[0], 3), "scan_placement": placement_of(x), "scanned": [[round(p, 3) for p in q] for q in x[3]]}
                      for x in tied] if len(tied) > 1 else [],
+            "tries": [{"lay": x[1], "match": round(x[0], 3), "scan_placement": placement_of(x), "scanned": [[round(p, 3) for p in q] for q in x[3]]}
+                      for x in tries],
             "match": round(match, 3), "both_ways": both, "turned": pick is not fits[0], "doubt": doubt,
             "lopsided": round(_lopsided(r0 * ay / ax), 3), "fits_both_ways": len(tied) > 1,
             "shapes_m": {"drawn": [[round(x, 3), round(y, 3)] for x, y in D], "scanned": [[round(x, 3), round(y, 3)] for x, y in best[3]],
@@ -2203,11 +2205,18 @@ def _floor_geometry(plans: list[dict], srooms: list, big: int, turn: bool | None
     # they are shown whether the scan is placed or not (recheck 2026-12-29 A-1: a scan placed half round put its rooms on
     # the wrong plans, 3.5-6 % off, unseen). Placed, its own way is pre-picked (`lay_placed`), the B4 rule; the owner's
     # other pick lays the scan that way, the plans following.
+    # Re-check B-1: tie or not. Placed, every way the rooms together could take the scan is shown, the way it lies marked
+    # (`placed`): pre-picked where it fits about as well as the best (within TIE, fit_plan's own measure), else asked,
+    # the best marked too (`best`): a clear fit preference never overrides a placed scan unseen, nor the scan the fit.
     lays, lay_placed = whole.get("lays") or [], None
-    if lies and len(lays) > 1:
+    tries = whole.get("tries") or []
+    if lies and len(tries) > 1:
         r_now = float(now.get("rotation_rad") or 0.0)
-        lay_placed = max(lays, key=lambda x: math.cos(float(x["scan_placement"]["rotation_rad"]) - r_now))["lay"]
-        lies = lay is None or lay == lay_placed
+        mine = max(tries, key=lambda x: math.cos(float(x["scan_placement"]["rotation_rad"]) - r_now))
+        agree = mine["match"] >= tries[0]["match"] - TIE
+        lays = [{**x, **({"placed": True} if x is mine else {}), **({"best": True} if x is tries[0] and not agree else {})} for x in tries]
+        lay_placed = mine["lay"] if agree else None
+        lies = lay is None or lay == mine["lay"]
     K = (float(whole["factor"][0]), float(whole["factor"][1]))
     R = (_extent if whole["outline"]["kind"] == "shaped" else rect_of)(Um) or _extent(Um)
     c = (R["cx"], R["cy"])                           # the middle the rooms together's fit keeps where it is
@@ -2241,7 +2250,7 @@ def _floor_geometry(plans: list[dict], srooms: list, big: int, turn: bool | None
                 return {"no_fit": mid}
             out[mid]["S"] = S_q
             # Its way round as the scan lies on it; asked only where nothing of the scan says it, or where he said it.
-            way = None if mid in (turns or {}) else _way_lies(out[mid]["pts"], q["t"], S_q, place)
+            way = _way_lies(out[mid]["pts"], q["t"], S_q, place)      # one rigid scan: never turned for one plan (re-check C-f)
             own = fit_plan(out[mid]["pts"], q["t"], q["img"], S_q, orient=way) if way is not None else None
             if own is not None and own["both_ways"]:     # shown, as the scan lays it (pre-picked), the other his to pick
                 other = fit_plan(out[mid]["pts"], q["t"], q["img"], S_q, orient=1 - way)
@@ -2359,8 +2368,6 @@ async def _prepare_floor(hass: HomeAssistant, sm: dict, srooms: list, big: int, 
     if geo["mode"] == "each":                        # each plan its own way round: asked, never borrowed
         asked = [q["map_id"] for q in used if q.get("ways") and not q.get("turn_placed")]
         for q in used:
-            if q.get("turn_placed") and q["map_id"] in turns:
-                q["turn_placed"] = False             # his own answer (the ways then fitted his way: _floor_geometry)
             q["turn"] = turns.get(q["map_id"]) if q.get("ways") and not q.get("turn_placed") else q.get("turn") if q.get("ways") else None
     moves = await hass.async_add_executor_job(_floor_moves, PC.snapshot(hass), [(q["map_id"], q["t"], q["fit"]) for q in used])
     for q in plans:
@@ -2663,7 +2670,7 @@ def _lays_said(t: dict, pts: list | None, fit: dict, lays: list, scan_t: dict) -
     for x in lays:
         at = {**scan_t, **x["scan_placement"]}
         corners = [[round(v, 4) for v in _frac(t, fabric_truth.placement_metres(at, *c))] for c in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0))]
-        out.append({"lay": x["lay"], "match": x["match"], "overlay": {**_drawn_over(t, pts, {**fit, "shapes_m": {**fit["shapes_m"], "scanned": x["scanned"]}}),
+        out.append({"lay": x["lay"], "match": x["match"], **{k: True for k in ("placed", "best") if x.get(k)}, "overlay": {**_drawn_over(t, pts, {**fit, "shapes_m": {**fit["shapes_m"], "scanned": x["scanned"]}}),
                                                                        "picture": corners}})
     return out
 

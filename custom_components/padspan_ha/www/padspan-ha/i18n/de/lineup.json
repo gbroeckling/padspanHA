@@ -419,11 +419,15 @@
 "It wasn't placed in the house yet, so it was left where it was.": "Er war noch nicht im Haus platziert, darum blieb er, wo er war.",
 "Pick which way the scan lies first.": "Wähle zuerst, wie herum der Scan liegt.",
 "Picked as the scan lies on the room now. If it lies the other way, pick that: the scan turns with it.": "Gewählt, wie der Scan jetzt auf dem Raum liegt. Liegt er andersherum, wähle das: Der Scan dreht sich mit.",
-"This scan isn't on this room yet, so it is laid on it: turned {deg}°, moved {d}.": "Dieser Scan liegt noch nicht auf diesem Raum, darum wird er darauf gelegt: um {deg}° gedreht, {d} verschoben.",
 "This scan isn't on {room} yet. Place it there: only the scan moves, the plan stays as it is.": "Dieser Scan liegt noch nicht auf {room}. Lege ihn dorthin: Nur der Scan rückt, der Grundriss bleibt, wie er ist.",
 "Place the scan on {room}": "Scan auf {room} legen",
 "The scan now lies on {room}.": "Der Scan liegt jetzt auf {room}.",
 "This scan was placed on {room}.": "Dieser Scan wurde auf {room} gelegt.",
-"The scan fits these rooms about as well more than one way round, and each way gives the plans other sizes. The way it lies now is picked. If it lies another way, pick that: the scan turns with it.": "Der Scan passt in mehr als einer Richtung etwa gleich gut auf diese Räume, und jede Richtung gibt den Grundrissen andere Größen. Gewählt ist, wie er jetzt liegt. Liegt er anders, wähle das: Der Scan dreht sich mit.",
-"As the scan lies here, some of its rooms reach over two plans, so the plans are corrected together, as one floor.": "So wie der Scan hier liegt, reichen einige seiner Räume über zwei Grundrisse, darum werden die Grundrisse zusammen korrigiert, als ein Stockwerk."
+"As the scan lies here, some of its rooms reach over two plans, so the plans are corrected together, as one floor.": "So wie der Scan hier liegt, reichen einige seiner Räume über zwei Grundrisse, darum werden die Grundrisse zusammen korrigiert, als ein Stockwerk.",
+"The scan could lie on these rooms more than one way round. Where it lies now is marked and picked first. If it lies another way, pick that: the scan turns with it, and the plans follow.": "Der Scan könnte auf mehr als eine Art auf diesen Räumen liegen. Wie er jetzt liegt, ist markiert und zuerst gewählt. Liegt er anders, wähle das: Der Scan dreht sich mit, und die Grundrisse folgen.",
+"Where the scan lies now is not the way it fits these rooms best, so PadSpan can't tell which is right. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plans'.": "Wie der Scan jetzt liegt, ist nicht die Richtung, in der er am besten auf diese Räume passt, darum kann PadSpan nicht sagen, was stimmt. Wie liegt er? Vergleiche die Wände und Türen des Scans, blass gezeichnet, mit denen der Grundrisse.",
+"Way {n}: where it lies now": "Richtung {n}: wie er jetzt liegt",
+"Way {n}: fits the rooms best": "Richtung {n}: passt am besten auf die Räume",
+"This scan is laid afresh: turned {deg}°, moved {d}.": "Dieser Scan wird neu gelegt: um {deg}° gedreht, {d} verschoben.",
+"{plan}: its way round follows the scan, the one it lies in drawn picked. To change it, pick another way the scan lies.": "{plan}: Seine Richtung folgt dem Scan; die, in der er liegt, ist gewählt gezeichnet. Um sie zu ändern, wähle eine andere Richtung für den Scan."
 }

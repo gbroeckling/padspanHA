@@ -301,9 +301,11 @@ function floorBlock(ctx, s, pv, maps) {
       const turns = s.turns || {}, his = Object.prototype.hasOwnProperty.call(turns, q.map_id);
       // Its way as the scan lays it is picked (the server's turn_placed), shown and his to change (recheck 2026-12-29 A-1).
       list.appendChild(el("li", { "data-scanfix": "plan-ways", style: "margin:3px 0 6px 22px" }, [waysBlock(ctx, s, q.ways, (maps || []).find(m => m.id === q.map_id),
-        { picked: his || q.turn_placed === true, turn: his ? !!turns[q.map_id] : !!q.turn, set: (v) => { s.turns = { ...turns, [q.map_id]: v }; load(ctx); } },
-        t("{plan}: its rooms are nearly square, so the scan could lie either way round on them, and each way gives this plan another size. Which way does it lie here? Compare the green outline with the rooms.", { plan: q.plan }),
-        "-" + q.map_id), ...(q.turn_placed && !his ? [ROOMS.placedWayHint(ctx)] : [])]));
+        { picked: his || q.turn_placed === true, turn: q.turn_placed ? !!q.turn : !!turns[q.map_id], locked: q.turn_placed === true,
+          set: (v) => { s.turns = { ...turns, [q.map_id]: v }; load(ctx); } },
+        q.turn_placed ? ROOMS.followsScanWords(q.plan)
+          : t("{plan}: its rooms are nearly square, so the scan could lie either way round on them, and each way gives this plan another size. Which way does it lie here? Compare the green outline with the rooms.", { plan: q.plan }),
+        "-" + q.map_id)]));
     }
   }
   box.appendChild(list);
@@ -381,8 +383,8 @@ function waysBlock(ctx, s, ways, plan, pick, intro, key = "") {
   ways.forEach((w, i) => {
     const r = el("input", { type: "radio", name: "scanfix-way" + key, "data-scanfix": "way" + key + "-" + i });
     r.checked = pick.picked && pick.turn === !!w.turn;
-    if (s.busy) r.disabled = true;
-    r.addEventListener("change", () => { if (r.checked && !s.busy) { tell(ctx, w.turn ? "way_turned" : "way_as_is"); pick.set(!!w.turn); } });
+    if (s.busy || pick.locked) r.disabled = true;               // locked: drawn, not his to pick here (a floor's plan, C-f)
+    r.addEventListener("change", () => { if (r.checked && !s.busy && !pick.locked) { tell(ctx, w.turn ? "way_turned" : "way_as_is"); pick.set(!!w.turn); } });
     const words = el("div", { "data-scanfix": "way-says", style: "font-size:12px;color:#cbd5e1;line-height:1.5" });
     for (const line of offBlock(ctx, w).children || []) words.appendChild(el("div", {}, line.textContent || ""));
     side.appendChild(el("label", { style: "flex:1;min-width:200px;padding:6px 8px;border:1px solid #1a4228;border-radius:6px;cursor:pointer" }, [

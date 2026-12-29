@@ -419,11 +419,15 @@
 "It wasn't placed in the house yet, so it was left where it was.": "Hij was nog niet in het huis geplaatst, dus hij bleef waar hij was.",
 "Pick which way the scan lies first.": "Kies eerst hoe de scan ligt.",
 "Picked as the scan lies on the room now. If it lies the other way, pick that: the scan turns with it.": "Gekozen zoals de scan nu op de kamer ligt. Ligt hij andersom, kies dat: de scan draait mee.",
-"This scan isn't on this room yet, so it is laid on it: turned {deg}°, moved {d}.": "Deze scan ligt nog niet op deze kamer, dus wordt hij erop gelegd: {deg}° gedraaid, {d} verschoven.",
 "This scan isn't on {room} yet. Place it there: only the scan moves, the plan stays as it is.": "Deze scan ligt nog niet op {room}. Leg hem daar: alleen de scan verschuift, de plattegrond blijft zoals hij is.",
 "Place the scan on {room}": "Scan op {room} leggen",
 "The scan now lies on {room}.": "De scan ligt nu op {room}.",
 "This scan was placed on {room}.": "Deze scan is op {room} gelegd.",
-"The scan fits these rooms about as well more than one way round, and each way gives the plans other sizes. The way it lies now is picked. If it lies another way, pick that: the scan turns with it.": "De scan past in meer dan één richting ongeveer even goed op deze kamers, en elke richting geeft de plattegronden andere maten. Gekozen is hoe hij nu ligt. Ligt hij anders, kies dat: de scan draait mee.",
-"As the scan lies here, some of its rooms reach over two plans, so the plans are corrected together, as one floor.": "Zoals de scan hier ligt, reiken sommige van zijn kamers over twee plattegronden, dus worden de plattegronden samen gecorrigeerd, als één verdieping."
+"As the scan lies here, some of its rooms reach over two plans, so the plans are corrected together, as one floor.": "Zoals de scan hier ligt, reiken sommige van zijn kamers over twee plattegronden, dus worden de plattegronden samen gecorrigeerd, als één verdieping.",
+"The scan could lie on these rooms more than one way round. Where it lies now is marked and picked first. If it lies another way, pick that: the scan turns with it, and the plans follow.": "De scan zou op meer dan één manier op deze kamers kunnen liggen. Hoe hij nu ligt, is gemarkeerd en eerst gekozen. Ligt hij anders, kies dat: de scan draait mee en de plattegronden volgen.",
+"Where the scan lies now is not the way it fits these rooms best, so PadSpan can't tell which is right. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plans'.": "Hoe de scan nu ligt, is niet de richting waarin hij het best op deze kamers past, dus PadSpan kan niet zeggen wat klopt. Hoe ligt hij? Vergelijk de muren en deuren van de scan, licht getekend, met die van de plattegronden.",
+"Way {n}: where it lies now": "Richting {n}: zoals hij nu ligt",
+"Way {n}: fits the rooms best": "Richting {n}: past het best op de kamers",
+"This scan is laid afresh: turned {deg}°, moved {d}.": "Deze scan wordt opnieuw gelegd: {deg}° gedraaid, {d} verschoven.",
+"{plan}: its way round follows the scan, the one it lies in drawn picked. To change it, pick another way the scan lies.": "{plan}: de richting volgt de scan; die waarin hij ligt, is gekozen getekend. Kies een andere richting voor de scan om het te veranderen."
 }

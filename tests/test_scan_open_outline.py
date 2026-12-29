@@ -657,10 +657,12 @@ def test_a_plan_whose_own_rooms_could_lie_either_way_takes_the_way_the_scan_lays
     assert p["which_lay"] is True and [w["lay"] for w in p["lays"]] == [0, 2] and all(w["overlay"]["scanned"] for w in p["lays"]), p.get("lays")
     out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn")
     assert out["code"] == "which_way" and out["why"] == "which_lay" and json.loads(_everything(h, mdl, ms, cal)) == before, out
+    # An answer for g1 alone (an earlier card's) would turn g1's part of one rigid scan, which can't be: g1 follows the
+    # scan (re-check 2026-12-29 C-f); the scan's own way is the floor's pick.
     q = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3", turns={"g1": True}, lay=0)
-    by = {r["map_id"]: r["factor"] for r in q["floor"]["plans"]}
-    assert q["which_way"] is False and q["which_lay"] is False and q["turns"] == {"g1": True}
-    assert by["g1"] == pytest.approx([0.8, 0.85], abs=0.01) and by["n1"] == pytest.approx([0.85, 0.8], abs=0.01), by
+    by = {r["map_id"]: r for r in q["floor"]["plans"]}
+    assert not q.get("which_way") and q["which_lay"] is False and by["g1"]["turn_placed"] is True
+    assert by["g1"]["factor"] == pytest.approx([0.85, 0.8], abs=0.01) and by["n1"]["factor"] == pytest.approx([0.85, 0.8], abs=0.01), by
     assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room="Kitchen + Dining", outline="drawn", lay=0)["ok"] is True
     assert _scales(mdl, "n1") == pytest.approx([8.5, 6.4, 0.45, 0.5], abs=0.01)
     assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
@@ -749,6 +751,81 @@ def test_a_whole_floors_scan_placed_half_round_is_shown_and_his_other_pick_gives
     assert mdl.data[S.LEDGER]["n1"]["lay"] == other
 
 
+def _deeper_floor(monkeypatch, tmp_path, disk, dh: float, wrong: bool, frame: str):  # noqa: F811
+    """The floor house with the dining room 2.55 m wide and `dh` deep (the kitchen 2.4: a floor that is not half-turn
+    alike once `dh` differs), one scan holding both, in the phone's frame `frame`, placed where it truly lies or (`wrong`)
+    half round about its middle, its dining part on the kitchen."""
+    from tests.test_scan_correct_rooms import _placed
+    wd, L, H = 2.55, 3.4 + 2.55, max(2.4, dh)
+    east = [[[0, 0], [3.4, 0], [3.4, 2.4], [0, 2.4]], [[3.4, 0], [L, 0], [L, dh], [3.4, dh]]]
+    own = (lambda p: [p[0], p[1]]) if frame == "east" else (lambda p: [round(L - p[0], 6), round(H - p[1], 6)])
+    h, conn, mdl, ms, cal = _floor(monkeypatch, tmp_path, disk, rooms=[(None, [own(p) for p in P]) for P in east])
+    tw, th = wd / 0.92, dh / 0.8
+    ms.get_map("g1")["room_bounds"]["Dining"]["points"] = [[0.0, 1 / 4.8], [tw / 6.4, 1 / 4.8], [tw / 6.4, (1 + th) / 4.8], [0.0, (1 + th) / 4.8]]
+    _room(h, "Dining", [[5, 1], [5 + tw, 1], [5 + tw, 1 + th], [5, 1 + th]])
+    turn = 0.0 if frame == "east" else math.pi
+    _placed(mdl, "s3", turn, own((1.7, 1.2)), (3.0, 2.5))
+    if wrong:
+        st = mdl.map_transform("s3")
+        mid = S.fabric_truth.placement_metres(st, *[v / s for v, s in zip(own((L / 2, H / 2)), (st["scale_x_m"], st["scale_y_m"]))])
+        _placed(mdl, "s3", turn + math.pi, own((L / 2, H / 2)), mid)
+    return h, conn, mdl, ms, cal
+
+
+@pytest.mark.parametrize("frame", ["east", "west"])
+@pytest.mark.parametrize("wrong", [False, True], ids=["placed_right", "placed_half_round"])
+@pytest.mark.parametrize("dh", [2.4, 2.5, 2.7], ids=["as_deep", "10cm_deeper", "30cm_deeper"])
+def test_a_whole_floors_placed_scan_always_shows_its_ways_tie_or_not(monkeypatch, tmp_path, disk, dh, wrong, frame):  # noqa: F811
+    """Re-check 2026-12-29 B-1: the floor's ways were shown only where its half turn tied within 3 %; the dining room 10 cm
+    deeper and a half-round scan resized both plans 3.4 % and 4.5 % wrong unseen. Placed, every way is shown, the way it
+    lies marked, tie or not: pre-picked where it fits about as well as the best, else asked with the best marked (a fit's
+    preference never overrides a placed scan unseen, nor the scan the fit). The other way gives both plans their true
+    size; what is applied unseen is what was shown."""
+    h, conn, mdl, ms, cal = _deeper_floor(monkeypatch, tmp_path, disk, dh, wrong, frame)
+    true = {"n1": [8.5, 6.4], "g1": [5.888, 3.84]}
+    kw = {"scan_id": "s3", "map_id": "n1", "outline": "drawn", "accept_warning": True}
+    before = json.loads(_everything(h, mdl, ms, cal))
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
+    mine = [w for w in p.get("lays") or [] if w.get("placed")]
+    assert p["ok"] is True and len(p["lays"]) >= 2 and len(mine) == 1, p.get("lays")
+    kw["room"] = p["room"]
+    if not wrong:
+        assert p["lay_placed"] is True and p["which_lay"] is False and p["lay"] == mine[0]["lay"]
+        assert {r["map_id"]: r["new"] for r in p["floor"]["plans"]} == {m: pytest.approx(v, abs=0.01) for m, v in true.items()}
+        assert _call(S.ws_scan_correct_apply, h, conn, **kw)["ok"] is True
+        assert {m: _scales(mdl, m)[:2] for m in true} == {m: pytest.approx(v, abs=0.01) for m, v in true.items()}
+        return
+    other = next(w["lay"] for w in p["lays"] if not w.get("placed") and (w.get("best") or not any(x.get("best") for x in p["lays"])))
+    q = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3", lay=other)
+    assert {r["map_id"]: r["new"] for r in q["floor"]["plans"]} == {m: pytest.approx(v, abs=0.01) for m, v in true.items()}, "his other pick: true sizes"
+    shown = {r["map_id"]: r["new"] for r in p["floor"]["plans"]}
+    out = _call(S.ws_scan_correct_apply, h, conn, **kw)
+    if p.get("lay_placed"):                          # a tie: pre-picked, and applied unseen exactly as shown
+        assert out["ok"] is True and {m: _scales(mdl, m)[:2] for m in shown} == {m: pytest.approx(v, abs=0.001) for m, v in shown.items()}
+        assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
+    else:                                            # where it lies and the best fit differ: asked, nothing done
+        assert p["which_lay"] is True and any(w.get("best") for w in p["lays"]) and out["why"] == "which_lay", out
+    assert json.loads(_everything(h, mdl, ms, cal)) == before
+    assert _call(S.ws_scan_correct_apply, h, conn, **kw, lay=other)["ok"] is True
+    assert {m: _scales(mdl, m)[:2] for m in true} == {m: pytest.approx(v, abs=0.01) for m, v in true.items()}
+
+
+def test_a_floors_plan_way_round_follows_the_one_scan(monkeypatch, tmp_path, disk):  # noqa: F811
+    """Re-check 2026-12-29 C-f: g1's way round, shown as the scan lays it, was a pick of its own that resized g1 and never
+    turned the scan, while the card said it did. One rigid scan lays every plan: an answer for g1 alone is not taken, and
+    the plan and the scan agree."""
+    h, conn, mdl, ms, cal, at = _floor_frames(monkeypatch, tmp_path, disk, "east", 2.55)
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
+    g = {r["map_id"]: r for r in p["floor"]["plans"]}["g1"]
+    assert g["turn_placed"] is True and len(g["ways"]) == 2
+    out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room=p["room"], outline="drawn", accept_warning=True,
+                turns={"g1": not g["turn"]})
+    assert out["ok"] is True and _scales(mdl, "g1")[:2] == pytest.approx([5.888, 3.84], abs=0.01), "g1 as the scan lays it"
+    st = mdl.map_transform("s3")
+    din = S._on_plan(mdl.map_transform("g1"), ms.get_map("g1")["room_bounds"]["Dining"]["points"])  # noqa: SLF001
+    assert S.overlap(S._in_house(st, [[3.4, 0], [5.95, 0], [5.95, 2.4], [3.4, 2.4]]), din) > 0.95, "the scan and g1 agree"  # noqa: SLF001
+
+
 @pytest.mark.parametrize("frame", ["east", "west"])
 def test_a_whole_floor_scan_laid_afresh_asks_which_way_its_rooms_lie(monkeypatch, tmp_path, disk, frame):  # noqa: F811
     """Review 2026-12-29 B1: not placed, the scan is laid by the rooms together, and its half turn ties: which scanned
@@ -787,24 +864,26 @@ def _two_square_plans():
 def test_each_plan_of_a_whole_floor_takes_its_own_way_round(turns):
     """Review 2026-12-22 B3: one way-round answer went to every plan of a whole floor corrected "each", and only the
     first plan was drawn: with A's true answer (as laid) B was corrected about 6 % wrong each way, never asked. Each
-    plan's way round is its own: every answer combination gives each plan exactly its own fit that way, and both
-    plans are asked, each with its two ways. With no answer, the scan's one frame says each plan's way (2026-12-29 B1):
-    each its own true factors, nothing asked of either, only the rooms together's tie (which wall)."""
+    plan's way round is its own, read from where the one scan lays its rooms (2026-12-29 B1), never borrowed: B takes its
+    own true way, not A's. An answer for one plan alone would turn that plan's part of one rigid scan, which can't be
+    (re-check C-f): whatever is sent, each plan its own true factors, its two ways drawn, picked as the scan lays it."""
     plans, srooms = _two_square_plans()
     geo = S._floor_geometry(plans, srooms, 1, False, turns)  # noqa: SLF001
-    assert geo["mode"] == "each" and geo["both_ways"] is True
+    assert geo["mode"] == "each" and geo["both_ways"] is False
     for q, (_j, room) in zip(plans, srooms):
         g = geo["plans"][q["map_id"]]
-        alone = S.fit_plan(q["traced"][0], q["t"], q["img"], room, turn=turns[q["map_id"]])
-        assert g["fit"]["factor"] == pytest.approx(alone["factor"], abs=1e-3), (q["map_id"], turns)
+        assert g["turn_placed"] is True and len(g["ways"]) == 2, (q["map_id"], turns)
         assert [w["factor"] for w in g["ways"]] == [pytest.approx(S.fit_plan(q["traced"][0], q["t"], q["img"], room, turn=w)["factor"], abs=1e-3)
                                                      for w in (False, True)], "its two ways, as laid first"
+        assert g["fit"]["factor"] == pytest.approx(g["ways"][1 if g["turn"] else 0]["factor"], abs=1e-3), "the one picked"
+    assert geo["plans"]["n1"]["fit"]["factor"] == pytest.approx([0.952, 0.870], abs=0.002)
+    assert geo["plans"]["g1"]["fit"]["factor"] == pytest.approx([0.893, 0.962], abs=0.002), "B's own true factors, not A's way"
     right = S._floor_geometry(plans, srooms, 1, False, {"n1": False, "g1": True})  # noqa: SLF001
     assert right["plans"]["n1"]["fit"]["factor"] == pytest.approx([0.952, 0.870], abs=0.002)
     assert right["plans"]["g1"]["fit"]["factor"] == pytest.approx([0.893, 0.962], abs=0.002), "B's own true factors, not A's way"
     said = S._floor_geometry(plans, srooms, 1, False, {}, None, 0)  # noqa: SLF001
     assert said["both_ways"] is False and [w["lay"] for w in said["lays"]] == [0, 2]
-    assert all(g.get("turn_placed") for g in said["plans"].values() if g.get("ways")), "shown as the scan lays them, picked, nothing asked"
+    assert all(g.get("turn_placed") and g.get("ways") for g in said["plans"].values()), "shown as the scan lays them, picked, nothing asked"
     assert [said["plans"][m]["fit"]["factor"] for m in ("n1", "g1")] == [pytest.approx([0.952, 0.870], abs=0.002), pytest.approx([0.893, 0.962], abs=0.002)]
 
 

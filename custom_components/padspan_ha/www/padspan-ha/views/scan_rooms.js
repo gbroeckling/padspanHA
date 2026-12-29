@@ -142,7 +142,7 @@ export function placingBlock(ctx, pv, openScan) {
   if (own.why === "carried" && own.moved_m != null) {
     rows.push(el("div", { "data-scanfix": "placing-own" }, t("This scan moves {d} with the plan, its turn kept.", { d: L(own.moved_m) })));
   } else if (own.why === "laid" && own.moved_m != null) {        // placed, but not on this room yet: laid on it, and how far
-    rows.push(el("div", { "data-scanfix": "placing-own" }, t("This scan isn't on this room yet, so it is laid on it: turned {deg}°, moved {d}.", { deg: Math.round(Math.abs(own.turned_deg || 0)), d: L(own.moved_m) })));
+    rows.push(el("div", { "data-scanfix": "placing-own" }, t("This scan is laid afresh: turned {deg}°, moved {d}.", { deg: Math.round(Math.abs(own.turned_deg || 0)), d: L(own.moved_m) })));
   }
   for (const o of pl.others || []) {
     rows.push(el("div", { "data-scanfix": "placing-carried" }, t("{scan} moves {d} with the plan, its turn kept.", { scan: o.scan || o.scan_id, d: L(o.moved_m || 0) })));
@@ -169,14 +169,18 @@ export function laysBlock(ctx, s, pv, draw, pick) {
     if (s.busy) r.disabled = true;
     r.addEventListener("change", () => { if (r.checked && !s.busy) pick.set(w.lay); });
     side.appendChild(el("label", { style: "flex:1;min-width:200px;padding:6px 8px;border:1px solid #1a4228;border-radius:6px;cursor:pointer" }, [
-      el("div", { style: "display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600;color:#e2e8f0" }, [r, el("span", {}, t("Way {n}", { n: i + 1 }))]),
+      el("div", { style: "display:flex;gap:6px;align-items:center;font-size:13px;font-weight:600;color:#e2e8f0" }, [r, el("span", {},
+        w.placed ? t("Way {n}: where it lies now", { n: i + 1 }) : w.best ? t("Way {n}: fits the rooms best", { n: i + 1 }) : t("Way {n}", { n: i + 1 }))]),
       draw(w.overlay || {})]));
   });
+  // Placed (scan_correct `placed`, re-checks of 2026-12-29 A-1 and B-1): the way it lies is picked where it fits about as
+  // well as the best, said; where the fit prefers another way, both marked and nothing picked.
+  const placed = lays.some(w => w.placed), differs = lays.some(w => w.best);
   return el("div", { "data-scanfix": "lays", style: "margin:8px 0" }, [
-    el("div", { style: "font-size:13px;line-height:1.5;color:#fbbf24" }, pv.lay_placed && pick.lay === pv.lay
-      // Placed, the way it lies is picked: said, the others drawn beside it (scan_correct lay_placed, recheck 2026-12-29 A-1).
-      ? t("The scan fits these rooms about as well more than one way round, and each way gives the plans other sizes. The way it lies now is picked. If it lies another way, pick that: the scan turns with it.")
-      : t("This scan covers the room about as well more than one way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.")),
+    el("div", { style: "font-size:13px;line-height:1.5;color:#fbbf24" }, placed && !differs
+      ? t("The scan could lie on these rooms more than one way round. Where it lies now is marked and picked first. If it lies another way, pick that: the scan turns with it, and the plans follow.")
+      : placed ? t("Where the scan lies now is not the way it fits these rooms best, so PadSpan can't tell which is right. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plans'.")
+        : t("This scan covers the room about as well more than one way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.")),
     side]);
 }
 
@@ -211,6 +215,10 @@ export const placedOnUndo = (room) => t("This scan was placed on {room}.", { roo
 /** A whole floor corrected together because the scan's rooms, as it lies, reach over two plans: said as where it lies,
  *  which may be wrong and is shown with its other ways (recheck 2026-12-29 A-1: "reach over two plans" was said as fact). */
 export const mixedWords = () => t("As the scan lies here, some of its rooms reach over two plans, so the plans are corrected together, as one floor.");
+
+/** Over a plan's two ways round on a whole floor, drawn but not to pick: the one rigid scan lays every plan's rooms
+ *  (re-check 2026-12-29 C-f: a plan's own pick turned no scan). */
+export const followsScanWords = (plan) => t("{plan}: its way round follows the scan, the one it lies in drawn picked. To change it, pick another way the scan lies.", { plan });
 
 /** The hint under the button while the scan's way round is still to pick. */
 export const layHint = (ctx) => PM.MUTED(ctx, t("Pick which way the scan lies first."));
