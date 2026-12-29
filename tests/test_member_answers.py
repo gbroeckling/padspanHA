@@ -115,6 +115,29 @@ def test_a_members_live_light_view_hears_that_it_ended():
     assert _view(M.MEMBER_ANSWERS["wled_live"].text, {"error": "Connection lost"}) == {"error": "Connection lost"}
 
 
+@pytest.mark.parametrize("left_out", [0, 2], ids=["nothing-left-out", "two-parts-left-out"])
+def test_a_members_preview_keeps_how_many_parts_were_left_out_as_a_number_and_nothing_else(monkeypatch, left_out):
+    """Recheck of 0.38.382, C-new-2 (and N5 of the review of its last fixes): telemetry_preview's answer says how many
+    parts make_shareable left out of the report (left_out, a count the settings card shows). A member with
+    Enhanced security on gets that number, the same as an administrator, and never what was left out."""
+    from custom_components.padspan_ha import ws_telemetry as WT
+    from tests.test_enhanced_security import _house as _trim_house
+    from tests.test_enhanced_security_trim import _guarded
+
+    async def ready(hass):
+        return None
+    for name in ("ensure_snapshot", "ensure_hw", "ensure_plan_ai", "ensure_ripple"):
+        monkeypatch.setattr(WT, name, ready)
+    built = {"install_id": "", **{f"zz_not_on_the_list_{i}": 1 for i in range(left_out)}}
+    monkeypatch.setattr(WT, "build_payload", lambda hass, consume=False: dict(built))
+    msg = {"type": "padspan_ha/telemetry_preview"}
+    admin = _guarded(WT.ws_telemetry_preview, _trim_house(True), msg, admin=True).result
+    member = _guarded(WT.ws_telemetry_preview, _trim_house(True), msg).result
+    assert admin["left_out"] == left_out
+    assert type(member["left_out"]) is int and member["left_out"] == left_out
+    assert "zz_not_on_the_list" not in json.dumps(member)
+
+
 def test_a_declaration_is_either_a_map_or_has_fields():
     with pytest.raises(ValueError):
         M.shape("a.{x}\na.*")

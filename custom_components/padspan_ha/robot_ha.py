@@ -926,6 +926,9 @@ class HaVacuumDriver(vr.RobotDriver):
 
         cm = str(a.get("cleaning_mode") or "").lower()
         mode = "both" if "and" in cm else "mop" if "mop" in cm else "vacuum" if "sweep" in cm else None
+        # cleaning_time read as minutes (Tasshack's unit), so "time" is seconds: robot_mark.same_job compares it with
+        # the clock. An integration giving another unit (seconds, read 60 times too big) makes same_job no stricter
+        # than continued(), as on 0.38.383: a clean begun while Home Assistant was away can then read as the same.
         t = num(a.get("cleaning_time"))
         out = {"status": status, "task": task,
                "kind": "mapping" if task == "fast_mapping" else "clean" if status == "cleaning" else "other",

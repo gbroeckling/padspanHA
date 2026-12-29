@@ -1085,16 +1085,23 @@ async def test_a_room_buttons_clean_resumed_after_a_restart_keeps_its_rooms(monk
     assert rig.cfg["outing_open"]["rooms"] == ["Kitchen"]
 
 
-@pytest.mark.parametrize("kept, area, by", [(None, 7.0, "outside"), ({"area": 5.0, "time": 300.0, "task": "zone_cleaning"}, 7.0,
-                                                "padspan"), ({"area": 5.0, "time": 300.0, "task": "zone_cleaning"}, 0.0, "outside")],
-                         ids=["no-count", "its-count-kept", "its-count-started-again"])
+_KEPT = {"area": 5.0, "time": 300.0, "task": "zone_cleaning"}
+
+
+@pytest.mark.parametrize("kept, area, by", [(None, 7.0, "outside"), ({**_KEPT, "at": T0 - 60}, 7.0, "padspan"),
+                                            ({**_KEPT, "at": T0 - 60}, 0.0, "outside"), ({**_KEPT, "at": T0 - 600}, 7.0, "outside"),
+                                            (_KEPT, 7.0, "outside")],
+                         ids=["no-count", "its-count-kept", "its-count-started-again", "a-clean-begun-while-away",
+                              "kept-with-no-time-read"])
 async def test_after_a_restart_the_rest_is_padspans_for_the_program_only_where_the_same_job_is_shown(monkeypatch, tmp_path,
                                                                                                     kept, area, by):
     """The owner, 2026-12-28, "Only when sure", and calibration points never added against his choice: after a restart
-    with no pause open, the rest of PadSpan's clean is PadSpan's outing only where the robovac's count kept over the
-    restart shows the same job carried on (or a pause PadSpan left open was resumed: the tests above). Else it may be a
-    clean begun while Home Assistant was away: someone else's for the program, as before. Home on an error keeps its
-    mark either way."""
+    with no pause open, the rest of PadSpan's clean is PadSpan's outing only where what the robovac reports shows the
+    same job carried on (or a pause PadSpan left open was resumed: the tests above): its count not started again, and
+    its own time (400 s) longer than the time since PadSpan read the count kept. A clean begun while Home Assistant was
+    away (the kept count read 600 s ago) has passed that count but not that time (review of 0.38.382, C-new-8); a count
+    kept with no time it was read (0.38.383's) shows nothing. Someone else's for the program, as before. Home on an
+    error keeps its mark either way: this robovac reports its job."""
     b = {"on": True, "f1": "passed", "outing_open": {
         "id": "bo_0a0b0c0d", "started": "2026-11-30T00:00:00+00:00", "by": "padspan", "how": "zones", "preset": "p_0d1e2f",
         "pauses": [], "pauses_s": 0.0, "cleaning_s": 900.0, "floor_id": "main", "frame": "ok"}}
@@ -1108,6 +1115,25 @@ async def test_after_a_restart_the_rest_is_padspans_for_the_program_only_where_t
     await rig.tick()
     await rig.drain()
     assert rig.eng.o["by"] == by and RM.padspans(rig.vs) and RM.padspans(rig.vs, sure=True) is (by == "padspan")
+
+
+@pytest.mark.parametrize("kept", [None, {**_KEPT, "at": T0 - 60}], ids=["no-count", "its-count-kept"])
+async def test_after_a_restart_a_first_cleaning_that_also_says_on_power_is_not_sure(monkeypatch, tmp_path, kept):
+    """Review of 0.38.382's last fixes, N1: the restart is decided at a Cleaning off its dock, and until then the
+    program's sure answer took the clean as PadSpan's, so a first Cleaning that also said on power opened PadSpan's
+    outing. Not decided is not sure: someone else's outing, as before 0.38.382, whatever its count says later."""
+    b = {"on": True, "f1": "passed"}
+    rig = Rig(monkeypatch, tmp_path, beacon=b)
+    rig.vs.data["robot"][RM.MARK] = {"at": T0 - 1200, "how": "zones", "preset": "p_0d1e2f", "seen": True, "shown": True,
+                                     "job": kept}
+    rig.begin()
+    rig.robot.area, rig.robot.time, rig.robot.on_power = 7.0, 400.0, True
+    rig.eng.start()
+    await rig.drain()
+    await rig.tick()
+    await rig.drain()
+    assert RM.mark(rig.vs)["restart"] == "check" and not RM.padspans(rig.vs, sure=True)
+    assert rig.eng.o is not None and rig.eng.o["by"] == "outside"
 
 
 @pytest.mark.parametrize("count, app, by", [(True, False, "padspan"), (False, False, "outside"), (True, True, "outside")],

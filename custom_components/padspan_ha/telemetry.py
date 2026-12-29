@@ -2222,10 +2222,11 @@ ROBOT_START_MODE_WORDS: tuple[str, ...] = ("vacuum", "mop", "both", "last")
 ROBOT_START_MODE_EVENTS: frozenset[str] = frozenset(f"robot_start_mode:{w}" for w in ROBOT_START_MODE_WORDS)
 # Home on an error (robot_home.py, 2026-12-15): error_seen an error in a clean that lasted; sent the go-home command
 # after it, sent_again the second one; got_home it docked after it, stopped_again it stopped once more on the way,
-# no_move it never moved; cannot a robot PadSpan can't send home, failed a command refused; all_on / all_off the switch
-# for cleans started outside PadSpan. Counts only, never the error's words, a room or a robot's name.
+# no_move it never moved; cannot a robot PadSpan can't send home, failed a command refused; not_sure a stop not sent
+# because PadSpan was not sure the clean was its own (after a restart, robot_mark.home_answers); all_on / all_off the
+# switch for cleans started outside PadSpan. Counts only, never the error's words, a room or a robot's name.
 ROBOT_HOME_WORDS: tuple[str, ...] = ("error_seen", "sent", "sent_again", "got_home", "stopped_again", "no_move",
-                                     "cannot", "failed", "all_on", "all_off")
+                                     "cannot", "failed", "not_sure", "all_on", "all_off")
 ROBOT_HOME_EVENTS: frozenset[str] = frozenset(f"robot_home:{w}" for w in ROBOT_HOME_WORDS)
 # The Cleanup card (cleanup.py, 2026-12-11): each of the owner's changes, one literal each: a suspected bad point kept,
 # counted less, moved or deleted; a receiver said to be placed right, moved where it fits, or its older readings set

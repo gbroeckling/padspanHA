@@ -704,6 +704,13 @@ def declaration() -> Fields:
     return Fields(top)
 
 
+def build_all() -> int:
+    """Every part of the declaration built (each Lazy part imports the modules its words live in), how many parts.
+    Run once in the executor at setup (__init__.async_setup_entry): the declaration is cached, so no first build,
+    with its imports reading files, ever happens on the event loop (review of 0.38.383, C3)."""
+    return sum(1 for _ in declaration().paths(""))
+
+
 def prune(report: Any) -> tuple[dict[str, Any], list[tuple[str, str]]]:
     """(the report as the declaration takes it, [(path, why)] for each part left out). Each part not declared, or not
     of its declared kind, is left out: the smallest part, that value or that key. A report that is not a map at all

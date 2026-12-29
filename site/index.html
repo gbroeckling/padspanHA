@@ -775,6 +775,26 @@ footer .links{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin
 
     <div class="relitem">
       <div class="relhead">
+        <span class="relver">v0.38.384</span>
+        <span class="pill soon">Beta channel</span>
+        <span class="reldate">29 December 2026</span>
+      </div>
+      <div class="relbody">
+        <ul>
+          <li><b>After a Home Assistant restart, a robovac that does not report its job is sent home on an error only once PadSpan is sure the clean is its own.</b> An error before its first Cleaning since the restart has shown it is the same clean is not sent, and the robovac's card says it needs a hand where it stands. Before, such a robovac first seen on its way home after the restart, or still standing on an error from before it, was sent home. A robovac that reports its job (a Dreame or a Valetudo robovac) is sent home as before.</li>
+          <li><b>The same clean after a restart is told by what the robovac reports now.</b> A clean begun in the robovac's app while Home Assistant was away could pass the count PadSpan had kept and read as PadSpan's own. Now the clean's own time must also be longer than the time since PadSpan last read it. A clean that stayed on its dock across a restart for longer than it had cleaned so far can't show that.</li>
+          <li><b>Some cleans going over a restart are not sure.</b> That is a clean in a long stay on its dock as above, a clean in about its first three minutes when Home Assistant restarts, and a clean going on while this version is installed. On a robovac that does not report its job, an error in the rest of such a clean is not sent home. On any robovac, the Beacon program treats the rest of it as a clean started elsewhere, so it pauses in it only when its switch for cleans started elsewhere is on.</li>
+          <li><b>The Beacon program waits for the restart to be decided too.</b> A first Cleaning after a restart that also says the robovac is on power no longer counts as PadSpan's clean.</li>
+          <li><b>A damaged saved mark no longer stops home on an error.</b> A mark with a part missing is now treated as no mark, and the next clean PadSpan starts is watched as usual.</li>
+          <li><b>An RSSI capture started while another one stops keeps its file.</b> The stop now checks which captures it knows after it has looked in the folder.</li>
+          <li><b>The usage report's list is built once at start, off Home Assistant's event loop.</b> Its first build read seven of PadSpan's files on the event loop. Nothing changes in the report.</li>
+          <li><b>What holds a radar back, said right.</b> The 0.38.382 note said a phone or watch followed by its key holds the radar back. It is every phone, watch, iPad or Mac followed by its key (not a Find My tag).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="relitem">
+      <div class="relhead">
         <span class="relver">v0.38.383</span>
         <span class="pill soon">Beta channel</span>
         <span class="reldate">28 December 2026</span>

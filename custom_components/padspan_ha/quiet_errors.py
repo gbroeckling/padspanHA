@@ -657,6 +657,7 @@ setup:entry_energy
 setup:entry_forensics
 setup:entry_house3d_people
 setup:entry_rain_wet
+setup:entry_report_declaration
 setup:entry_update_check
 setup:entry_vacation
 setup:entry_wled_exact
