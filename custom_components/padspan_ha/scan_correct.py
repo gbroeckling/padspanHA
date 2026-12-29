@@ -1892,6 +1892,13 @@ def _joint(hass: HomeAssistant, map_id: str, m: dict, t: dict, img: tuple, sm: d
 # keeps which of these happened to each scan (`why` on its placement; `left`), so Undo and the scan's card can say it.
 # One place decides it for every correction (_where_scans_go); "placed" and "lies on" are one rule each (_is_placed,
 # _lies_on, ROOM_MATCH: the evidence that joins a placed scan to a room by where it lies, _bearing).
+# Review 2026-12-29 of the fix: a scan lying on its room also says which way round it lies (_way_lies): where both ways
+# fit, that is the answer (said, not asked: `turn_placed`); the owner's other answer is his press, and the scan turns with
+# it (laid), so the plan and the scan never disagree; a scan a quarter turn off its long room doesn't lie on it. The
+# owner's pick of how a laid scan lies (`lay`) is the one value every later step reads. What the card draws of the scan,
+# and the outline a room takes from it, are the scan where it goes (_as_placed). A whole floor reads one placement for
+# everything (_floor_geometry). Placing a scan is its own act (_placed_alone): with no plan left to correct, the scan
+# pressed is still laid on its room, or put where the owner lined it up, with its own backup, ledger and Undo.
 
 def _is_placed(st: Any) -> bool:
     """A scan placed in the house (by its upload, a line-up or a correction): a placement off where a new one starts."""
@@ -3205,7 +3212,8 @@ async def apply(hass: HomeAssistant, scan_id: str, map_id: str, room: str | None
     one ledger keeping the rooms it was learnt from. Each scan goes where _where_scans_go says (the section "Where a scan
     lies": carried with the plan, laid, or left), refused while a tie in how the scan is laid has no `lay` said
     (which_lay); the ledger keeps why for each. A whole floor's scan: every plan ticked at once (_apply_floor),
-    `leave_plans` the plans left as they are."""
+    `leave_plans` the plans left as they are. A plan that already has the size the scan says: the scan alone placed, where
+    it isn't yet (_apply_place, _placed_alone), else refused (already_size)."""
     from .ws_backup import _auto_backup  # noqa: PLC0415
     await _load_more(hass)
     p = await _prepare(hass, scan_id, map_id, room, outline, across, down, turn, hand, leave_out, leave_plans, turns, lay)
