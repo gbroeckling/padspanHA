@@ -485,12 +485,16 @@ mostly cover each other), and its scans build on one another, oldest first:
   last, while it stands there (lined up on Mapping's Align editor or the iPhone app's line-up page,
   which PadSpan notes on the scan where it moved and forgets when an Undo puts it back; or the scan a
   room scan's correction was made from); else one placed by hand some other way (a line-up from before
-  this version, a Take), the newest; else the oldest. A scan a correction only moved, laying another
-  scan's rooms on theirs, is yours to move but never the first. Two scans are laid on each other only
-  where neither's walls cut the floor the other saw open: more than a metre of wall, all told, running
-  across that floor from one side to another, or round part of it (inside its outline, over 0.6 m from
-  its walls and its outline's edges), refuses the line-up, however near the rest of their walls lie. A
-  wall that only reaches into that floor or stands free in it (glass, a half wall), a wall 0.5 m or more
+  this version, a Take), the newest; else the oldest no correction only moved. A scan a correction only
+  moved, laying another scan's rooms on theirs, is yours to move but never the first (where a correction
+  moved every scan of a place, its oldest is, and nothing is laid on it but on your press); it is looked
+  for further, lined up on the place, and its card offers to lay it back there. Two scans are laid on
+  each other only where neither's walls cut the floor the other saw open: more than a metre of wall, all
+  told, running across that floor from one side to another (through a doorway, a T-junction or a corner
+  where walls cross), or round part of it (inside its outline, over 0.6 m from its walls and its
+  outline's edges), refuses the line-up, however near the rest of their walls lie. A wall that only
+  reaches into that floor from one side or stands free in it (glass or a half wall that stops short of a
+  wall), a wall 0.5 m or more
   above the floor (a loft's railing) and a line an older scan's outline was only closed along, across
   an opening, are no evidence; and a scan you placed yourself is taken where you put it (refined a
   little), never refused by this. A scan placed by its upload that doesn't line up near where it stands
@@ -566,13 +570,15 @@ the new outline**.
 
 **A place stands where you placed it.** A place standing on a scan placed by hand is never fitted to
 the drawn rooms by itself: its other scans that line up on that one, away from it, are laid on it. Once
-after the update (and when a new scan makes the place cover more rooms), each of them is laid on a scan
-you placed yourself by itself, after a PadSpan backup, only where its upload placed it for certain
-(never one added before scans had records whose upload's placement nobody kept), it turns 4° at most
-and it keeps half its floor where it stood; its card says **Lined up on the scan you placed by hand.**
-and has **Undo**. Any other, and any on a scan placed by hand some other way, is offered, in place of
-**Place it**: **This place stands on the scan you lined up by hand. Lay its other scans on it?** The
-scan it stands on never moves.
+after the update (and when a new scan makes the place cover more rooms), they are laid on a scan you
+placed yourself by themselves, after a PadSpan backup, all of them together or none: only where every
+one of them was placed by its upload for certain (never one added before scans had records whose
+upload's placement nobody kept, nor one a correction was made from), turns 4° at most and keeps half
+its floor where it stood. They follow your line-up even where it is off the drawn room. The card then
+says **Lined up on the scan you placed by hand.** and has **Undo**. Otherwise, and on a scan placed by
+hand some other way, the card asks instead of offering the rooms: **This place stands on the scan you
+lined up by hand. Lay its other scans on it?** (else **Lay this place's other scans on the scan it
+stands on?**), and **Place it** does it. The scan it stands on never moves by itself.
 
 The scan's row says **A new scan of …**, and **See the place** draws what the scans know together
 over this scan, says how many scan files and captures (scanning sessions) it has, how many details two
