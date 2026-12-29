@@ -479,7 +479,7 @@ async def test_what_is_no_key_is_refused_and_counted(rig):
     for text in ("not a key", "<key>Remote IRK</key><data>c2hvcnQ=</data>"):
         c = await _ws(KR.ws_irk_offer_text, rig.hass, text=text)
         assert c.error[0] == "invalid"
-    uuid = "fda50693a4e24fb1afcfc6eb07647825"
+    uuid = "c0ffee00c0ffee00c0ffee00c0ffee01"           # a made-up beacon id
     rig.hass.states.async_all = lambda domain=None: [SimpleNamespace(
         entity_id="sensor.pixel_ble_transmitter", state="Transmitting",
         attributes={"id": f"{uuid}_100_1", "friendly_name": "Pixel BLE Transmitter"})]
