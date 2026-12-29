@@ -116,6 +116,7 @@ def test_a_rooms_undo_after_a_take_stands_and_one_of_keep_as_drawn_stays_as_the_
     ctl["fail"] = None
     assert _call(SH.ws_scan_rescan_keep, h, conn, map_id=sid, room="Kitchen") == {"ok": True}
     ctl["fail"] = "all"
-    with pytest.raises(SH.SaveFailed):
-        _call(SH.ws_scan_rescan_undo, h, conn, map_id=sid, room="Kitchen")
+    # Said in the card's words (review 2026-12-28 C-2: it reached Home Assistant as an unhandled error).
+    u = _call(SH.ws_scan_rescan_undo, h, conn, map_id=sid, room="Kitchen")
+    assert u["ok"] is False and u["code"] == "not_saved", u
     assert _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)["rooms"][0]["state"] == "kept_drawn", "memory as the file is"

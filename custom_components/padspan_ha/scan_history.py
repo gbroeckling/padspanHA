@@ -1646,7 +1646,8 @@ BEYOND_SHARE = 0.5          # ...and one with less than this share of its footpr
                             # beyond the space the scan measured (mostly outside)
 PLACES = "scan_places"      # the records' store: {place id: {dropped: [record ids], accepted: [change keys], kept: [change keys],
                             # rooms: the drawn rooms it covers as last placed, replaced: [the re-place ledger, oldest first],
-                            # once: the once-only marker of the re-place after the update (2026-12-27)}}
+                            # once: the once-only marker of the re-place after the update (2026-12-27), tries: the starts its
+                            # re-place by itself failed at, REPLACE_TRIES at most}}
 REPLACE_PASS = "replace_pass"   # ...and beside it {at, by: "update" | "restore"}: the update's pass is done on this house, never
                                 # run again: written when it has looked at every place, and by a restore (async_after_restore)
 
@@ -2829,6 +2830,7 @@ REPLACE_KEEP = 0.5               # a re-place keeps this share of the place on w
                                  # of the two rooms it covers moves by a quarter of its width; one moved off itself is
                                  # carried to another room, never settled where it stands
 REPLACE_LEDGER_MAX = 12          # re-places a place's ledger keeps, the newest
+REPLACE_TRIES = 3                # starts a re-place by itself that fails (put back) is tried at, each after a backup of its own
 
 
 def _cells_of(polys: list) -> set:
@@ -4028,8 +4030,8 @@ async def async_replace_after_update(hass: HomeAssistant) -> dict[str, int]:
     every room it covers, after ONE PadSpan backup confirmed written (no backup: nothing done, and the next start tries
     again). Every place looked at gets its once-only marker, so the pass never does a place again, not after an Undo
     either; one that wants it and can't have it by itself (a scan lined up by hand) keeps its card's suggestion, and so
-    does one whose re-place failed after the backup (put back whole, its marker's state "failed": never tried by itself
-    at every start, each with a backup of its own, review 2026-12-28 C-5). Once
+    does one whose re-place failed after the backup at REPLACE_TRIES starts (put back whole each time, its tries kept
+    on its place, then its marker's state "failed": never a backup at every start, review 2026-12-28 C-5). Once
     every place has been looked at, the pass is done on this house (REPLACE_PASS) and never runs again: a PadSpan backup
     restored since (its own, or one from before the update, which hold no marker) never re-places anything by itself
     (async_after_restore says the pass is done too). At every start first, a re-place or an Undo stopped part way is
@@ -4074,8 +4076,14 @@ async def async_replace_after_update(hass: HomeAssistant) -> dict[str, int]:
                     done["replaced"] += 1
                     _report(hass, ["replaced_auto"])
                 except Refused:
-                    # Put back, after its backup: looked at, and never tried by itself again (review 2026-12-28 C-5: one
-                    # that failed every time kept the pass open, a fresh backup at every start); its card offers it.
+                    # Put back, after its backup: looked at again at the next start (a save that didn't reach the disk
+                    # once may the next time), REPLACE_TRIES starts at most, then looked at for good, its card offering
+                    # it (review 2026-12-28 C-5: one that failed every time kept the pass open, a backup at every start).
+                    tries = int((places.get(pid) or {}).get("tries") or 0) + 1
+                    if tries < REPLACE_TRIES:
+                        places[pid] = {**(places.get(pid) or {}), "tries": tries}
+                        left += 1
+                        continue
                     state = "failed"
             mine = places.get(pid) or {}
             if not mine.get("once"):

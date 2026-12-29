@@ -12,7 +12,7 @@ C-1, C-2, C-5). Made-up scans only (no real house's data):
          owner's (only offered); a line-up by hand (fabric_map_reanchor) is kept on its plan; a place's walls for
          "looks complete" are those a scan measured; a group that won't line up draws no second set over its place
   - C-2  a records' save that fails is answered in the card's words
-  - C-5  a place whose re-place by itself failed after its backup isn't tried again by itself at every start
+  - C-5  a place whose re-place by itself fails after its backup is tried at REPLACE_TRIES starts at most, never at every start
 """
 from __future__ import annotations
 
@@ -305,9 +305,9 @@ def test_a_records_save_that_fails_is_answered_in_the_cards_words(monkeypatch):
 
 
 def test_a_place_whose_re_place_by_itself_failed_is_not_tried_again_at_every_start(monkeypatch, tmp_path, disk):  # noqa: F811
-    """Its re-place failed after its backup (put back whole): looked at, its marker "failed", and the next start takes no
-    backup and tries nothing by itself (6c2a70ede kept the pass open: a backup and a try at every start); its card still
-    offers it."""
+    """Its re-place fails after its backup (put back whole): looked at again at the next start, REPLACE_TRIES starts at
+    most, each with its backup; then looked at for good, its marker "failed", and the next start takes no backup and
+    tries nothing by itself (6c2a70ede kept the pass open: a backup and a try at every start); its card still offers it."""
     h, conn, mdl, ms, cal = _living_house(monkeypatch, tmp_path, disk)
     sid = _upload_living(h, conn, room="Living")
     pid = _as_before_this_version(h, mdl, sid)
@@ -316,8 +316,9 @@ def test_a_place_whose_re_place_by_itself_failed_is_not_tried_again_at_every_sta
         raise SH.Refused("failed", "no")
     monkeypatch.setattr(SH, "_write_replace", fail)
     n = len(_backups(tmp_path))
-    assert _run(SH.async_replace_after_update(h))["replaced"] == 0 and len(_backups(tmp_path)) == n + 1
+    for k in range(1, SH.REPLACE_TRIES + 1):
+        assert _run(SH.async_replace_after_update(h))["replaced"] == 0 and len(_backups(tmp_path)) == n + k
     assert SH._hist(h).data[SH.PLACES][pid]["once"]["state"] == "failed" and SH._hist(h).data.get(SH.REPLACE_PASS)
-    assert _run(SH.async_replace_after_update(h))["replaced"] == 0 and len(_backups(tmp_path)) == n + 1, "no backup at the next start"
+    assert _run(SH.async_replace_after_update(h))["replaced"] == 0 and len(_backups(tmp_path)) == n + SH.REPLACE_TRIES, "no backup after"
     pv = _call(SH.ws_scan_rescan_preview, h, conn, map_id=sid)
     assert pv["replace"]["state"] in ("auto", "suggest") and pv["replace"]["shown"]
