@@ -126,6 +126,12 @@ ALLOWED: dict[tuple[str, str, str], tuple[str, str | None, str]] = {
          "a robot vacuum through Home Assistant (the Robot vacuum add-on): its own cleaning-mode select set to the "
          "card's \"New cleans start as\" just before a clean someone started from PadSpan; only a select on the device "
          "of the vacuum the owner picked, never with \"Last used\""),
+    # The owner's pick, 2026-12-29 ("PadSpan looks after the board"): an irk-capture ESP32 armed as the key reader.
+    ("ws_key_reader.py", "_call", "services.async_call"):
+        (OWN, 'eid = sess.ents.get(role)',
+         "an irk-capture ESP32 the owner armed as the key reader (key_reader_arm with its board_id, admin): its own "
+         "BLE Profile set to Heart Sensor, its BLE Advertising turned on, its Refresh BLE Identity pressed, and at the "
+         "arming's end only what PadSpan changed put back; only the entities of that one board, only while armed"),
     # ── OTHER: acts on another integration's object, only on a button press ──
     ("ws_companion.py", "ws_companion_follow", "registry.async_update_entity"):
         (OTHER, "_is_ble_transmitter(ent_entry) and ent_entry.disabled_by is not None",

@@ -2458,7 +2458,9 @@ _OVERVIEW_TURN = (("overview_turn:pressed", "⟳ 90° pressed"), ("overview_turn
 _KEY_READER = tuple((f"key_reader:{w}", w.replace("_", " ")) for w in (
     "armed", "offer", "offer_verified", "offer_refused_not_armed", "offer_refused_invalid", "offer_refused_not_an_irk",
     "saved", "saved_again", "save_backup_failed", "save_refused", "person_new", "tracker_now", "tracker_later",
-    "tracker_none", "tracker_given"))
+    "tracker_none", "tracker_given", "board_armed", "board_refused_offline", "board_profile_set", "board_advertising_on",
+    "board_identity_refreshed", "board_offer", "board_offer_verified", "board_no_irk", "board_problem", "board_restored",
+    "pasted_offer", "pasted_offer_keychain", "pasted_refused"))
 _IPHONE_APP = ((("app_page:opened", "the app's page opened (page loads)"),)
                + tuple((f"lidar_walk:{w}", "walk: " + w.replace("_", " ")) for w in (
                    "started", "start_refused_no_scan", "start_refused_not_placed", "start_refused_unknown_device",
