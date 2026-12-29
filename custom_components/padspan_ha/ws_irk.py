@@ -10,6 +10,7 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import logging
+import re
 import time
 import voluptuous as vol
 from typing import Any
@@ -173,7 +174,8 @@ async def add_key(hass: HomeAssistant, name: str, irk_raw: str, *, force: bool =
     KeyRefused with what irk_add answers when nothing was saved.
 
     Accepts IRK in multiple formats: 32 hex chars, base64 (24 chars = 16 bytes),
-    or colon/dash/space-separated hex.  Normalises to lowercase hex, checks for
+    colon/dash/space-separated hex, or the Mac's Keychain text (best_key_reading
+    reads them all).  Normalises to lowercase hex, checks for
     duplicates, stores in settings.irk_devices, and reloads the resolver
     immediately so the IRK takes effect without restart.
 
@@ -210,8 +212,10 @@ async def add_key(hass: HomeAssistant, name: str, irk_raw: str, *, force: bool =
     if not irk_raw:
         raise KeyRefused("invalid", "Enter the phone's IRK.")
 
-    # Use _parse_irk for consistent handling (same path as resolver + validation)
-    irk_bytes = _parse_irk(irk_raw)
+    # Read as irk_validate and the key reader's offers read a key (best_key_reading): hex as written, base64 and the
+    # Mac's Keychain text byte-reversed as Home Assistant reads them, unless the other order is heard on the air.
+    best = best_key_reading(hass, irk_raw)
+    irk_bytes = best["irk_bytes"] if best else None
     if not irk_bytes:
         raise KeyRefused("invalid", "Could not parse IRK. Enter 32 hex chars or base64.")
 
@@ -397,13 +401,38 @@ async def ws_irk_validate(hass: HomeAssistant, connection, msg) -> None:
     })
 
 
+_KEYCHAIN_IRK = re.compile(r"Remote IRK\s*</key>\s*<data>(.*?)</data>", re.DOTALL)
+
+
+def _keychain_key(text: str) -> bytes | None:
+    """The 16 bytes of the phone's key in the Mac's Keychain text: the password of a Bluetooth entry whose Account
+    starts with "Public" is an XML plist with <key>Remote IRK</key><data>BASE64</data>. As decoded (Home Assistant
+    reads them reversed: best_key_reading). None when the text has no such key."""
+    import base64 as _b64  # noqa: PLC0415
+    m = _KEYCHAIN_IRK.search(text)
+    if not m:
+        return None
+    try:
+        b = _b64.b64decode(re.sub(r"\s", "", m.group(1)), validate=True)
+    except (ValueError, TypeError):
+        return None
+    return b if len(b) == 16 else None
+
+
 def best_key_reading(hass: HomeAssistant, irk_raw: str) -> dict[str, Any] | None:
     """The way of reading a key that resolves the most rotating addresses on
     the air now: as parsed, reversed, as base64 (padded or not) or as hex, in
-    either byte order. irk_validate's check, and the key reader's offers'
-    (ws_key_reader.py). None when it can't be read as a key at all; else
+    either byte order. irk_validate's check, irk_add's (add_key), and the key
+    reader's offers' (ws_key_reader.py: irk_offer, a board's capture,
+    irk_offer_text). None when it can't be read as a key at all; else
     {irk_bytes (the first reading when none matches), matched, rpa_count,
-    format ("" when none matches), candidates_tried}.
+    format ("" when none matches), read_as (the format of irk_bytes either
+    way), candidates_tried}.
+
+    When nothing on the air decides, the first reading is the one taken:
+    hex as written; base64 byte-reversed first, as Home Assistant's Private
+    BLE Device reads it (its _parse_irk); the Mac's Keychain text (its
+    "Remote IRK" data, _keychain_key) reversed too, then as decoded.
     """
     from .private_ble_resolver import _parse_irk, _address_matches_irk  # noqa: PLC0415
     import base64 as _b64  # noqa: PLC0415
@@ -420,45 +449,54 @@ def best_key_reading(hass: HomeAssistant, irk_raw: str) -> dict[str, Any] | None
             seen_hex.add(h)
             candidates.append((b, desc))
 
-    # Primary parse
-    irk_bytes = _parse_irk(irk_raw)
-    if irk_bytes:
-        _add_candidate(irk_bytes, "parsed")
-        _add_candidate(bytes(reversed(irk_bytes)), "parsed_reversed")
+    if "Remote IRK" in irk_raw:
+        # The Mac's Keychain text: only its key, never the plist's other data.
+        keychain = _keychain_key(irk_raw)
+        if keychain is None:
+            return None
+        _add_candidate(bytes(reversed(keychain)), "keychain")
+        _add_candidate(keychain, "keychain_as_decoded")
+        irk_raw = ""
 
-    # Also try raw base64 without any reversal (in case _parse_irk applied reversal)
     stripped = irk_raw.strip()
     if stripped.lower().startswith("irk:"):
         stripped = stripped[4:]
-    try:
-        raw_b64 = _b64.b64decode(stripped)
-        if len(raw_b64) == 16:
-            _add_candidate(raw_b64, "base64_raw")
-            _add_candidate(bytes(reversed(raw_b64)), "base64_reversed")
-    except Exception:
-        _quiet_error("ws_irk:validate_base64")
-        pass
-    # Try with padding
-    for pad in ("=", "=="):
+    cleaned = re.sub(r"[:\-\s]", "", stripped)
+    is_hex = re.fullmatch(r"[0-9a-fA-F]{32}", cleaned) is not None
+
+    # Primary parse: hex as written; base64 reversed first (Home Assistant's rule)
+    irk_bytes = _parse_irk(irk_raw) if irk_raw else None
+    if irk_bytes and is_hex:
+        _add_candidate(irk_bytes, "parsed")
+        _add_candidate(bytes(reversed(irk_bytes)), "parsed_reversed")
+    elif irk_bytes:
+        _add_candidate(bytes(reversed(irk_bytes)), "parsed_reversed")
+        _add_candidate(irk_bytes, "parsed")
+
+    # Also try raw base64 without any reversal (in case _parse_irk applied reversal); reversed first, as above
+    if stripped:
         try:
-            raw_b64p = _b64.b64decode(stripped + pad)
-            if len(raw_b64p) == 16:
-                _add_candidate(raw_b64p, "base64_padded")
-                _add_candidate(bytes(reversed(raw_b64p)), "base64_padded_reversed")
+            raw_b64 = _b64.b64decode(stripped)
+            if len(raw_b64) == 16:
+                _add_candidate(bytes(reversed(raw_b64)), "base64_reversed")
+                _add_candidate(raw_b64, "base64_raw")
         except Exception:
-            _quiet_error("ws_irk:validate_base64_padded")
-            pass
+            _quiet_error("ws_irk:validate_base64")
+        # Try with padding
+        for pad in ("=", "=="):
+            try:
+                raw_b64p = _b64.b64decode(stripped + pad)
+                if len(raw_b64p) == 16:
+                    _add_candidate(bytes(reversed(raw_b64p)), "base64_padded_reversed")
+                    _add_candidate(raw_b64p, "base64_padded")
+            except Exception:
+                _quiet_error("ws_irk:validate_base64_padded")
 
     # Try hex with separator stripping
-    import re as _re  # noqa: PLC0415
-    cleaned = _re.sub(r"[:\-\s]", "", stripped)
-    if len(cleaned) == 32:
-        try:
-            h_bytes = bytes.fromhex(cleaned)
-            _add_candidate(h_bytes, "hex")
-            _add_candidate(bytes(reversed(h_bytes)), "hex_reversed")
-        except ValueError:
-            pass
+    if is_hex:
+        h_bytes = bytes.fromhex(cleaned)
+        _add_candidate(h_bytes, "hex")
+        _add_candidate(bytes(reversed(h_bytes)), "hex_reversed")
 
     if not candidates:
         return None
@@ -488,7 +526,42 @@ def best_key_reading(hass: HomeAssistant, irk_raw: str) -> dict[str, Any] | None
             break  # Found matches, no need to try more candidates
 
     return {"irk_bytes": best_irk or candidates[0][0], "matched": best_matched, "rpa_count": len(rpas),
-            "format": best_desc, "candidates_tried": len(candidates)}
+            "format": best_desc, "read_as": best_desc or candidates[0][1], "candidates_tried": len(candidates)}
+
+
+# A board's entities, by irk-capture's own names for them (its base package's, which Home Assistant keeps as each
+# entity's original name), else by the entity id ending they get from those names (an older registry entry, or firmware
+# before the name): {role: (domain, original name, entity id ending)}. The BLE Profile select's fallback is a select
+# whose options hold both "Heart Sensor" and "Keyboard" (_profile_select).
+BOARD_ENTITIES: dict[str, tuple[str, str, str]] = {
+    "irk": ("sensor", "IRK", "_irk"),
+    "status": ("sensor", "Status", "_status"),
+    "advertising": ("switch", "BLE Advertising", "_ble_advertising"),
+    "profile": ("select", "BLE Profile", "_ble_profile"),
+    "refresh": ("button", "Refresh BLE Identity", "_refresh_ble_identity"),
+    "ble_name": ("text", "BLE Device Name", "_ble_device_name"),
+}
+
+
+def _profile_select(st: Any) -> bool:
+    opts = list(((st.attributes or {}).get("options") or [])) if st is not None else []
+    return "Heart Sensor" in opts and "Keyboard" in opts
+
+
+def _board_entities(hass: HomeAssistant, ents: list[Any]) -> dict[str, str]:
+    """{role: entity id} of one ESPHome device's entities (BOARD_ENTITIES): by original name first, then by entity id.
+    A role the board has no entity for is left out (older firmware): what needs it is skipped."""
+    out: dict[str, str] = {}
+    for role, (domain, original, ending) in BOARD_ENTITIES.items():
+        mine = [e for e in ents if str(e.entity_id).startswith(domain + ".")]
+        eid = next((str(e.entity_id) for e in mine if getattr(e, "original_name", None) == original), None)
+        if eid is None and role == "profile":
+            eid = next((str(e.entity_id) for e in mine if _profile_select(hass.states.get(str(e.entity_id)))), None)
+        elif eid is None:
+            eid = next((str(e.entity_id) for e in mine if str(e.entity_id).endswith(ending)), None)
+        if eid:
+            out[role] = eid
+    return out
 
 
 def _irk_capture_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
@@ -496,30 +569,34 @@ def _irk_capture_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
 
     irk-capture (github.com/DerekSeaman/irk-capture) is ESPHome firmware: a
     phone or watch pairs with the ESP32, and the key it hands over shows in
-    Home Assistant as a sensor of the ESP32 whose entity id ends in "_irk".
-    The same device has a select with "Heart Sensor" and "Keyboard" among
-    its options (what the ESP32 looks like to the phone or watch) and a
-    button ending in "_refresh_ble_identity" (a new Bluetooth identity, so
-    the device paired before does not connect to it again). These names are
-    irk-capture's own.
+    Home Assistant as its "IRK" sensor. The same device has a "BLE Profile"
+    select with "Heart Sensor" and "Keyboard" among its options (what the
+    ESP32 looks like to the phone or watch), a "Refresh BLE Identity" button
+    (a new Bluetooth identity, so the device paired before does not connect
+    to it again), a "Status" sensor, a "BLE Advertising" switch and a "BLE
+    Device Name" text (the name it advertises). These names are irk-capture's
+    own; each entity is found by them, else by its entity id (BOARD_ENTITIES).
 
-    Read only: PadSpan never presses the button or changes the select.
-    Each: {name, irk_bytes (or None), profile ("" when unknown), refresh
-    (the button's name, "" when there is none)}.
+    Read only here: the key reader (ws_key_reader.py) looks after a board only
+    while the owner has it waiting for a phone with that board.
+    Each: {board_id (its Home Assistant device id), name, irk_bytes (or None),
+    profile ("" when unknown), refresh (the button's name, "" when there is
+    none), entities ({role: entity id}, _board_entities)}.
     """
     from homeassistant.helpers import device_registry as dr, entity_registry as er  # noqa: PLC0415
     from .private_ble_resolver import _parse_irk  # noqa: PLC0415
 
     ent_reg = er.async_get(hass)
     dev_reg = dr.async_get(hass)
-    by_device: dict[str, list[str]] = {}
+    by_device: dict[str, list[Any]] = {}
     for ent in list(ent_reg.entities.values()):
         if getattr(ent, "platform", None) == "esphome" and getattr(ent, "device_id", None):
-            by_device.setdefault(ent.device_id, []).append(str(ent.entity_id))
+            by_device.setdefault(ent.device_id, []).append(ent)
 
     out: list[dict[str, Any]] = []
-    for device_id, eids in by_device.items():
-        irk_eid = next((e for e in eids if e.startswith("sensor.") and e.endswith("_irk")), None)
+    for device_id, ents in by_device.items():
+        found = _board_entities(hass, ents)
+        irk_eid = found.get("irk")
         if not irk_eid:
             continue
         dev = dev_reg.async_get(device_id)
@@ -527,19 +604,15 @@ def _irk_capture_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
         st = hass.states.get(irk_eid)
         raw = str(st.state) if st is not None else ""
         key = _parse_irk(raw) if raw and raw not in ("unknown", "unavailable") else None
-        profile = ""
-        for e in eids:
-            sel = hass.states.get(e) if e.startswith("select.") else None
-            opts = list(((sel.attributes or {}).get("options") or [])) if sel is not None else []
-            if "Heart Sensor" in opts and "Keyboard" in opts:
-                profile = str(sel.state)
-                break
+        sel = hass.states.get(found["profile"]) if found.get("profile") else None
+        profile = str(sel.state) if sel is not None else ""
         refresh = ""
-        btn = next((e for e in eids if e.startswith("button.") and e.endswith("_refresh_ble_identity")), None)
+        btn = found.get("refresh")
         if btn:
             bst = hass.states.get(btn)
             refresh = str(((bst.attributes or {}).get("friendly_name") if bst is not None else "") or "Refresh BLE Identity")
-        out.append({"name": name, "irk_bytes": key, "profile": profile, "refresh": refresh})
+        out.append({"board_id": str(device_id), "name": name, "irk_bytes": key, "profile": profile, "refresh": refresh,
+                    "entities": found})
     return out
 
 

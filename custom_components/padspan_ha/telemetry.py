@@ -444,7 +444,10 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
     the key reader (a spare iPhone that reads a visitor's phone key): armed,
         keys offered and refused by why, saved or saved again, a person made,
         the tracker given now, later or not (KEY_READER_EVENTS); its keys
-        apart in health.irks_by_source
+        apart in health.irks_by_source; an irk-capture ESP32 as the key
+        reader: armed or refused offline, readied (profile, advertising, new
+        identity), keys offered, phones that shared none, failed calls, put
+        back; keys pasted, from the Mac's Keychain or not, or refused
     the PadSpan iPhone app's side: its page opened, Walk for true positions
         started, refused, saved in point bands, ended unsaved and why, a walk
         removed on the Cleanup card (IPHONE_APP_EVENTS)
@@ -2873,11 +2876,20 @@ OVERVIEW_TURN_EVENTS: frozenset[str] = frozenset(f"overview_turn:{w}" for w in O
 # (save_backup_failed, save_refused); a Home Assistant person made by it (person_new); the person's tracker given at
 # once, left for when the phone is heard, or not given (tracker_now, tracker_later, tracker_none), and one left for
 # later given once the phone was heard (tracker_given). The keys it saves count apart in health.irks_by_source
-# ("key_reader").
+# ("key_reader"). An irk-capture ESP32 as the key reader (2026-12-29): armed with a board, or refused as it was offline
+# (board_armed, board_refused_offline); what PadSpan did to ready it: its profile set to Heart Sensor, its advertising
+# turned on, a new identity given (board_profile_set, board_advertising_on, board_identity_refreshed, each a call that
+# went through); a key it captured offered, not heard now or heard (board_offer, board_offer_verified); a phone that
+# paired without sharing its key (board_no_irk); a call to the board that failed (board_problem); what PadSpan changed
+# put back at the end (board_restored). A key pasted (irk_offer_text): offered, from the Mac's Keychain text among
+# them, or refused (pasted_offer, pasted_offer_keychain, pasted_refused).
 KEY_READER_WORDS: tuple[str, ...] = ("armed", "offer", "offer_verified", "offer_refused_not_armed", "offer_refused_invalid",
                                      "offer_refused_not_an_irk", "saved", "saved_again", "save_backup_failed",
                                      "save_refused", "person_new", "tracker_now", "tracker_later", "tracker_none",
-                                     "tracker_given")
+                                     "tracker_given", "board_armed", "board_refused_offline", "board_profile_set",
+                                     "board_advertising_on", "board_identity_refreshed", "board_offer",
+                                     "board_offer_verified", "board_no_irk", "board_problem", "board_restored",
+                                     "pasted_offer", "pasted_offer_keychain", "pasted_refused")
 KEY_READER_EVENTS: frozenset[str] = frozenset(f"key_reader:{w}" for w in KEY_READER_WORDS)
 # The PadSpan iPhone app's side in Home Assistant. Its page opened (app_page:opened, lights_panel.js _screenReport, once
 # a page load, two and a half minutes in, as the screens are counted; the page is never a wall screen, so not among them). Walk for true positions (lidar_walk.py): a walk started;
