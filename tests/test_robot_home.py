@@ -566,6 +566,58 @@ async def test_after_a_restart_a_clean_not_yet_shown_to_be_padspans_is_never_sen
     assert h.words.count("not_sure") == (1 if said == "stands" else 0), h.words
 
 
+@pytest.mark.parametrize("count", [False, True], ids=["no-count", "count"])
+async def test_a_restart_inside_the_wait_keeps_the_stops_answer_on_a_robovac_that_reports_its_job(monkeypatch, tmp_path,
+                                                                                                  count):
+    """Re-check of the round after 0.38.383, R-C1: an error at 60 s, idle with its job over at 70 s (the mark ends),
+    the error again at 75 s, and Home Assistant restarts inside the 30 s wait. The stop's answer, kept with it, holds
+    over the restart on a robovac that reports its job: sent home once, as on 0.38.383."""
+    import json
+    h = House(monkeypatch, tmp_path, {60: "error", 70: "idle", 75: "error"}, [HOME], active=True, count=count)
+    await h.play(80)
+    assert h.sent == [] and RM.mark(h.vs) is None
+    h.vs.data = json.loads(json.dumps(h.vs.data))
+    h.vs._mark_known = False                                                 # a new Home Assistant run
+    assert await h.restart(900) == "home" and len(h.sent) == 1 and "not_sure" not in h.words
+
+
+async def test_an_error_that_goes_by_itself_is_never_said_to_stand_for_not_being_sure(monkeypatch, tmp_path):
+    """R-C2: after a restart, a robovac that doesn't report its job, first seen on its way home: an error of 5 s that
+    goes by itself. Not sure decides only where the send would be, once the wait is up: nothing is said or counted."""
+    import json
+    told: list = []
+    tell = RH.HomeWatch._tell
+    monkeypatch.setattr(RH.HomeWatch, "_tell", lambda self, what, stop=None: (told.append(what), tell(self, what, stop))[1])
+    h = House(monkeypatch, tmp_path, {600: "error", 605: "cleaning"}, [HOME], active=None, count=True)
+    await h.play(300)
+    h.vs.data = json.loads(json.dumps(h.vs.data))
+    del h.vs._mark_known
+    h.status = "returning"
+    await h.restart(900)
+    assert h.sent == [] and "stands" not in told and "not_sure" not in h.words, (told, h.words)
+
+
+@pytest.mark.parametrize("on_at, off_at, sends, said", [(None, 610, 0, "stands"), (590, None, 1, "home"), (610, None, 1, "home")],
+                         ids=["turned-off-in-the-wait", "on-the-whole-wait", "turned-on-in-the-wait"])
+async def test_the_switch_for_all_cleans_is_read_where_the_send_would_be(monkeypatch, tmp_path, on_at, off_at, sends, said):
+    """R-C3: after a restart, a robovac that doesn't report its job, not sure yet it is PadSpan's clean; it errs at
+    600 s. The owner's switch "Also for cleans started outside PadSpan" sends any clean home: read where the send
+    would be, so turned off in the wait it is not sent (and stands), on then it is."""
+    import json
+    h = House(monkeypatch, tmp_path, {600: "error"}, [HOME], active=None, count=True)
+    await h.play(300)
+    h.vs.data = json.loads(json.dumps(h.vs.data))
+    del h.vs._mark_known
+    h.status = "returning"
+    robot = h.vs.data["robot"]
+    robot["home_on_error_all"] = off_at is not None
+    for at, on in ((on_at, True), (off_at, False)):
+        if at is not None:
+            h.plan[at] = lambda on=on: robot.__setitem__("home_on_error_all", on)
+    assert await h.restart(1500) == said and len(h.sent) == sends
+    assert h.words.count("not_sure") == (0 if sends else 1)
+
+
 @pytest.mark.parametrize("now, time, sure", [
     (1600.0, 900.0, True), (1600.0, 590.0, False), (999.0, 900.0, False), (500.0, 5000.0, False)],
     ids=["clock-right-its-own", "clock-right-an-app-clean", "clock-back-past-the-reading", "clock-far-back"])
