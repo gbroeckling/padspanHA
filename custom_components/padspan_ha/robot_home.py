@@ -251,6 +251,8 @@ class HomeWatch:
             elif fresh and s != "error" and not stop["left"]:
                 stop["left"] = True                       # not as PadSpan left it: someone may have it
                 self._tell("stands", stop)
+            elif fresh and not stop["left"] and not self._may_act(c):
+                self._not_sure(stop)
             await self._answer(c, stop, s, now)
 
     def _resting(self, c: dict, stop: dict | None, j: dict, docked: bool) -> None:
@@ -267,9 +269,9 @@ class HomeWatch:
             self._over()
 
     def _ours(self, c: dict, s: str | None, j: dict) -> bool:
-        """Is the clean it watches still going? PadSpan's: as long as it carries robot_mark's mark (whether it may be sent
-        home is _answer's question, robot_mark.home_answers). Someone else's (robot.home_on_error_all): until it is at
-        rest with no word that its job goes on; the next Cleaning opens anew."""
+        """Is the clean it watches still going? PadSpan's: as long as it carries robot_mark's mark (whether a stop in it
+        may be sent home is _may_act's question). Someone else's (robot.home_on_error_all): until it is at rest with no
+        word that its job goes on; the next Cleaning opens anew."""
         if c["by"] == "padspan":
             return RM.padspans(self.vs)
         at_rest = s in ("docked", "idle") or j.get("on_power") is True
@@ -284,7 +286,22 @@ class HomeWatch:
         self.going_on = self.down = None
         if fresh and not left:
             self._tell("stands", stop)
+        elif not stop["left"] and not self._may_act(c):
+            self._not_sure(stop)
         self._save()
+
+    def _may_act(self, c: dict) -> bool:
+        """May a stop in this clean be sent home? Asked once per stop, where it opens or is first seen after a restart,
+        so a stop already being answered is answered to its end, whatever its clean's mark does meanwhile (the review
+        of the round after 0.38.383, B1). PadSpan's clean: robot_mark.home_answers (on a robovac that doesn't report its
+        job, only when sure); any clean with robot.home_on_error_all on."""
+        return c["by"] != "padspan" or self.all_on or RM.home_answers(self.vs)
+
+    def _not_sure(self, stop: dict) -> None:
+        """Not sure the clean is PadSpan's (after a restart, not yet shown to be the same job): never sent; it stands."""
+        stop["left"] = True
+        vi.count_event(self.hass, "robot_home:not_sure")
+        self._tell("stands", stop)
 
     async def _answer(self, c: dict, stop: dict, s: str | None, now: float) -> None:
         if s == "cleaning" or (s == "moving" and not stop["sent"]):
@@ -305,12 +322,7 @@ class HomeWatch:
             vi.count_event(self.hass, "robot_home:error_seen")
         if not stop["sent"]:
             if not stop["left"] and s != "returning" and not (c["by"] != "padspan" and not self.all_on) and self._allowed():
-                if self.all_on or RM.home_answers(self.vs):
-                    await self._send(stop, now)
-                else:
-                    stop["left"] = True                   # not sure it is PadSpan's clean (after a restart): never sent
-                    self._tell("stands", stop)
-                    self._save()
+                await self._send(stop, now)
         elif not stop["going"]:
             await self._shows(stop, s, now)
         elif s in ("error", "paused", "idle"):
