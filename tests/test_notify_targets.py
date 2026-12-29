@@ -235,6 +235,52 @@ async def test_a_phone_with_an_apostrophe_is_listed_once(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_each_phone_is_listed_once_whichever_tier_finds_it_again(monkeypatch):
+    """The owner's house, 2026-12-28: a Pixel 8 Pro with its BLE Transmitter, a Sonoff panel (px30_evb) and an
+    iPhone. Each phone also has its device_tracker, and the device_tracker tier compared "pixel 8 pro" and
+    "px30_evb" (lowercase) against the letters-only names the notify tier had left: never equal, so both came back
+    as a second, untracked row with "no IRK". One row per Home Assistant device. And a phone that calls itself
+    just "iPhone" says whose it is and what it is (person_name, model_name)."""
+    from homeassistant.helpers import device_registry as dr_mod, entity_registry as er_mod
+    from custom_components.padspan_ha import ws_companion as WC
+    devs = {d.id: d for d in (
+        SimpleNamespace(id="pix", name="Pixel 8 Pro", name_by_user=None, model="Pixel 8 Pro", manufacturer="Google",
+                        identifiers={("mobile_app", "a1")}, connections=set()),
+        SimpleNamespace(id="pan", name="px30_evb", name_by_user=None, model="px30_evb", manufacturer="rockchip",
+                        identifiers={("mobile_app", "b2")}, connections=set()),
+        SimpleNamespace(id="iph", name="iPhone", name_by_user=None, model="iPhone18,3", manufacturer="Apple",
+                        identifiers={("mobile_app", "c3")}, connections=set()))}
+    ble = "sensor.pixel_8_pro_ble_transmitter"
+    ents = {e.entity_id: e for e in [SimpleNamespace(entity_id=ble, platform="mobile_app", device_id="pix", disabled_by=None)] + [
+        SimpleNamespace(entity_id=f"device_tracker.{s}", platform="mobile_app", device_id=d, disabled_by=None)
+        for s, d in (("pixel_8_pro", "pix"), ("px30_evb", "pan"), ("iphone", "iph"))]}
+    er = SimpleNamespace(entities=ents, async_get=ents.get)
+    drg = SimpleNamespace(devices=devs, async_get=devs.get)
+    monkeypatch.setattr(er_mod, "async_get", lambda h: er, raising=False)
+    monkeypatch.setattr(dr_mod, "async_get", lambda h: drg, raising=False)
+    monkeypatch.setattr(dr_mod, "async_entries_for_config_entry", lambda reg, eid: list(devs.values()), raising=False)
+    st = SimpleNamespace(entity_id=ble, state="Transmitting",
+                         attributes={"UUID": "99a58376-461d-4a9b-9700-2375fcfd705b", "Major": 100, "Minor": 40004})
+    jordan = SimpleNamespace(entity_id="person.jordan", state="home",
+                             attributes={"friendly_name": "Jordan", "device_trackers": ["device_tracker.iphone"]})
+    hass = MagicMock()
+    hass.data = {}
+    hass.states.get = lambda e: st if e == ble else None
+    hass.states.async_all = lambda domain=None: [jordan] if domain == "person" else [st, jordan]
+    hass.config_entries.async_entries = lambda domain=None: [SimpleNamespace(entry_id="e1", domain="mobile_app")]
+    hass.services.async_services.return_value = {"notify": {f"mobile_app_{s}": True for s in ("pixel_8_pro", "px30_evb", "iphone")}}
+    conn = MagicMock()
+    await WC.ws_companion_discover(hass, conn, {"id": 1})
+    phones = conn.send_result.call_args.args[1]["phones"]
+    assert sorted((p["device_name"], p["device_id"]) for p in phones) == [
+        ("Pixel 8 Pro", "pix"), ("iPhone", "iph"), ("px30_evb", "pan")], [(p["device_name"], p.get("found_via")) for p in phones]
+    assert next(p for p in phones if p["device_id"] == "pix")["entity_id"] == ble      # the transmitter's row stays
+    iph = next(p for p in phones if p["device_id"] == "iph")
+    assert (iph["person"], iph["person_name"], iph["model_name"]) == ("person.jordan", "Jordan", "iPhone 17")
+    assert next(p for p in phones if p["device_id"] == "pan")["model_name"] == "px30_evb"     # not Apple's: as it is
+
+
+@pytest.mark.asyncio
 async def test_discover_with_no_phone_names_config_entries_by_title_to_an_administrator_only(monkeypatch):
     """With no phone found, discover lists every config entry for the panel's debug. A Google Mail entry is titled with
     its account's address, and Home Assistant shows config entries to administrators only: anyone else gets the

@@ -99,6 +99,18 @@ async function _rowKeySave(ctx, phone, f, irk, force, tie = false) {
     ...(phone.device_id ? { device_id: phone.device_id, ...(tie ? { tie: true } : {}) } : {}) });
   return r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, f.person(), "overview")) : "";
 }
+// A phone row's name (both Track Your Phone cards): whose it is beside what the phone calls itself, so two
+// called "iPhone" tell apart (companion_discover's person_name; none when no one, or more than one, has it).
+function phoneRowName(phone) {
+  const name = phone.device_name || t("Phone");
+  const who = phone.person_name || "";
+  return who && !name.toLowerCase().includes(who.toLowerCase()) ? `${name} — ${who}` : name;
+}
+// Its key, in words, on the line under the name: an iPhone is followed by its key alone, so it says when there is
+// none; an Android phone sends its own beacon and needs none, so only a key it has is said.
+function phoneKeyWords(phone) {
+  return phone.has_irk ? "IRK ✓" : isApplePhone(phone) ? t("no IRK") : "";
+}
 // An Android phone's Setup button (both Track Your Phone cards): the Companion app's steps.
 function androidSetupAlert(){
   return t("To enable phone tracking:") + "\n\n" + [
@@ -3751,7 +3763,7 @@ export function renderClassic(ctx, opts){
             info.style.cssText = "flex:1;min-width:0";
             const nameEl = document.createElement("div");
             nameEl.style.cssText = "font-weight:600;font-size:13px;color:#e2e8f0";
-            nameEl.textContent = phone.device_name || t("Phone");
+            nameEl.textContent = phoneRowName(phone);
             info.appendChild(nameEl);
             const meta = document.createElement("div");
             meta.style.cssText = "font-size:11px;color:#64748b;margin-top:2px";
@@ -3762,7 +3774,7 @@ export function renderClassic(ctx, opts){
             if (!phone.is_disabled) parts.push(phone.is_visible ? t("visible") : t("not seen"));
             if (phone.is_followed) parts.push(t("tracked"));
             if (phone.existing_label) parts.push(phone.existing_label);
-            parts.push(phone.has_irk ? "IRK \u2713" : t("no IRK"));
+            if (phoneKeyWords(phone)) parts.push(phoneKeyWords(phone));
             meta.textContent = parts.join(" · ");
             info.appendChild(meta);
             // The Companion app's own transmitter settings, when they are too weak.
@@ -3774,10 +3786,12 @@ export function renderClassic(ctx, opts){
               const irkRow = document.createElement("div");
               irkRow.style.cssText = "margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap";
 
-              const irkHint = document.createElement("span");
-              irkHint.style.cssText = "font-size:10px;color:#f59e0b";
-              irkHint.textContent = t("No IRK") + " \u2014 ";
-              irkRow.appendChild(irkHint);
+              if (isApplePhone(phone)) {   // an Android phone needs no key: Add IRK alone, no warning
+                const irkHint = document.createElement("span");
+                irkHint.style.cssText = "font-size:10px;color:#f59e0b";
+                irkHint.textContent = t("No IRK") + " \u2014 ";
+                irkRow.appendChild(irkHint);
+              }
 
               const addIrkBtn = document.createElement("button");
               addIrkBtn.style.cssText = "font-size:10px;padding:2px 8px;border-radius:3px;cursor:pointer;border:1px solid #2563eb;background:#1e3a5f;color:#93c5fd";
@@ -4191,7 +4205,7 @@ export function renderClassic(ctx, opts){
           info.style.cssText = "flex:1;min-width:0";
           const nameEl = document.createElement("div");
           nameEl.style.cssText = "font-weight:600;font-size:14px;color:#e2e8f0";
-          nameEl.textContent = phone.device_name || t("Phone");
+          nameEl.textContent = phoneRowName(phone);
           info.appendChild(nameEl);
 
           const meta = document.createElement("div");
@@ -4205,7 +4219,7 @@ export function renderClassic(ctx, opts){
             else statusParts.push(t("not seen yet"));
           }
           if (phone.existing_label) statusParts.push(t("labelled: {label}", { label: phone.existing_label }));
-          statusParts.push(phone.has_irk ? "IRK \u2713" : t("no IRK"));
+          if (phoneKeyWords(phone)) statusParts.push(phoneKeyWords(phone));
           meta.textContent = statusParts.join(" · ");
           info.appendChild(meta);
           // The Companion app's own transmitter settings, when they are too weak.
@@ -4216,10 +4230,12 @@ export function renderClassic(ctx, opts){
           if (!phone.has_irk && !phone.is_disabled) {
             const irkRow = document.createElement("div");
             irkRow.style.cssText = "margin-top:4px;display:flex;align-items:center;gap:6px;flex-wrap:wrap";
-            const irkHint = document.createElement("span");
-            irkHint.style.cssText = "font-size:10px;color:#f59e0b";
-            irkHint.textContent = t("No IRK") + " \u2014 ";
-            irkRow.appendChild(irkHint);
+            if (isApplePhone(phone)) {   // an Android phone needs no key: Add IRK alone, no warning
+              const irkHint = document.createElement("span");
+              irkHint.style.cssText = "font-size:10px;color:#f59e0b";
+              irkHint.textContent = t("No IRK") + " \u2014 ";
+              irkRow.appendChild(irkHint);
+            }
             const addIrkBtn = document.createElement("button");
             addIrkBtn.style.cssText = "font-size:10px;padding:2px 8px;border-radius:3px;cursor:pointer;border:1px solid #2563eb;background:#1e3a5f;color:#93c5fd";
             addIrkBtn.textContent = t("Add IRK");
