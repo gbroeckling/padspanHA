@@ -93,6 +93,9 @@ extra_state_attributes of sensor.{device}_area.
 """
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import contextvars
 import logging
 import math
 import os
@@ -819,6 +822,53 @@ def follow_target_allowed(target: str) -> bool:
     return dom == "notify" or (svc == "send_message" and dom != "script")
 
 
+class _Send:
+    """One alert, or one notice of the house, being sent (one_send): the devices told in it, each with the place that
+    told it (`row`: the place being sent now, set by async_send_follow_alert), and the place a skipped call repeated
+    (`repeat`). It is that send's alone: open only until the send ends, and only in the task that sends it. A task or a
+    timer started inside a send keeps a copy of the context (asyncio copies it), so it would find this record: there it
+    is not live, and a send it makes starts its own."""
+
+    def __init__(self) -> None:
+        self.open = True
+        self.task = asyncio.current_task()
+        self.told: dict[str, Any] = {}
+        self.row: Any = None
+        self.repeat: Any = None
+
+    def live(self) -> bool:
+        return self.open and self.task is not None and asyncio.current_task() is self.task
+
+
+_TOLD_IN_SEND: contextvars.ContextVar[_Send | None] = contextvars.ContextVar("padspan_told_in_send", default=None)
+
+
+def _live_send() -> _Send | None:
+    """The send this call is part of, or None (outside any, or a record copied into a task or timer it started)."""
+    send = _TOLD_IN_SEND.get()
+    return send if send is not None and send.live() else None
+
+
+@contextlib.contextmanager
+def one_send():
+    """One alert, or one notice of the house, being sent: within it each device is told once (_async_notify), whatever
+    names its places give it. Opened by the senders of one (async_send_follow_alert, alert_recipients.async_send_alert,
+    async_send_follow_notice); inside another in the same task, it is that one. Outside any (a guest's alert, Tell a
+    person, Yesterday at home: one target each) every call goes as asked. Yields the send's record (_Send); closed
+    when the send ends, whatever ends it."""
+    send = _live_send()
+    if send is not None:
+        yield send
+        return
+    send = _Send()
+    token = _TOLD_IN_SEND.set(send)
+    try:
+        yield send
+    finally:
+        send.open = False
+        _TOLD_IN_SEND.reset(token)
+
+
 async def _async_notify(hass: HomeAssistant, svc: str, target: str, payload: dict[str, Any], link: str, **call: Any) -> None:
     """One call to a notify service, with `link` where its target can carry
     one (alert_link.carry). target: the service's name, or the entity's id.
@@ -826,10 +876,26 @@ async def _async_notify(hass: HomeAssistant, svc: str, target: str, payload: dic
     whether the target can take it (alert_link.is_up): Home Assistant skips
     an unavailable entity without a word, so a send to one went nowhere and
     was counted as sent. One that can't is not sent to, and raises
-    FollowNotifyNotSent("unavailable"): nobody has it."""
-    from .alert_link import _bump, carry, is_up  # noqa: PLC0415
+    FollowNotifyNotSent("unavailable"): nobody has it.
+    Within one alert or notice (one_send), a device already told is not told again (alert_link.device_of: a phone
+    named as its notify entity and as its Companion App service is one phone): it has it, so this returns as sent.
+    Only a call that went counts: one that raised leaves the device to the next of its names."""
+    from .alert_link import device_of, is_up  # noqa: PLC0415
     if not is_up(hass, target):
         raise FollowNotifyNotSent("unavailable", f"{target} is unavailable in Home Assistant", target)
+    send = _live_send()
+    device = device_of(hass, svc, target, payload) if send is not None else ""
+    if device and device in send.told:
+        send.repeat = send.told[device]
+        return
+    await _async_notify_call(hass, svc, target, payload, link, **call)
+    if device:
+        send.told[device] = send.row
+
+
+async def _async_notify_call(hass: HomeAssistant, svc: str, target: str, payload: dict[str, Any], link: str, **call: Any) -> None:
+    """_async_notify's call, the target up: through its phone's own service when it carries the link that way."""
+    from .alert_link import _bump, carry  # noqa: PLC0415
     linked = await carry(hass, svc, target, payload, link)
     if linked and linked[0] != svc:
         # A phone picked as its entity, sent to through its own service. That
@@ -1020,19 +1086,25 @@ async def async_send_to(
 
 async def async_send_follow_alert(
     hass: HomeAssistant, pairs: list[tuple[str, str]], title: str, message: str,
-    context: Any = None, *, link: str = "",
+    context: Any = None, *, link: str = "", repeats: dict[int, tuple[str, str]] | None = None,
 ) -> list[tuple[str, str, str, FollowNotifyNotSent | None]]:
     """A Follow alert's places, and Follow's Test: to each (alert_recipients.async_send_alert), through async_send_to,
-    and to nobody else. The answer, one for each: (target, address, what it went through or "", why not or None)."""
+    and to nobody else, each device once (one_send). The answer, one for each: (target, address, what it went through
+    or "", why not or None). `repeats` (Follow's Test), when given, is filled with {the index of a place that was not
+    called: the earlier place that told the same device}, so the Test says so of that row instead of "sent"."""
     out: list[tuple[str, str, str, FollowNotifyNotSent | None]] = []
-    for target, address in pairs:
-        try:
-            label = await async_send_to(hass, (target, address), title, message, context, link=link)
-            out.append((target, address, label, None))
-        except FollowNotifyNotSent as err:
-            out.append((target, address, "", err))
-        except Exception as err:  # noqa: BLE001 — the call's own: the others still go
-            out.append((target, address, "", FollowNotifyNotSent("send_failed", f"{target or 'an address'}: {err}", target)))
+    with one_send() as send:
+        for i, (target, address) in enumerate(pairs):
+            send.row, send.repeat = (target, address), None
+            try:
+                label = await async_send_to(hass, (target, address), title, message, context, link=link)
+                out.append((target, address, label, None))
+                if repeats is not None and send.repeat is not None:
+                    repeats[i] = send.repeat
+            except FollowNotifyNotSent as err:
+                out.append((target, address, "", err))
+            except Exception as err:  # noqa: BLE001 — the call's own: the others still go
+                out.append((target, address, "", FollowNotifyNotSent("send_failed", f"{target or 'an address'}: {err}", target)))
     return out
 
 
@@ -1096,7 +1168,8 @@ async def async_send_follow_notice(
         return _notice_counted(hass, kind, what, "later", again)
     from .alert_recipients import NOT_KNOWN, async_send_notice, hold_notice  # noqa: PLC0415
     try:
-        sent = await async_send_notice(hass, title, message, what, link, kind)
+        with one_send():                        # each device once, whichever of its names its places give
+            sent = await async_send_notice(hass, title, message, what, link, kind)
     except Exception:  # noqa: BLE001 — where it goes not known: shown now, said once it is
         _quiet_error("presence:notice_send")
         sent = NOT_KNOWN
@@ -1703,6 +1776,9 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._floor_house: tuple[Any, tuple[float, ...]] | None = None
         # {key: dB} — how far the floor picked that way led the next one ("Floor unsure" only where that is close).
         self._floor_lead: dict[str, float] = {}
+        # {key: floor} — the floor this poll holds a settled device on (positioning_stay_put, _smooth_room's _kept_floor),
+        # only where it held one: its room and its place are both on it (_shown_place).
+        self._floor_held: dict[str, str] = {}
         # {key: {floor: dBm}} — this poll's loudest_two per floor of the positioned receivers that hear it, as smoothed
         # (_smooth_room's _src_list, the floor pick's own), for _placed's "Floor unsure" in a room the signal map measured
         # under or over rooms it never did. Only while that can be said (_floor_unsure_on), and none where fewer than
@@ -1918,6 +1994,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._solve_floor.clear()
         self._still.clear()
         self._floor_lead.clear()
+        self._floor_held.clear()
         self._floor_heard.clear()
         self._floor_unsure.clear()
         self._stairs_state.clear()
@@ -2638,6 +2715,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self._solve_floor.pop(key, None)
                         self._still.pop(key, None)
                         self._floor_lead.pop(key, None)
+                        self._floor_held.pop(key, None)
                         self._floor_heard.pop(key, None)
                         self._floor_unsure.pop(key, None)
                         self._stairs_state.pop(key, None)
@@ -2714,15 +2792,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         _counts["smoothed"] += 1
                         obj["room_confidence"] = self._room_confidence.get(key, 0.0)
                         obj["rssi_margin_confidence"] = self._rssi_margin_confidence.get(key, 0.0)
-                        # Propagate sub-room position — prefer spatial (real-time geometry)
-                        # over k-NN (historical calibration that may be stale), unless
-                        # Pick the better method found k-NN better in this house.
-                        if self._map_says(key):
-                            _pos = self._map_says(key)
-                        elif self._prefer_knn_now():
-                            _pos = self._knn_position.get(key) or self._spatial_position.get(key)
-                        else:
-                            _pos = self._spatial_position.get(key) or self._knn_position.get(key)
+                        # Propagate sub-room position (_shown_place).
+                        _pos = self._shown_place(key)
                         if key in self._room_unsure:
                             obj["room_unsure"] = self._room_unsure[key]
                         if _pos:
@@ -2781,14 +2852,8 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         _counts["smoothed"] += 1
                         obj["room_confidence"] = self._room_confidence.get(key, 0.0)
                         obj["rssi_margin_confidence"] = self._rssi_margin_confidence.get(key, 0.0)
-                        # Propagate sub-room position — prefer spatial over k-NN
-                        # (or k-NN, when Pick the better method chose it)
-                        if self._map_says(key):
-                            _pos_ib = self._map_says(key)
-                        elif self._prefer_knn_now():
-                            _pos_ib = self._knn_position.get(key) or self._spatial_position.get(key)
-                        else:
-                            _pos_ib = self._spatial_position.get(key) or self._knn_position.get(key)
+                        # Propagate sub-room position (_shown_place).
+                        _pos_ib = self._shown_place(key)
                         if key in self._room_unsure:
                             obj["room_unsure"] = self._room_unsure[key]
                         if _pos_ib:
@@ -4525,9 +4590,14 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                     self._fusion_nudges += 1
 
         # ── A settled device's room is on its floor (positioning_stay_put) ──
-        # However the room was found: the strongest receiver, a fingerprint, or adaptive learning's tie-break, which
-        # learned a wrong floor from PadSpan's own wrong answers and went on voting for it.
+        # However the room was found: the strongest receiver, a fingerprint, the signal map, or adaptive learning's
+        # tie-break, which learned a wrong floor from PadSpan's own wrong answers and went on voting for it.
         # With nothing on that floor to name a room by, there is no vote: the room shown does not vote for itself.
+        # Its place is on that floor too (_floor_held, read by _shown_place): the floor is decided here, once a poll.
+        if _kept_floor and not _outside_area:
+            self._floor_held[key] = _kept_floor
+        else:
+            self._floor_held.pop(key, None)
         _said = candidate
         if _kept_floor and candidate and not _outside_area and self._room_floor_of(candidate) not in ("", _kept_floor):
             candidate = next((r for r in (_spatial_candidate, *sorted(room_scores, key=lambda r: -room_scores[r]))
@@ -5906,6 +5976,18 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             _QUIET_COUNTS["presence:linked_floors"] += 1
             return {}
 
+    def _shown_place(self, key: str) -> dict[str, Any] | None:
+        """The place a device is shown at this poll: the signal map's where it speaks, else the receivers' solve
+        (real-time geometry) before k-NN's (calibration that may be stale), or k-NN's first where Pick the better method
+        found it better in this house. Of those, only one on the floor this poll held a settled device on
+        (positioning_stay_put: _floor_held), the floor its room was kept on: the floor is decided once, and the room and
+        the place both follow it, so a map or a fingerprint sure of another floor never puts its spot under a room it
+        is not on. With nothing held (stay put off, or the device not settled), as it always was."""
+        held = self._floor_held.get(key)
+        knn, spatial = self._knn_position.get(key), self._spatial_position.get(key)
+        order = (self._map_says(key), *((knn, spatial) if self._prefer_knn_now() else (spatial, knn)))
+        return next((p for p in order if p and (not held or p.get("floor_id") == held)), None)
+
     def _map_says(self, key: str) -> dict[str, Any] | None:
         """This poll's answer of the signal map for a device, where it has one that stands (signal_locator.speaks)."""
         signal = getattr(self, "signal", None)
@@ -6322,6 +6404,7 @@ class PresenceCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._solve_floor.pop(key, None)
         self._still.pop(key, None)
         self._floor_lead.pop(key, None)
+        self._floor_held.pop(key, None)
         self._floor_heard.pop(key, None)
         self._floor_unsure.pop(key, None)
         self._stairs_state.pop(key, None)

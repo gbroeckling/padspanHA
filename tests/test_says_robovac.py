@@ -47,6 +47,8 @@ def _py_strings(path: Path):
             skip.add(id(n.value))                                                         # a docstring
         elif isinstance(n, ast.Call) and getattr(n.func, "attr", "") in _LOG:
             skip.update(id(c) for c in ast.walk(n))                                       # a log line
+        elif isinstance(n, ast.Call) and getattr(n.func, "id", "") == "shape":
+            skip.update(id(c) for c in ast.walk(n))       # a member_answers declaration: an answer's field names
     for n in ast.walk(tree):
         if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in skip and " " in n.value:
             yield n.lineno, n.value

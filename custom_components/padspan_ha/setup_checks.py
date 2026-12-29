@@ -161,6 +161,11 @@ def rooms_overlapping(geometry: dict[str, Any]) -> int:
     return len(overlapping_pairs(geometry))
 
 
+# Live Aboard's stair shapes and styles, as env.stairs counts them (shape_<word>, style_<word>).
+STAIR_SHAPES: tuple[str, ...] = ("straight", "l", "u", "l2", "l3")
+STAIR_STYLES: tuple[str, ...] = ("closed", "open", "treads", "floating")
+
+
 def stairs_summary(pieces: Any) -> dict[str, int] | None:
     """Live Aboard's stairs: how many, how many the AI read off a plan and
     are still there (their label says so until someone renames them), and
@@ -179,7 +184,7 @@ def stairs_summary(pieces: Any) -> dict[str, int] | None:
            "room_guess": sum(1 for p in rows if str(p.get("label") or "").startswith("Stairs (")
                              and not str(p.get("label") or "").startswith(("Stairs (AI first guess", "Stairs (from the plan")))}
     # Shapes and styles in use, each only where some stairs have it.
-    for key, allowed in (("shape", ("straight", "l", "u", "l2", "l3")), ("style", ("closed", "open", "treads", "floating"))):
+    for key, allowed in (("shape", STAIR_SHAPES), ("style", STAIR_STYLES)):
         for v in allowed:
             n = sum(1 for p in rows if (p["recipe"].get("params") or {}).get(key) == v)
             if n:

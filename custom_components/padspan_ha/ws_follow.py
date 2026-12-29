@@ -25,7 +25,7 @@ from .const import (
     DATA_DEVICE_REGISTRY,
 )
 from .snapshot_builder import _live_snapshot
-from .ws_common import admin_if_enhanced_security, loaded_or_refuse, trim_if_enhanced_security, _get_settings, _invalidate_snapshot_cache, id_text, shallow
+from .ws_common import admin_if_enhanced_security, loaded_or_refuse, trim_if_enhanced_security, trims_for, _get_settings, _invalidate_snapshot_cache, id_text, shallow
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -80,13 +80,27 @@ async def ws_follow_alert_get(hass: HomeAssistant, connection, msg) -> None:
     it goes to nobody until its places are picked. Never stored. While the alerts are not loaded it refuses, as the
     save, Delete and the Test do (ws_common.loaded_or_refuse: not_ready while loading, not_loaded once the load
     failed): an empty answer then would be drawn as no alert at all, and a Save from that form would write a blank
-    alert over the stored one."""
+    alert over the stored one. Someone not shown where alerts go (Enhanced security on, not an administrator: the
+    owner's choice of 2026-12-28) gets each alert with _places_n, how many places it goes to (_counted); what else
+    reaches them is member_answers.py's (its events, rooms and state, never a place)."""
     alert_store = loaded_or_refuse(hass, connection, msg, DATA_ALERTS)
     if alert_store is None:
         return
     configs = alert_store.all()
     configs = {k: _as_shown(hass, k, c) for k, c in configs.items()}
+    if trims_for(hass, connection):
+        configs = {k: _counted(hass, c) for k, c in configs.items()}
     connection.send_result(msg["id"], {"configs": configs})
+
+
+def _counted(hass: HomeAssistant, c: Any) -> Any:
+    """An alert as its form is drawn for someone who is not shown where it goes: with _places_n, how many places it is
+    saved to send to (alert_recipients.alert_places: 0 for nobody, and for one still waiting, whose form says it
+    waits)."""
+    if not isinstance(c, dict):
+        return c
+    from .alert_recipients import alert_places  # noqa: PLC0415
+    return {**c, "_places_n": len(alert_places(hass, c))}
 
 
 def _as_shown(hass: HomeAssistant, key: str, c: Any) -> Any:

@@ -358,5 +358,7 @@
 "Take gives a room the outline of all its scans together, the older ones too: where a room really got smaller, Leave out the older scan first.": "Reprendre donne à une pièce le contour de tous ses scans ensemble, les plus anciens aussi : si une pièce est vraiment devenue plus petite, laissez d’abord de côté le scan plus ancien (Le laisser de côté).",
 "A wall or a piece of furniture taken away, with nothing new beside it, isn't listed as a change.": "Un mur ou un meuble retiré, sans rien de nouveau à côté, n’est pas listé comme un changement.",
 "What the card showed has changed since. Look at it again, then press again. Nothing was changed.": "Ce que la carte montrait a changé depuis. Regardez-la à nouveau, puis appuyez encore. Rien n'a été modifié.",
-"Its plan was deleted: listed here as history only. What it saw is no longer part of the place.": "Son plan a été supprimé : il ne figure ici que comme historique. Ce qu'il a vu ne fait plus partie du lieu."
+"Its plan was deleted: listed here as history only. What it saw is no longer part of the place.": "Son plan a été supprimé : il ne figure ici que comme historique. Ce qu'il a vu ne fait plus partie du lieu.",
+"{scan} isn't used here: nothing says which room it is of, and its name alone can't.": "{scan} n'est pas utilisé ici : rien ne dit de quelle pièce il s'agit, et son nom seul ne le peut pas.",
+"Pick its room": "Choisir sa pièce"
 }

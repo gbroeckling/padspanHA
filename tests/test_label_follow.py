@@ -1138,8 +1138,9 @@ def test_nothing_that_stores_or_alerts_reads_a_link() -> None:
     # reads how far a followed phone's link has moved, for the opt-in report's counts, and writes nothing.
     # merge_guard.py reads the links' addresses so the build keeps the rows they show a name on listed
     # (keeps_listed), and nothing else: its answer to the merges, the coordinator and Lost & Found has none.
+    # member_answers.py names the snapshot's label_link field among those a member may receive, and reads nothing.
     assert readers == {"snapshot_builder.py", "ws_objects.py", "ws_factory_reset.py", "websocket.py", "telemetry.py", "const.py",
-                       "quiet_errors.py", "phone_report.py", "merge_guard.py"}
+                       "quiet_errors.py", "phone_report.py", "merge_guard.py", "member_answers.py"}
     for name in ("presence_coordinator.py", "calibration_store.py", "capture_store.py", "adaptive_store.py",
                  "device_registry.py", "object_store.py", "alert_store.py", "movement_store.py", "traceback_store.py",
                  "ws_follow.py", "sensor.py", "device_tracker.py", "ws_calibration.py", "ws_capture.py"):

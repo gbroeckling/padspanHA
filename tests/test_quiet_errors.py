@@ -29,9 +29,15 @@ from unittest.mock import MagicMock
 import pytest
 
 from custom_components.padspan_ha import quiet_errors as Q
+from custom_components.padspan_ha import report_schema
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import ws_diagnostics as WD
 from tests.test_telemetry import _hass
+
+
+def _check_report(section) -> None:
+    """The report's check on the section (report_schema declares health.quiet_errors: site names and counts)."""
+    report_schema.check({"health": {"quiet_errors": section}})
 
 _ROOT = Path(__file__).resolve().parents[1]
 _CC = Path(__file__).resolve().parents[1] / "custom_components" / "padspan_ha"
@@ -119,7 +125,7 @@ def test_the_report_carries_site_names_and_counts_since_the_last_one():
     assert Q.report_counts() == {}
     Q.note(a, ValueError("x"))
     assert Q.report_counts() == {a: 1}
-    Q.check_report(Q.report_counts())
+    _check_report(Q.report_counts())
 
 
 def test_a_report_that_failed_gives_its_counts_back():
@@ -139,7 +145,7 @@ def test_the_report_is_the_busiest_sites_and_says_how_many_it_left_out():
     out = Q.report_counts()
     assert out.pop(Q.REPORT_MORE) == 3
     assert sorted(out) == sorted(names[3:]) and len(out) == Q.REPORT_SITES
-    Q.check_report(Q.report_counts())
+    _check_report(Q.report_counts())
 
 
 @pytest.mark.parametrize("bad", [
@@ -151,7 +157,7 @@ def test_the_report_check_refuses_anything_but_sites_and_counts(bad):
     if isinstance(bad, dict):
         bad = {(site if k == "__SITE__" else k): v for k, v in bad.items()}
     with pytest.raises(ValueError, match="health.quiet_errors"):
-        Q.check_report(bad)
+        _check_report(bad)
 
 
 def test_the_helper_imports_nothing_from_padspan_or_home_assistant():
@@ -393,4 +399,5 @@ def test_the_readme_lists_the_section():
     if readme.startswith("# PadSpan Bright"):
         pytest.skip("the Bright derivation has its own README")
     assert "also in `health`, `quiet_errors`:" in readme and "Never the error's text" in readme
-    assert "`hw` / `perf` / `runs` / `quiet_errors` that is not on their fixed lists" in readme
+    # The section's site names are on the report's one list of what it may carry (report_schema), as every key is.
+    assert "Every key the report may carry, at every level, is declared once in `report_schema.py`" in readme

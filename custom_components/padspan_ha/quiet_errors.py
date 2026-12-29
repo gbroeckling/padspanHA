@@ -134,17 +134,6 @@ def unmark_reported() -> None:
     _REPORTED.update(_REPORTED_BEFORE)
 
 
-def check_report(section: Any) -> None:
-    """Refuse a report section that is anything but site names and counts."""
-    if not isinstance(section, dict) or len(section) > REPORT_SITES + 1:
-        raise ValueError("health.quiet_errors is not a short dict")
-    for k, v in section.items():
-        if k not in SITES and k != REPORT_MORE:
-            raise ValueError(f"unexpected key in health.quiet_errors: {str(k)[:32]}")
-        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
-            raise ValueError(f"not a count in health.quiet_errors.{str(k)[:32]}")
-
-
 def reset() -> None:
     """Forget everything (tests)."""
     COUNTS.clear()
@@ -193,6 +182,7 @@ alert_link:address
 alert_link:atlas_page
 alert_link:bump
 alert_link:carry
+alert_link:device_of
 alert_link:follow_page
 alert_link:is_up
 alert_link:shut_out
@@ -508,6 +498,8 @@ presence:yesterday_home
 presence:yesterday_lights
 presence:yesterday_link
 presence:yesterday_tz
+presence_rules:body_app_keys
+presence_rules:body_phone_beacons
 presence_rules:home_context_objects
 presence_rules:home_context_zones
 presence_rules:is_carried_persons
@@ -532,6 +524,7 @@ resolver:status_private_ble
 resolver:status_registry
 resolver:system_irks_file
 resolver:system_irks_scan
+report_schema:rule
 ripple:kept_links
 ripple:kinds
 ripple:links
@@ -540,6 +533,7 @@ robot_beacon:cancel
 robot_beacon:dock
 robot_beacon:event
 robot_beacon:load
+robot_beacon:mark
 robot_beacon:note
 robot_beacon:note_mapping
 robot_beacon:outing
@@ -613,6 +607,7 @@ safe_store:notice
 scan_correct:invalidate
 scan_correct:load_more
 scan_correct:map_ident
+scan_correct:old_scans
 scan_correct:report
 scan_correct:robovac_maps
 scan_lofts:invalidate
@@ -783,6 +778,8 @@ shared_beacons:carry
 shared_beacons:load
 shared_beacons:tell_apart
 starter_house:devices
+subzones:radar_guests
+subzones:radar_persons
 subzones:radar_robovac
 tag_integration:emit_room_change
 tag_integration:get_phone_room
@@ -873,7 +870,9 @@ telemetry:take_log_counts
 telemetry:take_perf
 telemetry:take_phones
 telemetry:take_resolvers
+telemetry:left_out
 telemetry:temp_fresh_note
+telemetry:unregistered_word
 tell:bump
 tell:phone
 tell:rooms

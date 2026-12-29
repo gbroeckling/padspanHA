@@ -23,7 +23,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from custom_components.padspan_ha import cleanup, location_truth as LT, location_truth_store as ST, telemetry, ws_common
+from custom_components.padspan_ha import cleanup, location_truth as LT, location_truth_store as ST, report_schema, ws_common
 from custom_components.padspan_ha import fabric_judge as fj
 from custom_components.padspan_ha import robot_beacon_score as S
 from custom_components.padspan_ha import robot_beacon_store as BS
@@ -480,7 +480,7 @@ def test_the_report_carries_closed_words_only():
     b = LT.report_buckets(days, "2026-12-14")
     assert b == {"by": "robovac", "floor": "85_95", "room": "50_70"}
     assert LT.report_buckets({}, "2026-12-14") is None
-    telemetry._check_load_sections({"env": {"location_truth": b}})
+    report_schema.check({"env": {"location_truth": b}})
     for bad in ({"by": "Den"}, {"floor": "94"}, {"rooms": {}}, "85_95"):
         with pytest.raises(ValueError, match="location_truth"):
-            telemetry._check_load_sections({"env": {"location_truth": bad}})
+            report_schema.check({"env": {"location_truth": bad}})

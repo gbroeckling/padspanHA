@@ -166,8 +166,8 @@ that will go. What goes out is COUNTS and VERSIONS, never things:
         (STAY_PUT_EVENTS); never a device, a room or a floor
     a radar's distance, only with a radar linked: how many are linked
         (env.radars_linked); while a screen is open, a radar that started
-        placing the one person in its room, and one passed over for two or
-        more people in its room (RADAR_DISTANCE_EVENTS); never a radar, a
+        placing the one person in its field, and one passed over for two or
+        more people in its field (RADAR_DISTANCE_EVENTS); never a radar, a
         room, a distance or a person
     alerts on Auto-detect not saved with their places yet, only while so:
         why, one word of alert_recipients.WAIT_WORDS (env.alerts_waiting);
@@ -468,10 +468,13 @@ Bermuda install, twelve floors, a lighting-only house) get seen at all.
 
 Never: MAC addresses, IRKs or licence keys, device or room or floor NAMES,
 coordinates, entity ids, email addresses, timestamps finer than the day.
-`assert_shareable` walks every value before a send and refuses the whole
-report if anything identifier-shaped is in it — belt on top of the design's
-braces — and tests/test_telemetry.py builds a payload from a house full of
-names and MACs and proves none of them are in it.
+`make_shareable` leaves out of every report, before a send and in the
+Preview, anything not on report_schema's list of what the report may carry
+(every key at every level with the kind of value it may hold), so no free
+text can go, and anything identifier-shaped; the rest goes, and each part left
+out is noted in Diagnostics. tests/test_telemetry.py
+builds a payload from a house full of names and MACs and proves none of them
+are in it; tests/test_report_schema.py holds every path to the list.
 
 "Become a tester" (tester.py) is a separate channel — its own consent,
 button, address, id and storage — and never part of this report.
@@ -510,12 +513,14 @@ from .const import (
     DATA_MODEL,
     DATA_SETTINGS,
     DOMAIN,
+    LIGHT_TYPE_OVERRIDE_KINDS,
 )
 from .onboarding import BUCKET_WORDS as _ONB_BUCKETS, STEPS as _ONB_STEPS
 from . import addon_report as _addon_report
 from . import tips as _tips
 from .licence import ADDONS as _ADDONS, NOT_A_REFUSAL as _NOT_A_REFUSAL, REFUSALS as _REFUSALS
 from . import quiet_errors as _quiet_errors
+from . import report_schema as _report_schema
 from .quiet_errors import note as _quiet_error
 
 _LOGGER = logging.getLogger(__name__)
@@ -840,9 +845,10 @@ EVENTS: frozenset[str] = frozenset({
     "map_deleted", "map_deleted_migrated",
     # 0.38.178: a slim snapshot sent (Optimize for scale) — how many walls use it.
     "snapshot_slim_sent",
-    # Enhanced security on: an answer sent to someone who is not an administrator
-    # without signal readings or device addresses (ws_common.trim_if_enhanced_security),
-    # once per answer: whether the trim ever runs in a real house. Never who or what.
+    # Enhanced security on: an answer sent to someone who is not an administrator, as
+    # its command's declaration lets it go (member_answers.py, applied by the guard,
+    # ws_common._KeyGuard), once per answer: since 2026-12-27 every such answer, not only
+    # the reads the old trim knew. Never who or what.
     "nonadmin_trimmed",
     # 0.38.178, guest tags (guest_tags.py): a tag made a guest tag, a stay
     # started and ended, notices sent / failed / held for quiet hours, an
@@ -1790,9 +1796,11 @@ ROUGH_PLAN_FILE: tuple[str, ...] = ("file", "file_made", "file_easy_floorplan", 
 # Carry-along (views/plan_carry.js, plan_carry.py; 2026-11-16): a moved plan's line shown, its list opened, what was
 # ticked moved (and which kinds), left where it was, or a move refused (no backup). Words only.
 # 2026-12-20, the server's (plan_carry.carry_apply): a move made while a receiver pinned on the plan was held back, standing
-# in no room traced on it where another plan of the floor reaches it (held_back_receivers), once a move.
+# in no room traced on it where another plan of the floor reaches it (held_back_receivers), once a move. Since
+# 2026-12-27: held back = given in a room or on a plan of its own (plan_carry.frame_of); Live Aboard's furniture is
+# offered too (moved_furniture).
 PLAN_CARRY_WORDS: tuple[str, ...] = ("offered", "opened", "moved", "dismissed", "refused", "moved_rooms", "moved_receivers", "moved_points", "moved_devices", "moved_walls", "moved_beacons", "moved_zones",
-                                     "held_back_receivers")
+                                     "held_back_receivers", "moved_furniture")
 PLAN_CARRY_EVENTS: frozenset[str] = frozenset(f"plan_carry:{k}" for k in PLAN_CARRY_WORDS)
 # A room scan corrects its floor's plan (scan_correct.py; views/scan_correct.js, scan_lineup.js, scan_rooms.js; owner,
 # 2026-12-20: "Make sure opt in has info on these new features to track there use and success"). Words and bands only:
@@ -2240,9 +2248,9 @@ HOUSE_SHAPE_EVENTS: frozenset[str] = frozenset(HOUSE_SHAPE_WORDS)
 ROOM_CONNECTIONS_WORDS: tuple[str, ...] = ("better", "kept", "too_few", "held_far", "held_see",
                                            "add", "add_divider", "set", "remove", "reset")
 ROOM_CONNECTIONS_EVENTS: frozenset[str] = frozenset(f"room_connections:{w}" for w in ROOM_CONNECTIONS_WORDS)
-# A radar's distance places the one person in its room (subzones.radar_overlay, 2026-12-21; nothing unless the owner
+# A radar's distance places the one person in its field (subzones.radar_overlay, 2026-12-21; nothing unless the owner
 # links a radar in Mapping's Sub-zones tool): a radar that started placing someone; one passed over because two or more
-# people were in its room. Seen only while a screen asks for positions (the overlay is the screen's). How many radars
+# people were in its field. Seen only while a screen asks for positions (the overlay is the screen's). How many radars
 # are linked is env.radars_linked, read from the store when the report is built. Counts only, never a radar, a room, a
 # distance or a person.
 RADAR_DISTANCE_EVENTS: frozenset[str] = frozenset({"radar_distance:placed", "radar_distance:crowd"})
@@ -3018,7 +3026,7 @@ _FEATURE_ON_ONLY: dict[str, str] = {
     "units_feet": "units_feet",
 }
 # Small enumerations reported by value (each from a fixed vocabulary in
-# ws_settings; anything unexpected is dropped by assert_shareable's length rule).
+# ws_settings; a word off its setter's list is left out, report_schema.fits).
 _FEATURE_ENUMS: tuple[str, ...] = ("data_mode", "cpu_mode", "lights_automorph_style", "theme_palette")
 # Quiet mode's share of objects hidden (env.quiet_hidden, only when it is on).
 QUIET_HIDDEN_BUCKETS: tuple[str, ...] = ("lt25", "25_50", "50_75", "gt75")
@@ -3151,8 +3159,8 @@ _PRESET_SHARE_CAP = 10
 # Load and hardware — 2026-09-29: "Add load numbers and CPU info to
 # opt-in for this type of decision in future", "need to watch the pi installs
 # for max outs". perf_sampler.py measures; this is what of it may leave, and
-# assert_shareable holds env.hw and health.perf to exactly these keys and
-# words (_check_load_sections) — a closed list, like EVENTS, and nested under
+# make_shareable holds env.hw and health.perf to exactly these keys and
+# words (report_schema's declaration) — a closed list, like EVENTS, and nested under
 # keys the receiver already allows (server/telemetry.php refuses any new
 # top-level key, and a receiver not redeployed would drop every report).
 HW_VALUES: dict[str, tuple[str, ...]] = {
@@ -3308,12 +3316,8 @@ PERF_OVER: tuple[str, ...] = ("load", "cpu", "mem", "lag")
 RUNS_KEYS: tuple[str, ...] = ("starts", "unclean", "rss_mb", "mem_avail_pc", "swap_mb",
                               "objects_n", "history_n", "ble_addrs_n")
 
-# What a report may contain at the top level — anything else is a bug.
-_TOP_KEYS: frozenset[str] = frozenset({
-    "schema", "install_id", "day", "version", "edition", "tier", "ha_version",
-    "python", "env", "features", "usage", "health", "errors", "presets",
-    "country", "language", "licence_group", "addons",
-})
+# What a report may contain at the top level (report_schema declares each one, and everything under it).
+_TOP_KEYS: frozenset[str] = frozenset(_report_schema.TOP_KEYS)
 # One licence's homes, together: a code made from the key, never the key.
 _GROUP_RE = re.compile(r"[0-9a-f]{16}")
 
@@ -3397,8 +3401,23 @@ def event_allowed(name: str) -> bool:
             or name in TRIAL_END_CARD_EVENTS or name in TELL_EVENTS or name in LICENCE_EVENTS)
 
 
+def usage_word(name: str) -> bool:
+    """A key the report's usage may carry (report_schema): a registered word (event_allowed), or one the report adds
+    itself when it is built: the proxy drops' band, a new install's first steps, and the removal's one flag."""
+    return (event_allowed(name) or name in PROXY_DROP_EVENTS or name in ONBOARDING_EVENTS
+            or name == "integration_removed")
+
+
+def _unregistered(event: Any) -> None:
+    """A report word nobody registered (event_allowed): never counted, so it never leaves the house, but not silent
+    either. It is noted at its own quiet-error site, with the word as the error's text, which only an administrator
+    sees in Diagnostics (the report carries the site's count, never the text). tests/test_report_words.py walks every
+    counting call in Python and in the panel and fails on any such word."""
+    _quiet_error("telemetry:unregistered_word", ValueError(f"not a registered report word: {str(event)[:64]!r}"))
+
+
 def bump(hass: HomeAssistant, event: str, n: int = 1) -> bool:
-    """Count one occurrence. Silently ignored when off or unknown.
+    """Count one occurrence. Ignored when off; a word nobody registered is never counted and is noted (_unregistered).
 
     Cheap enough to call from any write path: a dict increment when on, one
     lookup when off. Returns whether it counted.
@@ -3410,7 +3429,10 @@ def bump(hass: HomeAssistant, event: str, n: int = 1) -> bool:
     count never raises either (_persist_counters).
     """
     try:
-        if not event_allowed(event) or not enabled(hass):
+        if not event_allowed(event):
+            _unregistered(event)
+            return False
+        if not enabled(hass):
             return False
         add = max(1, int(n))
         counters: dict[str, int] = hass.data.setdefault(DOMAIN, {}).setdefault(_DATA_COUNTERS, {})
@@ -3822,6 +3844,10 @@ def _give_back_windows(hass: HomeAssistant, taken: tuple[dict[str, int], dict[st
 
 # ── the report ───────────────────────────────────────────────────────────────
 
+# health.uptime: how long since Home Assistant started, coarsely ("unknown" with no start time).
+UPTIME_WORDS: tuple[str, ...] = ("<1h", "<1d", "1-7d", ">7d", "unknown")
+
+
 def _uptime_bucket(seconds: float) -> str:
     if seconds < 3600:
         return "<1h"
@@ -3984,6 +4010,32 @@ def _runs_payload(raw: dict[str, Any]) -> dict[str, Any]:
 RECEIVER_TYPES: tuple[str, ...] = ("esphome", "shelly", "ha_adapter", "ruuvi", "other")
 
 
+# env.object_detail's words. How a maker is known (ble_enrichment's maker_source, "service_uuid" as the device names
+# wrote it before 899006dfe (still on objects saved then), or "guess", the built-in address list), where a best name came from
+# (device_detail._best_name; "maker" is left off the object), and what a radio says of its address
+# (device_detail.address_kind). A word off these lists is never sent.
+OBJECT_MAKER_SOURCES: tuple[str, ...] = ("address", "company_id", "espresense", "service_uuid", "guess")
+OBJECT_NAME_SOURCES: tuple[str, ...] = ("label", "device", "broadcast", "beacon", "maker", "service", "none")
+OBJECT_ADDRESS_KINDS: tuple[str, ...] = ("fixed", "rotating")
+OBJECT_DETAIL_KEYS: tuple[str, ...] = ("total", "named", "maker", "type", "what", "maker_service_uuid",
+                                       *(f"maker_{w}" for w in OBJECT_MAKER_SOURCES),
+                                       *(f"name_{w}" for w in OBJECT_NAME_SOURCES),
+                                       *(f"addr_{w}" for w in OBJECT_ADDRESS_KINDS))
+# env.objects_by_kind: the snapshot's object kinds (snapshot_builder), "?" one with none, "other" any kind it never makes.
+OBJECT_KIND_WORDS: tuple[str, ...] = ("ble", "ibeacon", "private_ble", "entity", "?", "other")
+# env.light_type_overrides_by_kind: the setter's kinds (const.LIGHT_TYPE_OVERRIDE_KINDS), "?" an empty one, "other"
+# one off that list.
+LIGHT_OVERRIDE_WORDS: tuple[str, ...] = (*sorted(LIGHT_TYPE_OVERRIDE_KINDS), "?", "other")
+# env.placed_by_domain: placed devices by kind.
+PLACED_DOMAINS: tuple[str, ...] = ("light", "fan", "lock", "motion_sensor", "door_sensor", "flood_sensor", "alarm_sensor",
+                                   "temp_sensor", "humidity_sensor", "air_quality_sensor", "other")
+# env.scan_modes / scan_modes_requested: receivers by scan mode, "unknown" one that says none.
+SCAN_MODES: tuple[str, ...] = ("active", "passive", "auto", "unknown")
+# env.integrations: config entries counted, by integration.
+REPORTED_INTEGRATIONS: tuple[str, ...] = ("private_ble_device", "bermuda", "esphome", "mqtt", "bluetooth", "mobile_app",
+                                          "ibeacon", "espresense")
+
+
 def _object_detail(obj_list: list) -> dict[str, int]:
     """How much the house's objects say about themselves: of `total` Bluetooth
     objects, how many have a real name, a maker, and a type. `maker_*` splits
@@ -4005,18 +4057,19 @@ def _object_detail(obj_list: list) -> dict[str, int]:
         how = o.get("maker_source") if o.get("company_name") else "guess" if o.get("maker_guess") else None
         if how:
             out["maker"] += 1
-            out[f"maker_{how}"] = out.get(f"maker_{how}", 0) + 1
+            if how in OBJECT_MAKER_SOURCES:        # a word off the list is counted in `maker`, never named
+                out[f"maker_{how}"] = out.get(f"maker_{how}", 0) + 1
         if o.get("service_owner") and not o.get("company_name"):  # not a maker, so not in `maker`
             out["maker_service_uuid"] = out.get("maker_service_uuid", 0) + 1
         if o.get("device_type") or o.get("auto_class"):
             out["type"] += 1
         source = o.get("name_source") or ("maker" if o.get("best_name") else None)  # left off when it's maker
-        if source:
+        if source in OBJECT_NAME_SOURCES:
             k = f"name_{source}"
             out[k] = out.get(k, 0) + 1
         if o.get("what_it_is"):
             out["what"] = out.get("what", 0) + 1
-        if o.get("address_kind"):
+        if o.get("address_kind") in OBJECT_ADDRESS_KINDS:
             k = f"addr_{o['address_kind']}"
             out[k] = out.get(k, 0) + 1
     return out
@@ -4168,7 +4221,7 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
             _quiet_error("telemetry:held_objects")
 
     integrations = {}
-    for name in ("private_ble_device", "bermuda", "esphome", "mqtt", "bluetooth", "mobile_app", "ibeacon", "espresense"):
+    for name in REPORTED_INTEGRATIONS:
         try:
             integrations[name] = _len(hass.config_entries.async_entries(name))
         except Exception:
@@ -4223,11 +4276,8 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     #
     # Counts only. A scan mode is one of four fixed words and says nothing about
     # the device, the house, or the person.
-    _MODES = ("active", "passive", "auto")
-
     def _mode_counts(field: str) -> dict[str, int]:
-        out = {m: 0 for m in _MODES}
-        out["unknown"] = 0
+        out = dict.fromkeys(SCAN_MODES, 0)
         for r in radios:
             v = r.get(field)
             v = str(v).lower() if v is not None else ""
@@ -4239,7 +4289,8 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     by_kind: dict[str, int] = {}
     for o in obj_list:
         if isinstance(o, dict):
-            k = str(o.get("kind") or "?")[:16]
+            k = o.get("kind") or "?"
+            k = k if k in OBJECT_KIND_WORDS else "other"     # a kind the snapshot never makes: counted, never named
             by_kind[k] = by_kind.get(k, 0) + 1
     cal = getattr(dom.get("calibration"), "data", None) or {}
     cal_points = cal.get("points") if isinstance(cal.get("points"), list) else []
@@ -4374,7 +4425,7 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     # lock...) people have actually started using since they shipped, a
     # question "placed_lights" alone could never answer. Counts only:
     # entity_id strings themselves never leave this function
-    # (assert_shareable refuses anything entity-id-shaped).
+    # (make_shareable leaves out anything entity-id-shaped).
     #
     # CORRECTED 2026-09-19 (Phase 2a registry audit): this used to bucket by
     # bare domain prefix alone — binary_sensor.* was ALL counted as
@@ -4393,11 +4444,7 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
         "nitrogen_dioxide", "nitrogen_monoxide", "ozone", "sulphur_dioxide",
     }
     _light_ids = list((fab.get("light_positions_m") or {}).keys())
-    placed_by_domain = {
-        "light": 0, "fan": 0, "lock": 0, "motion_sensor": 0, "door_sensor": 0,
-        "flood_sensor": 0, "alarm_sensor": 0, "temp_sensor": 0, "humidity_sensor": 0,
-        "air_quality_sensor": 0, "other": 0,
-    }
+    placed_by_domain = dict.fromkeys(PLACED_DOMAINS, 0)
     _tf: dict[str, Any] = {"n": 0, "changed": 0, "updated": 0, "reported": 0, "has_lr": 0, "age": {}}
     _emergency = 0      # env.emergency_count: the Atlas's Emergency devices placed (EMERGENCY_DEVICE_CLASSES)
     _tf_now = datetime.now(timezone.utc)
@@ -4445,7 +4492,7 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     type_overrides_by_kind: dict[str, int] = {}
     if isinstance(_overrides, dict):
         for v in _overrides.values():
-            k = str(v)[:16] if v else "?"
+            k = (v if v in LIGHT_OVERRIDE_WORDS else "other") if v else "?"     # a kind off the setter's list: never named
             type_overrides_by_kind[k] = type_overrides_by_kind.get(k, 0) + 1
 
     # Apple Find My tags (findmy.py). `on_air` / `separated`: Find My
@@ -4798,7 +4845,7 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
         features["auto_points"] = _ap
     for k in _FEATURE_ENUMS:
         v = settings.get(k)
-        if isinstance(v, str) and 0 < len(v) <= 16:
+        if _report_schema.fits(("features", k), v):     # a word its setter no longer gives is left out
             features[k] = v
     presets: list[dict[str, Any]] = []
     for p in (settings.get("lights_showcase_presets") or [])[:_PRESET_SHARE_CAP]:
@@ -4807,7 +4854,9 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
         vals = p.get("values")
         if not isinstance(vals, dict):
             continue
-        presets.append({k: vals[k] for k in _PRESET_VALUE_KEYS if k in vals})
+        # Each value only as the report declares it (a preset saved before its sanitizer may hold anything else).
+        presets.append({k: vals[k] for k in _PRESET_VALUE_KEYS if k in vals
+                        and _report_schema.fits(("presets", 0, k), vals[k])})
     started = dom.get(_DATA_STARTED)
     health = {
         "crypto_ok": bool(resolver.get("crypto_ok", True)),
@@ -5146,61 +5195,85 @@ def build_payload(hass: HomeAssistant, *, consume: bool = False) -> dict[str, An
     return payload
 
 
-def assert_shareable(payload: dict[str, Any]) -> None:
-    """Refuse a report that carries anything identifier-shaped.
+# Text in a report that has the shape of an identifier; the most specific first, so the note names the real shape
+# (a UUID's tail is also twelve hex digits).
+_ID_SHAPES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("UUID", _UUID_RE), ("32-hex", _HEX32_RE), ("licence key", _KEY_RE), ("MAC address", _MAC_RE),
+    ("IP address", _IPV4_RE), ("IPv6 address", _IPV6_RE), ("email address", _EMAIL_RE), ("entity id", _ENTITY_RE))
 
-    Walks every key and value. Raises ValueError naming the offence. The
-    install id is exempt from the UUID rule by position (it IS a UUID, by
-    design, and nothing else); every other UUID/MAC/32-hex/key/IP anywhere
-    is a bug — the report is built from counts, so there is no honest way
-    for one to be there.
-    """
-    if not isinstance(payload, dict):
-        raise ValueError("payload is not a dict")
-    extra = set(payload.keys()) - _TOP_KEYS
-    if extra:
-        raise ValueError(f"unexpected top-level keys: {sorted(extra)}")
 
-    def walk(node: Any, path: str) -> None:
+def _shape_fault(text: str, path: str) -> str | None:
+    for name, rx in _ID_SHAPES:
+        if rx.search(text):
+            return f"{name} in {path}"
+    return f"string too long in {path}" if len(text) > 64 else None
+
+
+def make_shareable(payload: Any) -> tuple[dict[str, Any], list[tuple[str, str]]]:
+    """(the report as it may be sent, [(path, why)] for each part left out of it).
+
+    report_schema declares every key the report may carry, at every level, and the kind of value each may hold (a
+    count, a yes/no, one word of a closed list). Anything not declared or not of its kind is left out, the smallest
+    part each time (that value, or that key), and the rest goes (the owner, 2026-12-28: "Drop that field only: send
+    the rest of the report, leave out the undeclared field, and note it in Diagnostics. Nothing undeclared ever leaves
+    the house either way."). Free text never passes, whatever its shape: a value left out is gone, never shortened.
+    First, a second net leaves out any key or text with the shape of an address, an id, a key or an email, or over 64
+    characters: it can only leave out more. The install id and the licence group are the declaration's shapes alone
+    (the install id IS a UUID, by design)."""
+    left: list[tuple[str, str]] = []
+
+    def net(node: Any, path: str) -> Any:
         if isinstance(node, dict):
+            kept: dict[Any, Any] = {}
             for k, v in node.items():
-                walk(str(k), path + "." + str(k) + "<key>")
-                walk(v, path + "." + str(k))
-        elif isinstance(node, (list, tuple)):
-            for i, v in enumerate(node):
-                walk(v, f"{path}[{i}]")
-        elif isinstance(node, str):
-            if path == ".install_id":
-                if node and not _UUID_RE.fullmatch(node):
-                    raise ValueError("install_id is not a UUID")
-                return
-            if path == ".country" and not _COUNTRY_RE.fullmatch(node):
-                raise ValueError("country is not a two-letter code")
-            if path == ".language" and not _LANGUAGE_RE.fullmatch(node):
-                raise ValueError("language is not a language tag")
-            if path == ".licence_group":
-                if not _GROUP_RE.fullmatch(node):
-                    raise ValueError("licence_group is not a group code")
-                return
-            # Most specific first, so the message names the real shape (a
-            # UUID's tail is also twelve hex digits).
-            for name, rx in (("UUID", _UUID_RE), ("32-hex", _HEX32_RE), ("licence key", _KEY_RE),
-                             ("MAC address", _MAC_RE), ("IP address", _IPV4_RE),
-                             ("IPv6 address", _IPV6_RE), ("email address", _EMAIL_RE),
-                             ("entity id", _ENTITY_RE)):
-                if rx.search(node):
-                    raise ValueError(f"{name} in {path}")
-            if len(node) > 64:
-                raise ValueError(f"string too long in {path}")
-        elif node is None or isinstance(node, (bool, int, float)):
-            return
-        else:
-            raise ValueError(f"unexpected value type {type(node).__name__} in {path}")
+                sub = f"{path}.{k}" if path else str(k)
+                why = _shape_fault(str(k), f"{sub}<key>")
+                if why:
+                    left.append((f"{path}.{str(k)[:32]}" if path else str(k)[:32], why))
+                    continue
+                got = net(v, sub)
+                if got is not _report_schema.DROP:
+                    kept[k] = got
+            return kept
+        if isinstance(node, (list, tuple)):
+            return [got for i, v in enumerate(node) if (got := net(v, f"{path}[{i}]")) is not _report_schema.DROP]
+        if isinstance(node, str) and path not in ("install_id", "licence_group"):
+            why = _shape_fault(node, path)
+            if why:
+                left.append((path, why))
+                return _report_schema.DROP
+        return node
 
-    walk(payload, "")
-    _check_load_sections(payload)
-    if len(json.dumps(payload)) > _MAX_BYTES:
-        raise ValueError("payload too large")
+    if not isinstance(payload, dict):
+        return {}, [("", "payload is not a dict")]
+    kept, out = _report_schema.prune(net(payload, ""))
+    return kept, left + out
+
+
+def size_problem(payload: dict[str, Any]) -> str:
+    """Why a report may not go whole: over the cap the receiver takes ("" when it fits). build_payload trims to fit."""
+    return "payload too large" if len(json.dumps(payload)) > _MAX_BYTES else ""
+
+
+def note_left_out(left: list[tuple[str, str]]) -> None:
+    """Each part a sent report left out, at its own quiet-error site: an administrator sees in Diagnostics which
+    paths (never their values); the report carries the site's count."""
+    if not left:
+        return
+    text = f"{len(left)} part(s) left out of the usage report, not on its list: " + ", ".join(p[:64] for p, _w in left)
+    for _path, _why in left:
+        _quiet_error("telemetry:left_out", ValueError(text))
+
+
+def assert_shareable(payload: dict[str, Any]) -> None:
+    """ValueError naming the first part make_shareable would leave out (or a report over the cap): the strict form,
+    for a report that must go whole (the tests hold every report a house builds to it)."""
+    _kept, left = make_shareable(payload)
+    if left:
+        raise ValueError(left[0][1])
+    problem = size_problem(payload)
+    if problem:
+        raise ValueError(problem)
 
 
 # env.phone_tag_waiting: heldout.count_bucket's bands above 0 (it is sent only above 0).
@@ -5208,219 +5281,6 @@ PHONE_TAG_BANDS: tuple[str, ...] = ("1_2", "3_5", "6_10", "gt10")
 # PadSpan's old phone tags taken out of Home Assistant's tag list at the start that did it (tag_integration
 # .remove_key_tags), by their number; later starts find none and count none.
 PHONE_TAGS_EVENTS: frozenset[str] = frozenset({"phone_tags:replaced"})
-
-
-def _check_load_sections(payload: dict[str, Any]) -> None:
-    """env.hw and health.perf carry only the keys and words listed in
-    HW_VALUES / PERF_METRICS / PERF_OVER, and only finite, non-negative
-    numbers (health.quiet_errors: only the site names in quiet_errors.SITES,
-    each with a count) — the generic walk refuses identifier SHAPES; this refuses
-    anything that is not on the list at all (a board's model string, a
-    hostname, a NaN the receiver could not parse)."""
-    def _num(v: Any, path: str, *, allow_none: bool = False) -> None:
-        if v is None and allow_none:
-            return
-        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
-            raise ValueError(f"not a count in {path}")
-
-    env = payload.get("env")
-    # The opt-in made complete (2026-12-25): the channel one word; the walls' and rooms' maps keyed by fixed words only
-    # (materials.CLASSES and "open" an open edge; presence_rules' outdoor kinds), each with a count; and the plain
-    # counts whole numbers. They come from code lists today: this holds them there (the audit's C12).
-    if isinstance(env, dict):
-        if "channel" in env and env["channel"] not in CHANNEL_WORDS:
-            raise ValueError("env.channel not in the vocabulary")
-        from .materials import CLASSES as _wall_kinds  # noqa: PLC0415
-        for key, kinds in (("wall_classes", (*_wall_kinds, "open")), ("linked_walls", (*_wall_kinds, "open")),
-                           ("outdoor_rooms", ("open", "covered"))):
-            if key in env:
-                m = env[key]
-                if not isinstance(m, dict) or not all(k in kinds for k in m):
-                    raise ValueError(f"env.{key} not in the vocabulary")
-                for k, v in m.items():
-                    _num(v, f"env.{key}.{k}")
-        for key in ("radars_linked", "parked_things", "nested_rooms", "inverted_walls"):
-            if key in env and (isinstance(env[key], bool) or not isinstance(env[key], int) or env[key] < 0):
-                raise ValueError(f"env.{key} is not a count")
-        if "phone_tag_waiting" in env and env["phone_tag_waiting"] not in PHONE_TAG_BANDS:
-            raise ValueError("env.phone_tag_waiting not in the vocabulary")
-    if isinstance(env, dict) and "quiet_hidden" in env and env["quiet_hidden"] not in QUIET_HIDDEN_BUCKETS:
-        raise ValueError("env.quiet_hidden not in the vocabulary")
-    if isinstance(env, dict) and "heldout" in env:
-        from .heldout import BETTER_WORDS, COUNT_BUCKETS, MEDIAN_BUCKETS, ROOM_BUCKETS  # noqa: PLC0415
-        ho = env["heldout"]
-        words = {"knn_room": ROOM_BUCKETS, "sp_room": ROOM_BUCKETS, "knn_med": MEDIAN_BUCKETS,
-                 "sp_med": MEDIAN_BUCKETS, "better": BETTER_WORDS,
-                 "untest": COUNT_BUCKETS, "disagree": COUNT_BUCKETS,
-                 "knn_unplaced": COUNT_BUCKETS, "sp_unplaced": COUNT_BUCKETS}
-        if not isinstance(ho, dict) or not all(k in words and v in words[k] for k, v in ho.items()):
-            raise ValueError("env.heldout not in the vocabulary")
-    if isinstance(env, dict) and "location_truth" in env:
-        from .heldout import ROOM_BUCKETS  # noqa: PLC0415
-        lt = env["location_truth"]
-        words = {"by": ("robovac", "spots"), "floor": ROOM_BUCKETS, "room": ROOM_BUCKETS}
-        if not isinstance(lt, dict) or not all(k in words and v in words[k] for k, v in lt.items()):
-            raise ValueError("env.location_truth not in the vocabulary")
-    if isinstance(env, dict) and "room_walk" in env:
-        from .room_walk import CHANGE_WORDS, WALKS_BUCKETS  # noqa: PLC0415
-        rw = env["room_walk"]
-        words = {"walks": WALKS_BUCKETS, "change": CHANGE_WORDS}
-        if not isinstance(rw, dict) or not all(k in words and v in words[k] for k, v in rw.items()):
-            raise ValueError("env.room_walk not in the vocabulary")
-    if isinstance(env, dict) and "room_connections" in env:
-        from .heldout import COUNT_BUCKETS, ROOM_BUCKETS  # noqa: PLC0415
-        from .room_graph import KINDS  # noqa: PLC0415
-        rc = env["room_connections"]
-        words = {**{k: COUNT_BUCKETS for k in (*KINDS, "derived", "owner", "edited", "off")},
-                 "test": ("better", "kept", "too_few"), "before": ROOM_BUCKETS, "after": ROOM_BUCKETS}
-        if not isinstance(rc, dict) or not all(k in words and v in words[k] for k, v in rc.items()):
-            raise ValueError("env.room_connections not in the vocabulary")
-    if isinstance(env, dict) and "install_age" in env and env["install_age"] not in INSTALL_AGE_WORDS:
-        raise ValueError("env.install_age not in the vocabulary")
-    if isinstance(env, dict) and "heard_from" in env and env["heard_from"] not in HEARD_WORDS:
-        raise ValueError("env.heard_from not in the vocabulary")
-    if isinstance(env, dict) and "purpose" in env:
-        from .onboarding import purpose_keys as _purpose_keys  # noqa: PLC0415
-        pp = env["purpose"]
-        if not isinstance(pp, list) or not pp or _purpose_keys(pp) != pp:
-            raise ValueError("env.purpose not in the vocabulary")
-    if isinstance(env, dict) and "purpose_ask" in env:
-        from .onboarding import PURPOSE_ASK_WORDS  # noqa: PLC0415
-        if env["purpose_ask"] not in PURPOSE_ASK_WORDS:
-            raise ValueError("env.purpose_ask not in the vocabulary")
-    if isinstance(env, dict) and "security_ask" in env:
-        from .settings_store import SECURITY_ASK_WORDS  # noqa: PLC0415
-        if env["security_ask"] not in SECURITY_ASK_WORDS:
-            raise ValueError("env.security_ask not in the vocabulary")
-    if isinstance(env, dict) and "emergency_count" in env:
-        ec = env["emergency_count"]
-        if isinstance(ec, bool) or not isinstance(ec, int) or ec < 1:
-            raise ValueError("env.emergency_count is not a count above 0")
-    if isinstance(env, dict) and ("store" in env or "used_in" in env):
-        from .report_context import STORE_WORDS, USED_IN_KEYS  # noqa: PLC0415
-        if "store" in env and env["store"] not in STORE_WORDS:
-            raise ValueError("env.store not in the vocabulary")
-        used = env.get("used_in", {})
-        if not isinstance(used, dict) or not all(
-                k in USED_IN_KEYS and isinstance(v, int) and not isinstance(v, bool) and v >= 0 for k, v in used.items()):
-            raise ValueError("env.used_in is not two counts")
-    if isinstance(env, dict) and "guest" in env:
-        from .guest_tags import REPORT_WORDS as _GW  # noqa: PLC0415
-        gst = env["guest"]
-        if not isinstance(gst, dict) or not all(k in _GW and v in _GW[k] for k, v in gst.items()):
-            raise ValueError("env.guest not in the vocabulary")
-    if isinstance(env, dict) and "ai" in env:
-        a = env["ai"]
-        words = {"task": AI_TASK_WORDS, "claude": PLAN_BUILD_UNLOCK, "claude_available": ("yes",)}
-        if not isinstance(a, dict) or not a or not all(k in words and v in words[k] for k, v in a.items()):
-            raise ValueError("env.ai not in the vocabulary")
-    if isinstance(env, dict) and "mapping" in env:
-        from .ai_wizard import MAPPING_WORDS  # noqa: PLC0415
-        mp = env["mapping"]
-        if not isinstance(mp, dict) or "stuck" not in mp or not all(k in MAPPING_WORDS and v in MAPPING_WORDS[k] for k, v in mp.items()):
-            raise ValueError("env.mapping not in the vocabulary")
-    if isinstance(env, dict) and "plans" in env:
-        pl = env["plans"]
-        if not isinstance(pl, dict) or not pl or not all(
-                (k in PLAN_SOURCES and v in PLAN_STAGES) or (k.endswith("_n") and k[:-2] in PLAN_SOURCES and v in PLAN_COUNT_WORDS)
-                for k, v in pl.items()):
-            raise ValueError("env.plans not in the vocabulary")
-    if isinstance(env, dict) and "presence_cfg" in env:
-        pc = env["presence_cfg"]
-        if not isinstance(pc, dict) or not all(k in PRESENCE_CFG_WORDS and v in PRESENCE_CFG_WORDS[k] for k, v in pc.items()):
-            raise ValueError("env.presence_cfg not in the vocabulary")
-    if isinstance(env, dict) and "vacation" in env:
-        from .vacation_mode import REPORT_WORDS as _VW  # noqa: PLC0415
-        vac = env["vacation"]
-        if not isinstance(vac, dict) or not all(k in _VW and v in _VW[k] for k, v in vac.items()):
-            raise ValueError("env.vacation not in the vocabulary")
-    if isinstance(env, dict) and "power_teams" in env:
-        pt = env["power_teams"]
-
-        def _count(v: Any) -> bool:
-            return isinstance(v, int) and not isinstance(v, bool) and v >= 0
-        if not isinstance(pt, dict) or not pt or not all(
-                (k in POWER_TEAM_COUNTS and _count(v))
-                or (k in POWER_TEAM_WORDS and isinstance(v, dict) and all(w in POWER_TEAM_WORDS[k] and _count(n) for w, n in v.items()))
-                for k, v in pt.items()):
-            raise ValueError("env.power_teams not in the vocabulary")
-    if isinstance(env, dict) and "energy" in env:
-        from .energy import report_ok as _energy_ok  # noqa: PLC0415
-        if not _energy_ok(env["energy"]):
-            raise ValueError("env.energy not in the vocabulary")
-    if isinstance(env, dict) and "ripple" in env:
-        from .ripple import report_ok as _ripple_ok  # noqa: PLC0415
-        if not _ripple_ok(env["ripple"]):
-            raise ValueError("env.ripple not in the vocabulary")
-    if isinstance(env, dict) and "top_screen" in env:
-        ts = env["top_screen"]
-        if (not isinstance(ts, dict) or set(ts) != set(TOP_SCREEN_KEYS)
-                or not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in ts.values())
-                or ts["min"] > ts["window_min"] or ts["min_7_23"] > ts["window_min_7_23"]):
-            raise ValueError("env.top_screen is not four minute counts")
-    if isinstance(env, dict) and "screens" in env:
-        scr = env["screens"]
-        if (not isinstance(scr, list) or len(scr) > SCREENS_LISTED
-                or not all(isinstance(s, list) and len(s) <= _SCREEN_WORDS_MAX
-                           and all(w in SCREEN_WORDS for w in s) for s in scr)):
-            raise ValueError("env.screens not lists of screen words")
-    feats = payload.get("features")
-    if isinstance(feats, dict):
-        for k, words in OVERVIEW_SET.items():
-            if k in feats and not (isinstance(feats[k], list) and all(w in words for w in feats[k])):
-                raise ValueError(f"features.{k} not in the vocabulary")
-    hw = env.get("hw") if isinstance(env, dict) else None
-    if hw is not None:
-        if not isinstance(hw, dict):
-            raise ValueError("env.hw is not a dict")
-        for k, v in hw.items():
-            if k == "cpus":
-                if isinstance(v, bool) or not isinstance(v, int) or not 0 <= v <= HW_MAX_CPUS:
-                    raise ValueError("env.hw.cpus out of range")
-            elif k in HW_VALUES:
-                if v not in HW_VALUES[k]:
-                    raise ValueError(f"env.hw.{k} not in the vocabulary")
-            else:
-                raise ValueError(f"unexpected key in env.hw: {str(k)[:32]}")
-    health = payload.get("health")
-    perf = health.get("perf") if isinstance(health, dict) else None
-    if perf is not None:
-        if not isinstance(perf, dict):
-            raise ValueError("health.perf is not a dict")
-        for k, v in perf.items():
-            if k == "samples":
-                _num(v, "health.perf.samples")
-            elif k == "over":
-                if not isinstance(v, dict):
-                    raise ValueError("health.perf.over is not a dict")
-                for ok, ov in v.items():
-                    if ok not in PERF_OVER:
-                        raise ValueError(f"unexpected key in health.perf.over: {str(ok)[:32]}")
-                    _num(ov, f"health.perf.over.{ok}")
-            elif k in PERF_METRICS:
-                if not isinstance(v, dict):
-                    raise ValueError(f"health.perf.{k} is not a dict")
-                for sk, sv in v.items():
-                    if sk not in PERF_METRICS[k][1]:
-                        raise ValueError(f"unexpected key in health.perf.{k}: {str(sk)[:32]}")
-                    _num(sv, f"health.perf.{k}.{sk}", allow_none=True)
-            else:
-                raise ValueError(f"unexpected key in health.perf: {str(k)[:32]}")
-    runs = health.get("runs") if isinstance(health, dict) else None
-    if runs is not None:
-        if not isinstance(runs, dict):
-            raise ValueError("health.runs is not a dict")
-        for k, v in runs.items():
-            if k not in RUNS_KEYS:
-                raise ValueError(f"unexpected key in health.runs: {str(k)[:32]}")
-            _num(v, f"health.runs.{k}")
-    if isinstance(health, dict) and "quiet_errors" in health:
-        _quiet_errors.check_report(health["quiet_errors"])
-    if isinstance(health, dict) and "phones" in health:
-        from .phone_report import check as _phones_check  # noqa: PLC0415
-        _phones_check(health["phones"])
-    if "addons" in payload:
-        _addon_report.check(payload["addons"])
 
 
 # ── the schedule ─────────────────────────────────────────────────────────────
@@ -5534,12 +5394,13 @@ async def send_now(hass: HomeAssistant, *, force: bool = False) -> dict[str, Any
     await ensure_hw(hass)
     await ensure_plan_ai(hass)
     await ensure_ripple(hass)
-    payload = build_payload(hass, consume=False)
-    try:
-        assert_shareable(payload)
-    except ValueError as err:
-        _LOGGER.error("Telemetry report refused before sending: %s", err)
-        return {"sent": False, "reason": f"refused: {err}", "bytes": 0}
+    # Anything not on the report's list is left out, the rest goes, and each part left out is noted (make_shareable).
+    payload, left = make_shareable(build_payload(hass, consume=False))
+    problem = size_problem(payload)
+    if problem:
+        _LOGGER.error("Telemetry report refused before sending: %s", problem)
+        return {"sent": False, "reason": f"refused: {problem}", "bytes": 0}
+    note_left_out(left)
     body = json.dumps(payload).encode()
     # Nothing awaited since build_payload: these are what the report holds.
     taken = _take_windows(hass)
@@ -5612,7 +5473,8 @@ async def async_send_removed(hass: HomeAssistant) -> bool:
             return False
         payload = {"schema": SCHEMA, "install_id": install_id, "day": time.strftime("%Y-%m-%d", time.gmtime()),
                    "version": BUILD_VERSION, "usage": {"integration_removed": 1}}
-        assert_shareable(payload)
+        payload, left = make_shareable(payload)
+        note_left_out(left)
         from homeassistant.helpers.aiohttp_client import async_get_clientsession  # noqa: PLC0415
         async with async_get_clientsession(hass).post(
                 TELEMETRY_URL, data=json.dumps(payload).encode(),

@@ -1643,9 +1643,10 @@ function _settingsPresence(ctx, el){
     t("Live Aboard edits, sharing to its library and its photo reader"),
     t("PadSpan's log"),
     t("Settings that apply to the whole home (the update check, positioning and the rest)"),
+    // i18n part: tracking3   (tracking2.json is at its budget)
+    // member_answers.py: what a non-admin is sent, not only what they may change, declared for each screen's command.
+    t("What PadSpan sends everyone else: for each screen, only the details it may show them, such as where people and things are, names and states. Never signal strengths, readings or distances, device addresses, phones' private keys or raw broadcasts: a device goes by a code instead"),
     // i18n part: tracking2   (the card's words since 2026-12-22: tracking.json is at its budget)
-    // ws_common.trim_if_enhanced_security: what a non-admin is sent, not only what they may change.
-    t("Signal strengths, each receiver's readings and distances, and device addresses: in PadSpan's screens everyone else sees where people and things are, not the radio data behind it"),
     // entity_attributes.py: what PadSpan's entities carry, for everyone, as Home Assistant shows them to everyone.
     t("The entities PadSpan makes in Home Assistant, for everyone, automations too: their attributes leave out signal strengths, receivers, device addresses and PadSpan IDs; an administrator still sees them in PadSpan. Their state stays: the room, or the distance to the nearest receiver. A distance sensor for one receiver shows unavailable"),
     // i18n part: tracking
@@ -1771,9 +1772,11 @@ function _settingsPresence(ctx, el){
       const r = await ctx.actions.wsCall("padspan_ha/telemetry_preview");
       telOut.textContent = JSON.stringify(r.payload, null, 2);
       telOut.style.display = "block";
-      telStatus.textContent = r.problem
+      telStatus.textContent = (r.problem
         ? t("Would be REFUSED before sending: {problem}", { problem: r.problem })
-        : t("{size} bytes → {url}", { size: JSON.stringify(r.payload).length, url: r.url });
+        : t("{size} bytes → {url}", { size: JSON.stringify(r.payload).length, url: r.url }))
+        // Parts not on the report's list: left out of what is shown and sent (telemetry.make_shareable).
+        + (r.left_out ? " " + t("{n} parts left out: they are not on the report's list.", { n: r.left_out }) : "");
       telStatus.style.color = r.problem ? "#f87171" : "";
     } catch(e) { ctx.toast(t("Preview failed: {error}", { error: ctx.helpers.errorText(e) }), true); }
     previewBtn.disabled = false;

@@ -59,6 +59,9 @@ GATED = {
     "room_connections": "room_connections_set",   # the rooms' connections the room vote reads (room_graph.py)
     "ws_house3d_stairs": "house3d_stairs_plans house3d_stairs_read",
     "ws_maps": "maps_update",
+    # Follow's Test of an alert's places: a member's alert form is read only and shows no place (the owner's choice,
+    # 2026-12-28), as its save is refused to them.
+    "ws_notify": "notify_test",
     "ws_objects": "object_label_set object_label_delete findmy_unlink label_link_answer label_link_undo label_link_hint_off objects_clear_history",
     "ws_occupancy": "occupancy_train",
     "ws_radios": "scanner_offset_set radio_lost_set radio_disabled_set",
@@ -87,7 +90,7 @@ guests_here ripple_links parked_things
 # Enhanced security on, a caller who is not an admin gets nobody (test_guests_here_names_only_an_admin_when_on).
 # Everyday use, open to everyone as Home Assistant's own controls are.
 EVERYDAY = {"emergency_test", "emergency_force_off", "emergency_member", "flood_reset", "wled_power",
-            "wled_identify", "wled_live", "notify_test", "telemetry_event",
+            "wled_identify", "wled_live", "telemetry_event",
             "power_team_sleep",  # a team's "Sleep in 30 min": a light switched, as its light's own controls are
             "radio_area_set",    # the owner's standing rule: Assign stays open to non-admins
             # An open page listing itself (screens.py, off by default): a wall tablet is often a

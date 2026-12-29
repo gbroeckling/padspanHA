@@ -401,9 +401,9 @@ def report(hass: Any, area_of: Any) -> dict[str, int] | None:
 
 
 def report_ok(sec: Any) -> bool:
-    """Whether env.ripple holds only REPORT_KEYS, each a count."""
-    return (isinstance(sec, dict) and bool(sec) and set(sec) <= set(REPORT_KEYS)
-            and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in sec.values()))
+    """Whether env.ripple is as the report declares it (report_schema: REPORT_KEYS, each a count)."""
+    from .report_schema import fits  # noqa: PLC0415
+    return fits("env.ripple", sec)
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/ripple_links"})

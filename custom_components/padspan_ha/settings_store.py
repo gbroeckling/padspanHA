@@ -284,7 +284,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # from before has calibration_room_walk False whether anyone chose it or
     # not. room_walk_default_stamp turns it on once, unless a walk is saved
     # (it was on here and someone turned it off), records that here, and
-    # never touches it again.
+    # never touches it again. A press of the switch records it too
+    # (ws_settings): the once never runs over the owner's choice.
     "room_walk_default_v1_applied": False,
     "assumed_device_height_m": 1.0,  # carry height above the floor for 3D distance (pocketed phone)
     # GPS bridge (gap #5, best-in-class roadmap): the fabric's own metre

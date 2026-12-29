@@ -748,27 +748,38 @@ async def _saved_after_waiting(monkeypatch, way, reason):
 
 
 ADMIN, MEMBER_ES = "an administrator", "a member, Enhanced security on"
-MAY_ADD = "An administrator can add it on a row of its own."
-CANNOT_ADD = "Nothing in your Home Assistant can mail it now, so it can't be added on a row of its own until something can."
-LEFT_OUT_SO = "jordan@example.com was typed here before. It is not among this alert's places."
+# What someone who may not save an alert reads of its places (the owner's choice, 2026-12-28): how many, and who sets
+# them; never which.
+GOES_ONE = "Goes to 1 place. An administrator sets where it goes."
+NOT_PICKED = "An administrator has not picked where it goes yet."
+
+
+def _members_copy(command: str, answer: dict) -> dict:
+    """An answer as the guard sends it to a member with Enhanced security on (member_answers.py, member_view)."""
+    from collections import OrderedDict
+
+    from custom_components.padspan_ha.member_answers import declaration
+    from custom_components.padspan_ha.ws_common import member_view
+    h = {"salt": b"x" * 32, "fwd": OrderedDict(), "back": OrderedDict(), "text": OrderedDict(), "safe": frozenset(),
+         "builds": {}, "keys": frozenset()}
+    return member_view(h, declaration(command), answer)
 
 
 def _table_want(way, reason, now, kind, who=ADMIN):
     """The lines an alert's places show after the save, written out: where it goes and the line for the way it was
     saved (no place: none, and nobody gets them); the address left out: that it was typed here, not among its places,
-    and to whoever may save the alert how to add it and, only while nothing can mail it, that the save is refused; to
-    anyone else who can add it, or that nobody can until something mails it."""
+    how to add it and, only while nothing can mail it, that the save is refused. Anyone who may not save the alert
+    reads how many places it goes to and that an administrator sets them, or that none is picked yet."""
+    if who != ADMIN:
+        return [NOT_PICKED if kind == "nobody" else GOES_ONE]
     if kind == "nobody":
         offered = "notify.jordan_gmail_com" if now == "something mails it" else \
             "notify.home_alex" if reason == "mailbox" else "notify.pushover"
         return [NOBODY_LINE, f"Auto-detect would pick {offered} now.Use {offered}"]
     goes = "Goes to: jordan@example.com Alex (notify.home_alex)." if reason == "mailbox" else "Goes to: notify.pushover."
-    settled = SETTLED_PICK if who == ADMIN else "PadSpan picked this when it was updated: it is where these went until then."
-    want = [goes, PRESSED_PICK if way == "pressed" else settled]
-    if kind == "typed" and who == ADMIN:
+    want = [goes, PRESSED_PICK if way == "pressed" else SETTLED_PICK]
+    if kind == "typed":
         want.append(LEFT_OUT if now == "something mails it" else f"{LEFT_OUT} {REFUSED}")
-    elif kind == "typed":
-        want.append(f"{LEFT_OUT_SO} {MAY_ADD if now == 'something mails it' else CANNOT_ADD}")
     return want
 
 
@@ -809,7 +820,11 @@ async def test_2_after_the_save_each_line_of_the_form_is_true_for_every_way_and_
         for who in (ADMIN, MEMBER_ES):
             configs = (await _as(h, who, ws_follow.ws_follow_alert_get, {"id": 1})).send_result.call_args.args[1]["configs"]
             services = (await _as(h, who, ws_notify.ws_notify_services_list, {"id": 2})).send_result.call_args.args[1]
-            add = {**configs["typed"], "recipients": [*configs["typed"]["recipients"], ["", ME]]}
+            if who == MEMBER_ES:                 # as the guard sends them, by member_answers.py
+                full, configs = configs, _members_copy("follow_alert_get", {"configs": configs})["configs"]
+                services = _members_copy("notify_services_list", services)
+            add = {**(full if who == MEMBER_ES else configs)["typed"],
+                   "recipients": [*(full if who == MEMBER_ES else configs)["typed"]["recipients"], ["", ME]]}
             if who == MEMBER_ES:
                 # Refused whatever is shown: the member's lines tell them to do nothing.
                 conn = await _as(h, who, ws_follow.ws_follow_alert_save,
@@ -824,7 +839,7 @@ async def test_2_after_the_save_each_line_of_the_form_is_true_for_every_way_and_
                           for kind in TABLE_ALERTS})
     # Once something can mail it, the add the line tells of is taken, and the line goes with the mark.
     _a, err = await _try_save(h, h.hass.data[DOMAIN][DATA_ALERTS], "typed",
-                              {**configs["typed"], "recipients": [*configs["typed"]["recipients"], ["", ME]]})
+                              {**full["typed"], "recipients": [*full["typed"]["recipients"], ["", ME]]})
     assert err is None and "address_not_used" not in h.hass.data[DOMAIN][DATA_ALERTS].data["typed"]
     got = _drawn(tmp_path, cases)
     for name in cases:
@@ -841,6 +856,71 @@ def _drawn(tmp_path, cases):
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+# Each state an alert's places can be drawn in -> (the alert as follow_alert_get gives it, the lines to whoever may save
+# it, the lines to anyone else). An editor is told what to do; anyone else reads what is so and who can change it.
+_PUSH = [["notify.pushover", ""]]
+_DECIDED = {"notify_service": "", "email": "", "recipients_of": ["", ""]}
+_UNUSED = {**_DECIDED, "on_arrive": True, "recipients": _PUSH, "address_not_used": ME, "_unused_one_address": ME,
+           "_unused_mailboxes": [ME], "_unused_reached_by": {ME: []}}
+_GOES = "Goes to: notify.pushover."
+_WAIT = ("Until PadSpan saves where this alert goes, once Home Assistant has finished setting up, it goes where "
+         "Auto-detect sent it. ")
+ROOM_NEVER = "Its room changes were never sent: nobody to tell for them."
+_TWO = [["notify.pushover", ""], ["", ME]]
+FORM_STATES = {
+    "nobody": ({**_DECIDED, "on_arrive": True, "recipients": [], "_places_state": "nobody"},
+               [NOBODY_LINE, "Auto-detect would pick notify.pushover now.Use notify.pushover"], [NOT_PICKED]),
+    "waiting": ({"on_arrive": True, "_places_state": "waiting", "_places_now": {"alert": _PUSH, "alarms": []}},
+                ["PadSpan will save notify.pushover as its places: the automatic pick.",
+                 _WAIT + "Or pick this alert's places: they are used at once, and the automatic pick no longer gets it."],
+                [_WAIT + "An administrator can pick this alert's places: they are used at once."]),
+    "room changes never sent": ({**_DECIDED, "on_room_change": True, "recipients": _PUSH},
+                                [_GOES, f"{ROOM_NEVER} Save to send them to these places too."], [GOES_ONE]),
+    "picked at the update": ({**_DECIDED, "on_arrive": True, "recipients": _PUSH, "picked_at_update": _PUSH},
+                             [_GOES, SETTLED_PICK], [GOES_ONE]),
+    "left out, something mails it": ({**_UNUSED, "_unused_can_mail": True}, [_GOES, LEFT_OUT], [GOES_ONE]),
+    "left out, nothing mails it": ({**_UNUSED, "_unused_can_mail": False}, [_GOES, f"{LEFT_OUT} {REFUSED}"], [GOES_ONE]),
+    "two places": ({**_DECIDED, "on_depart": True, "recipients": _TWO},
+                   [f"Goes to: notify.pushover; {ME} by mail."], ["Goes to 2 places. An administrator sets where it goes."]),
+}
+# Who reads the form: (is an administrator, Enhanced security on) -> whether they may save the alert (the server's
+# admin_if_enhanced_security on follow_alert_save).
+PEOPLE = {"administrator": (True, False), "administrator, Enhanced security on": (True, True),
+          "member": (False, False), "member, Enhanced security on": (False, True)}
+
+
+@pytest.mark.parametrize("state", list(FORM_STATES))
+def test_c_1_only_whoever_may_save_an_alert_is_told_to_change_it(tmp_path, state):
+    """The re-check of 046ffe439, C-1: every instruction in an alert's places (the nobody line and its Use button, a
+    waiting alert's "pick this alert's places", the room changes' "Save to send them", the settled "You can change it",
+    the left-out address's "add it and save") goes only to whoever may save the alert: the save's own permission, one
+    fact (views/alert_recipients.js mayChange). Anyone else reads the alert and how many places it goes to, never
+    which (the owner's choice, 2026-12-28: a member with Enhanced security on is sent the alert and services as the
+    guard sends them, member_answers.py), that an administrator sets them, and no control they can't use is drawn.
+    Each form (Follow Basic and Advanced, Manage), each person."""
+    if _NODE is None:
+        pytest.skip("node is not installed")
+    cfg, editor, other = FORM_STATES[state]
+    services = {"services": ["notify.pushover"], "suggested": "notify.pushover", "waiting": [], "mail_targets": []}
+    trimmed = {"cfg": _members_copy("follow_alert_get", {"configs": {"a": ws_follow._counted(None, cfg)}})["configs"]["a"],
+               "services": _members_copy("notify_services_list", services)}
+    got = _drawn(tmp_path, {who: {"cfg": cfg, "services": services, "admin": admin, "enhanced": enhanced,
+                                  **(trimmed if enhanced and not admin else {})}
+                            for who, (admin, enhanced) in PEOPLE.items()})
+    for who, (admin, enhanced) in PEOPLE.items():
+        may = admin or not enhanced
+        for form in FORMS:
+            assert got[who][form] == (editor if may else other), (who, form)
+            controls = got[who][f"{form}:controls"]
+            if may:
+                assert "select" in controls["places"] and controls["save"] >= 1 and controls["ticks"] >= 1, (who, form, controls)
+                assert controls["test"] == 1, (who, form, controls)
+            else:
+                assert controls == {"places": [], "save": 0, "remove": 0, "ticks": 0, "test": 0}, (who, form, controls)
+                text = got[who][f"{form}:text"]
+                assert "notify." not in text and "pushover" not in text and "@" not in text, (who, form, text)
 
 
 async def _services(h):
@@ -1023,7 +1103,8 @@ def test_3_remove_is_offered_only_where_it_means_something_and_may_be_used(page,
     got = page["remove"][form]
     member = got["member"]["steps"][1]["lines"]
     assert "After this, alarms still go to other places chosen in PadSpan." in member, "no other place named to a member"
-    assert not got["enhancedMember"]["steps"][0]["remove"] and got["enhancedMember"]["steps"][0]["alarmsLine"]
+    # A member with Enhanced security on reads no place, the alarms' places neither (the owner's choice, 2026-12-28).
+    assert not got["enhancedMember"]["steps"][0]["remove"] and not got["enhancedMember"]["steps"][0]["alarmsLine"]
     assert not got["waiting"]["steps"][0]["remove"] and got["waiting"]["steps"][0]["alarmsLine"], "the automatic pick: no Remove"
     assert not got["notRead"]["steps"][0]["remove"] and not got["notRead"]["steps"][0]["alarmsLine"]
     assert not got["enhancedMember"]["asked"] and not got["waiting"]["asked"] and not got["notRead"]["asked"]

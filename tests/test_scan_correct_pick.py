@@ -115,7 +115,7 @@ def test_a_turn_the_upload_found_unsure_is_asked_whatever_the_fit_thinks(monkeyp
     assert out["ok"] is True and out["plan_m"]["new"] == pytest.approx([10.0, 8.0], abs=0.02), out
     assert _call(S.ws_scan_correct_undo, h, conn, map_id="n1")["ok"] is True
     _trace(ms, "Den", 0.5, 0.5625, 0.95, 0.8125)
-    _scan(ms, mdl, "s2", "Den scan", [("Den", _RECT(4.5, 2.0))])
+    _scan(ms, mdl, "s2", "Den scan", [("Den", _RECT(4.5, 2.0))], pick="Den")
     p = _preview(h, conn)
     assert p["rooms_used"] and p["which_way"] is True and len(p["ways"]) == 2, "the den would settle it; the upload's doubt still asks"
     _unnamed(ms, "Kitchen", placed={"fit": True, "turn_unsure": False}, where=where)

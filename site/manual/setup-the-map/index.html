@@ -1178,6 +1178,21 @@ few outside walls line up, the card says so and <b>Move it anyway</b> asks for a
 <ul>
 <li><b>A room's outline</b>: the <b>Rooms</b> page, <b>Edit outline</b>; in Advanced, <b>Mapping → Edit</b>, the
 Rooms tool, or <b>Mapping → Layout</b> for the rooms in metres.</li>
+<li><b>What stands in a room you reshape or move</b>: when you save a changed room in <b>Mapping → Layout</b>
+(<b>Save corrections</b>), what stands in it moves with it: receivers, lights and sensors, fixed
+beacons, signal walls, sub-zones, Live Aboard's furniture and calibration points. Across and up and
+down, each keeps its distance to the wall nearest it, so a lamp by the left wall stays by the left
+wall and nothing ends up outside the room. If the room gets too small for that, each keeps its share
+of the way across instead. Before saving, PadSpan says how many things move and how many of them
+are calibration points. Calibration points move only after a backup of calibration, and a button
+under <b>Save corrections</b> puts them back. Points from the robovac's own map stay where it put them. What you dragged yourself
+in the same edit stays where you put it, and nothing in another room or on another floor moves.</li>
+<li><b>What was on a plan whose place you corrected</b>: its row in <b>Mapping → Library</b> says so, and
+<b>Review</b> lists what could move, nothing ticked. The picture is right and its place was wrong, so a
+room traced on the plan and everything placed on it go to the same spot on the picture: what stands
+in such a room stays in it. What stands in no room goes too, if that plan is the only one of the
+floor there. A room scan's outline is a change of a room's walls, as in Layout: what stands in the
+room keeps its distance to the nearest walls of the new outline.</li>
 <li><b>A receiver's place or height</b>: Calibration → <b>Tune</b>, or the <b>Receivers</b> page (<b>Place</b> or
 <b>Move</b>).</li>
 <li><b>The scale</b>: Mapping → Edit → 📏 Measure (Advanced), or Setup's Set the scale step.</li>

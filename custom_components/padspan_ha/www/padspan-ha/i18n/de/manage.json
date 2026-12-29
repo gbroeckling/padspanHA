@@ -306,5 +306,14 @@
 "{n} beacons": {
 "one": "{n} Beacon",
 "other": "{n} Beacons"
-}
+},
+"No alerts configured yet. An administrator can set them up.": "Noch keine Hinweise eingerichtet. Ein Administrator kann sie einrichten.",
+"The alerts of tracked devices. An administrator can change them.": "Die Hinweise für verfolgte Geräte. Ein Administrator kann sie ändern.",
+"No tracked devices found.": "Keine verfolgten Geräte gefunden.",
+"Goes to": "Geht an",
+"{n} places": {
+"one": "{n} Ziel",
+"other": "{n} Ziele"
+},
+"Where Auto-detect sent it": "Wohin „Automatisch“ ihn geschickt hat"
 }

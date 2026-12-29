@@ -78,6 +78,24 @@ def test_adaptive() -> None:
         and d["lately"]["moves"] == {"Study": {"Hall": 1}}
 
 
+def test_subzones() -> None:
+    """A sub-zone's room and a radar's room follow the rename, so the radar never names a room that is gone."""
+    d = {"zones": {"sz_1": {"room": "Den"}, "sz_2": {"room": "Hall"}}, "radars": {"rd_1": {"room": "Den"}, "rd_2": {"room": ""}}}
+    assert AR.rename_in_subzones(d, "Den", "Study") == 2
+    assert d == {"zones": {"sz_1": {"room": "Study"}, "sz_2": {"room": "Hall"}},
+                 "radars": {"rd_1": {"room": "Study"}, "rd_2": {"room": ""}}}
+    assert AR.rename_in_subzones({"zones": {}}, "Den", "Study") == 0
+
+
+async def test_the_radar_s_store_is_renamed_with_the_rest(backups) -> None:
+    from custom_components.padspan_ha.const import DATA_SUBZONES, SUBZONES_STORE_KEY
+    hass, dom = _house()
+    dom[DATA_SUBZONES] = _store({"zones": {}, "radars": {"rd_1": {"room": "Den"}}})
+    done = await AR.async_rename_room(hass, "Den", "Study")
+    assert done["subzones"] == 1 and dom[DATA_SUBZONES].data["radars"]["rd_1"]["room"] == "Study"
+    assert dom[DATA_SUBZONES].store.async_save.await_count == 1 and SUBZONES_STORE_KEY in backups[0][1]
+
+
 def test_a_name_already_there_is_never_overwritten() -> None:
     d = {"room_meta": {"Den": {"a": 1}, "Study": {"b": 2}}}
     assert AR.rename_in_model(d, "Den", "Study") == 0 and d["room_meta"] == {"Den": {"a": 1}, "Study": {"b": 2}}

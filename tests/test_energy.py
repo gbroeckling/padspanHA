@@ -24,6 +24,7 @@ import pytest
 
 from custom_components.padspan_ha import energy as E
 from custom_components.padspan_ha import presence_coordinator as PC
+from custom_components.padspan_ha import report_schema as RS
 from custom_components.padspan_ha import telemetry as T
 from custom_components.padspan_ha import ws_settings as WS
 from custom_components.padspan_ha.const import DATA_MODEL, DATA_SETTINGS, DATA_TRACEBACK, DOMAIN
@@ -499,9 +500,9 @@ def test_the_report_has_counts_only_and_only_while_on() -> None:
     assert got == {"on": True, "rooms": 4, "devices": 99, "issues": 2, "house": True, "spikes": False}
     assert E.report_ok(got) and not E.report_ok({**got, "w": 120}) and not E.report_ok({**got, "rooms": 1.5})
     assert E.report(_hass(), DEFAULT_SETTINGS) is None
-    T._check_load_sections({"env": {"energy": got}})
+    RS.check({"env": {"energy": got}})
     with pytest.raises(ValueError):
-        T._check_load_sections({"env": {"energy": {**got, "kwh": 3}}})
+        RS.check({"env": {"energy": {**got, "kwh": 3}}})
     assert T.ENERGY_EVENTS == {f"energy:{w}" for w in ("on", "view", "sheet", "always_on", "spikes")}
     assert all(T.event_allowed(e) for e in T.ENERGY_EVENTS) and not T.event_allowed("energy:120")
     assert "energy" in T.VIEWS and "energy" in T.HOUSE3D_SHOW_ITEMS and "energy_map" in T.UI_ERROR_HELPERS
