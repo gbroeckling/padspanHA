@@ -210,7 +210,7 @@ function replaceBlock(ctx, pv) {
   if (rp.undo) {
     const done = offer ? el("div", { "data-place-replace": "replaced", style: "margin-bottom:6px" }) : box;
     const live = (rp.ledger || []).filter(e => !e.undone), last = live[live.length - 1] || {};
-    done.appendChild(P(ctx, last.onto ? t("Lined up on the scan you placed by hand.")
+    done.appendChild(P(ctx, last.onto ? (last.onto_by === "owner" ? t("Lined up on the scan you placed by hand.") : t("Laid on the scan this place stands on."))
       : t("Re-placed over {rooms}.", { rooms: andList(last.rooms_after || rp.placed_on || []) }), "color:#52b788"));
     done.appendChild(MUTED(ctx, last.onto ? t("This place's other scans that line up on it were laid on it, after a backup; one that doesn't stayed where it is. Receivers, calibration points and room outlines stayed where they are.")
       : t("Every scan of this place that lines up moved together, after a backup; one that doesn't stayed where it is. Receivers, calibration points and room outlines stayed where they are.")));

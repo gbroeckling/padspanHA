@@ -92,9 +92,9 @@ def test_walls_across_the_floor_through_doorways_t_junctions_and_crossings_refus
     for extra in (door, tees, box):
         assert _refused(room, room + extra), extra
     big = _rect(0.0, 0.0, 10.0, 8.0)
-    o = 0.2
-    over = [[[3.5 - o, 2.5], [6.5 + o, 2.5]], [[6.5, 2.5 - o], [6.5, 5.5 + o]], [[6.5 + o, 5.5], [3.5 - o, 5.5]], [[3.5, 5.5 + o], [3.5, 2.5 - o]]]
-    assert _refused(big, big + over)
+    for o in (0.0, 0.1, 0.2, 0.3, 0.5):
+        over = [[[3.5 - o, 2.5], [6.5 + o, 2.5]], [[6.5, 2.5 - o], [6.5, 5.5 + o]], [[6.5 + o, 5.5], [3.5 - o, 5.5]], [[3.5, 5.5 + o], [3.5, 2.5 - o]]]
+        assert _refused(big, big + over), o
     assert not _refused(room, room + [[[3.0, 0.0], [3.0, SH.FREE_WALL_M + 2.5]]]), "a partition from one wall"
 
 

@@ -408,5 +408,6 @@
 "This place stands on the scan you lined up by hand. Lay its other scans on it?": "Deze plek staat op de scan die je met de hand hebt uitgelijnd. De andere scans erop leggen?",
 "A scan of it turns {deg}° to line up.": "Een scan ervan draait {deg}° om uit te lijnen.",
 "Each scan that lines up on it is laid on it; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.": "Elke scan die erop uitlijnt wordt erop gelegd; een die niet uitlijnt blijft waar hij is tot je hem uitlijnt. Eerst wordt een back-up gemaakt, en “Ongedaan maken” zet ze terug. Ontvangers, kalibratiepunten en kameromtrekken blijven waar ze zijn.",
-"Lay this place's other scans on the scan it stands on?": "De andere scans van deze plek op de scan leggen waarop hij staat?"
+"Lay this place's other scans on the scan it stands on?": "De andere scans van deze plek op de scan leggen waarop hij staat?",
+"Laid on the scan this place stands on.": "Op de scan gelegd waarop deze plek staat."
 }

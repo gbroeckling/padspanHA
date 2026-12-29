@@ -408,5 +408,6 @@
 "This place stands on the scan you lined up by hand. Lay its other scans on it?": "Ce lieu repose sur le scan que vous avez aligné à la main. Y poser ses autres scans ?",
 "A scan of it turns {deg}° to line up.": "Un de ses scans tourne de {deg}° pour s’aligner.",
 "Each scan that lines up on it is laid on it; one that doesn't stays where it is until you line it up. A backup is taken first, and Undo puts it back. Receivers, calibration points and room outlines stay where they are.": "Chaque scan qui s’aligne dessus y est posé ; celui qui ne s’aligne pas reste où il est jusqu’à ce que vous l’aligniez. Une sauvegarde est faite d’abord, et « Annuler » les remet en place. Les récepteurs, les points d’étalonnage et les contours des pièces restent où ils sont.",
-"Lay this place's other scans on the scan it stands on?": "Poser les autres scans de ce lieu sur le scan sur lequel il repose ?"
+"Lay this place's other scans on the scan it stands on?": "Poser les autres scans de ce lieu sur le scan sur lequel il repose ?",
+"Laid on the scan this place stands on.": "Posé sur le scan sur lequel repose ce lieu."
 }

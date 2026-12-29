@@ -255,12 +255,12 @@ def test_the_updates_pass_lays_the_older_scan_on_the_owners_line_up_after_a_back
     la2, ha2 = _x_span(mdl, a)
     assert la2 - la == pytest.approx(0.3, abs=0.04) and ha2 - ha == pytest.approx(0.3, abs=0.04)
     (entry,) = SH._hist(h).data[SH.PLACES][pid]["replaced"]
-    assert entry["onto"] == b and [m["map_id"] for m in entry["members"]] == [a] and entry["how"] == "automatic"
+    assert entry["onto"] == b and entry["onto_by"] == "owner" and [m["map_id"] for m in entry["members"]] == [a] and entry["how"] == "automatic"
     cp = next(p for p in cal.data["points"] if p["id"] == "cp_scan")
     assert (cp["x_m"], cp["y_m"]) == (x, y), "calibration metres never move"
     assert [cp["x_frac"], cp["y_frac"]] == pytest.approx(list(mdl.metres_to_map_frac(x, y, a)), abs=1e-4), "drawn where the plan now puts them"
     pv = _call(SH.ws_scan_rescan_preview, h, conn, map_id=a)
-    assert pv["replace"]["undo"]["shown"] and pv["replace"]["ledger"][-1]["onto"] == b
+    assert pv["replace"]["undo"]["shown"] and pv["replace"]["ledger"][-1]["onto"] == b and pv["replace"]["ledger"][-1]["onto_by"] == "owner"
     u = _call(SH.ws_scan_place_replace_undo, h, conn, map_id=a, shown=pv["replace"]["undo"]["shown"])
     assert u == {"ok": True, "put_back": 1} and _x_span(mdl, a) == pytest.approx((la, ha), abs=0.002) and _x_span(mdl, b) == (lb, hb)
 

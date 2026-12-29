@@ -334,7 +334,10 @@ FREE_FOOT_M = 0.5           # a wall whose foot stands this high over its floor 
                             # or fascia, a bulkhead): never across the floor seen open
 FREE_JOIN_M = 0.15          # a wall's end this near another wall meets it: a corner, a T-junction (a scan's walls meet within
                             # centimetres)
-FREE_DOOR_M = 2 * FREE_GAP_M  # ...and two walls' ends this near are one wall with a doorway between them
+FREE_DOOR_M = 2 * FREE_GAP_M  # ...and two walls along one line whose ends are this near are one wall with a doorway between them
+FREE_LINE_TURN = math.radians(10)   # ...along one line: turned this little from each other, and within FREE_JOIN_M of its line
+FREE_LOOP_M2 = FREE_DOOR_M ** 2     # walls closing round less of the floor a scan saw open than this close round none of it: a
+                                    # corner's own overshoot, a railing's narrow end, never a room or a box one could stand in
 
 
 def _enclosed(lines: list) -> set:
@@ -373,11 +376,13 @@ def open_floor(side: dict[str, list]) -> set:
 
 
 def _wall_graph(lines: list) -> tuple[list[tuple[float, float]], list[list[int]]]:
-    """Pure. Walls as a graph of their samples (every FIT_CELL_M along each, each joined to the next): a wall's end joined
-    to the nearest sample of another wall within FREE_JOIN_M (a corner, a T-junction: re-check 2026-12-29 of round 5e,
-    B-2, an end meeting another wall's middle was left loose), else to another wall's end within FREE_DOOR_M (a doorway
-    between them, as _enclosed closes one), and two walls that cross joined where they cross. (points, each point's
-    neighbours)."""
+    """Pure. Walls as a graph of their samples (every FIT_CELL_M along each, each joined to the next), two walls joined
+    ONCE where they meet: a wall's end at the nearest sample of another within FREE_JOIN_M (a corner, a T-junction, an
+    overlap: re-check 2026-12-29 of round 5e, B-2, an end meeting another wall's middle was left loose), else where they
+    cross; and two walls along one line (within FREE_LINE_TURN and FREE_JOIN_M of it) that don't meet, joined across
+    the gap between their ends where it is a doorway's (FREE_DOOR_M, as _enclosed closes one). Never twice (re-check of
+    round 5f, B-1: an overshooting corner joined twice made a loop, and a bridge back to a wall an end already met, or
+    to a wall beside it, made doorways that aren't there). (points, each point's neighbours)."""
     pts: list[tuple[float, float]] = []
     nbr: list[list[int]] = []
     segs: list[tuple[int, int, tuple, tuple]] = []
@@ -390,32 +395,31 @@ def _wall_graph(lines: list) -> tuple[list[tuple[float, float]], list[list[int]]
         nbr += [[i0 + k - 1] * (k > 0) + [i0 + k + 1] * (k < n) for k in range(n + 1)]
         segs.append((i0, n, (float(a[0]), float(a[1])), (float(b[0]), float(b[1]))))
     seg_of = [s for s, (i0, n, _a, _b) in enumerate(segs) for _k in range(n + 1)]
+    met: set[tuple[int, int]] = set()
 
     def join(i: int, j: int) -> None:
-        if i != j and j not in nbr[i]:
+        key = (min(seg_of[i], seg_of[j]), max(seg_of[i], seg_of[j]))
+        if key[0] != key[1] and key not in met:
+            met.add(key)
             nbr[i].append(j)
             nbr[j].append(i)
     cell = lambda p: (int(p[0] // FREE_DOOR_M), int(p[1] // FREE_DOOR_M))  # noqa: E731
     buckets: dict[tuple[int, int], list[int]] = {}
     for i, p in enumerate(pts):
         buckets.setdefault(cell(p), []).append(i)
-    ends = {i for i0, n, _a, _b in segs for i in (i0, i0 + n)}
-    for e in ends:
-        cx, cy = cell(pts[e])
-        near = [j for dx in (-1, 0, 1) for dy in (-1, 0, 1) for j in buckets.get((cx + dx, cy + dy), ()) if seg_of[j] != seg_of[e]]
-        touch = min(near, key=lambda j: math.dist(pts[e], pts[j]), default=None)
+    ends = [i for i0, n, _a, _b in segs for i in (i0, i0 + n)]
+    near = lambda e: [j for dx in (-1, 0, 1) for dy in (-1, 0, 1) for j in buckets.get((cell(pts[e])[0] + dx, cell(pts[e])[1] + dy), ())  # noqa: E731
+                      if seg_of[j] != seg_of[e]]
+    for e in ends:                                   # corners, T-junctions, overlaps
+        touch = min(near(e), key=lambda j: math.dist(pts[e], pts[j]), default=None)
         if touch is not None and math.dist(pts[e], pts[touch]) <= FREE_JOIN_M:
             join(e, touch)
-            continue
-        door = min((j for j in near if j in ends), key=lambda j: math.dist(pts[e], pts[j]), default=None)
-        if door is not None and math.dist(pts[e], pts[door]) <= FREE_DOOR_M + 0.01:   # a centimetre: the stores' rounding
-            join(e, door)
-    for s1 in range(len(segs)):                      # walls that cross: joined where they cross
+    for s1 in range(len(segs)):                      # walls that cross
         i0, n0, a, b = segs[s1]
         for s2 in range(s1 + 1, len(segs)):
             j0, n1, c, d = segs[s2]
-            if max(a[0], b[0]) < min(c[0], d[0]) or max(c[0], d[0]) < min(a[0], b[0]) or max(a[1], b[1]) < min(c[1], d[1]) \
-                    or max(c[1], d[1]) < min(a[1], b[1]):
+            if (s1, s2) in met or max(a[0], b[0]) < min(c[0], d[0]) or max(c[0], d[0]) < min(a[0], b[0]) \
+                    or max(a[1], b[1]) < min(c[1], d[1]) or max(c[1], d[1]) < min(a[1], b[1]):
                 continue
             den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0])
             if abs(den) < 1e-12:
@@ -424,27 +428,75 @@ def _wall_graph(lines: list) -> tuple[list[tuple[float, float]], list[list[int]]
             v = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den
             if 0.0 <= u <= 1.0 and 0.0 <= v <= 1.0:
                 join(i0 + round(u * n0), j0 + round(v * n1))
+    for e in ends:                                   # a doorway: a gap in one wall's line
+        s1 = seg_of[e]
+        i0, n0, a, b = segs[s1]
+        out = (a[0] - b[0], a[1] - b[1]) if e == i0 else (b[0] - a[0], b[1] - a[1])   # the way the wall runs out at this end
+        ux, uy, ln = _unit((0.0, 0.0), out)
+        if ln <= 0:
+            continue
+        best = None
+        for f in near(e):
+            j0, n1, c, d = segs[seg_of[f]]
+            if f not in (j0, j0 + n1) or (min(s1, seg_of[f]), max(s1, seg_of[f])) in met:
+                continue
+            vx, vy, lv = _unit(c, d)
+            gx, gy = pts[f][0] - pts[e][0], pts[f][1] - pts[e][1]
+            along, across = gx * ux + gy * uy, abs(gx * -uy + gy * ux)
+            far = max(abs((q[0] - pts[e][0]) * -uy + (q[1] - pts[e][1]) * ux) for q in (c, d))
+            if lv > 0 and abs(ux * vy - uy * vx) <= math.sin(FREE_LINE_TURN) and 0 < along <= FREE_DOOR_M + 0.01 and across <= FREE_JOIN_M \
+                    and far <= FREE_JOIN_M and (best is None or along < best[0]):
+                best = (along, f)
+        if best is not None:
+            join(e, best[1])
     return pts, nbr
 
 
-def _cutting(inside: list[bool], nbr: list[list[int]]) -> int:
-    """Pure. How many of a wall graph's samples standing in the other scan's open floor (`inside`) cut it: each piece of
-    the walls in it (its samples joined along walls, at corners, T-junctions and crossings, and across a doorway:
-    _wall_graph) that leaves it at two places or more (a wall across the floor the other saw open, from one side of it
-    to another: that scan saw floor on both sides, and no wall) or holds a loop there (walls round part of that floor,
-    whatever leaves it: re-check 2026-12-29 of round 5e, B-2). A piece that leaves it at one place only (a stub from a
-    wall, glass, a half wall, a railing) or nowhere, holding no loop (one standing free: a piece of furniture read as a
-    wall), is one the other scan may have missed, never evidence against the line-up (re-check of round 5d, B-2)."""
+def _encloses(piece: list[int], cells: list[tuple[int, int]], nbr: list[list[int]], open_: set) -> bool:
+    """Pure. Whether a piece of walls (sample indices, `cells` their cells on the other scan's grid) closes round floor that
+    scan saw open (`open_`): at least FREE_LOOP_M2 of it inside the piece's walls (each joined pair of samples drawn
+    across the cells between them; every cell of its box that no way out reaches)."""
+    mine = set(piece)
+    wall: set[tuple[int, int]] = set()
+    for k in piece:
+        for j in nbr[k]:
+            if j in mine:
+                (x0, y0), (x1, y1) = cells[k], cells[j]
+                n = max(abs(x1 - x0), abs(y1 - y0), 1)
+                wall.update((round(x0 + (x1 - x0) * t / n), round(y0 + (y1 - y0) * t / n)) for t in range(n + 1))
+    i0, i1 = min(c[0] for c in wall) - 1, max(c[0] for c in wall) + 1
+    j0, j1 = min(c[1] for c in wall) - 1, max(c[1] for c in wall) + 1
+    out, todo = {(i0, j0)}, [(i0, j0)]
+    while todo:
+        i, j = todo.pop()
+        for c in ((i + 1, j), (i - 1, j), (i, j + 1), (i, j - 1)):
+            if i0 <= c[0] <= i1 and j0 <= c[1] <= j1 and c not in out and c not in wall:
+                out.add(c)
+                todo.append(c)
+    need = FREE_LOOP_M2 / FIT_CELL_M ** 2
+    return sum(1 for i in range(i0, i1 + 1) for j in range(j0, j1 + 1) if (i, j) not in out and (i, j) not in wall and (i, j) in open_) >= need
+
+
+def _cutting(cells: list[tuple[int, int]], open_: set, nbr: list[list[int]]) -> int:
+    """Pure. How many of a wall graph's samples standing in the other scan's open floor (`cells`, its grid cells, in
+    `open_`) cut it: each piece of the walls in it (its samples joined along walls and where walls meet: _wall_graph)
+    that leaves it at two places or more (a wall across the floor the other saw open, from one side of it to another,
+    through a doorway, a T-junction or a crossing corner: that scan saw floor on both sides, and no wall) or closes round
+    floor of it (_encloses: re-check 2026-12-29 of round 5e, B-2, and of round 5f, B-1: a loop round no floor, a corner's
+    own overshoot, is none). A piece that leaves it at one place only (a stub from a wall, glass, a half wall, a railing,
+    with its returns, corners and Ts) or nowhere, closing round no floor (one standing free: a piece of furniture read as
+    a wall), is one the other scan may have missed, never evidence against the line-up (re-check of round 5d, B-2)."""
+    inside = [c in open_ for c in cells]
     seen = [False] * len(inside)
     n = 0
     for i, on in enumerate(inside):
         if not on or seen[i]:
             continue
         seen[i] = True
-        todo, piece, exits, links = [i], 0, 0, 0
+        todo, piece, exits, links = [i], [], 0, 0
         while todo:
             k = todo.pop()
-            piece += 1
+            piece.append(k)
             for j in nbr[k]:
                 if not inside[j]:
                     exits += 1
@@ -453,8 +505,8 @@ def _cutting(inside: list[bool], nbr: list[list[int]]) -> int:
                     if not seen[j]:
                         seen[j] = True
                         todo.append(j)
-        if exits >= 2 or links // 2 >= piece:
-            n += piece
+        if exits >= 2 or (links // 2 >= len(piece) and _encloses(piece, cells, nbr, open_)):
+            n += len(piece)
     return n
 
 
@@ -464,7 +516,7 @@ def free_space(fixed: dict[str, list], moving: dict[str, list]) -> Any:
     (every wall it has), solid (the walls it measured standing on its floor: never the edges of an outline standing in
     for walls, which may close an opening, a scan read from its plan), region}, in the house's metres where it stands. A
     line-up is refused where the one side's solid cuts the other's open floor (open_floor, _cutting: across it, or round
-    part of it) along more than FREE_CONFLICT_M, the two sides' together."""
+    floor of it) along more than FREE_CONFLICT_M, the two sides' together."""
     fo, mo = open_floor(fixed), open_floor(moving)
     (mp, mn), (fp, fn) = _wall_graph(moving.get("solid") or []) if fo else ([], []), _wall_graph(fixed.get("solid") or []) if mo else ([], [])
     cell = lambda x, y: (int(round(x / FIT_CELL_M)), int(round(y / FIT_CELL_M)))  # noqa: E731
@@ -473,11 +525,11 @@ def free_space(fixed: dict[str, list], moving: dict[str, list]) -> Any:
     def accept(turn: float, about: tuple, shift: tuple) -> bool:
         c, s = math.cos(turn), math.sin(turn)
         # the moving side's, moved, on the floor the fixed side saw open; the fixed side's, laid back on the moving side
-        mine = [cell(about[0] + (x - about[0]) * c - (y - about[1]) * s + shift[0], about[1] + (x - about[0]) * s + (y - about[1]) * c + shift[1]) in fo
+        mine = [cell(about[0] + (x - about[0]) * c - (y - about[1]) * s + shift[0], about[1] + (x - about[0]) * s + (y - about[1]) * c + shift[1])
                 for x, y in mp]
         theirs = [cell(about[0] + (x - shift[0] - about[0]) * c + (y - shift[1] - about[1]) * s,
-                       about[1] - (x - shift[0] - about[0]) * s + (y - shift[1] - about[1]) * c) in mo for x, y in fp]
-        return _cutting(mine, mn) + _cutting(theirs, fn) <= most
+                       about[1] - (x - shift[0] - about[0]) * s + (y - shift[1] - about[1]) * c) for x, y in fp]
+        return _cutting(mine, fo, mn) + _cutting(theirs, mo, fn) <= most
     return accept
 
 
@@ -3125,7 +3177,8 @@ def replace_plan(model: dict, drawn: dict[str, list], doors: list, dec: dict) ->
     on = {n: drawn[n] for n in placed_on if n in drawn} or drawn
     out: dict[str, Any] = {"state": "fits", "rooms": list(model.get("rooms") or []), "placed_on": placed_on,
                            "pokes": round(pokes_out(model.get("outlines") or [], on), 3), "fit": None, "writes": [], "shown": None, "undo": None,
-                           "ledger": [{k: e.get(k) for k in ("at", "how", "rooms_before", "rooms_after", "undone", "onto")} for e in led], "once": dec.get("once")}
+                           "ledger": [{k: e.get(k) for k in ("at", "how", "rooms_before", "rooms_after", "undone", "onto", "onto_by")} for e in led],
+                           "once": dec.get("once")}
     live = _live_replace(dec)
     if live is not None:                               # its Undo stays offered whatever comes next
         out.update(state="replaced", undo={"shown": shown_token(_what_undo_writes(pid, live))})
@@ -3984,7 +4037,7 @@ async def _write_replace(hass: HomeAssistant, hs: Any, pid: str, plan: dict, bac
                 "upload": bool(w.get("upload", how != "pressed"))} for w in plan["writes"]]
     entry = {"at": _now(), "how": how, "backup_id": backup_id, "rooms_before": list(plan.get("placed_on") or []),
              "rooms_after": list(plan["fit"]["rooms"]), "score_before": plan["fit"]["before"], "score_after": plan["fit"]["score"],
-             "members": members, **({"onto": plan["fit"]["onto"]} if plan["fit"].get("onto") else {})}
+             "members": members, **({"onto": plan["fit"]["onto"], "onto_by": plan["fit"].get("onto_by")} if plan["fit"].get("onto") else {})}
     done: list[dict] = []
     begun: list[dict] = []
     places = hs.data.setdefault(PLACES, {})
