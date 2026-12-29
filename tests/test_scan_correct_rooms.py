@@ -639,6 +639,22 @@ def test_a_near_square_floor_is_asked_which_way_round_as_one_room_is(monkeypatch
     assert now == before, [k for k in before if now[k] != before[k]]
 
 
+@pytest.mark.parametrize("k", _TURNS, ids=_TURN_IDS)
+def test_a_near_square_floors_placed_scan_says_which_way_round_it_lies(monkeypatch, tmp_path, disk, k):  # noqa: F811
+    """Review 2026-12-29 B1 and B4 on a whole floor: placed on the rooms together, the scan says which way round they lie,
+    so that way is taken (said, not asked), every plan corrected so and the scan carried, its turn kept."""
+    h, conn, mdl, ms, cal = _square_floor(monkeypatch, tmp_path, disk)
+    _placed(mdl, "s3", k * math.pi / 2, (1.7, 1.8), (3.0, 2.9))
+    p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
+    assert p["ok"] is True and p["floor"]["mode"] == "together", p
+    assert p["which_way"] is False and p["turn_placed"] is True and p["turn"] is (k % 2 == 0), (p.get("which_way"), p.get("turn"))
+    assert p["fit"]["factor"] == pytest.approx([0.85, 0.947] if k % 2 == 0 else [0.897, 0.897], abs=0.003)
+    assert p["placing"]["scan"]["why"] == "carried"
+    assert _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room=p["room"], outline="drawn", accept_warning=True)["ok"] is True
+    assert _same_turn(mdl.map_transform("s3")["rotation_rad"], k * math.pi / 2)
+    assert "turn" not in mdl.data[S.LEDGER]["n1"]
+
+
 def test_a_floor_corrected_together_judges_each_plans_stretch_on_its_own_picture(monkeypatch, tmp_path, disk):  # noqa: F811
     """Review C3. The floor's factors (85 % across, 80 % down) leave a metre 6 % more of a square-pixelled picture one
     way: nothing said of the floor as a whole. But on g1, whose metre already takes 15 % less of its picture across than
