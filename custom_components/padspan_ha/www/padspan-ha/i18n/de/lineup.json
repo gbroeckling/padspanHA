@@ -423,5 +423,7 @@
 "This scan isn't on {room} yet. Place it there: only the scan moves, the plan stays as it is.": "Dieser Scan liegt noch nicht auf {room}. Lege ihn dorthin: Nur der Scan rückt, der Grundriss bleibt, wie er ist.",
 "Place the scan on {room}": "Scan auf {room} legen",
 "The scan now lies on {room}.": "Der Scan liegt jetzt auf {room}.",
-"This scan was placed on {room}.": "Dieser Scan wurde auf {room} gelegt."
+"This scan was placed on {room}.": "Dieser Scan wurde auf {room} gelegt.",
+"The scan fits these rooms about as well more than one way round, and each way gives the plans other sizes. The way it lies now is picked. If it lies another way, pick that: the scan turns with it.": "Der Scan passt in mehr als einer Richtung etwa gleich gut auf diese Räume, und jede Richtung gibt den Grundrissen andere Größen. Gewählt ist, wie er jetzt liegt. Liegt er anders, wähle das: Der Scan dreht sich mit.",
+"As the scan lies here, some of its rooms reach over two plans, so the plans are corrected together, as one floor.": "So wie der Scan hier liegt, reichen einige seiner Räume über zwei Grundrisse, darum werden die Grundrisse zusammen korrigiert, als ein Stockwerk."
 }

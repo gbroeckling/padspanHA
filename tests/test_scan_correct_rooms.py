@@ -744,7 +744,8 @@ def test_a_whole_floors_placed_scan_is_carried_with_the_floor_its_turn_kept(monk
     turn0, mid0 = mdl.map_transform("s3")["rotation_rad"], _middle_m(ms, mdl, "s3")
     spot = S._frac(mdl.map_transform("n1"), mid0)  # noqa: SLF001
     p = _call(S.ws_scan_correct_preview, h, conn, scan_id="s3")
-    assert p["ok"] is True and p["floor"]["mode"] == "together" and "which_lay" not in p and p["placing"]["scan"]["why"] == "carried", p
+    assert p["ok"] is True and p["floor"]["mode"] == "together" and p["which_lay"] is False and p["placing"]["scan"]["why"] == "carried", p
+    assert p["lay_placed"] is True and len(p["lays"]) == 2, "its half turn shown, its own way picked (recheck 2026-12-29 A-1)"
     out = _call(S.ws_scan_correct_apply, h, conn, scan_id="s3", map_id="n1", room=p["room"], outline="drawn", accept_warning=True)
     assert out["ok"] is True, out
     assert _same_turn(mdl.map_transform("s3")["rotation_rad"], turn0), "its turn is kept"

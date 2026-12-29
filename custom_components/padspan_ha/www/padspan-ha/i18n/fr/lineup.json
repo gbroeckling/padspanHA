@@ -423,5 +423,7 @@
 "This scan isn't on {room} yet. Place it there: only the scan moves, the plan stays as it is.": "Ce scan n’est pas encore sur {room}. Posez-le là : seul le scan bouge, le plan reste tel quel.",
 "Place the scan on {room}": "Poser le scan sur {room}",
 "The scan now lies on {room}.": "Le scan est maintenant posé sur {room}.",
-"This scan was placed on {room}.": "Ce scan a été posé sur {room}."
+"This scan was placed on {room}.": "Ce scan a été posé sur {room}.",
+"The scan fits these rooms about as well more than one way round, and each way gives the plans other sizes. The way it lies now is picked. If it lies another way, pick that: the scan turns with it.": "Le scan s’adapte à ces pièces à peu près aussi bien dans plus d’un sens, et chaque sens donne aux plans d’autres tailles. Le sens dans lequel il est posé maintenant est choisi. S’il est posé autrement, choisissez-le : le scan tourne avec.",
+"As the scan lies here, some of its rooms reach over two plans, so the plans are corrected together, as one floor.": "Tel que le scan est posé ici, certaines de ses pièces s’étendent sur deux plans, donc les plans sont corrigés ensemble, comme un seul étage."
 }

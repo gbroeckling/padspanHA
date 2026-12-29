@@ -173,8 +173,10 @@ export function laysBlock(ctx, s, pv, draw, pick) {
       draw(w.overlay || {})]));
   });
   return el("div", { "data-scanfix": "lays", style: "margin:8px 0" }, [
-    el("div", { style: "font-size:13px;line-height:1.5;color:#fbbf24" },
-      t("This scan covers the room about as well more than one way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.")),
+    el("div", { style: "font-size:13px;line-height:1.5;color:#fbbf24" }, pv.lay_placed && pick.lay === pv.lay
+      // Placed, the way it lies is picked: said, the others drawn beside it (scan_correct lay_placed, recheck 2026-12-29 A-1).
+      ? t("The scan fits these rooms about as well more than one way round, and each way gives the plans other sizes. The way it lies now is picked. If it lies another way, pick that: the scan turns with it.")
+      : t("This scan covers the room about as well more than one way round, so PadSpan can't tell which way it lies. Which way does it lie? Compare the scan's own walls and doors, drawn faintly, with the plan's.")),
     side]);
 }
 
@@ -205,6 +207,10 @@ export function placeAlone(ctx, s, pv, go) {
 /** After a scan was placed alone on its room (the server's `placed.room`), and beside its Undo (`undo.placed_on`). */
 export const placedOnWords = (room) => t("The scan now lies on {room}.", { room });
 export const placedOnUndo = (room) => t("This scan was placed on {room}.", { room });
+
+/** A whole floor corrected together because the scan's rooms, as it lies, reach over two plans: said as where it lies,
+ *  which may be wrong and is shown with its other ways (recheck 2026-12-29 A-1: "reach over two plans" was said as fact). */
+export const mixedWords = () => t("As the scan lies here, some of its rooms reach over two plans, so the plans are corrected together, as one floor.");
 
 /** The hint under the button while the scan's way round is still to pick. */
 export const layHint = (ctx) => PM.MUTED(ctx, t("Pick which way the scan lies first."));

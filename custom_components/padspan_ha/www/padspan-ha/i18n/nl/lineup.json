@@ -423,5 +423,7 @@
 "This scan isn't on {room} yet. Place it there: only the scan moves, the plan stays as it is.": "Deze scan ligt nog niet op {room}. Leg hem daar: alleen de scan verschuift, de plattegrond blijft zoals hij is.",
 "Place the scan on {room}": "Scan op {room} leggen",
 "The scan now lies on {room}.": "De scan ligt nu op {room}.",
-"This scan was placed on {room}.": "Deze scan is op {room} gelegd."
+"This scan was placed on {room}.": "Deze scan is op {room} gelegd.",
+"The scan fits these rooms about as well more than one way round, and each way gives the plans other sizes. The way it lies now is picked. If it lies another way, pick that: the scan turns with it.": "De scan past in meer dan één richting ongeveer even goed op deze kamers, en elke richting geeft de plattegronden andere maten. Gekozen is hoe hij nu ligt. Ligt hij anders, kies dat: de scan draait mee.",
+"As the scan lies here, some of its rooms reach over two plans, so the plans are corrected together, as one floor.": "Zoals de scan hier ligt, reiken sommige van zijn kamers over twee plattegronden, dus worden de plattegronden samen gecorrigeerd, als één verdieping."
 }

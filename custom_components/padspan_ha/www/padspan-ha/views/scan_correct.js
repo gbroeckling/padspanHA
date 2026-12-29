@@ -275,7 +275,7 @@ function floorBlock(ctx, s, pv, maps) {
   if (!plans.length) return null;
   const box = el("div", { "data-scanfix": "floor", style: "margin:8px 0" });
   box.appendChild(P(ctx, f.mode === "each" ? t("Each plan is corrected by its own rooms in the scan.")
-    : f.why === "mixed" ? t("Some of the scan's rooms reach over two plans, so the plans are corrected together, as one floor.")
+    : f.why === "mixed" ? ROOMS.mixedWords()
       : t("The scan has one outline round rooms on several plans, so it can't tell them apart: the plans are corrected together, as one floor.")));
   const ticked = plans.filter(q => q.used).length;
   const list = el("ul", { style: "margin:4px 0 4px 0;padding:0;list-style:none;font-size:13px;color:#cbd5e1" });
@@ -298,11 +298,12 @@ function floorBlock(ctx, s, pv, maps) {
     // Each plan corrected by its own rooms is asked its own way round where they could lie either way (review
     // 2026-12-22 B3): its two ways drawn on its own picture, its answer its own, never another plan's.
     if (q.used && Array.isArray(q.ways) && q.ways.length === 2) {
-      const turns = s.turns || {};
+      const turns = s.turns || {}, his = Object.prototype.hasOwnProperty.call(turns, q.map_id);
+      // Its way as the scan lays it is picked (the server's turn_placed), shown and his to change (recheck 2026-12-29 A-1).
       list.appendChild(el("li", { "data-scanfix": "plan-ways", style: "margin:3px 0 6px 22px" }, [waysBlock(ctx, s, q.ways, (maps || []).find(m => m.id === q.map_id),
-        { picked: Object.prototype.hasOwnProperty.call(turns, q.map_id), turn: !!turns[q.map_id], set: (v) => { s.turns = { ...turns, [q.map_id]: v }; load(ctx); } },
+        { picked: his || q.turn_placed === true, turn: his ? !!turns[q.map_id] : !!q.turn, set: (v) => { s.turns = { ...turns, [q.map_id]: v }; load(ctx); } },
         t("{plan}: its rooms are nearly square, so the scan could lie either way round on them, and each way gives this plan another size. Which way does it lie here? Compare the green outline with the rooms.", { plan: q.plan }),
-        "-" + q.map_id)]));
+        "-" + q.map_id), ...(q.turn_placed && !his ? [ROOMS.placedWayHint(ctx)] : [])]));
     }
   }
   box.appendChild(list);
@@ -479,8 +480,9 @@ function card(ctx, scan, maps, opts) {
   } else box.appendChild(offBlock(ctx, fit));
   { const b = ROOMS.block(ctx, s, pv, () => load(ctx), (w) => tell(ctx, w)); if (b) box.appendChild(b); }
   if (lays) {
+    // The way the placed scan lies is picked (the server's lay_placed), shown with the others, his to change.
     box.appendChild(ROOMS.laysBlock(ctx, s, pv, (ov) => drawing(ctx, plan, ov, s.outline || "scanned", 150, scan),
-      { lay: s.lay, set: (v) => { s.lay = v; load(ctx); } }));
+      { lay: s.lay != null ? s.lay : pv.lay_placed ? pv.lay : null, set: (v) => { s.lay = v; load(ctx); } }));
   }
   // Another scan's own check opens on its own row (a plan's row shows its floor's first scan's card only: line()).
   { const b = ROOMS.unplacedBlock(ctx, pv, (id) => { if (!s.busy) open(ctx, id, id); }); if (b) box.appendChild(b); }

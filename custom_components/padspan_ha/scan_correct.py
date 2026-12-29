@@ -2197,6 +2197,15 @@ def _floor_geometry(plans: list[dict], srooms: list, big: int, turn: bool | None
         whole = fit_plan(Um, one_t, (1, 1), S_all, turn=True, lay=lay) or whole
         placed_turn = whole["orient"] == way_now
     lies = on and (whole["own"]["how"] != "measured" or way_now is None or whole["orient"] == way_now)
+    # The ways the rooms together fit alike (their half turn, or quarter turns) say which scanned room is which plan's, so
+    # they are shown whether the scan is placed or not (recheck 2026-12-29 A-1: a scan placed half round put its rooms on
+    # the wrong plans, 3.5-6 % off, unseen). Placed, its own way is pre-picked (`lay_placed`), the B4 rule; the owner's
+    # other pick lays the scan that way, the plans following.
+    lays, lay_placed = whole.get("lays") or [], None
+    if lies and len(lays) > 1:
+        r_now = float(now.get("rotation_rad") or 0.0)
+        lay_placed = max(lays, key=lambda x: math.cos(float(x["scan_placement"]["rotation_rad"]) - r_now))["lay"]
+        lies = lay is None or lay == lay_placed
     K = (float(whole["factor"][0]), float(whole["factor"][1]))
     R = (_extent if whole["outline"]["kind"] == "shaped" else rect_of)(Um) or _extent(Um)
     c = (R["cx"], R["cy"])                           # the middle the rooms together's fit keeps where it is
@@ -2232,6 +2241,10 @@ def _floor_geometry(plans: list[dict], srooms: list, big: int, turn: bool | None
             # Its way round as the scan lies on it; asked only where nothing of the scan says it, or where he said it.
             way = None if mid in (turns or {}) else _way_lies(out[mid]["pts"], q["t"], S_q, place)
             own = fit_plan(out[mid]["pts"], q["t"], q["img"], S_q, orient=way) if way is not None else None
+            if own is not None and own["both_ways"]:     # shown, as the scan lays it (pre-picked), the other his to pick
+                other = fit_plan(out[mid]["pts"], q["t"], q["img"], S_q, orient=1 - way)
+                if other is not None:
+                    out[mid].update(ways=[other, own] if own["turned"] else [own, other], turn=bool(own["turned"]), turn_placed=True)
             if own is None:
                 mine_turn = bool((turns or {}).get(mid, False))
                 own = fit_plan(out[mid]["pts"], q["t"], q["img"], S_q, turn=mine_turn)
@@ -2285,10 +2298,10 @@ def _floor_geometry(plans: list[dict], srooms: list, big: int, turn: bool | None
         g["match"] = round(len(area & cells) / len(area), 3) if area else None
     # Either way round: the rooms together ("together"), or a plan's own rooms that nothing of the scan says ("each",
     # review C6: never decided silently; each plan asked its own, B3).
-    both = bool(whole["both_ways"]) if mode == "together" else any(out[q["map_id"]].get("ways") for q in used)
-    lays = [] if lies else whole.get("lays") or []
+    both = bool(whole["both_ways"]) if mode == "together" else any(out[q["map_id"]].get("ways") and not out[q["map_id"]].get("turn_placed") for q in used)
     return {"mode": mode, "why": why, "sp": sp, "whole": whole, "plans": out, "both_ways": both, "lies": lies, "move": move, "S": S_moved,
-            "lays": lays, "turn": bool(whole["turned"]), "turn_placed": bool(placed_turn) and mode == "together"}
+            "lays": lays, "lay_placed": lay_placed if lay is None else None, "turn": bool(whole["turned"]),
+            "turn_placed": bool(placed_turn) and mode == "together"}
 
 
 async def _prepare_floor(hass: HomeAssistant, sm: dict, srooms: list, big: int, floor: str, groups: dict[str, list[str]], label: str,
@@ -2342,9 +2355,11 @@ async def _prepare_floor(hass: HomeAssistant, sm: dict, srooms: list, big: int, 
         q.update(geo["plans"][q["map_id"]])
     used = [q for q in plans if q["used"]]
     if geo["mode"] == "each":                        # each plan its own way round: asked, never borrowed
-        asked = [q["map_id"] for q in used if q.get("ways")]
+        asked = [q["map_id"] for q in used if q.get("ways") and not q.get("turn_placed")]
         for q in used:
-            q["turn"] = turns.get(q["map_id"]) if q.get("ways") else None
+            if q.get("turn_placed") and q["map_id"] in turns:
+                q["turn_placed"] = False             # his own answer (the ways then fitted his way: _floor_geometry)
+            q["turn"] = turns.get(q["map_id"]) if q.get("ways") and not q.get("turn_placed") else q.get("turn") if q.get("ways") else None
     moves = await hass.async_add_executor_job(_floor_moves, PC.snapshot(hass), [(q["map_id"], q["t"], q["fit"]) for q in used])
     for q in plans:
         q["moves"] = moves.get(q["map_id"])
@@ -2369,7 +2384,8 @@ async def _prepare_floor(hass: HomeAssistant, sm: dict, srooms: list, big: int, 
             "warning": warning, "joint": None, "check": None,
             "pick": {"room": label, "state": "traced"} if picks else None, "pick_rooms": picks or None,
             "floor": {"mode": geo["mode"], "why": geo["why"], "plans": plans},
-            "placing": _where_scans_go(mdl, ms, str(sm["id"]), geo["S"], geo["lies"], geo["sp"], geo["move"], []), **_lay_asked(geo["lays"], lay)}
+            "placing": _where_scans_go(mdl, ms, str(sm["id"]), geo["S"], geo["lies"], geo["sp"], geo["move"], []),
+            **_lay_asked(geo["lays"], lay if lay is not None else geo["lay_placed"]), "lay_placed": lay is None and geo["lay_placed"] is not None}
 
 
 def _floor_moves(hass: Any, wanted: list[tuple[str, dict, dict]]) -> dict[str, Any]:
@@ -2390,7 +2406,8 @@ def _floor_said(p: dict) -> dict[str, Any]:
         asks = p["floor"]["mode"] == "each" and q["used"] and q.get("ways")   # its own way round, asked on its own row
         out.append({"map_id": q["map_id"], "plan": str(q["map"].get("name") or ""), "rooms": q["rooms"], "used": q["used"],
                     **({"turned": True} if f and q.get("turned") else {}),
-                    **({"ways": _ways_said(q["t"], q["pts"], q["ways"]), "turn": q.get("turn")} if asks else {}),
+                    **({"ways": _ways_said(q["t"], q["pts"], q["ways"]), "turn": q.get("turn"), **({"turn_placed": True} if q.get("turn_placed") else {})}
+                       if asks else {}),
                     **({"now": f["plan_m"]["now"], "new": f["plan_m"]["new"], "factor": f["factor"], "size": size_said(f["factor"]),
                         "match": q.get("match"), "shift_m": (q.get("moves") or {}).get("shift_m", 0.0),
                         "changes": {k: len((q.get("moves") or {}).get(k) or {}) for k in (*PC.KINDS, *PC.MORE_KINDS)}} if f else {})})
@@ -2716,7 +2733,8 @@ async def preview(hass: HomeAssistant, scan_id: str, map_id: str | None = None, 
     if p.get("placing"):
         extra["placing"] = _placing_said(p)
     if p.get("lays"):                                # how the scan lies, a tie: both said and drawn, his to pick
-        extra.update(which_lay=p["which_lay"], lay=p["lay"], lays=_lays_said(p["t"], p["pts"], fit, p["lays"], st["model"].map_transform(scan_id)))
+        extra.update(which_lay=p["which_lay"], lay=p["lay"], lays=_lays_said(p["t"], p["pts"], fit, p["lays"], st["model"].map_transform(scan_id)),
+                     **({"lay_placed": True} if p.get("lay_placed") else {}))
     return {"ok": True, "rooms": p["rooms"], "map_id": p["map_id"], "plan": str(p["map"].get("name") or ""), "room": p["room"],
             "floor_id": p["floor_id"], "fit": {**{k: v for k, v in fit.items() if k not in ("transform", "shapes_m", "said_by")},
                                                "size": size_said(fit["factor"], **fit.get("said_by", {}))},
@@ -3105,7 +3123,7 @@ def _said_with(p: dict, hand: Any, accepted: bool) -> dict[str, Any]:
         out["turn"] = bool(p["turn"])
     if p.get("turns"):
         out["turns"] = dict(p["turns"])
-    if p.get("lay") is not None:
+    if p.get("lay") is not None and not p.get("lay_placed"):      # his pick, not the way the scan already lay
         out["lay"] = int(p["lay"])
     if accepted and p.get("warning"):
         out["accepted"] = p["warning"]["code"]
