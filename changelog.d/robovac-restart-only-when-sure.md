@@ -8,4 +8,4 @@
 - **A damaged saved mark no longer stops home on an error.** A mark with a part missing is now treated as no mark, and the next clean PadSpan starts is watched as usual.
 - **An RSSI capture started while another one stops keeps its file.** The stop now checks which captures it knows after it has looked in the folder.
 - **The usage report's list is built once at start, off Home Assistant's event loop.** Its first build read seven of PadSpan's files on the event loop. Nothing changes in the report.
-- **What holds a radar back, said right.** The 0.38.382 note said a phone or watch followed by its key holds the radar back. It is every device followed by its key, an iPad's or a Mac's too.
+- **What holds a radar back, said right.** The 0.38.382 note said a phone or watch followed by its key holds the radar back. It is every phone, watch, iPad or Mac followed by its key (not a Find My tag).
