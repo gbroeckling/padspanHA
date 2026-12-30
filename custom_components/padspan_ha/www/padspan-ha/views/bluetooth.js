@@ -2479,21 +2479,21 @@ text_sensor:
     get connection() { return t("Key reader for iPhones"); },
     get badge() { return t("Not a scanner"); },
     badgeColor: "#c4b5fd",
-    get description() { return t("Turns a spare ESP32 into the key reader an iPhone or Apple Watch pairs with once, so PadSpan can follow it through its rotating addresses. Built on irk-capture by Derek Seaman (MIT licence), pinned to its v1.7.12 release."); },
+    get description() { return t("Turns a spare ESP32 into the key reader an iPhone or Apple Watch pairs with once, so PadSpan can follow it through its rotating addresses. Built on irk-capture by Derek Seaman (MIT licence), pinned to its v1.8.2 release."); },
     get notes() {
       return [
         t("It can't be a Bluetooth proxy at the same time: use a spare board, or flash one for a while and flash its proxy config back afterwards"),
         t("It starts as a keyboard (“Logitech K380”). Before pairing an iPhone or Apple Watch, set its BLE Profile to Heart Sensor on its page in Home Assistant; then the iPhone shows it as “IRK Capture”"),
         t("The key shows in Home Assistant as its IRK sensor. Then in PadSpan: Overview → Track Your Phone → Setup on the iPhone's row"),
-        t("Needs ESPHome 2026.9.0 or newer and the ESP-IDF framework. Set board to yours, and fill in the secrets as in the other configs"),
+        t("Needs ESPHome 2026.12 or newer and the ESP-IDF framework. Set board to yours, and fill in the secrets as in the other configs"),
       ];
     },
     link: { href: "https://github.com/DerekSeaman/irk-capture", get text() { return t("irk-capture on GitHub (Derek Seaman, MIT licence) →"); } },
     yaml: `# PadSpan — key reader for iPhones and Apple Watches (not a scanner)
 # Built on irk-capture by Derek Seaman, MIT licence:
 #   https://github.com/DerekSeaman/irk-capture
-# Pinned to v1.7.12: the package and the component it pulls must match,
-# so change both v1.7.12 lines together.
+# Pinned to v1.8.2: the package and the component it pulls must match,
+# so change both v1.8.2 lines together. Needs ESPHome 2026.12 or newer.
 # It can't be a Bluetooth proxy at the same time. It starts as a keyboard
 # ("Logitech K380"): before pairing an iPhone or Apple Watch, set its
 # BLE Profile to Heart Sensor in Home Assistant; then it shows up as
@@ -2502,7 +2502,7 @@ text_sensor:
 esphome:
   name: padspan-key-reader
   friendly_name: "PadSpan Key Reader"
-  min_version: 2026.9.0
+  min_version: 2026.12.0
 
 esp32:
   board: esp32dev               # or esp32-c3-devkitm-1, esp32-s3-devkitc-1, esp32-c6-devkitc-1
@@ -2531,11 +2531,11 @@ captive_portal:
 packages:
   device:
     url: https://github.com/DerekSeaman/irk-capture
-    ref: v1.7.12
+    ref: v1.8.2
     file: ESPHome Devices/irk-capture-base.yaml
 
 substitutions:
-  irk_component_ref: v1.7.12`,
+  irk_component_ref: v1.8.2`,
   },
 ];
 

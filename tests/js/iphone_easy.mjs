@@ -306,8 +306,8 @@ for (const open of [true, false]) {
   const root = BT.render(ctx);
   const pre = all(root, n => n.localName === "pre").map(n => n.textContent).find(t => /irk-capture/.test(t)) || "";
   check("config: the key reader's YAML is there", !!pre);
-  check("config: pinned to v1.7.12 in both places", (pre.match(/v1\.7\.12/g) || []).length >= 3 && /ref: v1\.7\.12/.test(pre) && /irk_component_ref: v1\.7\.12/.test(pre));
-  check("config: ESP-IDF and its minimum ESPHome", /type: esp-idf/.test(pre) && /min_version: 2026\.9\.0/.test(pre));
+  check("config: pinned to v1.8.2 in both places", (pre.match(/v1\.8\.2/g) || []).length >= 3 && /ref: v1\.8\.2/.test(pre) && /irk_component_ref: v1\.8\.2/.test(pre));
+  check("config: ESP-IDF and its minimum ESPHome", /type: esp-idf/.test(pre) && /min_version: 2026\.12\.0/.test(pre) && /Needs ESPHome 2026\.12 or newer/.test(root.textContent));
   check("config: secrets as placeholders", /key: !secret api_key/.test(pre) && /ssid: !secret wifi_ssid/.test(pre) && /password: !secret ota_password/.test(pre));
   check("config: nothing else runs Bluetooth", !/^\s*(esp32_ble_tracker|bluetooth_proxy|esp32_improv|esp32_ble):/m.test(pre), pre);
   check("config: credited and linked", /Derek Seaman/.test(pre) && /MIT/.test(pre) && !!find(root, n => attr(n, "data-esphome-config-link") === "irk_capture"));
