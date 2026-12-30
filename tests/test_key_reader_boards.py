@@ -78,13 +78,16 @@ class _Board:
     """One irk-capture board in the rig's Home Assistant: its registry entries, its states, the state-change listeners
     PadSpan holds on them, and the service calls it gets (a profile change reboots it: every entity unavailable, then
     back, advertising on as start_on_boot turns it on). As Home Assistant does, a call to an entity that is unavailable
-    or not there is dropped without a word (`dropped`). `hold`: an Event a Refresh BLE Identity press waits for."""
+    or not there is dropped without a word (`dropped`). `hold`: an Event a Refresh BLE Identity press waits for; a press
+    cancelled while it waits is noted in `cancelled`. Tasks are kept as Home Assistant keeps them (`tracked`: its
+    async_create_task; `background`: its async_create_background_task), and stop() runs its stop as core.async_stop does."""
 
     def __init__(self, rig, monkeypatch, *, profile="Keyboard", advertising="off", status="advertising",
                  irk="unknown", missing=(), comes_back=True, renames=True) -> None:
         self.rig, self.calls, self.listeners, self.fail = rig, [], [], set()
         self.comes_back, self.renames, self.names = comes_back, renames, 0
         self.missing, self.saved, self.dropped, self.stop_listeners, self.hold = set(missing), {}, [], [], None
+        self.cancelled, self.tracked, self.background = [], set(), set()
         rig.reg.entities = {}
         for role, (eid, original) in _ENTS.items():
             if role in missing:
@@ -108,8 +111,16 @@ class _Board:
         monkeypatch.setattr(KR, "_track", _track)
         monkeypatch.setattr(KR, "BOARD_RESTART_S", 0.2)
         monkeypatch.setattr(KR, "BOARD_NAME_S", 0.2)
-        rig.hass.async_create_background_task = lambda coro, name: asyncio.get_running_loop().create_task(coro)
-        rig.hass.async_create_task = lambda coro, name=None: asyncio.get_running_loop().create_task(coro)
+        def _kept(where):
+            def _create(coro, name=None, **kw):
+                task = asyncio.get_running_loop().create_task(coro)
+                kept = getattr(self, where)                      # the set as it is now (stop() starts a new one)
+                kept.add(task)
+                task.add_done_callback(kept.discard)
+                return task
+            return _create
+        rig.hass.async_create_background_task = _kept("background")
+        rig.hass.async_create_task = _kept("tracked")
 
         def _listen_once(event, cb):
             entry = (event, cb)
@@ -125,7 +136,11 @@ class _Board:
                 return
             self.calls.append((domain, service, data["entity_id"], {k: v for k, v in data.items() if k != "entity_id"}))
             if (domain, service) == ("button", "press") and self.hold is not None:
-                await self.hold.wait()
+                try:
+                    await self.hold.wait()
+                except asyncio.CancelledError:
+                    self.cancelled.append((domain, service))
+                    raise
             if (domain, service) in self.fail:
                 raise RuntimeError("the board did not answer")
             if (domain, service) == ("switch", "turn_on"):
@@ -167,6 +182,30 @@ class _Board:
 
     def did(self) -> list[tuple[str, str]]:
         return [(d, s) for d, s, _e, _x in self.calls]
+
+    async def stop(self, budget: float = 100) -> bool:
+        """Home Assistant stopping, as core.async_stop runs it (checked in Home Assistant 2026.10): the tasks running
+        now are set aside, not waited for; background tasks are cancelled; homeassistant_stop is fired (its once
+        listeners then gone); every task made since is waited for (async_block_till_done), up to `budget` (its
+        STOP_STAGE_SHUTDOWN_TIMEOUT, 100 s); after the final writes, what was set aside and still runs is cancelled.
+        Whether the waiting ended within the budget."""
+        aside, self.tracked = self.tracked, set()
+        for task in list(self.background):
+            task.cancel()
+        heard, self.stop_listeners[:] = [cb for e, cb in self.stop_listeners if e == "homeassistant_stop"], []
+        for cb in heard:
+            cb(SimpleNamespace(data={}))
+        try:
+            async with asyncio.timeout(budget):
+                while self.tracked:
+                    await asyncio.wait(set(self.tracked))
+            within = True
+        except TimeoutError:
+            within = False
+        for task in list(aside):
+            task.cancel()
+        await _settle()
+        return within
 
 
 async def _settle(rounds: int = 30) -> None:
@@ -293,11 +332,13 @@ async def test_arming_readies_the_board_in_order_only_what_it_needs(rig, monkeyp
 
 
 async def test_the_board_says_restarting_while_padspan_waits_for_its_reboot(rig, monkeypatch):
+    """Restarting, and online (the panel and the app offer it), while PadSpan waits for the restart it caused."""
     b = _Board(rig, monkeypatch, comes_back=False)
     await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)
     await _settle(5)
     row = (await _state(rig))["boards"][0]
-    assert row["status"] == "restarting" and row["preparing"] is True and row["online"] is False
+    assert row["status"] == "restarting" and row["preparing"] is True and row["online"] is True
+    assert row["offline_since"] is None
     b.back()
     await _settle()
     row = (await _state(rig))["boards"][0]
@@ -315,17 +356,19 @@ async def test_a_board_that_does_not_come_back_or_a_failed_call_is_said_and_coun
     assert b.did() == [("select", "select_option")]                 # nothing more for a board that is gone
     assert _counted(rig)["key_reader:board_problem"] == 1
     # Put back: the board is waited for, still not there, so nothing is called and nothing said to be put back (Home
-    # Assistant would drop the calls without a word): its profile and its advertising each said and counted.
+    # Assistant would drop the calls without a word): its profile said and counted, its advertising left for after its
+    # profile (a profile change turns it on again), and the board's put-back still owed.
     await _ws(KR.ws_key_reader_disarm, rig.hass)
     await asyncio.sleep(0.3)
     await _settle()
     assert b.did() == [("select", "select_option")] and b.dropped == []
-    assert _counted(rig)["key_reader:board_problem"] == 3 and "key_reader:board_restored" not in _counted(rig)
+    assert _counted(rig)["key_reader:board_problem"] == 2 and "key_reader:board_restored" not in _counted(rig)
+    assert (await _state(rig))["boards"][0]["problem"] == "restore"
     b2 = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on")
     b2.fail.add(("button", "press"))
     c = await _arm(rig, board_id=_DEV)
     assert c.error is None and (await _state(rig))["boards"][0]["problem"] == "identity"
-    assert _counted(rig)["key_reader:board_problem"] == 4
+    assert _counted(rig)["key_reader:board_problem"] == 3
 
 
 async def test_arming_without_a_board_is_as_before(rig, monkeypatch):
@@ -439,6 +482,7 @@ async def test_a_step_still_running_when_the_arming_ends_is_cancelled(rig, monke
     assert b.did()[-1] == ("button", "press") and (await _state(rig))["boards"][0]["preparing"] is True
     b.calls.clear()
     await _disarm_by("disarm")(rig)
+    assert b.cancelled == [("button", "press")]                     # stopped by the disarm, its hold never set
     assert b.did() == [("select", "select_option"), ("switch", "turn_off")]
     b.hold.set()
     await _settle()
@@ -705,10 +749,59 @@ async def test_an_arming_ended_while_the_board_restarts_still_puts_it_back(rig, 
     assert rig.states[_eid("profile")].state == "Keyboard" and rig.states[_eid("advertising")].state == "off"
 
 
-async def test_starting_again_during_the_put_back_waits_for_it_and_reads_the_board_as_it_is(rig, monkeypatch):
-    """Start again after the minutes ran out, while the board is still being put back (it restarts into its old
-    profile): the new arming waits, preparing meanwhile, then reads the board as it truly is, so its own end puts back
-    the owner's profile and advertising again."""
+def _owed(rig) -> dict:
+    return rig.hass.data[DOMAIN][KR.DATA_KEY_READER]["put_back"]
+
+
+async def test_a_board_being_put_back_is_restarting_and_offered_until_its_seconds_pass(rig, monkeypatch):
+    """Leaving puts the board back, which restarts it: the next phone's Setup lists it as restarting and online, so
+    both clients offer it, until BOARD_RESTART_S passes without it coming back. Then it is offline, and the put-back it
+    still owes is the problem "restore"."""
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
+    await _arm(rig, board_id=_DEV)
+    b.comes_back = False
+    await _ws(KR.ws_key_reader_disarm, rig.hass)                    # leaving: its put-back restarts it into Keyboard
+    await _settle(10)
+    assert rig.states[_eid("status")].state == "unavailable"
+    row = await _row(rig)
+    assert (row["status"], row["online"], row["preparing"], row["problem"]) == ("restarting", True, False, None)
+    await asyncio.sleep(0.3)
+    await _settle()
+    row = await _row(rig)
+    assert (row["status"], row["online"], row["problem"]) == ("offline", False, "restore")
+
+
+async def test_a_new_arming_takes_over_the_put_back_and_puts_back_the_boards_own_state(rig, monkeypatch):
+    """The next phone's Start while the board's put-back waits for the restart its arming caused: never refused as
+    offline, the put-back stopped before it changes anything, the board waited for (restarting, preparing) and then
+    prepared as usual. No profile change back and forth, and this arming's end puts back the board's own profile and
+    advertising, not Heart Sensor."""
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off", comes_back=False)
+    await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)
+    await _settle(5)                                                # Heart Sensor chosen: the board restarts
+    await _ws(KR.ws_key_reader_disarm, rig.hass)                    # leaving: its put-back waits for that restart
+    await _settle(5)
+    assert (await _row(rig))["status"] == "restarting" and len(_owed(rig)) == 1
+    c = await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)
+    assert c.error is None and c.result["board"]["status"] == "restarting" and c.result["board"]["preparing"] is True
+    assert _owed(rig) == {}                                         # one put-back a board: this arming's own end
+    b.comes_back = True
+    b.back()                                                        # back on Heart Sensor, advertising on
+    await _settle(60)
+    assert b.did() == [("select", "select_option"), ("button", "press")] and b.dropped == []
+    row = await _row(rig)
+    assert row["preparing"] is False and row["profile"] == "Heart Sensor" and row["status"] == "advertising"
+    b.calls.clear()
+    await _disarm_by("disarm")(rig)
+    assert b.calls == [("select", "select_option", _eid("profile"), {"option": "Keyboard"}),
+                       ("switch", "turn_off", _eid("advertising"), {})]
+    assert _owed(rig) == {}
+
+
+async def test_starting_again_after_the_put_back_restarted_the_board_waits_for_it_then_prepares_it(rig, monkeypatch):
+    """Start again after the minutes ran out, while the put-back's own profile change restarts the board: taken over,
+    not refused, the board waited for (restarting) and then prepared as usual; the put-back's advertising step never
+    runs, and this arming's own end puts the owner's profile and advertising back."""
     b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
     await _arm(rig, board_id=_DEV)
     b.calls.clear()
@@ -720,16 +813,92 @@ async def test_starting_again_during_the_put_back_waits_for_it_and_reads_the_boa
     c = await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)    # restarting: not refused as offline
     assert c.error is None and c.result["board"]["preparing"] is True
     await _settle(10)
-    row = (await _state(rig))["boards"][0]
+    row = await _row(rig)
     assert row["preparing"] is True and row["status"] == "restarting" and b.did() == [("select", "select_option")]
     b.comes_back = True
     b.back()                                                        # back in Keyboard, advertising on (start_on_boot)
     await _settle(80)
     assert b.calls == [("select", "select_option", _eid("profile"), {"option": "Keyboard"}),
-                       ("switch", "turn_off", _eid("advertising"), {}),
                        ("select", "select_option", _eid("profile"), {"option": "Heart Sensor"}),
                        ("button", "press", _eid("refresh"), {})]
-    assert (await _state(rig))["boards"][0]["preparing"] is False and b.dropped == []
+    assert (await _row(rig))["preparing"] is False and b.dropped == []
+    b.calls.clear()
+    await _disarm_by("disarm")(rig)
+    assert b.calls == [("select", "select_option", _eid("profile"), {"option": "Keyboard"}),
+                       ("switch", "turn_off", _eid("advertising"), {})]
+
+
+async def test_one_put_back_a_board_whatever_the_armings_in_between(rig, monkeypatch):
+    """Leave (put-back R1 restarts the board), Start (A2 takes it over), "← Other ways" (A2 ends, its put-back keeps
+    waiting for the same restart), Start again (A3): never refused as offline, nothing read from a board still on its
+    way, and one profile change for A3 once the board is back."""
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
+    await _arm(rig, board_id=_DEV)
+    b.calls.clear()
+    b.comes_back = False
+    await _ws(KR.ws_key_reader_disarm, rig.hass)                    # R1: Keyboard chosen, the board restarting
+    await _settle(10)
+    assert (await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)).error is None        # A2
+    await _settle(10)
+    await _ws(KR.ws_key_reader_disarm, rig.hass)                    # A2 ends: nothing called, the same restart waited for
+    await _settle(10)
+    assert b.did() == [("select", "select_option")] and len(_owed(rig)) == 1
+    assert (await _row(rig))["status"] == "restarting"
+    c = await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)    # A3
+    assert c.error is None and c.result["board"]["status"] == "restarting" and _owed(rig) == {}
+    b.comes_back = True
+    b.back()                                                        # back in Keyboard
+    await _settle(80)
+    assert b.did() == [("select", "select_option"), ("select", "select_option"), ("button", "press")]
+    assert b.calls[1][3] == {"option": "Heart Sensor"} and b.dropped == []
+    assert (await _row(rig))["preparing"] is False and rig.states[_eid("profile")].state == "Heart Sensor"
+    b.calls.clear()
+    await _disarm_by("disarm")(rig)
+    assert b.calls == [("select", "select_option", _eid("profile"), {"option": "Keyboard"}),
+                       ("switch", "turn_off", _eid("advertising"), {})]
+
+
+async def test_a_put_back_that_fails_is_shown_and_tried_again_at_a_disarm(rig, monkeypatch):
+    """The board went away during its put-back: what is still owed stays, shown as the problem "restore", and the
+    next disarm (the panel's leave sends one) tries again once it is there: only what is left."""
+    _on(rig)
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
+    await _arm(rig, board_id=_DEV)
+    b.calls.clear()
+    b.comes_back = False
+    await _ws(KR.ws_key_reader_disarm, rig.hass)                    # its put-back's restart does not come back in time
+    await asyncio.sleep(0.3)
+    await _settle()
+    assert b.did() == [("select", "select_option")] and (await _row(rig))["problem"] == "restore"
+    assert "key_reader:board_restored" not in _counted(rig)
+    b.back()                                                        # back later, in Keyboard, advertising on
+    assert (await _row(rig))["problem"] == "restore"
+    b.calls.clear()
+    await _ws(KR.ws_key_reader_disarm, rig.hass)
+    await _settle(60)
+    assert b.did() == [("switch", "turn_off")]                      # its profile is back already: its advertising
+    row = await _row(rig)
+    assert row["problem"] is None and row["profile"] == "Keyboard" and row["advertising"] is False
+    assert _owed(rig) == {} and _counted(rig)["key_reader:board_restored"] == 1
+
+
+async def test_a_put_back_that_fails_is_carried_into_the_boards_next_arming(rig, monkeypatch):
+    """The board unplugged after its arming, so its put-back fails, then back on Heart Sensor: its next arming takes
+    the board's own profile and advertising from what is owed, not from Heart Sensor, and its end puts them back."""
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
+    await _arm(rig, board_id=_DEV)
+    b.calls.clear()
+    b.comes_back = False
+    b.reboot()                                                      # unplugged
+    await _ws(KR.ws_key_reader_disarm, rig.hass)
+    await asyncio.sleep(0.3)
+    await _settle()
+    assert b.calls == [] and (await _row(rig))["problem"] == "restore"
+    b.comes_back = True
+    b.back()                                                        # plugged in again: Heart Sensor, advertising on
+    await _arm(rig, board_id=_DEV)
+    assert b.did() == [("button", "press")] and _owed(rig) == {}
+    assert (await _row(rig))["problem"] is None
     b.calls.clear()
     await _disarm_by("disarm")(rig)
     assert b.calls == [("select", "select_option", _eid("profile"), {"option": "Keyboard"}),
@@ -741,10 +910,51 @@ async def test_home_assistant_stopping_puts_the_board_back(rig, monkeypatch):
     await _arm(rig, board_id=_DEV)
     assert [e for e, _cb in b.stop_listeners] == ["homeassistant_stop"]
     b.calls.clear()
-    b.stop_listeners[0][1](SimpleNamespace(data={}))
-    await _settle(60)
+    assert await b.stop() is True
     assert b.did() == [("select", "select_option"), ("switch", "turn_off")]
     assert (await _state(rig))["armed"] is False and not b.listeners
+
+
+async def test_home_assistants_stop_waits_for_a_put_back_already_running(rig, monkeypatch):
+    """Leaving just before Home Assistant stops: the put-back is running, the board restarting into its own profile.
+    Home Assistant's stop cancels background tasks and does not wait for the tasks already running; it waits for one
+    PadSpan makes when the stop begins, so the board still gets its advertising back off."""
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
+    monkeypatch.setattr(KR, "BOARD_RESTART_S", 5)
+    await _arm(rig, board_id=_DEV)
+    b.calls.clear()
+    b.comes_back = False
+    await _ws(KR.ws_key_reader_disarm, rig.hass)
+    await _settle(10)
+    assert b.did() == [("select", "select_option")]
+    stopping = asyncio.ensure_future(b.stop())
+    await _settle(10)
+    assert not stopping.done()                                      # the stop waits for the put-back
+    b.back()
+    assert await stopping is True
+    assert b.did() == [("select", "select_option"), ("switch", "turn_off")]
+    assert rig.states[_eid("profile")].state == "Keyboard" and rig.states[_eid("advertising")].state == "off"
+
+
+@pytest.mark.parametrize("when", ["armed", "put back"])
+async def test_at_home_assistants_stop_a_put_back_gets_its_seconds_at_most(rig, monkeypatch, caplog, when):
+    """A board that does not come back from its restart: Home Assistant's stop is not held past BOARD_STOP_S (well
+    within its 100 s), whether the stop came during the arming or just after it ended."""
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off", comes_back=when == "put back")
+    monkeypatch.setattr(KR, "BOARD_RESTART_S", 3)
+    monkeypatch.setattr(KR, "BOARD_STOP_S", 0.2)
+    await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)
+    await _settle(10)
+    if when == "put back":
+        b.comes_back = False
+        await _ws(KR.ws_key_reader_disarm, rig.hass)
+        await _settle(10)
+    assert rig.states[_eid("status")].state == "unavailable"
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    assert await b.stop(budget=2) is True
+    assert loop.time() - started < 1
+    assert "Home Assistant stopped before the board Hall key reader was put back" in caplog.text
 
 
 async def test_a_disarm_removes_the_stop_listener(rig, monkeypatch):
@@ -752,6 +962,14 @@ async def test_a_disarm_removes_the_stop_listener(rig, monkeypatch):
     await _arm(rig, board_id=_DEV)
     await _disarm_by("disarm")(rig)
     assert b.stop_listeners == []
+
+
+async def test_the_stop_listener_goes_once_the_put_back_is_done(rig, monkeypatch):
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
+    await _arm(rig, board_id=_DEV)
+    await _disarm_by("disarm")(rig)
+    assert b.did()[-2:] == [("select", "select_option"), ("switch", "turn_off")]
+    assert b.stop_listeners == [] and _owed(rig) == {} and not b.tracked
 
 
 # ── a key pasted from anywhere (irk_offer_text) ─────────────────────────────
