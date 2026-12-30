@@ -166,5 +166,5 @@
 "That's a beacon's ID, not a phone key: try the next entry with Public under Account.": "C’est l’identifiant d’une balise, pas une clé de téléphone : essayez l’entrée suivante avec Public sous Compte.",
 "The key reader stopped waiting. Press Start to start again.": "Le lecteur de clé n’attend plus. Appuyez sur Démarrer pour recommencer.",
 "The pairing failed. Getting the key reader ready for the next try…": "Le jumelage a échoué. Préparation du lecteur de clé pour le prochain essai…",
-"This is {name}": "C’est {name}"
+"This key belongs to {name}": "Cette clé appartient à {name}"
 }

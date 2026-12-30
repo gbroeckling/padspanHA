@@ -166,5 +166,5 @@
 "That's a beacon's ID, not a phone key: try the next entry with Public under Account.": "Dat is de ID van een beacon, geen telefoonsleutel: probeer het volgende item met Public onder Account.",
 "The key reader stopped waiting. Press Start to start again.": "De sleutellezer wacht niet meer. Druk op Start om opnieuw te beginnen.",
 "The pairing failed. Getting the key reader ready for the next try…": "Het koppelen is mislukt. De sleutellezer wordt klaargemaakt voor de volgende poging…",
-"This is {name}": "Dit is {name}"
+"This key belongs to {name}": "Deze sleutel hoort bij {name}"
 }

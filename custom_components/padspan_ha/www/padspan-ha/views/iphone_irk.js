@@ -114,7 +114,7 @@ export function openIphoneSetup(ctx, phone) {
   const p = phone || {};
   leaveAddPhone(ctx);                     // a key reader this page armed is let go first, its unsaved keys with it
   // deviceId: a key saved from Add a phone is tied to this phone (irk_offer_save device_id); rowName: what the row
-  // calls it (phoneRowName: "iPhone — Jordan"), for the title, the name and the Mac way's "This is …" (a pasted key
+  // calls it (phoneRowName: "iPhone — Jordan"), for the title, the name and the Mac way's "This key belongs to …" (a pasted key
   // may be another of the owner's devices). nameTyped: the name is the row's until the person types one.
   const rowName = phoneRowName(p);
   ctx.state._irkCapture = { name: p.device_name ? rowName : "", nameTyped: false, person: String(p.person || ""), deviceId: String(p.device_id || ""),
@@ -529,7 +529,7 @@ function paintOffers(ctx, S) {
       box.checked = !!o.tie;
       box.addEventListener("change", () => { o.tie = !!box.checked; });
       row.appendChild(el("label", { style: "display:inline-flex;gap:5px;align-items:center;cursor:pointer" },
-        [box, t("This is {name}", { name: S.rowName || "iPhone" })]));
+        [box, t("This key belongs to {name}", { name: S.rowName || "iPhone" })]));
     }
     const out = el("div", { style: "font-size:12px;width:100%" });
     const b = el("button", { class: "btn tiny bt-btn-accent", "data-capture": "offer-save" }, t("Save"));
@@ -546,7 +546,7 @@ const macTieAsked = (ctx, S) => S.way === "mac" && !!ctx.state._iphoneSetup && !
 // An offer is saved on the server by its offer_id (ws_key_reader.py irk_offer_save): into PadSpan's key store, named,
 // given to the person picked, and tied to the phone whose row's Setup opened Add a phone (while it is open, panel.js
 // clears it on leaving): the key reader's when it is that phone being paired (not a watch); the Mac's only when the
-// owner ticked "This is …" on its row, as a key from the Keychain may be another of their devices. Untied, it is
+// owner ticked "This key belongs to …" on its row, as a key from the Keychain may be another of their devices. Untied, it is
 // followed only for a person picked.
 async function saveOffer(ctx, S, o, outEl, btn) {
   const name = String(S.name || "").trim();

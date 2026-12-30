@@ -166,5 +166,5 @@
 "That's a beacon's ID, not a phone key: try the next entry with Public under Account.": "Das ist die ID eines Beacons, kein Handy-Schlüssel: Versuch den nächsten Eintrag mit Public unter „Account“.",
 "The key reader stopped waiting. Press Start to start again.": "Der Schlüsselleser wartet nicht mehr. Drück „Start“, um neu zu beginnen.",
 "The pairing failed. Getting the key reader ready for the next try…": "Das Koppeln hat nicht geklappt. Der Schlüsselleser wird für den nächsten Versuch vorbereitet…",
-"This is {name}": "Das ist {name}"
+"This key belongs to {name}": "Dieser Schlüssel gehört zu {name}"
 }
