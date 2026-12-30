@@ -607,6 +607,17 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
             _LOGGER.warning("Factory reset: %s — %s", _key, e)
             errors.append(_key)
 
+    # ── 9f. People in building's day count (visitor_log.py) ──────────────
+    # The settings went back to their defaults, where counting is off: the
+    # sampler stops and the log goes, file and all, as switching it off does.
+    try:
+        from .visitor_log import async_stop_visitor_log  # noqa: PLC0415
+        await async_stop_visitor_log(hass, clear=True)
+        cleared += 1
+    except Exception as e:
+        _LOGGER.warning("Factory reset: visitor log — %s", e)
+        errors.append("padspan_ha.visitor_log")
+
     # ── 10. Object history (plain dict, not a store class) ────────────────
     try:
         # Through the snapshot builder's own Store when it has one: a save on

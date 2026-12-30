@@ -284,6 +284,7 @@ Settings PadSpan keeps for a control on another screen. Each is saved when you u
 | Traceback | Mark as stationary reference (known-fixed device for accuracy monitoring) | not set | a list | Devices that never move, used to watch accuracy. | `distance_stationary_devices` |
 | Occupancy | Hybrid counting | on | on or off | Counts people from sensors as well as phones. Off: phones only. | `occupancy_hybrid_enabled` |
 | Occupancy | Phone clustering | not set | 2 to 30 | How close phones must be to count as one person. | `occupancy_cluster_threshold` |
+| Occupancy | Count different people over the day | off | on or off | People in building also counts the different people of the last 24 hours, for a party or an open house: the rotating phone and watch addresses it hears, followed across their changes, kept for a day. Off: nothing is kept, and switching it off removes the day's log. | `visitors_24h_enabled` |
 | Manage → HA Entities | Entity Publishing Controls: device_tracker.{label} | on | on or off | A tracker for each named device. | `ha_entity_tracker_enabled` |
 | Manage → HA Entities | Entity Publishing Controls: sensor.{label}_area | on | on or off | An area sensor for each named device. | `ha_entity_area_enabled` |
 | Manage → HA Entities | Entity Publishing Controls: sensor.{label}_distance | on | on or off | A distance sensor for each named device. | `ha_entity_distance_enabled` |

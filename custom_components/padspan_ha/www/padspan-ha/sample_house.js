@@ -205,7 +205,13 @@ export function occupancyOf(list, walkers, states, motionMap){
   for (const r of motion) (rooms[r] = rooms[r] || { room: r, people: [], phones: 0, occupancy: false, motion: false }).motion = true;
   for (const r of Object.values(rooms)) r.agreement = r.people.length && r.motion ? "agree" : r.people.length ? "ble_only" : "sensor_only";
   const n = people.length;
-  return { total_estimate: n, total_low: n, total_high: n, confidence: "high", known: n, unknown: 0, people,
+  // The day's count (visitor_log.py) as a house with counting on answers it: the sample house's people, all day,
+  // and nobody else.
+  const nowS = Date.now() / 1000;
+  const visitors_24h = { estimate: n, low: n, high: n, known: people.map(p => p.name), others: 0, others_low: 0, others_high: 0,
+                         phones: 0, household: 0, absorbed: 0, peak: n, peak_at: nowS, since: nowS - 86400, full_day: true,
+                         scaled: null, scaled_count: null, scaled_at: null, scaled_figure: null };
+  return { total_estimate: n, total_low: n, total_high: n, confidence: "high", known: n, unknown: 0, people, visitors_24h,
            rooms: Object.values(rooms).sort((a, b) => a.room.localeCompare(b.room)),
            evidence: { persons_home: people.map(p => p.name), persons_unlocated: [], phone_clusters: mine.length, phone_addresses: mine.length,
                        occupancy_rooms: [], motion_rooms: motion, unaccounted_rooms: [], stuck_sensors: [],

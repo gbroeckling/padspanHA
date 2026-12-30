@@ -1122,6 +1122,7 @@ async def ws_settings_get(hass: HomeAssistant, connection, msg) -> None:
         vol.Optional("rssi_capture_retention_days"): vol.Coerce(int),
         vol.Optional("ble_max_age_s"): vol.Coerce(int),
         vol.Optional("occupancy_hybrid_enabled"): bool,
+        vol.Optional("visitors_24h_enabled"): bool,           # visitor_log.py, off by default
         vol.Optional("occupancy_cluster_threshold"): vol.Coerce(float),
         vol.Optional("occupancy_multiplier"): vol.Coerce(float),   # 0.5-10 (clamped below)
         vol.Optional("occupancy_dwell_min"): vol.Coerce(float),    # 0-60 min (clamped below)
@@ -2199,6 +2200,8 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
             payload["occupancy_cluster_threshold"] = max(2.0, min(30.0, float(msg["occupancy_cluster_threshold"])))
         if "occupancy_hybrid_enabled" in msg:
             payload["occupancy_hybrid_enabled"] = bool(msg["occupancy_hybrid_enabled"])
+        if "visitors_24h_enabled" in msg:
+            payload["visitors_24h_enabled"] = bool(msg["visitors_24h_enabled"])
         if "padspan_automations" in msg:
             # Validate and sanitize each rule. Security-relevant, not just
             # tidy input: presence_coordinator.py executes these unattended
@@ -2314,6 +2317,12 @@ async def ws_settings_set(hass: HomeAssistant, connection, msg) -> None:
         if "guest_tags_enabled" in payload:
             from .guest_tags import refresh as _guest_refresh  # noqa: PLC0415
             _guest_refresh(hass)
+
+        # ── Different people over the day switched: on starts an empty log from
+        # now; off stops it and removes it, from memory and disk (visitor_log.py).
+        if "visitors_24h_enabled" in payload:
+            from .visitor_log import async_apply_setting as _visitors_apply  # noqa: PLC0415
+            await _visitors_apply(hass)
 
         # ── Tell a person switched off: what waited goes, its text with it (tell.py).
         if payload.get("tell_enabled") is False:

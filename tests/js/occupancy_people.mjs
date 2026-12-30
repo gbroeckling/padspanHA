@@ -51,7 +51,7 @@ function el(tag, attrs = {}, children = []) {
 
 /** A ctx whose callWS answers from `answer` (a value, or a function of the message). */
 function makeCtx(answer, settings = {}) {
-  const modals = [], toasts = [];
+  const modals = [], toasts = [], saved = [];
   const ctx = {
     hass: { states: {} },
     state: { settings, live: {}, maps: { list: [] }, model: {} },
@@ -60,11 +60,11 @@ function makeCtx(answer, settings = {}) {
     actions: {
       callWS: async (msg) => (typeof answer === "function" ? answer(msg) : answer),
       openModal: (title, body, subtitle) => modals.push({ title, body, subtitle }),
-      settingsSet: async () => ({}),
+      settingsSet: async (payload) => { saved.push(payload); return {}; },
     },
     toast: (m) => toasts.push(String(m)),
   };
-  return { ctx, modals, toasts };
+  return { ctx, modals, toasts, saved };
 }
 
 const settle = () => new Promise(r => globalThis._realSetTimeout(r, 10));
@@ -116,6 +116,62 @@ async function card(answer) {
   check("modal: prints no undefined", clean(body), body);
 }
 
+// The day's count (visitor_log.py): different people over the last 24 hours.
+{
+  const c0 = await card(LIVE);
+  check("card: no day line while counting is off (no day's count)", LIVE.visitors_24h === null && !c0.txt.includes("Different people"), c0.txt);
+  const nowS = Date.now() / 1000;
+  const day = { ...LIVE, visitors_24h: { estimate: 52, low: 33, high: 65, known: ["Alex", "Jordan"], others: 50,
+    others_low: 31, others_high: 63, phones: 65, household: 0, absorbed: 2, peak: 47, peak_at: nowS - 600, since: nowS - 86400,
+    full_day: true, scaled: null, scaled_count: null, scaled_at: null, scaled_figure: null } };
+  const c = await card(day);
+  check("card: the day's count", c.txt.includes("Different people, last 24 h") && c.txt.includes("~52")
+    && c.txt.includes("most at once: 47 at"), c.txt);
+  check("card: the range is called by its watch share", c.txt.includes("33–65 by watch share") && !c.txt.includes("possibly"), c.txt);
+  check("card: says what is counted, Android on the card", c.txt.includes("Counts iPhones, watches and known people")
+    && c.txt.includes("Android phones stay silent"), c.txt);
+  check("card: no scaled figure without a real count", !c.txt.includes("scaled by"), c.txt);
+  check("card: the day prints no undefined", clean(c.txt), c.txt);
+  c.node.click();
+  await settle();
+  const body = c.modals[0] ? text(c.modals[0].body) : "";
+  check("modal: the day's section", body.includes("2 known people: Alex, Jordan")
+    && body.includes("65 phones and watches nobody claims, followed across their address changes")
+    && body.includes("2 of them taken as known people's own phones")
+    && body.includes("~50 others beyond the known (31–63 by watch share)") && body.includes("Android"), body);
+  check("modal: says a real count would scale the day", body.includes("Record the real count below at a busy moment"), body);
+  check("modal: no household line when none was left out", !body.includes("household"), body);
+  check("modal: the day prints no undefined", clean(body), body);
+
+  // A real count recorded at a busy moment: the scaled figure, labelled, beside the estimate.
+  const counted = { ...day, visitors_24h: { ...day.visitors_24h, household: 3, scaled: 61, scaled_count: 40, scaled_at: nowS - 300, scaled_figure: 34 } };
+  const cs = await card(counted);
+  check("card: the scaled figure, labelled with the count", cs.txt.includes("~61 scaled by your count of 40 at") && cs.txt.includes("~52"), cs.txt);
+  cs.node.click();
+  await settle();
+  const bs = cs.modals[0] ? text(cs.modals[0].body) : "";
+  check("modal: the scaled figure", bs.includes("~61 scaled by your count of 40 at") && !bs.includes("Record the real count below"), bs);
+  check("modal: the household's devices left out", bs.includes("3 devices heard when counting began, taken as the household's and left out"), bs);
+
+  const young = await card({ ...day, visitors_24h: { ...day.visitors_24h, full_day: false, since: nowS - 1200 } });
+  check("card: a young log says since when", young.txt.includes("Different people since "), young.txt);
+  const begun = new Date((nowS - 30 * 3600) * 1000);         // always an earlier day
+  const yday = await card({ ...day, visitors_24h: { ...day.visitors_24h, full_day: false, since: nowS - 30 * 3600 } });
+  const dayWord = begun.toLocaleDateString([], { month: "short", day: "numeric" });
+  check("card: a log begun on an earlier day says the day", yday.txt.includes("Different people since " + dayWord), yday.txt);
+  check("card: a log begun today says only the time", !young.txt.includes(dayWord), young.txt);
+}
+
+// Sample mode answers the day's count, so the demo shows the line.
+{
+  const sample = await import(pathToFileURL(join(VIEWS_DIR, "..", "sample_house.js")).href);
+  const house = sample.createSampleHouse();
+  const ans = house.route({ type: "padspan_ha/occupancy_estimate" });
+  const c = await card(ans);
+  check("sample mode: the day's line shows", c.txt.includes("Different people, last 24 h") && c.txt.includes("~" + ans.total_estimate), c.txt);
+  check("sample mode: prints no undefined", clean(c.txt), c.txt);
+}
+
 {
   const one = { ...LIVE, total_estimate: 1, total_low: 1, total_high: 1, known: 1, unknown: 0,
     people: [LIVE.people[0]], evidence: { ...LIVE.evidence, persons_unlocated: [], phone_clusters: 0, things_seen: [] } };
@@ -158,6 +214,27 @@ const tab = await import(pathToFileURL(join(VIEWS_DIR, "occupancy.js")).href);
     saveBtn.click();
     await settle();
     check("tab: save toast quotes the estimate", toasts.some(t => t.includes("actual 3") && t.includes("estimate said 2")), JSON.stringify(toasts));
+  }
+}
+
+// The day's count's switch on the Occupancy tab: off unless the setting is on; a press saves the setting.
+for (const on of [false, true]) {
+  const { ctx, saved } = makeCtx(LIVE, on ? { visitors_24h_enabled: true } : {});
+  const root = tab.render(ctx);
+  await settle();
+  check(`tab: the day's switch is there (${on ? "on" : "off"})`, text(root).includes("Count different people over the day")
+    && text(root).includes("Switch it on before guests arrive"), text(root));
+  const all = [];
+  (function walk(n) { all.push(n); for (const c of n.children || []) walk(c); })(root);
+  const row = all.find(n => n.tagName === "DIV" && (n.children || []).some(k => k.tagName === "INPUT" && k.type === "checkbox")
+    && text(n).includes("Count different people over the day"));
+  const cb = row && row.children.find(k => k.tagName === "INPUT");
+  check(`tab: the day's switch reads the setting (${on ? "on" : "off"})`, !!cb && cb.checked === on);
+  if (cb) {
+    cb.checked = !on;
+    cb.dispatchEvent(new Event("change"));
+    await settle();
+    check(`tab: the day's switch saves the setting (${on ? "off" : "on"})`, saved.some(p => p.visitors_24h_enabled === !on), JSON.stringify(saved));
   }
 }
 

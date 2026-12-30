@@ -243,7 +243,8 @@ settings.{vacation_mode_end_at vacation_mode_intensity vacation_mode_max_lights 
 settings.{vacation_mode_pattern_built_at vacation_mode_pattern_end vacation_mode_pattern_for}
 settings.{vacation_mode_pattern_prev_source vacation_mode_pattern_source vacation_mode_pattern_until}
 settings.{vacation_mode_pause_home vacation_mode_source vacation_mode_tracked_since vacation_mode_trip_source}
-settings.{vacuum_import_enabled walk_to_identify_enabled wall_distance_m wall_floor_cycle_s wall_fully wall_night_dim}
+settings.{vacuum_import_enabled visitors_24h_enabled}
+settings.{walk_to_identify_enabled wall_distance_m wall_floor_cycle_s wall_fully wall_night_dim}
 settings.{wall_night_low_fps wall_pixel_shift wall_screen_in wall_text_arcmin whatsnew_seen_version}
 settings.{yesterday_home_enabled yesterday_home_sent_day yesterday_home_target yesterday_home_time}
 settings.irk_devices.{name via}
@@ -321,6 +322,8 @@ rooms.{room people phones occupancy motion agreement}
 evidence.{persons_home persons_unlocated phone_clusters phone_addresses occupancy_rooms motion_rooms
  unaccounted_rooms stuck_sensors}
 evidence.things_seen.{label kind room}
+visitors_24h.{estimate low high known others others_low others_high phones household absorbed peak peak_at since}
+visitors_24h.{full_day scaled scaled_count scaled_at scaled_figure}
 accuracy.overall.**
 accuracy.recent.**
 """),

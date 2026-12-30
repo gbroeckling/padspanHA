@@ -818,6 +818,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _quiet_error("setup:entry_forensics")
         _LOGGER.debug("Forensics setup failed: %s", err)
 
+    # People in building's day count (visitor_log.py), only while counting is
+    # on: its file, and an estimate a minute when nothing else asked for one.
+    try:
+        from .visitor_log import async_setup_visitor_log
+        await async_setup_visitor_log(hass)
+    except Exception as err:
+        _quiet_error("setup:entry_visitor_log")
+        _LOGGER.debug("Visitor log setup failed: %s", err)
+
     # A Home Assistant area renamed renames its PadSpan room (area_rename.py).
     try:
         from .area_rename import async_setup_area_rename
@@ -941,7 +950,8 @@ def presence_keepalive(hass: HomeAssistant, on: bool) -> None:
 
 
 async def _async_flush_history(hass: HomeAssistant) -> None:
-    """Write what Forensics and Traceback hold in memory to disk."""
+    """Write what Forensics, Traceback and the day's count (visitor_log.py)
+    hold in memory to disk."""
     dom = hass.data.get(DOMAIN, {})
     try:
         _fs = dom.get(DATA_FORENSICS)
@@ -957,6 +967,14 @@ async def _async_flush_history(hass: HomeAssistant) -> None:
     except Exception as err:
         _quiet_error("setup:flush_traceback")
         _LOGGER.debug("Traceback flush at stop failed: %s", err)
+    try:
+        from .visitor_log import get_visitor_log  # noqa: PLC0415
+        _vl = get_visitor_log(hass)
+        if _vl is not None:
+            await _vl.async_save_now()
+    except Exception as err:
+        _quiet_error("setup:flush_visitor_log")
+        _LOGGER.debug("Visitor log flush at stop failed: %s", err)
 
 
 async def async_remove_config_entry_device(hass: HomeAssistant, entry: ConfigEntry, device: Any) -> bool:
@@ -1079,6 +1097,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     except Exception as err:
         _quiet_error("setup:unload_forensics")
         _LOGGER.debug("Forensics teardown error: %s", err)
+
+    try:
+        from .visitor_log import async_stop_visitor_log
+        await async_stop_visitor_log(hass)
+    except Exception as err:
+        _quiet_error("setup:unload_visitor_log")
+        _LOGGER.debug("Visitor log teardown error: %s", err)
 
     try:
         from .area_rename import async_stop_area_rename

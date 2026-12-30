@@ -648,5 +648,37 @@
 "Send to": "Envoyer à",
 "Reading your device names. Track shows here once PadSpan has loaded them.": "Lecture des noms de vos appareils. « Suivre » apparaît ici dès que PadSpan les a chargés.",
 "Your device names could not be read: {why}": "Les noms de vos appareils n’ont pas pu être lus : {why}",
-"PadSpan tries again every minute.": "PadSpan réessaie chaque minute."
+"PadSpan tries again every minute.": "PadSpan réessaie chaque minute.",
+"Different people, last 24 h": "Personnes différentes, dernières 24 h",
+"Different people since {time}": "Personnes différentes depuis {time}",
+"most at once: {n} at {time}": "le plus à la fois : {n} à {time}",
+"{n} known people": {
+"one": "{n} personne connue",
+"other": "{n} personnes connues"
+},
+"{n} phones and watches nobody claims, followed across their address changes": {
+"one": "{n} téléphone ou montre que personne ne revendique, suivi à travers ses changements d’adresse",
+"other": "{n} téléphones et montres que personne ne revendique, suivis à travers leurs changements d’adresse"
+},
+"{n} of them taken as known people's own phones": {
+"one": "{n} d’entre eux compté comme le téléphone d’une personne connue",
+"other": "{n} d’entre eux comptés comme les téléphones de personnes connues"
+},
+"~{n} others beyond the known": {
+"one": "~{n} autre personne en plus des personnes connues",
+"other": "~{n} autres personnes en plus des personnes connues"
+},
+"The range is by watch share: its top counts every phone and watch as a person, the estimate takes one guest in four wearing a watch as well, the bottom every guest. Only iPhones, Apple Watches and some fitness watches announce themselves: a guest with an Android phone, or with nothing that announces itself, is not in the range, so the real number can be above its top. A real count scales for that. Someone out of the receivers' reach long enough for their phone to change its address counts again when they come back.": "La fourchette dépend de la part de montres : son haut compte chaque téléphone et chaque montre comme une personne, l’estimation suppose qu’un invité sur quatre porte aussi une montre, le bas que tous en portent une. Seuls les iPhone, les Apple Watch et certaines montres de sport se signalent : un invité avec un téléphone Android, ou sans rien qui se signale, n’est pas dans la fourchette, donc le vrai nombre peut dépasser son haut. Un vrai comptage corrige cela. Une personne hors de portée des récepteurs assez longtemps pour que son téléphone change d’adresse est comptée à nouveau à son retour.",
+"Counts iPhones, watches and known people. Android phones stay silent: their owners count only when PadSpan knows them.": "Compte les iPhone, les montres et les personnes connues. Les téléphones Android restent muets : leurs propriétaires ne comptent que si PadSpan les connaît.",
+"{low}–{high} by watch share": "{low}–{high} selon la part de montres",
+"~{n} scaled by your count of {count} at {time}": "~{n} ajusté d’après votre comptage de {count} à {time}",
+"Record the real count below at a busy moment, and the day's count is scaled by it.": "Notez le vrai nombre ci-dessous à un moment chargé : le compte de la journée est alors ajusté d’après lui.",
+"{n} devices heard when counting began, taken as the household's and left out": {
+"one": "{n} appareil entendu au début du comptage, considéré comme celui du foyer et laissé de côté",
+"other": "{n} appareils entendus au début du comptage, considérés comme ceux du foyer et laissés de côté"
+},
+"Counting different people from now": "Comptage des personnes différentes à partir de maintenant",
+"Counting different people stopped, and the day's log removed": "Comptage des personnes différentes arrêté, journal de la journée supprimé",
+"Count different people over the day": "Compter les personnes différentes sur la journée",
+"for a party or an open house: the People in building card adds how many different people came in the last 24 hours. Switch it on before guests arrive: the phones and watches heard then are taken as the household's. Off removes the day's log.": "pour une fête ou des portes ouvertes : la carte Personnes dans le bâtiment ajoute combien de personnes différentes sont venues ces dernières 24 heures. Activez-le avant l’arrivée des invités : les téléphones et montres entendus à ce moment sont considérés comme ceux du foyer. Désactivé, le journal de la journée est supprimé."
 }

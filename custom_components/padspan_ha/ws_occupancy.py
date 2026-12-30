@@ -178,6 +178,12 @@ def _seen_objects(hass: HomeAssistant, pc_data: dict[str, Any]) -> list[dict[str
     return out
 
 
+def _obj_key(obj: dict[str, Any]) -> str:
+    """A PadSpan object's own key: who a phone is, for the day's count
+    (visitor_log.py keeps a known person by it, not by the name shown)."""
+    return str(obj.get("key") or obj.get("canonical_id") or obj.get("padspan_id") or "")
+
+
 def _claim_objects(people: list[dict[str, Any]], objects: list[dict[str, Any]]) -> None:
     """Place known people in rooms through the PadSpan objects that are theirs."""
     for person in people:
@@ -186,6 +192,7 @@ def _claim_objects(people: list[dict[str, Any]], objects: list[dict[str, Any]]) 
                 continue
             if device_is_theirs(obj, person["trackers"], person["match_names"]):
                 obj["_claimed"] = True
+                person.setdefault("keys", set()).add(_obj_key(obj))
                 person["room"] = obj.get("room") or None
                 person["via"] = f"{obj.get('user_label') or obj.get('name') or 'phone'} (PadSpan)"
                 break
@@ -220,6 +227,7 @@ def _irk_phones(objects: list[dict[str, Any]], people: list[dict[str, Any]],
             owner = next((p for p in people if name.lower() in p["match_names"]), None)
         obj["_claimed"] = True
         if owner is not None:
+            owner.setdefault("keys", set()).add(_obj_key(obj))
             if owner["room"] is None:
                 owner["room"] = obj.get("room") or None
                 owner["via"] = f"{name} (IRK)"
@@ -227,7 +235,7 @@ def _irk_phones(objects: list[dict[str, Any]], people: list[dict[str, Any]],
         people.append({
             "name": name or "Phone", "entity_id": "", "trackers": set(),
             "match_names": {name.lower()}, "aliases": [], "room": obj.get("room") or None,
-            "via": f"{name or 'phone'} (IRK)",
+            "via": f"{name or 'phone'} (IRK)", "keys": {_obj_key(obj)},
         })
 
 
@@ -555,6 +563,36 @@ async def compute_occupancy_estimate(hass: HomeAssistant) -> dict[str, Any]:
     high = firm + len(unaccounted)
     unknown = estimate - known
 
+    # The day's count (visitor_log.py): who this estimate counted and the
+    # rotating addresses it weighed, each with when it was last heard. Its own
+    # failure never costs the count now.
+    visitors = None
+    try:
+        from .visitor_log import get_visitor_log  # noqa: PLC0415
+        vlog = get_visitor_log(hass)
+        if vlog is not None:
+            now = time.time()
+            heard: dict[str, float] = {}
+            for ad in ads:
+                addr = str(ad.get("address") or "").upper()
+                age = ad.get("age_s")
+                if addr in fps and isinstance(age, (int, float)):
+                    heard[addr] = max(heard.get(addr, 0.0), now - float(age))
+            # The real counts the owner recorded for the whole house (Record
+            # the real count; one for a room is not a headcount of the house).
+            counts = []
+            for obs in training if isinstance(training, list) else []:
+                try:
+                    if isinstance(obs, dict) and not obs.get("room"):
+                        counts.append((datetime.fromisoformat(str(obs["ts"])).timestamp(), int(obs["actual"])))
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
+            vlog.note(people, fps, heard, now, claimed_addrs)
+            visitors = vlog.summary(now, counts)
+    except Exception as err:
+        _quiet_error("ws_occupancy:visitor_log")
+        _LOGGER.debug("visitor log failed: %s", err)
+
     if not hybrid or known == 0:
         confidence = "low"
     elif not unknown_phones and not unaccounted and all(p["room"] and not p.get("assumed") for p in people):
@@ -644,6 +682,7 @@ async def compute_occupancy_estimate(hass: HomeAssistant) -> dict[str, Any]:
             "stuck_sensors": sensed["stuck_sensors"],
             "things_seen": things,
         },
+        "visitors_24h": visitors,
         "hybrid_enabled": hybrid,
         "cluster_threshold": thresh,
         "training_count": len(training),

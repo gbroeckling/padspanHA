@@ -218,6 +218,9 @@ NOT_READ = {
     "tell.py:STORE_KEY": "messages waiting for people, by person",
     "traceback_store.py:STORE_KEY": "an old recording of positions, moved to day files at start",
     "vacation_mode.py:LOG_STORE_KEY": "which lights Vacation Mode switched",
+    "visitor_log.py:VISITOR_LOG_STORE_KEY": "a day of rotating phone addresses and who was home, for a count of "
+                                            "people, kept only while the owner has counting on: a day's log, "
+                                            "not the house's setup",
     "vacuum_import.py:auth_key(robot_id)": "the robovac's login",
     "wled_exact.py:WLED_LOOKS_STORE_KEY": "WLED lights' looks",
     "ws_key_reader.py:PENDING_STORE_KEY": "a person waiting for a saved phone's tracker; the key is in the key store",
