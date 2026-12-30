@@ -178,6 +178,27 @@ async function _loadOccupancy(ctx, el, container) {
     ]));
     tuneCard.appendChild(hybridRow);
 
+    // Different people over the day (visitor_log.py), off by default: on for an
+    // event, it keeps a day of the phones it hears; off, nothing is kept.
+    const dayRow = el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #1b3526" });
+    const dayCb = document.createElement("input");
+    dayCb.type = "checkbox"; dayCb.checked = ctx.state.settings?.visitors_24h_enabled === true;
+    dayCb.style.cssText = "accent-color:#5eead4;width:16px;height:16px";
+    dayCb.addEventListener("change", async () => {
+      try {
+        await ctx.actions.settingsSet({ visitors_24h_enabled: dayCb.checked });
+        ctx.toast(dayCb.checked ? t("Counting different people from now") : t("Counting different people stopped, and the day's log removed"));
+        _loadOccupancy(ctx, el, container);
+      } catch (e) { ctx.toast(t("Failed: {why}", { why: ctx.helpers.errorText(e) }), true); dayCb.checked = !dayCb.checked; }
+    });
+    dayRow.appendChild(dayCb);
+    dayRow.appendChild(el("div", {}, [
+      el("span", { style: "font-weight:600;font-size:12px;color:#5eead4" }, t("Count different people over the day")),
+      el("span", { style: "font-size:11px;color:#94a3b8;margin-left:6px" },
+        "— " + t("for a party or an open house: the People in building card adds how many different people came in the last 24 hours. Switch it on before guests arrive: the phones and watches heard then are taken as the household's. Off removes the day's log.")),
+    ]));
+    tuneCard.appendChild(dayRow);
+
     tuneCard.appendChild(H(t("Phone clustering")));
     tuneCard.appendChild(el("div", { style: "font-size:11px;color:#64748b;margin-bottom:10px" },
       t("Phones heard with nearly the same signal at every scanner are one person (a phone and its watch, or a phone across an address rotation). Lower = stricter grouping, higher = looser.")));
