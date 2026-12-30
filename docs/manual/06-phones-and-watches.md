@@ -99,7 +99,8 @@ the same time.
    and copy it (⌘ C).
 6. Paste it in PadSpan's box and press **Read the key**. PadSpan finds the key in it and says whether
    it hears that phone right now; if not, you can still save it. "That entry has no phone key" means:
-   try the next entry. Then **Save**.
+   try the next entry. Opened from a phone's row, tick **This is …** when the key is that phone's (an
+   entry may be your iPad or Apple Watch instead). Then **Save**.
 
 ### A key you already have
 

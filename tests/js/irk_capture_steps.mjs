@@ -526,6 +526,87 @@ for (const how of ["panel's leave (a menu pick, a link, Basic's Back)", "another
   check("leave: nothing open, nothing sent", s.calls.length === n);
 }
 
+// ── leave: left while Start is still on its way ─────────────────────────────────────────────────────────────────
+{
+  const srv = server();
+  let answer = null;
+  const real = srv.answers["padspan_ha/key_reader_arm"];
+  srv.answers["padspan_ha/key_reader_arm"] = (m) => new Promise(res => { answer = () => res(real(m)); });
+  const s = await opened(srv);
+  let { path } = s.draw();
+  q(path, "use-reader").click();
+  ({ path } = s.draw());
+  q(path, "start").click();
+  await wait(4);
+  s.state._irkCapture.leave();                    // panel.js's leave, the arm not back yet
+  await wait(4);
+  check("leave: with Start on its way, nothing to disarm yet", !s.calls.some(c => c[0] === "padspan_ha/key_reader_disarm"));
+  answer();
+  await wait(12);
+  const order = s.calls.map(c => c[0]).filter(c => /key_reader_(arm|disarm)/.test(c));
+  check("leave: the arm comes back after leaving: disarmed at once, nothing polled, nothing armed on the page",
+    JSON.stringify(order) === JSON.stringify(["padspan_ha/key_reader_arm", "padspan_ha/key_reader_disarm"]) && !pending()
+    && !s.state._irkCapture.armedUntil && s.state._irkCapture.way === "", order);
+}
+{
+  // Not left: the arm coming back late arms the page as ever.
+  const srv = server();
+  let answer = null;
+  const real = srv.answers["padspan_ha/key_reader_arm"];
+  srv.answers["padspan_ha/key_reader_arm"] = (m) => new Promise(res => { answer = () => res(real(m)); });
+  const s = await opened(srv);
+  let { path } = s.draw();
+  q(path, "use-reader").click();
+  ({ path } = s.draw());
+  q(path, "start").click();
+  await wait(4);
+  answer();
+  await wait(12);
+  check("leave: not left, a late arm arms the page", !!s.state._irkCapture.armedUntil && !s.calls.some(c => c[0] === "padspan_ha/key_reader_disarm"));
+}
+
+// ── mac: from a phone's row, the pasted key is that phone's only when the owner says so ────────────────────────
+for (const tie of [false, true]) {
+  const srv = server({ board: null });
+  const s = await opened(srv, (x) => {
+    x.state._iphoneSetup = true;
+    x.state._irkCapture = { name: "Sam's iPhone", person: "", deviceId: "dev-sam", rowName: "Sam's iPhone", kind: "iphone", way: "", offers: [], done: "" };
+  });
+  let { path } = s.draw();
+  q(path, "use-mac").click();
+  ({ path } = s.draw());
+  q(path, "paste").value = PLIST;
+  q(path, "read").click();
+  await wait(12);
+  ({ path } = s.draw());
+  const row = path.querySelector('[data-capture-offer="offer_mac"]');
+  const box = q(row, "offer-tie");
+  check(`mac: from a row (${tie ? "ticked" : "not ticked"}): the offer asks “This is Sam's iPhone”, unticked at first`,
+    !!box && box.checked === false && /This is Sam's iPhone/.test(row.textContent), row && row.textContent);
+  if (tie) { box.checked = true; box.dispatchEvent({ type: "change" }); }
+  q(row, "offer-save").click();
+  await wait(12);
+  const save = s.calls.find(c => c[0] === "padspan_ha/irk_offer_save");
+  check(`mac: from a row, ${tie ? "ticked: tied to that phone and followed" : "not ticked: untied, nobody picked, not followed"}`, !!save
+    && (tie ? save[1].device_id === "dev-sam" && save[1].follow === true : !("device_id" in save[1]) && save[1].follow === false), save);
+}
+{
+  // The key reader way is the phone being paired: no question on its offers.
+  const srv = server();
+  const s = await opened(srv, (x) => { x.state._iphoneSetup = true;
+    x.state._irkCapture = { name: "Sam's iPhone", person: "", deviceId: "dev-sam", rowName: "Sam's iPhone", kind: "iphone", way: "", offers: [], done: "" }; });
+  let { path } = s.draw();
+  q(path, "use-reader").click(); s.draw();
+  ({ path } = s.draw());
+  q(path, "start").click();
+  await wait(12);
+  s.draw();
+  srv.offers.unshift({ offer_id: "offer_k", name_hint: "", matched_count: 1, verified: true, age_s: 1, source: "irk_capture", board_id: "dev1" });
+  await tick();
+  const row = path.querySelector('[data-capture-offer="offer_k"]');
+  check("mac: the key reader's offer asks nothing (the phone being paired is the row's)", !!row && !q(row, "offer-tie"));
+}
+
 // ── Which saves say the key came from an irk-capture ESP32 ─────────────────
 {
   // Add & validate with no Auto-detect run: saved as before.
