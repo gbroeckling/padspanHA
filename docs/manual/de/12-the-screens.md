@@ -216,10 +216,12 @@ Mit dem Häkchen bei **Verschiedene Personen über den Tag zählen** zeigt die K
 waren, wenn kein einzelner Moment alle umfasst. Hak es an, bevor Gäste kommen: Die Handys und Uhren,
 die beim Anhaken zu hören sind, gelten als die des Haushalts und werden nicht gezählt. Es
 zählt die bekannten Personen und dazu die iPhones und Uhren, die niemandem zugeordnet sind, jedes
-über seine Adresswechsel verfolgt (ein Handy wechselt seine Adresse etwa alle 15 Minuten). Die
-Spanne richtet sich **nach dem Uhrenanteil**: von jedem Gerät als Person bis zu jedem Gast, der
-zusätzlich eine Uhr trägt. **Die meisten auf einmal** ist die vollste Minute. Klick auf die Karte, um
-zu sehen, wie die Zahl zustande kommt.
+über seine Adresswechsel verfolgt (ein Handy wechselt seine Adresse etwa alle 15 Minuten). Ein Mac,
+ein iPad oder eine Uhr im Ladegerät nimmt bei jedem Aufwachen eine neue Adresse; ist es binnen einer
+Stunde dort wieder zu hören, wo es still wurde, ist es dasselbe Gerät, und das des Haushalts wird
+weiter nicht gezählt. Die Spanne richtet sich **nach dem Uhrenanteil**: von jedem Gerät als Person
+bis zu jedem Gast, der zusätzlich eine Uhr trägt. **Die meisten auf einmal** ist die vollste Minute.
+Klick auf die Karte, um zu sehen, wie die Zahl zustande kommt.
 
 Nur iPhones, Apple Watches und einige Fitnessuhren machen sich bemerkbar. Ein Gast mit Android-Handy
 oder ohne ein Gerät, das sich bemerkbar macht, zählt nur, wenn PadSpan sein Handy kennt, die echte
@@ -227,8 +229,9 @@ Zahl kann also über der Spanne liegen. **Die echte Zahl festhalten** zu einem v
 das aus: Die Karte zeigt dann auch die Tageszählung **hochgerechnet mit deiner Zählung** (deine Zahl
 geteilt durch das, was PadSpan in dieser Minute gezählt hat). Ein Gast, der so lange außer Reichweite
 der Empfänger ist, dass sein Handy die Adresse wechselt, zählt bei der Rückkehr erneut, und ein Gast,
-der geht, während im selben Raum ein anderer kommt, kann als einer zählen. Bis es einen Tag lang
-gezählt hat, steht dort, **seit** wann.
+der geht, während im selben Raum ein anderer kommt, kann als einer zählen. Ebenso ein Gast, der
+innerhalb eines Adresswechsels kam und ging, oder der dort ankommt, wo ein solches aufwachendes Gerät
+in der letzten Stunde still wurde. Bis es einen Tag lang gezählt hat, steht dort, **seit** wann.
 
 Das Tagesprotokoll bleibt in Home Assistant über einen Neustart erhalten und wird alle fünf Minuten
 gespeichert. Häkchen weg entfernt es; wieder angehakt beginnt es neu. Ein Home-Assistant-Backup, das

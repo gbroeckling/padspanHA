@@ -686,3 +686,101 @@ def test_after_a_restart_an_address_delivered_two_minutes_late_is_not_taken_as_e
         ask(log, t, seen)
         t += 60
     assert log.summary(t)["phones"] == 2
+
+
+# ── A device that comes and goes (the first house it ran on, 12-30) ──
+# A Mac, an iPad or a watch on its charger takes a new address each time it
+# wakes. There, one woke every one to six minutes with two addresses at once,
+# each heard for seconds, now and then for ten minutes, and the day climbed by
+# one or two at every wake more than LINK_S after the last, with nobody
+# arriving. Synthetic, with that shape: no house's data.
+
+import random as _random  # noqa: E402
+
+WAKER = {"w1": -66.0, "w2": -75.0, "w3": -77.0}
+
+
+def _wakes(seed: int, start: float, end: float, n: int = 2) -> list[tuple[float, float, list[str]]]:
+    """A device that wakes after a silence of 40-400 s with n new addresses at once, each heard for 3-110 s,
+    and once in ten wakes stays awake for ten minutes."""
+    rnd, out, t, k = _random.Random(seed), [], start, 0
+    while t < end:
+        life = 600.0 if k % 10 == 9 else rnd.uniform(3, 110)
+        out.append((t, t + life, [f"wake{k}.{i}" for i in range(n)]))
+        t += life + rnd.uniform(40, 400)
+        k += 1
+    return out
+
+
+def _day_of_wakes(log, wakes, start, end, others=(), people=lambda t: [], seed=1):
+    """Ticks a minute apart; each address is in the estimate until 120 s after its last advert. `others`:
+    Devices (heard all along, changing address every ROTATE_S)."""
+    rnd = _random.Random(seed)
+    t = start
+    while t < end:
+        seen = {}
+        for first, last, addrs in wakes:
+            if first <= t and t - last <= 120:
+                for a in addrs:
+                    seen[a] = ({k: v + rnd.uniform(-1, 1) for k, v in WAKER.items()}, min(t, last))
+        for d in others:
+            a = d.address(t)
+            if a:
+                seen[a] = (d.fp, t - 1)
+                old = d.address(t - 120)
+                if old and old != a:
+                    seen[old] = (d.fp, d.arrive + (int(old.split("#")[1]) + 1) * ROTATE_S - d.phase - 1)
+        log.note(people(t), {a: fp for a, (fp, _h) in seen.items()}, {a: h for a, (_fp, h) in seen.items()}, t)
+        t += 60
+
+
+def test_a_device_that_wakes_now_and_then_with_new_addresses_does_not_climb():
+    """Three hours of a device that comes and goes, beside a guest's phone heard all along: three phones (the
+    device's two addresses at once, and the guest's); at any minute at most one wake and one address change
+    not yet judged on top."""
+    log = VL.VisitorLog(None)
+    end = T0 + 3 * 3600
+    wakes = _wakes(3, T0, end - 600)
+    guest = Device("guest", own_receivers(1), T0, end, phase=200)
+    assert len(wakes) > 25                       # ... over fifty addresses
+    most, t = 0, T0
+    while t < end:
+        _day_of_wakes(log, wakes, t, t + 60, others=[guest])
+        most = max(most, log.summary(t)["phones"])
+        t += 60
+    assert log.summary(end)["phones"] == 3
+    assert most <= 3 + 2 + 1
+
+
+def test_the_households_device_that_wakes_now_and_then_stays_the_households():
+    """Switched on while the household's device is awake: every later wake is that device, not a guest."""
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    wakes = _wakes(5, T0 - 10, T0 + 4 * 3600 - 600)
+    _day_of_wakes(log, wakes, T0, T0 + 4 * 3600, seed=2)
+    s = log.summary(T0 + 4 * 3600)
+    assert s["phones"] == 0 and s["household"] == 2
+    assert s["estimate"] == s["peak"] == 0
+    assert max(t[2] for t in log.ticks) == 0     # not at any minute either
+
+
+def test_a_guest_arriving_where_a_stranger_passed_or_a_device_woke_is_still_a_guest():
+    """Somebody passing the door is heard for seconds; a guest arrives by that door five minutes later and
+    stays. A device that comes and goes, quiet for ten minutes, is only taken by another that comes and goes:
+    a guest heard all along is somebody new."""
+    log = VL.VisitorLog(None)
+    door = {"s1": -66.0, "s2": -71.0}
+    passer = [(T0 + 100, T0 + 108, ["passer"])]
+    guest = Device("guest", door, T0 + 400, T0 + 3600, phase=300)
+    t = T0
+    while t < T0 + 3600:
+        seen = {}
+        for first, last, addrs in passer:
+            if first <= t and t - last <= 120:
+                seen[addrs[0]] = (door, min(t, last))
+        a = guest.address(t)
+        if a:
+            seen[a] = (door, t - 1)
+        ask(log, t, seen)
+        t += 60
+    assert log.summary(t)["phones"] == 2

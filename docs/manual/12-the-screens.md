@@ -221,7 +221,9 @@ With **Count different people over the day** ticked, the card also shows **Diffe
 everyone. Tick it before guests arrive: the phones and watches heard as you tick it are taken as
 the household's own and left out. It counts the known people, plus the iPhones and watches nobody
 claims, each followed across its address changes (a phone changes its address about every 15
-minutes). The range is **by watch share**: from every device being a person to every guest also
+minutes). A Mac, an iPad or a watch on its charger takes a new address each time it wakes; heard
+again where it went quiet within the hour, it is that device back, and the household's own stays
+left out. The range is **by watch share**: from every device being a person to every guest also
 wearing a watch. **Most at once** is the busiest minute. Click the card for how the number was
 reached.
 
@@ -231,7 +233,9 @@ number can be above the range. **Record the real count** at a busy moment makes 
 then also shows the day's count **scaled by your count** (your count divided by what PadSpan counted
 at that minute). A guest out of the receivers' reach long enough for their phone to change its
 address counts again when they come back, and a guest leaving as another arrives in the same room
-can count as one. Until it has counted for a day, it says **since** when it started.
+can count as one. So can a guest who came and went within one address change, or who arrives where
+such a waking device went quiet in the last hour. Until it has counted for a day, it says **since**
+when it started.
 
 The day's log is kept in Home Assistant through a restart and saved every five minutes. Unticking
 the switch removes it; ticking it again starts afresh. A Home Assistant backup made while it is on

@@ -43,6 +43,9 @@ PadSpan has listened DEAD_S since it started. Each tick links as many ended
 addresses as it can (a matching, the closest fingerprints breaking ties). A
 wrong link between two guests' rotations changes nothing, as each still counts
 once; a guest outside the receivers long enough to change address counts twice.
+A device that comes and goes (a Mac, an iPad, a watch on its charger: a new
+address at every wake) is followed across its silences too, within the hour
+its fingerprint is kept: VisitorLog._come_back.
 
 The count: known people, plus the people the phones and watches nobody claims
 stand for, less the known people whose own phone was probably among them.
@@ -62,6 +65,7 @@ are counted only when PadSpan knows them (a person, a phone key).
 
 from __future__ import annotations
 
+import bisect
 import hashlib
 import logging
 import math
@@ -368,6 +372,11 @@ class VisitorLog:
             if at > rec["l"]:
                 rec["l"], rec["fp1"], rec["d"] = at, _fp(fp), False
         self._link(now)
+        # A new address nothing has carried on, LINK_S after it was first
+        # heard: perhaps a device that comes and goes, awake longer this time.
+        since = self.last_tick()
+        self._come_back([a for a, r in self.addrs.items()
+                         if r["p"] is None and since - LINK_S < r["f"] <= now - LINK_S], False)
         self.ticks.append([now, len(people), 0, unplaced_now])
         self._count_devices(now)
         self._prune(now)
@@ -447,25 +456,123 @@ class VisitorLog:
                 d = _distance(rec["fp1"], cr["fp0"])
                 if d <= LINK_DBM:
                     dist[(a, c)] = d
+        back = set()        # first addresses of devices that have just shown they come and go
         for a, c in _most_links(ended, heads, dist):
-            rec, cr = self.addrs[a], self.addrs[c]
-            cr["p"] = a
-            cr["h"] = cr["h"] or rec["h"]
-            rec["n"], rec["d"] = True, True
+            self._carry(a, c)
+            if self._went_quiet(self.addrs[a], self.addrs[c]):
+                back.add(self._first(a))
         for a in ended:
             rec = self.addrs[a]
             if not rec["n"] and now - _end(rec) > LINK_S:
                 rec["d"] = True
+                if rec["p"] is None:
+                    back.add(a)
+        self._come_back(sorted(back), True)
+
+    def _carry(self, a: str, c: str) -> None:
+        """c carries on a's device."""
+        rec, cr = self.addrs[a], self.addrs[c]
+        cr["p"] = a
+        cr["h"] = cr["h"] or rec["h"]
+        rec["n"], rec["d"] = True, True
+
+    def _first(self, a: str) -> str:
+        """The first address of a's device."""
+        seen = {a}
+        while self.addrs[a]["p"] in self.addrs and self.addrs[a]["p"] not in seen:
+            a = self.addrs[a]["p"]
+            seen.add(a)
+        return a
+
+    def _went_quiet(self, prev: dict[str, Any], nxt: dict[str, Any]) -> bool:
+        """Whether a device went quiet between two of its addresses: at the
+        last tick before the next was first heard, the one before had not been
+        heard for DEAD_S. A phone in a pocket never does: at each change its
+        next address is heard at once. (A first-heard time is the freshest
+        advert at the first tick that hears it, up to a tick late, so the two
+        times alone take an ordinary change for a silence.)"""
+        i = bisect.bisect_left(self.ticks, float(nxt["f"]), key=lambda t: float(t[0])) - 1
+        return i >= 0 and float(self.ticks[i][0]) - float(prev["l"]) > DEAD_S
+
+    def _came_back(self, a: str) -> bool:
+        """Whether a's device has gone quiet and come back (_went_quiet)."""
+        seen = {a}
+        r = self.addrs[a]
+        while r["p"] in self.addrs and r["p"] not in seen:
+            seen.add(r["p"])
+            prev = self.addrs[r["p"]]
+            if self._went_quiet(prev, r):
+                return True
+            r = prev
+        return False
+
+    def _come_back(self, firsts: list[str], lone: bool) -> None:
+        """Devices first heard out of silence (each by its first address):
+        each is a device that comes and goes, back where it went quiet, if one
+        did there (a fingerprint within LINK_DBM, the closest; quiet before it
+        began, and its fingerprint still kept, FP_KEEP_S). Such a device (a
+        Mac, an iPad, a watch on its charger) takes a new address each time it
+        wakes: at the first house this was on, one woke every one to six
+        minutes with two addresses at once, each heard for seconds, sometimes
+        for ten minutes, and each wake more than LINK_S after the last counted
+        as one more device: the day climbed with nobody arriving.
+        A device comes and goes once it has gone quiet and come back
+        (_came_back): a new address nothing carried on in its time to be can
+        be one. `lone`: these have just shown they come and go themselves (one
+        address heard on its own, first heard carrying on nothing and gone
+        quiet with nothing carrying it on, or a device that has just come
+        back), so one heard on its own before can be theirs as well. A guest
+        heard all along is never taken for an earlier one: the next one
+        arriving where a guest left is somebody new, and so is anyone arriving
+        where a stranger passed. A guest who came and went within one address
+        change, or who arrives where a device that comes and goes went quiet
+        in the last hour, can be taken for it."""
+        from .ws_occupancy import _fp_distance  # noqa: PLC0415
+        heads = [c for c in firsts if not self.addrs[c]["h"] and self.addrs[c]["fp0"]]
+        if not heads:
+            return
+        tails = [a for a, r in self.addrs.items() if r["d"] and not r["n"] and r["fp1"]]
+        by_rx: dict[str, list[str]] = {}
+        for a in tails:
+            for k in self.addrs[a]["fp1"]:
+                by_rx.setdefault(k, []).append(a)
+        # A receiver only one of two fingerprints has costs them this much
+        # (ws_occupancy._fp_distance): with too many such, they are not close.
+        apart = _fp_distance({"a": 0.0}, {"b": 0.0}) ** 2
+        ok: dict[str, bool] = {}
+        dist: dict[tuple[str, str], float] = {}
+        for c in heads:
+            cr = self.addrs[c]
+            shared: dict[str, int] = {}
+            for k in cr["fp0"]:
+                for a in by_rx.get(k, ()):
+                    shared[a] = shared.get(a, 0) + 1
+            for a, n in shared.items():
+                r = self.addrs[a]
+                both = len(r["fp1"]) + len(cr["fp0"]) - n
+                if r["l"] >= cr["f"] or (both - n) * apart > LINK_DBM ** 2 * both:
+                    continue
+                d = _fp_distance(r["fp1"], cr["fp0"])
+                if d > LINK_DBM:
+                    continue
+                if a not in ok:
+                    ok[a] = (lone and r["p"] is None) or self._came_back(a)
+                if ok[a]:
+                    dist[(a, c)] = d
+        for a, c in _most_links(tails, heads, dist):
+            self._carry(a, c)
 
     def _count_devices(self, now: float) -> None:
         """The devices at each tick that can still change: one per chain heard
         within DEAD_S of it (an address and the one carrying it on are one
-        device), the household's left out."""
+        device), the household's left out (by the device's first address: one
+        found to come and go can join the household's after its later
+        addresses were linked)."""
         recent = [t for t in self.ticks if float(t[0]) >= now - SETTLED_S]
         if not recent:
             return
         lo = float(recent[0][0])
-        alive = [(a, r) for a, r in self.addrs.items() if r["l"] + DEAD_S >= lo and not r["h"]]
+        alive = [(a, r) for a, r in self.addrs.items() if r["l"] + DEAD_S >= lo]
         roots: dict[str, str] = {}
 
         def _root(a: str) -> str:
@@ -484,7 +591,8 @@ class VisitorLog:
 
         for t in recent:
             ts = float(t[0])
-            t[2] = len({_root(a) for a, r in alive if r["f"] <= ts <= r["l"] + DEAD_S})
+            t[2] = len({rt for a, r in alive if r["f"] <= ts <= r["l"] + DEAD_S
+                        for rt in [_root(a)] if not self.addrs[rt]["h"]})
 
     def _prune(self, now: float) -> None:
         cutoff = now - WINDOW_S
