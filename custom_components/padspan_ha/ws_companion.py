@@ -15,6 +15,7 @@ import voluptuous as vol
 from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant
+from homeassistant.util import slugify
 from .const import (
     refusal,
     DOMAIN,
@@ -67,6 +68,33 @@ def _alnum(s: Any) -> str:
     return "".join(ch for ch in str(s or "").lower() if ch.isalnum())
 
 
+def _name_key(s: Any) -> str:
+    """A phone's name as Home Assistant spells it in the phone's notify service: slugified, letters and digits
+    only ("Zoë's Pixel" and mobile_app_zoe_s_pixel are both "zoespixel", "Телефон" is "telefon"). A name
+    with no letter or digit has none."""
+    s = str(s or "")
+    return _alnum(slugify(s)) if _alnum(s) else ""
+
+
+def _notify_service_device(hass: HomeAssistant, dev_reg: Any, svc_name: str) -> Any:
+    """The Home Assistant device a mobile_app_<name> notify service sends to, from the Companion app's own
+    registration: Home Assistant names the service slugify("mobile_app_" + the registration's device_name), and
+    the registration's config entry holds its one device (identifier ("mobile_app", its device_id)). None when no
+    registration, or more than one, names this service (two phones registered with one name share one service)."""
+    from homeassistant.helpers import device_registry as dr  # noqa: PLC0415
+    found = []
+    for entry in hass.config_entries.async_entries("mobile_app"):
+        data = getattr(entry, "data", None) or {}
+        if data.get("device_name") and slugify(f"mobile_app_{data['device_name']}") == svc_name:
+            found.append((entry, data.get("device_id")))
+    if len(found) != 1:
+        return None
+    entry, app_id = found[0]
+    devs = list(dr.async_entries_for_config_entry(dev_reg, entry.entry_id))
+    mine = [d for d in devs if ("mobile_app", app_id) in (getattr(d, "identifiers", None) or set())] or devs
+    return mine[0] if len(mine) == 1 else None
+
+
 async def _phone_canonical_ids(hass: HomeAssistant, follow_key: str, obj_store: Any, label: str) -> list[str]:
     """The IRK identity keys companion_follow labelled for this phone (see unfollow)."""
     found: list[str] = []
@@ -104,8 +132,8 @@ def mobile_app_notify_service(hass: HomeAssistant, device: Any) -> str | None:
     device id, not that slug. Tried first, the identifier always gave a
     target — so the name was never tried, the command went to a service that
     does not exist, and the BLE Transmitter never turned on. Names are
-    compared letters and digits only, so slugify's handling of "'" or "-"
-    cannot miss."""
+    compared as Home Assistant spells them in the service (_name_key), so
+    "'", "-" or a letter it writes in plain ASCII ("ë") cannot miss."""
     try:
         svcs = [s for s in hass.services.async_services().get("notify", {})
                 if isinstance(s, str) and s.startswith("mobile_app_")]
@@ -117,9 +145,9 @@ def mobile_app_notify_service(hass: HomeAssistant, device: Any) -> str | None:
     for s in svcs:
         if s in ids:
             return s
-    want = {_alnum(getattr(device, "name", "")), _alnum(getattr(device, "name_by_user", ""))} - {""}
+    want = {_name_key(getattr(device, "name", "")), _name_key(getattr(device, "name_by_user", ""))} - {""}
     for s in svcs:
-        if _alnum(s[len("mobile_app_"):]) in want:
+        if _name_key(s[len("mobile_app_"):]) in want:
             return s
     return None
 
@@ -187,11 +215,13 @@ async def _link_phone_keys(hass: HomeAssistant, ent_reg: Any, phones: list[dict[
             _quiet_error("ws_companion:link_resolver")
             known = set()
         try:
-            persons = {s.entity_id: list((s.attributes or {}).get("device_trackers") or [])
-                       for s in hass.states.async_all("person")}
+            _pstates = list(hass.states.async_all("person"))
+            persons = {s.entity_id: list((s.attributes or {}).get("device_trackers") or []) for s in _pstates}
+            person_names = {s.entity_id: str((s.attributes or {}).get("friendly_name") or "") for s in _pstates}
         except Exception:
             _quiet_error("ws_companion:link_persons")
-            persons = {}
+            persons, person_names = {}, {}
+        from .apple_models import marketing_name  # noqa: PLC0415
         trackers: dict[str, set[str]] = {}
         for e in ent_reg.entities.values():
             if str(e.entity_id).startswith("device_tracker.") and getattr(e, "device_id", None):
@@ -201,6 +231,9 @@ async def _link_phone_keys(hass: HomeAssistant, ent_reg: Any, phones: list[dict[
         irk_devices = list(((_st.data if _st else None) or {}).get("irk_devices") or [])
         for p in phones:
             p["person"] = person_for_trackers(trackers.get(p.get("device_id") or "", set()), persons)
+            # Whose it is and what it is, in words: a phone that calls itself just "iPhone" said neither.
+            p["person_name"] = person_names.get(p["person"], "") if p["person"] else ""
+            p["model_name"] = marketing_name(p.get("model")) or str(p.get("model") or "")
             cid = phone_key(p.get("device_id") or "", irk_devices, known)
             if cid:
                 p["has_irk"], p["irk_canonical"], p["key_via"] = True, cid, "phone"
@@ -273,6 +306,26 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
 
         ent_reg = er.async_get(hass)
         phones: list[dict[str, Any]] = []
+
+        def _listed(device_id: str, name: str) -> bool:
+            """One row per phone, whichever tier finds it next. Two rows that
+            each have a Home Assistant device are the same phone only when it is
+            the same device: two people's phones both called "iPhone" are two.
+            Where a row has no device (a notify service no registration names,
+            a webhook, an entity with no device), the same name as Home
+            Assistant spells it in a service (_name_key: mobile_app_alex_s_pixel_8,
+            "Alex's Pixel 8"; px30_evb). Each tier compared names its own way
+            (lowercase against the letters-only set), so a phone with a space or
+            "_" in its name came back from its device_tracker as a second,
+            untracked row."""
+            n = _name_key(name)
+            for p in phones:
+                if device_id and p.get("device_id"):
+                    if p["device_id"] == device_id:
+                        return True
+                elif n and _name_key(p.get("device_name")) == n:
+                    return True
+            return False
 
         # Collect debug info about what mobile_app entities exist
         _debug_mobile_entities: list[str] = []
@@ -488,13 +541,8 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
                         "model": device.model or "",
                         "manufacturer": device.manufacturer or "",
                     })
-                    # Check if we already found a BLE transmitter entity for this device
-                    has_ble = False
-                    for p in phones:
-                        if p.get("device_name", "").lower() == device_name.lower():
-                            has_ble = True
-                            break
-                    if has_ble:
+                    # Already listed by its BLE transmitter entity (or another entry's device)
+                    if _listed(device.id, device_name):
                         continue
                     # No BLE transmitter entity — phone is registered but sensor
                     # is not enabled.  Show it so the UI can prompt the user.
@@ -536,11 +584,11 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
         # Companion App registers, even if all sensors are disabled and
         # no entities exist.  This is the most reliable indicator.
         _debug_notify_services: list[str] = []
-        # Compared letters and digits only: the service is the SLUGIFIED name
-        # ("Alex's Pixel 8" -> mobile_app_alex_s_pixel_8), so a lowercase
-        # compare never matched an apostrophe or a hyphen, and the phone was
-        # listed twice — once as "sensor not registered".
-        _phones_names_lc = {_alnum(p.get("device_name", "")) for p in phones}
+        # Its device from the Companion app's registration (_notify_service_device),
+        # else its name as Home Assistant spells it (_listed): the service is the
+        # SLUGIFIED name ("Alex's Pixel 8" -> mobile_app_alex_s_pixel_8), so a
+        # lowercase compare never matched an apostrophe or a hyphen, and the phone
+        # was listed twice — once as "sensor not registered".
         try:
             all_services = hass.services.async_services()
             notify_svcs = all_services.get("notify", {})
@@ -550,25 +598,22 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
                     # Derive a human-readable device name
                     dev_slug = svc_name[len("mobile_app_"):]
                     dev_name = dev_slug.replace("_", " ").title()
-                    if _alnum(dev_slug) in _phones_names_lc:
-                        continue  # already found via entity/device registry
-                    # Try to find matching device in device registry
                     _dev_model = ""
                     _dev_manufacturer = ""
                     _dev_id = ""
                     try:
                         from homeassistant.helpers import device_registry as dr
-                        dev_reg = dr.async_get(hass)
-                        for device in ha_devices(dev_reg):
-                            if _alnum(dev_slug) in {_alnum(device.name), _alnum(device.name_by_user)} - {""}:
-                                dev_name = device.name or device.name_by_user or dev_name
-                                _dev_model = device.model or ""
-                                _dev_manufacturer = device.manufacturer or ""
-                                _dev_id = device.id
-                                break
+                        device = _notify_service_device(hass, dr.async_get(hass), svc_name)
+                        if device:
+                            dev_name = device.name or device.name_by_user or dev_name
+                            _dev_model = device.model or ""
+                            _dev_manufacturer = device.manufacturer or ""
+                            _dev_id = device.id
                     except Exception:
                         _quiet_error("ws_companion:discover_device_lookup")
                         pass
+                    if _listed(_dev_id, dev_slug):
+                        continue  # already found via entity/device registry
                     phones.append({
                         "entity_id": "",
                         "device_name": dev_name,
@@ -591,7 +636,6 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
                         "has_irk": False,
                         "irk_canonical": "",
                     })
-                    _phones_names_lc.add(dev_name.lower())
         except Exception as e:
             _quiet_error("ws_companion:discover_notify")
             _LOGGER.debug("companion_discover notify scan: %s", e)
@@ -617,7 +661,7 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
                         dev_name = device.name or device.name_by_user or ""
                 if not dev_name:
                     dev_name = entity.entity_id.replace("device_tracker.", "").replace("_", " ").title()
-                if dev_name.lower() in _phones_names_lc:
+                if _listed(entity.device_id or "", dev_name):
                     continue  # already found
                 phones.append({
                     "entity_id": entity.entity_id,
@@ -641,7 +685,6 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
                     "has_irk": False,
                     "irk_canonical": "",
                 })
-                _phones_names_lc.add(dev_name.lower())
         except Exception as e:
             _quiet_error("ws_companion:discover_entities")
             _LOGGER.debug("companion_discover device-tracker scan: %s", e)
@@ -666,7 +709,7 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
                             "model": wh_val.get("model", ""),
                             "manufacturer": wh_val.get("manufacturer", ""),
                         })
-                        if wh_name and wh_name.lower() not in _phones_names_lc:
+                        if wh_name and not _listed("", wh_name):
                             phones.append({
                                 "entity_id": "",
                                 "device_name": wh_name,
@@ -689,7 +732,6 @@ async def ws_companion_discover(hass: HomeAssistant, connection, msg) -> None:
                                 "has_irk": False,
                                 "irk_canonical": "",
                             })
-                            _phones_names_lc.add(wh_name.lower())
             # Also try the mobile_app "registrations" storage key
             mobile_reg = hass.data.get("mobile_app_registrations")
             if mobile_reg and isinstance(mobile_reg, dict):

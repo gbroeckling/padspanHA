@@ -282,6 +282,18 @@ _ws.websocket_command = _ws_command  # type: ignore[attr-defined]
 _ws.async_response = lambda fn: fn    # type: ignore[attr-defined]
 _ws.require_admin = lambda fn: fn     # type: ignore[attr-defined]
 
+# homeassistant.util.slugify — Home Assistant's own, on the library it uses (python-slugify): a notify service
+# is named with it ("Zoë's Pixel" -> mobile_app_zoe_s_pixel), and ws_companion matches phones to services by it.
+def _ha_slugify(text: str | None, *, separator: str = "_") -> str:
+    from slugify import slugify as _unicode_slug  # noqa: PLC0415
+    if text == "" or text is None:
+        return ""
+    slug = _unicode_slug(text, separator=separator)
+    return "unknown" if slug == "" else slug
+
+
+_ha_mods["homeassistant.util"].slugify = _ha_slugify  # type: ignore[attr-defined]
+
 # homeassistant.util.dt
 def _fake_utcnow() -> datetime:
     return datetime(2026, 1, 15, 12, 0, 0, tzinfo=timezone.utc)
