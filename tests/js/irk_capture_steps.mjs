@@ -600,8 +600,8 @@ for (const tie of [false, true]) {
   ({ path } = s.draw());
   const row = path.querySelector('[data-capture-offer="offer_mac"]');
   const box = q(row, "offer-tie");
-  check(`mac: from a row (${tie ? "ticked" : "not ticked"}): the offer asks “This is Sam's iPhone”, unticked at first`,
-    !!box && box.checked === false && /This is Sam's iPhone/.test(row.textContent), row && row.textContent);
+  check(`mac: from a row (${tie ? "ticked" : "not ticked"}): the offer asks “This key belongs to Sam's iPhone”, unticked at first`,
+    !!box && box.checked === false && /This key belongs to Sam's iPhone/.test(row.textContent), row && row.textContent);
   if (tie) { box.checked = true; box.dispatchEvent({ type: "change" }); }
   q(row, "offer-save").click();
   await wait(12);

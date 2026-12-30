@@ -187,7 +187,7 @@ async function pasted(ctx) {
 }
 const wizardState = () => ({ view: "bluetooth", btTab: "irk_panel", complexity: "advanced", settings: { phone_wizard_enabled: true },
   _irkPanelStatus: { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true } });
-// The Mac's key is the row's phone only when the owner ticks "This is …" (it may be their iPad or Watch).
+// The Mac's key is the row's phone only when the owner ticks "This key belongs to …" (it may be their iPad or Watch).
 for (const [open, tie] of [[true, true], [true, false], [false, false]]) {
   const { ctx } = makeCtx(wizardState());
   const sent = [];
@@ -196,8 +196,8 @@ for (const [open, tie] of [[true, true], [true, false], [false, false]]) {
   ctx.state._irkCapture = { name: "Jordan's iPhone", person: "person.sam", deviceId: "dev-alex", rowName: "Alex's iPhone", kind: "iphone", way: "", offers: [], done: "" };
   const steps = await pasted(ctx);
   const box = find(steps, n => attr(n, "data-capture") === "offer-tie");
-  check(`save: Add a phone ${open ? "open from the row" : "left"}: ${open ? "asks “This is Alex's iPhone”" : "no row's phone to ask about"}`,
-    open ? (!!box && /This is Alex's iPhone/.test(box.parentNode.textContent)) : !box, steps.textContent.slice(0, 300));
+  check(`save: Add a phone ${open ? "open from the row" : "left"}: ${open ? "asks “This key belongs to Alex's iPhone”" : "no row's phone to ask about"}`,
+    open ? (!!box && /This key belongs to Alex's iPhone/.test(box.parentNode.textContent)) : !box, steps.textContent.slice(0, 300));
   if (tie) { box.checked = true; box.dispatchEvent({ type: "change" }); }
   find(steps, n => attr(n, "data-capture") === "offer-save").click();
   for (let i = 0; i < 8; i++) await wait();
@@ -495,7 +495,7 @@ for (const mode of ["basic", "advanced"]) {
 
 // ── whose: Add a phone opened from such a row goes by the row's name, with the row's own phone (2026-12-30) ─────────
 // Two phones both called "iPhone": the row says "iPhone — Jordan" (phoneRowName), and so do its Setup's title, the name
-// it fills in and the Mac way's "This is …"; the key is tied to that row's own device id.
+// it fills in and the Mac way's "This key belongs to …"; the key is tied to that row's own device id.
 for (const mode of ["basic", "advanced"]) {
   const phones = [
     { entity_id: "", device_name: "iPhone", model: "iPhone18,3", model_name: "iPhone 17", manufacturer: "Apple", state: "sensor_not_registered",
@@ -519,7 +519,7 @@ for (const mode of ["basic", "advanced"]) {
   ctx.state._irkPanelStatus = wizardState()._irkPanelStatus;
   const steps = await pasted(ctx);
   const box = find(steps, n => attr(n, "data-capture") === "offer-tie");
-  check(`row: ${mode}: the Mac way asks “This is iPhone — Jordan”`, !!box && /This is iPhone — Jordan/.test(box.parentNode.textContent), steps && steps.textContent.slice(0, 300));
+  check(`row: ${mode}: the Mac way asks “This key belongs to iPhone — Jordan”`, !!box && /This key belongs to iPhone — Jordan/.test(box.parentNode.textContent), steps && steps.textContent.slice(0, 300));
 }
 
 console.log(JSON.stringify({ cases, failures }));
