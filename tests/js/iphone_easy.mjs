@@ -187,18 +187,36 @@ async function pasted(ctx) {
 }
 const wizardState = () => ({ view: "bluetooth", btTab: "irk_panel", complexity: "advanced", settings: { phone_wizard_enabled: true },
   _irkPanelStatus: { devices: [], rpa_count: 0, total_ble_addresses: 0, mobile_apps: [], has_private_ble_integration: true } });
-for (const open of [true, false]) {
+// The Mac's key is the row's phone only when the owner ticks "This is …" (it may be their iPad or Watch).
+for (const [open, tie] of [[true, true], [true, false], [false, false]]) {
   const { ctx } = makeCtx(wizardState());
   const sent = [];
   offerWs(ctx, sent);
   ctx.state._iphoneSetup = open;
-  ctx.state._irkCapture = { name: "Jordan's iPhone", person: "person.sam", deviceId: "dev-alex", kind: "iphone", way: "", offers: [], done: "" };
+  ctx.state._irkCapture = { name: "Jordan's iPhone", person: "person.sam", deviceId: "dev-alex", rowName: "Alex's iPhone", kind: "iphone", way: "", offers: [], done: "" };
+  const steps = await pasted(ctx);
+  const box = find(steps, n => attr(n, "data-capture") === "offer-tie");
+  check(`save: Add a phone ${open ? "open from the row" : "left"}: ${open ? "asks “This is Alex's iPhone”" : "no row's phone to ask about"}`,
+    open ? (!!box && /This is Alex's iPhone/.test(box.parentNode.textContent)) : !box, steps.textContent.slice(0, 300));
+  if (tie) { box.checked = true; box.dispatchEvent({ type: "change" }); }
+  find(steps, n => attr(n, "data-capture") === "offer-save").click();
+  for (let i = 0; i < 8; i++) await wait();
+  const save = sent.find(c => c[0] === "padspan_ha/irk_offer_save");
+  check(`save: Add a phone ${open ? "open from the row" : "left"}, ${tie ? "ticked" : "not ticked"}: ${tie ? "tied to that phone" : "saved untied, followed for its person"}`,
+    save && (tie ? save[1].device_id === "dev-alex" : !("device_id" in save[1])) && save[1].follow === true && save[1].person_entity_id === "person.sam", save);
+}
+{
+  // Untied with nobody picked: not followed either.
+  const { ctx } = makeCtx(wizardState());
+  const sent = [];
+  offerWs(ctx, sent);
+  ctx.state._iphoneSetup = true;
+  ctx.state._irkCapture = { name: "Sam's iPad", person: "", deviceId: "dev-sam", rowName: "Sam's iPhone", kind: "iphone", way: "", offers: [], done: "" };
   const steps = await pasted(ctx);
   find(steps, n => attr(n, "data-capture") === "offer-save").click();
   for (let i = 0; i < 8; i++) await wait();
   const save = sent.find(c => c[0] === "padspan_ha/irk_offer_save");
-  check(`save: Add a phone ${open ? "open from the row" : "left"}: ${open ? "tied to that phone" : "no leftover phone"}`,
-    save && (open ? save[1].device_id === "dev-alex" : !("device_id" in save[1])) && save[1].follow === true && save[1].person_entity_id === "person.sam", save);
+  check("save: the Mac's key not ticked, nobody picked: untied and not followed", save && !("device_id" in save[1]) && save[1].follow === false, save);
 }
 
 // ── save: a key PadSpan already has says as what, and Save names it again for this phone ──────────────────────────
@@ -213,10 +231,12 @@ for (const open of [true, false]) {
   check(`save: known key (${open ? "from the row" : "not from a row"}): named, Save names it again`, !!row
     && /PadSpan already has this key as “Sam's Watch”\. Saving names it again\./.test(row.textContent), row && row.textContent);
   if (open) {
+    const box = find(row, n => attr(n, "data-capture") === "offer-tie");
+    box.checked = true; box.dispatchEvent({ type: "change" });
     find(row, n => attr(n, "data-capture") === "offer-save").click();
     for (let i = 0; i < 8; i++) await wait();
     const save = sent.find(c => c[0] === "padspan_ha/irk_offer_save");
-    check("save: known key: saved for this phone by its offer, followed", save && save[1].offer_id === "offer_m" && save[1].device_id === "dev-sam" && save[1].follow === true, save);
+    check("save: known key: ticked, saved for this phone by its offer, followed", save && save[1].offer_id === "offer_m" && save[1].device_id === "dev-sam" && save[1].follow === true, save);
   }
 }
 
@@ -311,8 +331,12 @@ for (const open of [true, false]) {
   check("config: secrets as placeholders", /key: !secret api_key/.test(pre) && /ssid: !secret wifi_ssid/.test(pre) && /password: !secret ota_password/.test(pre));
   check("config: nothing else runs Bluetooth", !/^\s*(esp32_ble_tracker|bluetooth_proxy|esp32_improv|esp32_ble):/m.test(pre), pre);
   check("config: credited and linked", /Derek Seaman/.test(pre) && /MIT/.test(pre) && !!find(root, n => attr(n, "data-esphome-config-link") === "irk_capture"));
-  check("config: its notes", /Bluetooth proxy at the same time/.test(root.textContent) && /set its BLE Profile to Heart Sensor/.test(root.textContent) && /“Logitech K380”/.test(root.textContent)
-    && /Overview → Track Your Phone → Setup on the iPhone's row/.test(root.textContent) && !/IRK Manager → Track your phone/.test(root.textContent));
+  check("config: its notes: add it to Home Assistant, then Setup, Start and pair; PadSpan sets the profile itself",
+    /Bluetooth proxy at the same time/.test(root.textContent) && /Overview → Track Your Phone → Setup on the iPhone's row/.test(root.textContent)
+    && /press Start, and pair the phone when PadSpan says/.test(root.textContent) && /PadSpan sets the board up itself: its BLE Profile to Heart Sensor/.test(root.textContent)
+    && /Pair only after Start/.test(root.textContent)
+    && !/set its BLE Profile to Heart Sensor|Logitech K380|shows it as “IRK Capture”|as its IRK sensor/.test(root.textContent)
+    && !/IRK Manager → Track your phone/.test(root.textContent));
 }
 
 // ── lidar: the walk-through's first screen ────────────────────────────────────────────────────────────────────────

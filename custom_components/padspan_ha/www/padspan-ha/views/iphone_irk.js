@@ -102,10 +102,11 @@ const SAVED = {
 export function openIphoneSetup(ctx, phone) {
   const p = phone || {};
   leaveAddPhone(ctx);                     // a key reader this page armed is let go first, its unsaved keys with it
-  // deviceId: a key saved from Add a phone is tied to this phone (irk_offer_save device_id).
+  // deviceId: a key saved from Add a phone is tied to this phone (irk_offer_save device_id); rowName: what the row
+  // calls it, for the Mac way's "This is …" (a pasted key may be another of the owner's devices).
   // nameTyped: the name is the row's until the person types one.
   ctx.state._irkCapture = { name: String(p.device_name || ""), nameTyped: false, person: String(p.person || ""), deviceId: String(p.device_id || ""),
-    kind: "iphone", way: "", offers: [], done: "" };
+    rowName: String(p.device_name || ""), kind: "iphone", way: "", offers: [], done: "" };
   ctx.state._iphoneSetup = true;          // the IRK Manager draws its phone wizard, whatever its switches say,
                                           // until another screen is opened (panel.js clears it)
   ctx.state._iphoneSetupScroll = true;    // Advanced: scrolled to Add a phone once it is drawn
@@ -385,7 +386,7 @@ export function renderAddPhone(ctx, pathEl) {
  *  it opens on the choice again. Its own Back, leaving the screen (pollReader), or another phone's Setup. */
 export async function leaveAddPhone(ctx, S = ctx.state._irkCapture) {
   if (!S || (!S.way && !S.armedUntil && !(S.offers || []).length && S.boards === undefined)) return;   // nothing open
-  if (!S) return;
+  S.armTicket = (S.armTicket || 0) + 1;              // an arm still on its way disarms when it comes back (startReader)
   if (S.timer) { clearTimeout(S.timer); S.timer = 0; }
   const armed = !!S.armedUntil;
   const drop = (S.offers || []).map(o => o.offer_id);
@@ -506,6 +507,14 @@ function paintOffers(ctx, S) {
       // (irk_offer_save, ws_irk.add_key's `again`).
       row.appendChild(el("span", { class: "muted" }, t("PadSpan already has this key as “{name}”. Saving names it again.", { name: o.already_saved_as || from })));
     }
+    if (macTieAsked(ctx, S)) {
+      // A key from the Keychain may be the owner's iPad or Watch: it is the row's phone only when the owner says so.
+      const box = el("input", { type: "checkbox", "data-capture": "offer-tie" });
+      box.checked = !!o.tie;
+      box.addEventListener("change", () => { o.tie = !!box.checked; });
+      row.appendChild(el("label", { style: "display:inline-flex;gap:5px;align-items:center;cursor:pointer" },
+        [box, t("This is {name}", { name: S.rowName || "iPhone" })]));
+    }
     const out = el("div", { style: "font-size:12px;width:100%" });
     const b = el("button", { class: "btn tiny bt-btn-accent", "data-capture": "offer-save" }, t("Save"));
     b.addEventListener("click", () => saveOffer(ctx, S, o, out, b));
@@ -515,14 +524,20 @@ function paintOffers(ctx, S) {
   }
 }
 
+/** The Mac way opened from a phone's row: each offer asks whether it is that phone. */
+const macTieAsked = (ctx, S) => S.way === "mac" && !!ctx.state._iphoneSetup && !!S.deviceId;
+
 // An offer is saved on the server by its offer_id (ws_key_reader.py irk_offer_save): into PadSpan's key store, named,
 // given to the person picked, and tied to the phone whose row's Setup opened Add a phone (while it is open, panel.js
-// clears it on leaving, and only when it is that phone being paired, not a watch).
+// clears it on leaving): the key reader's when it is that phone being paired (not a watch); the Mac's only when the
+// owner ticked "This is …" on its row, as a key from the Keychain may be another of their devices. Untied, it is
+// followed only for a person picked.
 async function saveOffer(ctx, S, o, outEl, btn) {
   const name = String(S.name || "").trim();
   if (!name) { outEl.style.color = "var(--bt-ok)"; outEl.textContent = t("Type its name first (step 1)."); return; }
   const person = S.person;
-  const deviceId = ctx.state._iphoneSetup && S.kind === "iphone" ? (S.deviceId || "") : "";
+  const deviceId = S.way === "mac" ? (macTieAsked(ctx, S) && o.tie ? S.deviceId : "")
+    : ctx.state._iphoneSetup && S.kind === "iphone" ? (S.deviceId || "") : "";
   btn.disabled = true;
   try {
     const r = await ctx.actions.wsCall("padspan_ha/irk_offer_save", { offer_id: o.offer_id, name, follow: !!(deviceId || person),
@@ -635,11 +650,19 @@ function paintLine(S) {
 async function startReader(ctx, S, btn) {
   if (btn) btn.disabled = true;
   Object.assign(S, { armMsg: "", ended: "", done: "", doneBad: false, held: null, dismissed: "", lastStatus: "", pairedName: "" });
+  // Left while the arm is on its way (leaveAddPhone moves the ticket on): the board it armed is disarmed at once, or it
+  // would wait its 10 minutes with nobody watching.
+  const ticket = S.armTicket = (S.armTicket || 0) + 1;
   try {
     const r = await ctx.actions.wsCall("padspan_ha/key_reader_arm", { board_id: S.boardId, minutes: ARM_MINUTES });
+    if (S.armTicket !== ticket || S.way !== "reader") {
+      try { await ctx.actions.wsCall("padspan_ha/key_reader_disarm", {}); } catch (_) { /* its own timer ends it */ }
+      return;
+    }
     S.armedUntil = (r && r.armed_until) || new Date(Date.now() + ARM_MINUTES * 60000).toISOString();
     if (r && r.board) S.board = r.board;
   } catch (e) {
+    if (S.armTicket !== ticket) return;             // left meanwhile: nothing to say
     S.armedUntil = "";
     const code = e && e.code;
     S.armMsg = code === "board_offline" ? t("The key reader is offline: plug it in where it has Wi-Fi.")

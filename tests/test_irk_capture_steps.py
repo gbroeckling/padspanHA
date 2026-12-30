@@ -177,7 +177,7 @@ def run() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix,least", [("choice:", 12), ("reader:", 50), ("mac:", 16), ("leave:", 11), ("look:", 3), ("manager:", 2),
+@pytest.mark.parametrize("prefix,least", [("choice:", 12), ("reader:", 50), ("mac:", 21), ("leave:", 14), ("look:", 3), ("manager:", 2),
                                            ("card:", 1), ("marker:", 4)])
 def test_add_a_phone(run: dict, prefix: str, least: int) -> None:
     got = {k: v for k, v in run["cases"].items() if k.startswith(prefix)}

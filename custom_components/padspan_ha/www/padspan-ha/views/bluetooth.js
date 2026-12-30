@@ -2483,8 +2483,8 @@ text_sensor:
     get notes() {
       return [
         t("It can't be a Bluetooth proxy at the same time: use a spare board, or flash one for a while and flash its proxy config back afterwards"),
-        t("It starts as a keyboard (“Logitech K380”). Before pairing an iPhone or Apple Watch, set its BLE Profile to Heart Sensor on its page in Home Assistant; then the iPhone shows it as “IRK Capture”"),
-        t("The key shows in Home Assistant as its IRK sensor. Then in PadSpan: Overview → Track Your Phone → Setup on the iPhone's row"),
+        t("Add it to Home Assistant (Settings → Devices & services → ESPHome). Then in PadSpan: Overview → Track Your Phone → Setup on the iPhone's row (or the phone wizard in Bluetooth → IRK Manager), press Start, and pair the phone when PadSpan says"),
+        t("PadSpan sets the board up itself: its BLE Profile to Heart Sensor, and a fresh name for each phone. Pair only after Start: a key the board read before isn't offered"),
         t("Needs ESPHome 2026.12 or newer and the ESP-IDF framework. Set board to yours, and fill in the secrets as in the other configs"),
       ];
     },

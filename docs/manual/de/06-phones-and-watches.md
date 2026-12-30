@@ -108,7 +108,9 @@ nicht. Dieser ESP32 kann nicht gleichzeitig ein Empfänger sein.
    Passwortfeld (⌘ A) und kopiere ihn (⌘ C).
 6. Füg ihn in das Feld in PadSpan ein und drück **Schlüssel lesen**. PadSpan findet den Schlüssel darin
    und sagt, ob es dieses Handy gerade hört; wenn nicht, kannst du es trotzdem speichern. „Dieser
-   Eintrag hat keinen Handy-Schlüssel“ heißt: Versuch den nächsten Eintrag. Dann **Speichern**.
+   Eintrag hat keinen Handy-Schlüssel“ heißt: Versuch den nächsten Eintrag. Aus der Zeile eines Handys
+   geöffnet, hak **Das ist …** an, wenn der Schlüssel zu diesem Handy gehört (ein Eintrag kann auch dein
+   iPad oder deine Apple Watch sein). Dann **Speichern**.
 
 ### Ein Schlüssel, den du schon hast
 

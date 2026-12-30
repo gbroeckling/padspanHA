@@ -163,5 +163,6 @@
 "That phone paired but didn't share its key: on it, forget “{old}” in Settings → Bluetooth, then wait for the key reader's new name.": "Die telefoon is gekoppeld maar heeft zijn sleutel niet gedeeld: kies daarop Vergeet bij “{old}” in Instellingen → Bluetooth en wacht dan op de nieuwe naam van de sleutellezer.",
 "That's a beacon's ID, not a phone key: try the next entry with Public under Account.": "Dat is de ID van een beacon, geen telefoonsleutel: probeer het volgende item met Public onder Account.",
 "The key reader stopped waiting. Press Start to start again.": "De sleutellezer wacht niet meer. Druk op Start om opnieuw te beginnen.",
-"The pairing failed. Getting the key reader ready for the next try…": "Het koppelen is mislukt. De sleutellezer wordt klaargemaakt voor de volgende poging…"
+"The pairing failed. Getting the key reader ready for the next try…": "Het koppelen is mislukt. De sleutellezer wordt klaargemaakt voor de volgende poging…",
+"This is {name}": "Dit is {name}"
 }
