@@ -122,7 +122,7 @@ running irk-capture, for any iPhone or Apple Watch, yours or a visitor's. When i
 since when: plug it in where it has Wi-Fi.</li>
 <li><b>Your Mac</b>: for your own iPhone, iPad or Apple Watch, only devices on the same Apple Account as
 the Mac (or paired with it). Someone else's phone needs the key reader.</li>
-<li><b>Make a key reader</b>: a small ESP32 board (about $5–10), installed from your computer's browser in
+<li><b>Make a key reader</b>: a small, inexpensive ESP32 board, installed from your computer's browser in
 a few minutes on <a href="/guides/iphone-key-reader/">the key reader page</a>. It needs
 a computer once: an iPhone can't install it. Recommended when PadSpan finds no key reader.</li>
 </ul>
@@ -135,8 +135,10 @@ BLE Profile to Heart Sensor, turns its advertising on and gives it a new Bluetoo
 puts back what it changed when you're done. Then on the iPhone open <b>Settings → Bluetooth</b>, tap
 the key reader's name and <b>Pair</b>. An Apple Watch lists it under <b>Health Devices</b>.</li>
 <li>A live line says what the key reader is doing: waiting for a phone, pairing, <b>Key received ✓</b>, or
-what went wrong. If the phone paired but didn't share its key, forget the key reader on the phone
-(<b>Settings → Bluetooth</b>) and tap it again.</li>
+what went wrong, and keeps saying how the last phone went until the next one pairs. If the phone
+paired but didn't share its key, forget the name it paired with on the phone (<b>Settings →
+Bluetooth</b>), then tap the key reader's new name: the line names both. The key reader takes a new
+name after each phone, so a phone that paired before can't get in the way.</li>
 <li>The key shows up with <b>Save</b>. It is saved under the name, given to the person, and the phone is
 followed.</li>
 <li><b>Add another phone</b> keeps the key reader waiting for the next one: several phones in one sitting.</li>

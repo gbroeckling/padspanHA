@@ -298,21 +298,57 @@ const SMALL = "font-size:12px;line-height:1.55";
 /** The board's name as the phone lists it ("IRK HR 7F3A"), else its Home Assistant name. */
 export const boardName = (b) => String((b && (b.ble_name || b.name)) || "IRK Capture");
 
-/** What the key reader is doing, in words, from its key_reader_state.boards entry: {key, tone, text}. paired: the
- *  name the phone paired with (the board takes a new one after each phone). */
-export function boardLine(b, paired = "") {
+/** What the key reader is doing, in words, from its key_reader_state.boards entry: {key, tone, text, names}.
+ *  result: what the last pairing came to, {kind: captured | no_irk | failed | reconnected, ble_name: the name the phone
+ *  saw}, held until the next pairing (the board's own `result`, or what the poll saw: resultOf); null for none, left out
+ *  to read it from the board's status alone. names: the board names in text, each kept on one line where it is drawn. */
+export function boardLine(b, result) {
   if (!b) return { key: "gone", tone: "bad", text: t("The key reader is no longer in Home Assistant.") };
-  if (b.preparing || b.status === "restarting") return { key: "preparing", tone: "dim", text: t("Getting the key reader ready…") };
+  if (b.status === "restarting") return { key: "preparing", tone: "dim", text: t("Getting the key reader ready…") };
   if (!b.online || b.status === "offline") return { key: "offline", tone: "bad", text: t("The key reader is offline: plug it in where it has Wi-Fi.") };
-  const name = paired || boardName(b);
-  if (b.status === "no_irk") return { key: "no_irk", tone: "bad", text: t("That phone paired but didn't share its key: on it, Forget “{name}” in Settings → Bluetooth, then tap it again.", { name }) };
-  if (b.status === "failed") return { key: "failed", tone: "bad", text: t("The pairing failed: tap “{name}” on the phone again.", { name }) };
-  if (b.status === "captured") return { key: "captured", tone: "good", text: t("Key received ✓") };
+  if (result === undefined && ["captured", "no_irk", "failed"].includes(b.status)) result = { kind: b.status, ble_name: boardName(b) };
+  // The name to tap next: none while the board takes its new one (preparing after each phone).
+  const next = b.preparing ? "" : boardName(b);
+  const kind = result && result.kind;
+  if (kind === "captured") return { key: "captured", tone: "good", text: t("Key received ✓") };
+  if (kind === "reconnected") return { key: "reconnected", tone: "ok", text: t("A phone that paired before reconnected; nothing new to save.") };
+  if (kind === "no_irk") {
+    // The phone lists the board under the name it paired with, never the new one: that is the one to forget.
+    const old = result.ble_name || boardName(b);
+    return next
+      ? { key: "no_irk", tone: "bad", names: [old, next], text: t("That phone paired but didn't share its key: on it, forget “{old}” in Settings → Bluetooth, then tap “{new}”.", { old, new: next }) }
+      : { key: "no_irk", tone: "bad", names: [old], text: t("That phone paired but didn't share its key: on it, forget “{old}” in Settings → Bluetooth, then wait for the key reader's new name.", { old }) };
+  }
+  if (kind === "failed") {
+    return next
+      ? { key: "failed", tone: "bad", names: [next], text: t("The pairing failed: tap “{name}” on the phone again.", { name: next }) }
+      : { key: "failed", tone: "bad", text: t("The pairing failed. Getting the key reader ready for the next try…") };
+  }
+  if (b.preparing) return { key: "preparing", tone: "dim", text: t("Getting the key reader ready…") };
   if (b.status === "pairing" || b.status === "capturing") return { key: "pairing", tone: "info", text: t("Pairing…") };
   // A setting PadSpan could not make (board.problem): the board's entity, as Home Assistant names it, never translated.
   const what = { profile: "BLE Profile", advertising: "BLE Advertising", identity: "Refresh BLE Identity" }[b.problem];
   if (what) return { key: "problem", tone: "bad", text: t("PadSpan couldn't set the key reader's “{what}”: open its page in Home Assistant and check it's on.", { what }) };
-  return { key: "waiting", tone: "dim", text: t("Waiting for a phone…") };
+  return { key: "waiting", tone: "plain", text: t("Waiting for a phone…") };
+}
+
+/** text into node, each of names (a board's name, "IRK HR 7F3A") kept on one line. */
+function fillNamed(node, text, names = []) {
+  node.textContent = "";
+  const want = names.filter(Boolean);
+  let rest = String(text || "");
+  while (rest) {
+    let at = -1, hit = "";
+    for (const n of want) { const i = rest.indexOf(n); if (i >= 0 && (at < 0 || i < at)) { at = i; hit = n; } }
+    if (at < 0) { node.appendChild(document.createTextNode(rest)); break; }
+    if (at) node.appendChild(document.createTextNode(rest.slice(0, at)));
+    const keep = document.createElement("span");
+    keep.style.whiteSpace = "nowrap";
+    keep.textContent = hit;
+    node.appendChild(keep);
+    rest = rest.slice(at + hit.length);
+  }
+  return node;
 }
 
 /** Where the phone pairs: an iPhone and an Apple Watch do it in different places. */
@@ -336,6 +372,8 @@ export function renderAddPhone(ctx, pathEl) {
   const { el } = ctx.helpers;
   const S = ctx.state._irkCapture || (ctx.state._irkCapture = { name: "", person: "", kind: "iphone", way: "", offers: [], done: "" });
   if (!Array.isArray(S.offers)) S.offers = [];
+  // The one way out, whichever way the owner leaves (panel.js _leaveKeySteps, Bluetooth's other tabs, Back).
+  S.leave = () => leaveAddPhone(ctx, S);
   pathEl.appendChild(el("div", { class: "bt-note", "data-capture": "android", style: SMALL }, captureAndroid()));
   if (S.way === "reader") drawReader(ctx, S, pathEl);
   else if (S.way === "mac") drawMac(ctx, S, pathEl);
@@ -346,12 +384,13 @@ export function renderAddPhone(ctx, pathEl) {
 /** Let Add a phone go: the key reader this view armed is disarmed, the keys it got and didn't save are dropped, and
  *  it opens on the choice again. Its own Back, leaving the screen (pollReader), or another phone's Setup. */
 export async function leaveAddPhone(ctx, S = ctx.state._irkCapture) {
+  if (!S || (!S.way && !S.armedUntil && !(S.offers || []).length && S.boards === undefined)) return;   // nothing open
   if (!S) return;
   if (S.timer) { clearTimeout(S.timer); S.timer = 0; }
   const armed = !!S.armedUntil;
   const drop = (S.offers || []).map(o => o.offer_id);
-  Object.assign(S, { way: "", boards: undefined, board: null, boardId: "", armedUntil: "", ended: false, armMsg: "",
-    offers: [], paste: "", pasteMsg: "", done: "", doneBad: false, pairedName: "" });
+  Object.assign(S, { way: "", boards: undefined, board: null, boardId: "", armedUntil: "", ended: "", armMsg: "",
+    offers: [], paste: "", pasteMsg: "", done: "", doneBad: false, pairedName: "", held: null, dismissed: "", lastStatus: "" });
   if (armed) { try { await ctx.actions.wsCall("padspan_ha/key_reader_disarm", {}); } catch (_) { /* its own timer ends it */ } }
   for (const offer_id of drop) {
     try { await ctx.actions.wsCall("padspan_ha/irk_offer_discard", { offer_id }); } catch (_) { /* dropped after 30 minutes anyway */ }
@@ -385,7 +424,8 @@ function drawChoice(ctx, S, pathEl) {
   const best = boards.find(b => b.online) || null;
   const choice = (way, title, recommended, text, action) => {
     const d = el("div", { "data-add-way": way, style: "padding:9px 10px;border:1px solid var(--bt-line);border-radius:8px;margin-bottom:6px" });
-    const head = el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:700;font-size:12px" }, [title]);
+    const head = el("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:700;font-size:12px" },
+      [typeof title === "string" ? title : fillNamed(el("span", {}), title.text, title.names)]);
     if (recommended) head.appendChild(el("span", { class: "bt-chip good", "data-capture": "recommended" }, t("Recommended")));
     d.appendChild(head);
     d.appendChild(el("div", { class: "muted", style: SMALL + ";margin-top:3px" }, text));
@@ -393,7 +433,7 @@ function drawChoice(ctx, S, pathEl) {
     pathEl.appendChild(d);
   };
   for (const b of boards) {
-    const title = t("Your key reader “{name}”", { name: boardName(b) });
+    const title = { text: t("Your key reader “{name}”", { name: boardName(b) }), names: [boardName(b)] };
     if (b.online) {
       const use = el("button", { class: "btn tiny bt-btn-info", "data-capture": "use-reader", "data-board": b.board_id }, t("Use it"));
       use.addEventListener("click", () => { Object.assign(S, { way: "reader", boardId: b.board_id, board: b, done: "", armMsg: "" }); ctx.actions.renderRooms(); });
@@ -406,9 +446,9 @@ function drawChoice(ctx, S, pathEl) {
   const mac = el("button", { class: "btn tiny bt-btn-info", "data-capture": "use-mac" }, t("Use it"));
   mac.addEventListener("click", () => { Object.assign(S, { way: "mac", done: "", pasteMsg: "" }); ctx.actions.renderRooms(); });
   choice("mac", t("Your Mac"), false, macWho(), mac);
-  const page = el("a", { href: KEY_READER_PAGE, target: "_blank", rel: "noopener noreferrer", class: "bt-link", "data-capture": "get-reader" }, t("Open the key reader page"));
+  const page = el("a", { href: KEY_READER_PAGE, target: "_blank", rel: "noopener noreferrer", class: "bt-link", "data-capture": "get-reader", style: "font-size:12px" }, t("Open the key reader page"));
   choice("make", t("Make a key reader"), !boards.length,
-    t("A small ESP32 board (about $5–10), installed from your computer's browser in a few minutes.") + " " + t("It needs a computer once: an iPhone can't install it."), page);
+    t("A small, inexpensive ESP32 board, installed from your computer's browser in a few minutes.") + " " + t("It needs a computer once: an iPhone can't install it."), page);
 }
 
 const macWho = () => t("For your own iPhone, iPad or Apple Watch: only devices on the same Apple Account as your Mac (or paired with it).") + " "
@@ -525,11 +565,13 @@ function drawReader(ctx, S, pathEl) {
     const start = el("button", { class: "btn inline bt-btn-info", "data-capture": "start" }, t("Start"));
     start.addEventListener("click", () => startReader(ctx, S, start));
     pathEl.appendChild(start);
-    const said = S.armMsg || (S.ended ? t("PadSpan stopped waiting after 10 minutes. Press Start to try again.") : "");
+    // Its 10 minutes up, or stopped otherwise (another page's Disarm, a restart): said as it is.
+    const said = S.armMsg || (S.ended === "time" ? t("PadSpan stopped waiting after 10 minutes. Press Start to try again.")
+      : S.ended ? t("The key reader stopped waiting. Press Start to start again.") : "");
     if (said) pathEl.appendChild(el("div", { "data-capture": "arm-msg", style: SMALL + ";margin-top:6px;color:var(--bt-" + (S.armMsg ? "bad" : "ok") + ")" }, said));
   } else {
     const line = el("div", { "data-capture": "status", style: "font-size:13px;font-weight:600;margin:4px 0" });
-    const pair = el("div", { class: "muted", "data-capture": "pair", style: SMALL });
+    const pair = el("div", { "data-capture": "pair", style: "font-size:13px;line-height:1.55;font-weight:600" });   // the line people act on
     pathEl.appendChild(line);
     pathEl.appendChild(pair);
     S._els = { ...(S._els || {}), line, pair };
@@ -541,6 +583,8 @@ function drawReader(ctx, S, pathEl) {
     const another = el("button", { class: "btn inline", "data-capture": "another", style: "margin-top:6px" }, t("Add another phone"));
     another.addEventListener("click", () => {
       S.done = ""; S.doneBad = false;
+      const r = resultOf(S);                        // "Key received ✓" was the last phone's
+      S.dismissed = (r && r.at) || ""; S.held = null;
       if (!(Date.parse(S.armedUntil || "") - Date.now() > REARM_MS)) startReader(ctx, S, another);
       else ctx.actions.renderRooms();
     });
@@ -551,20 +595,46 @@ function drawReader(ctx, S, pathEl) {
   keepPolling(ctx, S);
 }
 
+/** What the last pairing came to, held until the next one: the board's own `result` (a server that keeps it), else
+ *  what the poll saw (heldFromStatus); none once "Add another phone" was pressed after it. */
+function resultOf(S) {
+  const b = S.board;
+  if (!b) return null;
+  const r = ("result" in b) ? (b.result || null) : (S.held || null);
+  return r && S.dismissed && String(r.at || "") === S.dismissed ? null : r;
+}
+
+// An older server keeps no result: a status the poll sees turn captured, no_irk or failed is held, with the name the
+// phone paired with, until the next pairing.
+function heldFromStatus(S) {
+  const b = S.board;
+  if (!b || "result" in b) return;
+  const st = b.status || "";
+  if (st === "pairing" || st === "capturing") { S.held = null; S.dismissed = ""; if (b.ble_name) S.pairedName = b.ble_name; }
+  else if (st !== S.lastStatus && ["captured", "no_irk", "failed"].includes(st)) {
+    S.held = { kind: st, ble_name: S.pairedName || b.ble_name || "", at: String(Date.now()) };
+  }
+  S.lastStatus = st;
+}
+
 function paintLine(S) {
   const { line, pair } = S._els || {};
   if (!line) return;
-  const L = boardLine(S.board, S.pairedName);
+  const L = boardLine(S.board, resultOf(S));
   line.setAttribute("data-status", L.key);
-  line.style.color = `var(--bt-${L.tone})`;
-  line.textContent = L.text;
-  pair.textContent = ["preparing", "offline", "gone"].includes(L.key) ? "" : pairWords(S.kind, boardName(S.board));
+  line.style.color = L.tone === "plain" ? "" : `var(--bt-${L.tone})`;
+  fillNamed(line, L.text, L.names);
+  // Where to tap: not while the board gets ready or takes its new name, nor while it is away, nor beside a line that
+  // says where already.
+  const name = boardName(S.board);
+  if (["preparing", "offline", "gone", "no_irk", "failed"].includes(L.key) || (S.board && S.board.preparing)) pair.textContent = "";
+  else fillNamed(pair, pairWords(S.kind, name), [name]);
 }
 
 // Arms the board: PadSpan prepares it (its profile, advertising, a new identity) and watches it for a phone's key.
 async function startReader(ctx, S, btn) {
   if (btn) btn.disabled = true;
-  Object.assign(S, { armMsg: "", ended: false, done: "", doneBad: false });
+  Object.assign(S, { armMsg: "", ended: "", done: "", doneBad: false, held: null, dismissed: "", lastStatus: "", pairedName: "" });
   try {
     const r = await ctx.actions.wsCall("padspan_ha/key_reader_arm", { board_id: S.boardId, minutes: ARM_MINUTES });
     S.armedUntil = (r && r.armed_until) || new Date(Date.now() + ARM_MINUTES * 60000).toISOString();
@@ -597,14 +667,17 @@ async function pollReader(ctx, S) {
   if (r) {
     const boards = Array.isArray(r.boards) ? r.boards : [];
     S.board = boards.find(b => b.board_id === S.boardId) || null;
-    if (S.board && (S.board.status === "pairing" || S.board.status === "capturing") && S.board.ble_name) S.pairedName = S.board.ble_name;
+    heldFromStatus(S);
+    // This board's captures only (a server from before `source`: every offer since it opened).
     const before = new Set(S.before || []);
     const was = S.offers.map(o => o.offer_id).join();
-    S.offers = (Array.isArray(r.offers) ? r.offers : []).filter(o => !before.has(o.offer_id));
+    S.offers = (Array.isArray(r.offers) ? r.offers : []).filter(o => !before.has(o.offer_id)
+      && (o.source === undefined || (o.source === "irk_capture" && o.board_id === S.boardId)));
     if (S.offers.map(o => o.offer_id).join() !== was) paintOffers(ctx, S);
   }
-  if ((r && r.armed === false) || !(Date.parse(S.armedUntil) > Date.now())) {
-    S.armedUntil = ""; S.ended = true;
+  const timeUp = !(Date.parse(S.armedUntil) > Date.now());
+  if ((r && r.armed === false) || timeUp) {
+    S.armedUntil = ""; S.ended = timeUp ? "time" : "stopped";
     ctx.actions.renderRooms();
     return;
   }
@@ -661,6 +734,7 @@ async function readPasted(ctx, S, box, btn, said) {
     const code = e && e.code;
     S.pasteTone = "bad";
     S.pasteMsg = code === "invalid" ? t("That entry has no phone key: try the next one with Public under Account.")
+      : code === "not_an_irk" ? t("That's a beacon's ID, not a phone key: try the next entry with Public under Account.")
       : code === "unknown_command" ? t("Home Assistant has not restarted since PadSpan's update: restart it, then try again.")
       : (ctx.helpers.errorText ? ctx.helpers.errorText(e) : ((e && e.message) || ""));
     S.paste = box.value;                                   // kept to try again, the next entry's text pasted over it

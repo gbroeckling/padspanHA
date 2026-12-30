@@ -111,7 +111,6 @@
 "the person's tracker": "den Tracker der Person",
 "PadSpan already has this key as “{name}”. Saving names it again.": "PadSpan hat diesen Schlüssel schon als „{name}“. Speichern benennt ihn neu.",
 "The person gets its tracker once PadSpan hears the phone.": "Die Person bekommt seinen Tracker, sobald PadSpan das Handy hört.",
-"A small ESP32 board (about $5–10), installed from your computer's browser in a few minutes.": "Eine kleine ESP32-Platine (etwa 5–10 $), in wenigen Minuten aus dem Browser deines Computers installiert.",
 "Add another phone": "Noch ein Handy hinzufügen",
 "An iPhone is followed by its key alone. Setup takes you through reading it once, with a key reader (an ESP32 running irk-capture) or your Mac.": "Ein iPhone wird allein über seinen Schlüssel verfolgt. Einrichten führt dich durch das einmalige Auslesen, mit einem Schlüsselleser (ein ESP32 mit irk-capture) oder deinem Mac.",
 "Copy the key from Keychain Access on the Mac": "Kopiere den Schlüssel aus der Schlüsselbundverwaltung auf dem Mac",
@@ -146,7 +145,6 @@
 "Someone else's phone needs the key reader.": "Für das Handy von jemand anderem brauchst du den Schlüsselleser.",
 "Start": "Start",
 "That entry has no phone key: try the next one with Public under Account.": "Dieser Eintrag hat keinen Handy-Schlüssel: Versuch den nächsten mit Public unter „Account“.",
-"That phone paired but didn't share its key: on it, Forget “{name}” in Settings → Bluetooth, then tap it again.": "Das Handy hat sich gekoppelt, aber seinen Schlüssel nicht geteilt: Ignoriere darauf „{name}“ unter Einstellungen → Bluetooth und tippe dann erneut darauf.",
 "The key reader is no longer in Home Assistant.": "Der Schlüsselleser ist nicht mehr in Home Assistant.",
 "The key reader is offline: plug it in where it has Wi-Fi.": "Der Schlüsselleser ist offline: Steck ihn dort ein, wo er WLAN hat.",
 "The pairing failed: tap “{name}” on the phone again.": "Das Koppeln hat nicht geklappt: Tippe auf dem Handy erneut auf „{name}“.",
@@ -158,5 +156,12 @@
 "Your Mac": "Dein Mac",
 "Your key reader “{name}”": "Dein Schlüsselleser „{name}“",
 "iPhone or Apple Watch?": "iPhone oder Apple Watch?",
-"← Other ways": "← Andere Wege"
+"← Other ways": "← Andere Wege",
+"A phone that paired before reconnected; nothing new to save.": "Ein Handy, das schon einmal gekoppelt war, hat sich wieder verbunden; nichts Neues zu speichern.",
+"A small, inexpensive ESP32 board, installed from your computer's browser in a few minutes.": "Eine kleine, günstige ESP32-Platine, in wenigen Minuten aus dem Browser deines Computers installiert.",
+"That phone paired but didn't share its key: on it, forget “{old}” in Settings → Bluetooth, then tap “{new}”.": "Das Handy hat sich gekoppelt, aber seinen Schlüssel nicht geteilt: Ignoriere darauf „{old}“ unter Einstellungen → Bluetooth und tippe dann auf „{new}“.",
+"That phone paired but didn't share its key: on it, forget “{old}” in Settings → Bluetooth, then wait for the key reader's new name.": "Das Handy hat sich gekoppelt, aber seinen Schlüssel nicht geteilt: Ignoriere darauf „{old}“ unter Einstellungen → Bluetooth und warte dann auf den neuen Namen des Schlüssellesers.",
+"That's a beacon's ID, not a phone key: try the next entry with Public under Account.": "Das ist die ID eines Beacons, kein Handy-Schlüssel: Versuch den nächsten Eintrag mit Public unter „Account“.",
+"The key reader stopped waiting. Press Start to start again.": "Der Schlüsselleser wartet nicht mehr. Drück „Start“, um neu zu beginnen.",
+"The pairing failed. Getting the key reader ready for the next try…": "Das Koppeln hat nicht geklappt. Der Schlüsselleser wird für den nächsten Versuch vorbereitet…"
 }

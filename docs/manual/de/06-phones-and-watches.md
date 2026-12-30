@@ -60,7 +60,7 @@ hinzufügen?** und listet die Wege, die bei dir funktionieren, den empfohlenen m
 - **Dein Mac**: für dein eigenes iPhone, iPad oder deine Apple Watch, nur Geräte mit demselben Apple
   Account wie der Mac (oder mit ihm gekoppelt). Für das Handy von jemand anderem brauchst du den
   Schlüsselleser.
-- **Einen Schlüsselleser bauen**: eine kleine ESP32-Platine (etwa 5–10 $), in wenigen Minuten aus dem
+- **Einen Schlüsselleser bauen**: eine kleine, günstige ESP32-Platine, in wenigen Minuten aus dem
   Browser deines Computers installiert, auf
   [der Seite zum Schlüsselleser](https://padspan.traks.ca/guides/iphone-key-reader/). Dafür brauchst
   du einmal einen Computer: Ein iPhone kann ihn nicht installieren. Empfohlen, wenn PadSpan keinen
@@ -77,9 +77,11 @@ hinzufügen?** und listet die Wege, die bei dir funktionieren, den empfohlenen m
    auf dem iPhone **Einstellungen → Bluetooth**, tippe auf den Namen des Schlüssellesers und auf
    **Koppeln**. Eine Apple Watch zeigt ihn unter **Gesundheitsgeräte**.
 4. Eine Zeile sagt laufend, was der Schlüsselleser tut: wartet auf ein Handy, koppelt,
-   **Schlüssel erhalten ✓**, oder was schiefging. Hat sich das Handy gekoppelt, aber seinen Schlüssel
-   nicht geteilt, ignoriere den Schlüsselleser auf dem Handy (**Einstellungen → Bluetooth**) und
-   tippe erneut darauf.
+   **Schlüssel erhalten ✓**, oder was schiefging, und sagt, wie es beim letzten Handy lief, bis sich
+   das nächste koppelt. Hat sich das Handy gekoppelt, aber seinen Schlüssel nicht geteilt, ignoriere
+   auf dem Handy den Namen, mit dem es gekoppelt war (**Einstellungen → Bluetooth**), und tippe dann
+   auf den neuen Namen des Schlüssellesers: Die Zeile nennt beide. Der Schlüsselleser bekommt nach
+   jedem Handy einen neuen Namen, damit ein schon gekoppeltes Handy nicht dazwischenkommt.
 5. Der Schlüssel erscheint mit **Speichern**. Er wird unter dem Namen gespeichert, der Person gegeben,
    und PadSpan folgt dem Handy.
 6. **Noch ein Handy hinzufügen** lässt den Schlüsselleser auf das nächste warten: mehrere Handys in

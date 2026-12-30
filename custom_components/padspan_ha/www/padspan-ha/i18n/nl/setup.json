@@ -111,7 +111,6 @@
 "the person's tracker": "de tracker van de persoon",
 "PadSpan already has this key as “{name}”. Saving names it again.": "PadSpan heeft deze sleutel al als “{name}”. Opslaan geeft hem opnieuw een naam.",
 "The person gets its tracker once PadSpan hears the phone.": "De persoon krijgt de tracker zodra PadSpan de telefoon hoort.",
-"A small ESP32 board (about $5–10), installed from your computer's browser in a few minutes.": "Een klein ESP32-bordje (ongeveer $5–10), in een paar minuten geïnstalleerd vanuit de browser van je computer.",
 "Add another phone": "Nog een telefoon toevoegen",
 "An iPhone is followed by its key alone. Setup takes you through reading it once, with a key reader (an ESP32 running irk-capture) or your Mac.": "Een iPhone wordt alleen via zijn sleutel gevolgd. Instellen leidt je door het één keer uitlezen, met een sleutellezer (een ESP32 met irk-capture) of je Mac.",
 "Copy the key from Keychain Access on the Mac": "Kopieer de sleutel uit Sleutelhangertoegang op de Mac",
@@ -146,7 +145,6 @@
 "Someone else's phone needs the key reader.": "Voor de telefoon van iemand anders heb je de sleutellezer nodig.",
 "Start": "Start",
 "That entry has no phone key: try the next one with Public under Account.": "Dit item heeft geen telefoonsleutel: probeer het volgende met Public onder Account.",
-"That phone paired but didn't share its key: on it, Forget “{name}” in Settings → Bluetooth, then tap it again.": "Die telefoon is gekoppeld maar heeft zijn sleutel niet gedeeld: kies daarop Vergeet bij “{name}” in Instellingen → Bluetooth en tik er dan opnieuw op.",
 "The key reader is no longer in Home Assistant.": "De sleutellezer staat niet meer in Home Assistant.",
 "The key reader is offline: plug it in where it has Wi-Fi.": "De sleutellezer is offline: steek hem in waar hij wifi heeft.",
 "The pairing failed: tap “{name}” on the phone again.": "Het koppelen is mislukt: tik op de telefoon opnieuw op “{name}”.",
@@ -158,5 +156,12 @@
 "Your Mac": "Je Mac",
 "Your key reader “{name}”": "Je sleutellezer “{name}”",
 "iPhone or Apple Watch?": "iPhone of Apple Watch?",
-"← Other ways": "← Andere manieren"
+"← Other ways": "← Andere manieren",
+"A phone that paired before reconnected; nothing new to save.": "Een telefoon die al eerder gekoppeld was, heeft opnieuw verbinding gemaakt; niets nieuws om op te slaan.",
+"A small, inexpensive ESP32 board, installed from your computer's browser in a few minutes.": "Een klein, goedkoop ESP32-bordje, in een paar minuten geïnstalleerd vanuit de browser van je computer.",
+"That phone paired but didn't share its key: on it, forget “{old}” in Settings → Bluetooth, then tap “{new}”.": "Die telefoon is gekoppeld maar heeft zijn sleutel niet gedeeld: kies daarop Vergeet bij “{old}” in Instellingen → Bluetooth en tik dan op “{new}”.",
+"That phone paired but didn't share its key: on it, forget “{old}” in Settings → Bluetooth, then wait for the key reader's new name.": "Die telefoon is gekoppeld maar heeft zijn sleutel niet gedeeld: kies daarop Vergeet bij “{old}” in Instellingen → Bluetooth en wacht dan op de nieuwe naam van de sleutellezer.",
+"That's a beacon's ID, not a phone key: try the next entry with Public under Account.": "Dat is de ID van een beacon, geen telefoonsleutel: probeer het volgende item met Public onder Account.",
+"The key reader stopped waiting. Press Start to start again.": "De sleutellezer wacht niet meer. Druk op Start om opnieuw te beginnen.",
+"The pairing failed. Getting the key reader ready for the next try…": "Het koppelen is mislukt. De sleutellezer wordt klaargemaakt voor de volgende poging…"
 }
