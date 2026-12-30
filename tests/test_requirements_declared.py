@@ -35,7 +35,8 @@ HA_ONLY = {
 }
 
 # Import name → the package name pip installs it under, where they differ.
-_PIP_NAME = {"PIL": "pillow", "yaml": "pyyaml", "_pytest": "pytest", "pytest_asyncio": "pytest-asyncio"}
+_PIP_NAME = {"PIL": "pillow", "yaml": "pyyaml", "_pytest": "pytest", "pytest_asyncio": "pytest-asyncio",
+             "slugify": "python-slugify"}
 
 
 def _declared() -> set[str]:

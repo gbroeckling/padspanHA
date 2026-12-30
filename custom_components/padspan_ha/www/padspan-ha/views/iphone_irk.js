@@ -134,8 +134,10 @@ export function iphoneRowButton(ctx, phone, btn) {
 }
 
 /** An iPhone row's line under its name. */
-export const iphoneRowMeta = (ctx, phone) =>
-  ((phone && phone.model) ? phone.model + " · " : "") + (keyLinked(phone) ? trackedText(ctx, phone) : iphoneMeta());
+export const iphoneRowMeta = (ctx, phone) => {   // the model by the name it is sold under ("iPhone 17", not "iPhone18,3")
+  const model = phone ? (phone.model_name || phone.model || "") : "";
+  return (model ? model + " · " : "") + (keyLinked(phone) ? trackedText(ctx, phone) : iphoneMeta());
+};
 
 // ── A key's name and whose it is, wherever a key is saved ───────────────────
 

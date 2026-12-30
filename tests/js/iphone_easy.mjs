@@ -68,7 +68,7 @@ function makeCtx(over = {}) {
     followedNoted: (addr) => state.followedAddrs.add(String(addr).toUpperCase()),   // panel.js's: a key the server followed
     wsCall: async (type, msg) => {
       calls.push([type, msg]);
-      if (type === "padspan_ha/companion_discover") return { phones: PHONES };
+      if (type === "padspan_ha/companion_discover") return { phones: over._phones || PHONES };
       if (type === "padspan_ha/irk_add") {
         // A backend from before device_id and follow refuses them, as voluptuous does.
         if (over._oldBackend && ("device_id" in msg || "follow" in msg)) { const e = new Error("extra keys not allowed"); e.code = "invalid_format"; throw e; }
@@ -461,6 +461,36 @@ for (const open of [true, false]) {
   let err = null;
   try { await IP.irkAdd(ctx, { name: "x", irk_hex: "ffeeddccbbaa99887766554433221100", device_id: "dev-sam", tie: true, follow: true }); } catch (e) { err = e; }
   check("nits: old backend: its tie says to restart Home Assistant", err && err.code === "needs_restart" && /restart it, then try again/.test(err.message), err && [err.code, err.message]);
+}
+
+// ── whose: a phone that calls itself just "iPhone" says whose it is and what it is (2026-12-28) ─────────────────────
+// companion_discover's person_name and model_name. An Android phone sends its own beacon, so its row never warns
+// "no IRK"; an iPhone, followed by its key alone, still does while it has none.
+for (const mode of ["basic", "advanced"]) {
+  const phones = [
+    { entity_id: "sensor.pixel_8_pro_ble_transmitter", device_name: "Pixel 8 Pro", ibeacon_key: "ibeacon:x:100:40004", is_transmitting: true,
+      is_visible: true, is_followed: true, existing_label: "Pixel 8 Pro", state: "Transmitting", attributes: {}, device_id: "dev-pixel",
+      person: "", person_name: "", has_irk: false, key_via: "" },
+    { entity_id: "", device_name: "iPhone", model: "iPhone18,3", model_name: "iPhone 17", manufacturer: "Apple", state: "sensor_not_registered",
+      attributes: {}, person: "person.jordan", person_name: "Jordan", has_irk: true, irk_canonical: KEY, key_via: "phone", device_id: "dev-jordan" },
+    { entity_id: "", device_name: "Jordan's iPad", model: "iPad99,9", model_name: "iPad99,9", manufacturer: "Apple", state: "sensor_not_registered",
+      attributes: {}, person: "person.jordan", person_name: "Jordan", has_irk: false, key_via: "", device_id: "dev-ipad" },
+    { entity_id: "", device_name: "Samsung Galaxy S24", model: "SM-S921B", manufacturer: "samsung", state: "sensor_not_registered",
+      attributes: {}, person: "person.sam", person_name: "Sam", has_irk: false, key_via: "", device_id: "dev-sam" },
+  ];
+  const { ctx } = makeCtx({ complexity: mode, _phones: phones });
+  const root = OV.render(ctx);
+  for (let i = 0; i < 12; i++) await wait();
+  const rowOf = (name) => find(root, x => x.children && x.children[0] && x.children[0].children && x.children[0].children[0] && x.children[0].children[0].textContent === name);
+  const jordan = rowOf("iPhone — Jordan"), ipad = rowOf("Jordan's iPad"), pixel = rowOf("Pixel 8 Pro");
+  check(`row: ${mode}: a phone called just "iPhone" says whose it is`, !!jordan && !rowOf("iPhone"));
+  check(`row: ${mode}: and its model by the name it is sold under`, jordan && /iPhone 17 · Tracked by its key · in Kitchen/.test(jordan.textContent)
+    && !/iPhone18,3/.test(jordan.textContent), jordan && jordan.textContent);
+  check(`row: ${mode}: a name that says whose already is not said twice`, !!ipad && !rowOf("Jordan's iPad — Jordan"));
+  check(`row: ${mode}: a name that only starts like the person's still says whose it is`, !!rowOf("Samsung Galaxy S24 — Sam"));
+  check(`row: ${mode}: an iPhone with no key still says so`, ipad && /No IRK/.test(ipad.textContent), ipad && ipad.textContent);
+  check(`row: ${mode}: an Android phone is never told it has no key`, pixel && !/no IRK/i.test(pixel.textContent)
+    && !!find(pixel, n => n.localName === "button" && n.textContent === "Add IRK"), pixel && pixel.textContent);
 }
 
 console.log(JSON.stringify({ cases, failures }));

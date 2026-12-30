@@ -109,6 +109,22 @@ def test_the_second_net_still_hides_an_address_in_a_declared_field():
     assert _MAC not in json.dumps(out) and out["key"].startswith("ble:HIDDEN-")
 
 
+def test_a_member_reads_whose_phone_it_is_and_its_model_and_never_its_key():
+    """Track Your Phone's row for a member with the switch on: whose it is and the model by its sold name
+    (companion_discover's person_name, model_name), as an administrator reads them; its key and its beacon only as
+    stand-ins."""
+    row = {"device_name": "iPhone", "model": "iPhone18,3", "model_name": "iPhone 17", "person": "person.jordan",
+           "person_name": "Jordan", "has_irk": True, "irk_canonical": f"irk:{_IRK}", "key_via": "phone",
+           "device_id": "dev-j", "ibeacon_key": f"ibeacon:{_UUID}:100:1", "uuid": _UUID}
+    from collections import OrderedDict
+    h = {"salt": b"x" * 32, "fwd": OrderedDict(), "back": OrderedDict(), "text": OrderedDict(), "safe": frozenset(),
+         "builds": {}, "keys": frozenset()}
+    out = C.member_view(h, M.MEMBER_ANSWERS["companion_discover"], {"phones": [row]})["phones"][0]
+    assert (out["person_name"], out["model_name"], out["device_name"]) == ("Jordan", "iPhone 17", "iPhone")
+    assert _IRK not in json.dumps(out).lower() and _UUID not in json.dumps(out).lower() and "uuid" not in out
+    assert out["irk_canonical"].lower().startswith("irk:hidden-")
+
+
 def test_a_members_live_light_view_hears_that_it_ended():
     """Review C2: wled_live's last update says why the view ended ({"error": ...}, ws_wled); a member's view must
     hear it too, or it waits on a light that stopped."""
