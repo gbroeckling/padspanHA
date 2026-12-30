@@ -111,7 +111,6 @@
 "the person's tracker": "le traceur de la personne",
 "PadSpan already has this key as “{name}”. Saving names it again.": "PadSpan a déjà cette clé sous « {name} ». L’enregistrer la renomme.",
 "The person gets its tracker once PadSpan hears the phone.": "La personne reçoit son traceur dès que PadSpan entend le téléphone.",
-"A small ESP32 board (about $5–10), installed from your computer's browser in a few minutes.": "Une petite carte ESP32 (environ 5 à 10 $), installée en quelques minutes depuis le navigateur de votre ordinateur.",
 "Add another phone": "Ajouter un autre téléphone",
 "An iPhone is followed by its key alone. Setup takes you through reading it once, with a key reader (an ESP32 running irk-capture) or your Mac.": "Un iPhone est suivi par sa seule clé. Configurer vous guide pour la lire une fois, avec un lecteur de clé (un ESP32 sous irk-capture) ou votre Mac.",
 "Copy the key from Keychain Access on the Mac": "Copiez la clé depuis Trousseau d’accès sur le Mac",
@@ -146,7 +145,6 @@
 "Someone else's phone needs the key reader.": "Le téléphone de quelqu’un d’autre a besoin du lecteur de clé.",
 "Start": "Démarrer",
 "That entry has no phone key: try the next one with Public under Account.": "Cette entrée n’a pas de clé de téléphone : essayez la suivante avec Public sous Compte.",
-"That phone paired but didn't share its key: on it, Forget “{name}” in Settings → Bluetooth, then tap it again.": "Ce téléphone s’est jumelé sans partager sa clé : sur celui-ci, oubliez « {name} » dans Réglages → Bluetooth, puis touchez-le à nouveau.",
 "The key reader is no longer in Home Assistant.": "Le lecteur de clé n’est plus dans Home Assistant.",
 "The key reader is offline: plug it in where it has Wi-Fi.": "Le lecteur de clé est hors ligne : branchez-le là où il capte le Wi-Fi.",
 "The pairing failed: tap “{name}” on the phone again.": "Le jumelage a échoué : touchez à nouveau « {name} » sur le téléphone.",
@@ -158,5 +156,12 @@
 "Your Mac": "Votre Mac",
 "Your key reader “{name}”": "Votre lecteur de clé « {name} »",
 "iPhone or Apple Watch?": "iPhone ou Apple Watch ?",
-"← Other ways": "← Autres façons"
+"← Other ways": "← Autres façons",
+"A phone that paired before reconnected; nothing new to save.": "Un téléphone déjà jumelé s’est reconnecté ; rien de nouveau à enregistrer.",
+"A small, inexpensive ESP32 board, installed from your computer's browser in a few minutes.": "Une petite carte ESP32 peu coûteuse, installée en quelques minutes depuis le navigateur de votre ordinateur.",
+"That phone paired but didn't share its key: on it, forget “{old}” in Settings → Bluetooth, then tap “{new}”.": "Ce téléphone s’est jumelé sans partager sa clé : sur celui-ci, oubliez « {old} » dans Réglages → Bluetooth, puis touchez « {new} ».",
+"That phone paired but didn't share its key: on it, forget “{old}” in Settings → Bluetooth, then wait for the key reader's new name.": "Ce téléphone s’est jumelé sans partager sa clé : sur celui-ci, oubliez « {old} » dans Réglages → Bluetooth, puis attendez le nouveau nom du lecteur de clé.",
+"That's a beacon's ID, not a phone key: try the next entry with Public under Account.": "C’est l’identifiant d’une balise, pas une clé de téléphone : essayez l’entrée suivante avec Public sous Compte.",
+"The key reader stopped waiting. Press Start to start again.": "Le lecteur de clé n’attend plus. Appuyez sur Démarrer pour recommencer.",
+"The pairing failed. Getting the key reader ready for the next try…": "Le jumelage a échoué. Préparation du lecteur de clé pour le prochain essai…"
 }

@@ -59,7 +59,7 @@ one it recommends marked:
   since when: plug it in where it has Wi-Fi.
 - **Your Mac**: for your own iPhone, iPad or Apple Watch, only devices on the same Apple Account as
   the Mac (or paired with it). Someone else's phone needs the key reader.
-- **Make a key reader**: a small ESP32 board (about $5–10), installed from your computer's browser in
+- **Make a key reader**: a small, inexpensive ESP32 board, installed from your computer's browser in
   a few minutes on [the key reader page](https://padspan.traks.ca/guides/iphone-key-reader/). It needs
   a computer once: an iPhone can't install it. Recommended when PadSpan finds no key reader.
 
@@ -72,8 +72,10 @@ one it recommends marked:
    puts back what it changed when you're done. Then on the iPhone open **Settings → Bluetooth**, tap
    the key reader's name and **Pair**. An Apple Watch lists it under **Health Devices**.
 4. A live line says what the key reader is doing: waiting for a phone, pairing, **Key received ✓**, or
-   what went wrong. If the phone paired but didn't share its key, forget the key reader on the phone
-   (**Settings → Bluetooth**) and tap it again.
+   what went wrong, and keeps saying how the last phone went until the next one pairs. If the phone
+   paired but didn't share its key, forget the name it paired with on the phone (**Settings →
+   Bluetooth**), then tap the key reader's new name: the line names both. The key reader takes a new
+   name after each phone, so a phone that paired before can't get in the way.
 5. The key shows up with **Save**. It is saved under the name, given to the person, and the phone is
    followed.
 6. **Add another phone** keeps the key reader waiting for the next one: several phones in one sitting.

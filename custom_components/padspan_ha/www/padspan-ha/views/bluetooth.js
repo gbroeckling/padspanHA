@@ -19,9 +19,9 @@
 const { deviceName, deviceWhat, listWhat, addressBadge, serviceWords, serviceHow, fillHowKnown } = await import(`./device_name.js${new URL(import.meta.url).search}`);
 // renderAddPhone: Add a phone, the phone wizard's iPhone and Apple Watch path. personPicker and linkKey: a saved
 // key's name and whose it is, the one way every save does it.
-const { iphoneGuideOn, renderAddPhone, phoneConsent, personPicker, linkKey, linkFailedText, irkAdd, alreadyText } =
+const { iphoneGuideOn, renderAddPhone, leaveAddPhone, phoneConsent, personPicker, linkKey, linkFailedText, irkAdd, alreadyText } =
   await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
-    .catch(() => ({ iphoneGuideOn: () => false, renderAddPhone: () => {}, phoneConsent: () => "",
+    .catch(() => ({ iphoneGuideOn: () => false, renderAddPhone: () => {}, leaveAddPhone: async () => {}, phoneConsent: () => "",
                     personPicker: () => document.createElement("select"), linkKey: async () => [], linkFailedText: () => "",
                     irkAdd: (ctx, msg) => ctx.actions.wsCall("padspan_ha/irk_add", msg), alreadyText: () => "" }));
 // The panel's words in its language (views/i18n.js; English is the key). So far
@@ -270,6 +270,7 @@ export function render(ctx) {
         role: "tab",
         "aria-selected": ctx.state.btTab === id ? "true" : "false",
         onclick: () => {
+          if (ctx.state.btTab === "irk_panel" && id !== "irk_panel") leaveAddPhone(ctx);   // Add a phone lets go with its tab
           ctx.state.btTab = id;
           if (ctx.actions.telemetryEvent) ctx.actions.telemetryEvent("tab:bluetooth/" + id);
           ctx.actions.renderRooms();
@@ -293,7 +294,7 @@ export function render(ctx) {
     if (opts.link) {
       d.setAttribute("role", "button");
       d.setAttribute("tabindex", "0");
-      const go = () => { ctx.state.btTab = opts.link; ctx.actions.renderRooms(); };
+      const go = () => { if (ctx.state.btTab === "irk_panel" && opts.link !== "irk_panel") leaveAddPhone(ctx); ctx.state.btTab = opts.link; ctx.actions.renderRooms(); };
       d.addEventListener("click", go);
       d.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     }

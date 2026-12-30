@@ -34,6 +34,7 @@ function el(tag, attrs = {}, children = []) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (k === "class") n.className = v; else if (k === "style") n.setAttribute("style", v);
+    else if (k.startsWith("on") && typeof v === "function") n.addEventListener(k.slice(2), v);
     else if (v !== undefined && v !== null) n.setAttribute(k, String(v));
   }
   if (!Array.isArray(children)) children = [children];
@@ -123,6 +124,7 @@ function server(over = {}) {
   return srv;
 }
 async function opened(srv, setup = (s) => {}) {
+  timerQueue.forEach((x, i) => { if (x && x.ms === 2000) timerQueue[i] = null; });   // an earlier case's poll is not this one's
   const s = screen(srv.answers);
   setup(s);
   s.draw();                          // the first draw asks key_reader_state for the boards
@@ -154,6 +156,10 @@ const q = (path, k) => path && path.querySelector(`[data-capture="${k}"]`);
     && make.querySelector("a").getAttribute("href") === "https://padspan.traks.ca/guides/iphone-key-reader/" && !make.querySelector('[data-capture="recommended"]'), make && make.textContent);
   check("choice: Android is told this is not its way", /Android phones can't be added this way/.test(t));
   check("choice: one recommended", path.querySelectorAll('[data-capture="recommended"]').length === 1);
+  check("choice: no price, one wording", /A small, inexpensive ESP32 board/.test(make.textContent) && !/\$/.test(path.textContent));
+  const name = reader.querySelectorAll("span").find(n => n.textContent === IRK);
+  check("look: the board's name never breaks", !!name && name.style.whiteSpace === "nowrap");
+  check("look: the key reader page link at the cards' 12 px", /font-size:12px/.test(make.querySelector("a").getAttribute("style") || ""));
 }
 {
   const srv = server({ board: { ...BOARD, online: false, status: "offline", offline_since: "2026-12-28T21:15:00+00:00" } });
@@ -162,7 +168,8 @@ const q = (path, k) => path && path.querySelector(`[data-capture="${k}"]`);
   const off = way(path, "reader-offline");
   check("choice: a board offline says since when and to plug it in, with no Use it", !!off && /Offline since .+: plug it in where it has Wi-Fi\./.test(off.textContent)
     && !path.querySelector('[data-capture="use-reader"]') && !way(path, "reader"), off && off.textContent);
-  check("choice: offline, nothing is marked recommended", !path.querySelector('[data-capture="recommended"]'));
+  check("choice: only an offline board: nothing is marked recommended, its plug-it-in line leads (as the app does)", !path.querySelector('[data-capture="recommended"]')
+    && path.querySelectorAll("[data-add-way]")[0] === off);
 }
 for (const [label, srv] of [["no board", server({ board: null })],
                             ["an older PadSpan", Object.assign(server(), { answers: { "padspan_ha/key_reader_state": () => { throw err("unknown_command", "Unknown command."); } } })]]) {
@@ -200,6 +207,8 @@ for (const [label, srv] of [["no board", server({ board: null })],
   check("reader: the live line is polled every 2 s", pending());
 
   await tick();                                   // ready: advertising
+  check("look: the tap line is not muted, a bit bold; waiting is not dimmed", !/muted/.test(q(path, "pair").className || "")
+    && /font-weight:600/.test(q(path, "pair").getAttribute("style")) && !q(path, "status").style.color, q(path, "status").style.color);
   check("reader: ready: waiting for a phone, and where the iPhone taps the name", q(path, "status").textContent === "Waiting for a phone…"
     && /On the iPhone, open Settings → Bluetooth and tap “IRK HR 7F3A”, then Pair\./.test(q(path, "pair").textContent), q(path, "pair").textContent);
   check("reader: an offer from before it opened is not this view's", !path.querySelector('[data-capture-offer="offer_old"]'));
@@ -218,8 +227,12 @@ for (const [label, srv] of [["no board", server({ board: null })],
   // The phone shared no key: the board has a new name by then, the words name the one the phone paired with.
   srv.board.status = "no_irk"; srv.board.ble_name = "IRK HR 0B1C";
   await tick();
-  check("reader: no_irk names what the phone paired with, and says to forget it and tap again",
-    /That phone paired but didn't share its key: on it, Forget “IRK HR 7F3A” in Settings → Bluetooth, then tap it again\./.test(q(path, "status").textContent), q(path, "status").textContent);
+  check("reader: no_irk (a server without result): forget the name it paired with, then tap the new one, and no pairing words beside it",
+    q(path, "status").textContent === "That phone paired but didn't share its key: on it, forget “IRK HR 7F3A” in Settings → Bluetooth, then tap “IRK HR 0B1C”."
+    && q(path, "pair").textContent === "", q(path, "status").textContent);
+  srv.board.status = "advertising";
+  await tick();
+  check("reader: the no_irk words are held until the next pairing", /forget “IRK HR 7F3A”/.test(q(path, "status").textContent), q(path, "status").textContent);
   srv.board.status = "captured";
   srv.offers.unshift({ offer_id: "offer_new", name_hint: "", matched_count: 2, verified: true, age_s: 1 });
   await tick();
@@ -247,6 +260,9 @@ for (const [label, srv] of [["no board", server({ board: null })],
   await wait(12);
   check("reader: Add another phone keeps it armed, not armed again with time left", s.calls.filter(c => c[0] === "padspan_ha/key_reader_arm").length === arms
     && !!s.state._irkCapture.armedUntil && s.state._irkCapture.done === "");
+  ({ path } = s.draw());
+  await tick();
+  check("reader: Add another phone clears Key received ✓", q(path, "status").textContent === "Waiting for a phone…", q(path, "status").textContent);
   s.state._irkCapture.armedUntil = soon(1);       // near the end
   s.state._irkCapture.done = "✓ Saved “Sam's iPad”.";
   ({ path } = s.draw());
@@ -273,8 +289,16 @@ for (const [label, srv] of [["no board", server({ board: null })],
   check("reader: words: idle and advertising wait", L(B({ status: "idle" })).text === "Waiting for a phone…" && L(B({ status: "advertising" })).key === "waiting");
   check("reader: words: pairing and capturing", L(B({ status: "pairing" })).text === "Pairing…" && L(B({ status: "capturing" })).key === "pairing");
   check("reader: words: captured", L(B({ status: "captured" })).text === "Key received ✓");
-  check("reader: words: no_irk", /Forget “IRK HR 7F3A” in Settings → Bluetooth, then tap it again/.test(L(B({ status: "no_irk" })).text));
-  check("reader: words: failed", L(B({ status: "failed" })).text === "The pairing failed: tap “IRK HR 7F3A” on the phone again.");
+  check("reader: words: no_irk names the old name, then the new one", L(B({ ble_name: "IRK HR 0B1C" }), { kind: "no_irk", ble_name: "IRK HR 7F3A" }).text
+    === "That phone paired but didn't share its key: on it, forget “IRK HR 7F3A” in Settings → Bluetooth, then tap “IRK HR 0B1C”.");
+  check("reader: words: no_irk while the new name is not there yet: never a name that is gone", /forget “IRK HR 7F3A” in Settings → Bluetooth, then wait for the key reader's new name\./
+    .test(L(B({ preparing: true }), { kind: "no_irk", ble_name: "IRK HR 7F3A" }).text) && !/tap/.test(L(B({ preparing: true }), { kind: "no_irk", ble_name: "IRK HR 7F3A" }).text));
+  check("reader: words: failed", L(B({}), { kind: "failed", ble_name: "IRK HR 7F3A" }).text === "The pairing failed: tap “IRK HR 7F3A” on the phone again."
+    && L(B({ preparing: true }), { kind: "failed" }).text === "The pairing failed. Getting the key reader ready for the next try…");
+  check("reader: words: reconnected", L(B({}), { kind: "reconnected", ble_name: "IRK HR 7F3A" }).text === "A phone that paired before reconnected; nothing new to save.");
+  check("reader: words: captured is held over the next preparing", L(B({ preparing: true }), { kind: "captured" }).text === "Key received ✓");
+  check("reader: words: no result held: the status alone", L(B({ status: "captured" }), null).key === "waiting" && L(B({ status: "no_irk" })).key === "no_irk");
+  check("reader: words: waiting is not dimmed", L(B({})).tone === "plain");
   check("reader: words: a setting PadSpan couldn't make names it", /couldn't set the key reader's “BLE Advertising”/.test(L(B({ problem: "advertising" })).text));
 }
 for (const [code, said] of [["board_offline", /The key reader is offline: plug it in where it has Wi-Fi\./], ["not_found", /no longer in Home Assistant/]]) {
@@ -301,7 +325,16 @@ for (const [code, said] of [["board_offline", /The key reader is offline: plug i
   srv.armed = false;
   await tick();
   ({ path } = s.draw());
-  check("reader: the server stopped waiting: Start again, with why", !!q(path, "start") && /stopped waiting after 10 minutes/.test(q(path, "arm-msg").textContent) && !pending());
+  check("reader: the server stopped waiting before its 10 minutes: said plainly, Start again", !!q(path, "start")
+    && q(path, "arm-msg").textContent === "The key reader stopped waiting. Press Start to start again." && !pending(), q(path, "arm-msg").textContent);
+  // Its 10 minutes really up: said so.
+  q(path, "start").click();
+  await wait(12);
+  s.draw();
+  s.state._irkCapture.armedUntil = new Date(Date.now() - 1000).toISOString();
+  await tick();
+  ({ path } = s.draw());
+  check("reader: the 10 minutes up: said so", /PadSpan stopped waiting after 10 minutes/.test(q(path, "arm-msg").textContent), q(path, "arm-msg").textContent);
 }
 {
   // Back: disarmed at once.
@@ -381,7 +414,7 @@ const PLIST = '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>
 }
 for (const [code, message, said] of [
     ["invalid", "Could not parse IRK. Enter 32 hex chars or base64.", /That entry has no phone key: try the next one with Public under Account\./],
-    ["not_an_irk", "That is the iBeacon UUID of 'Kitchen tag', not a phone key.", /iBeacon UUID of 'Kitchen tag'/],
+    ["not_an_irk", "That is the iBeacon UUID of 'Kitchen tag', not a phone key.", /^That's a beacon's ID, not a phone key: try the next entry with Public under Account\.$/],
     ["unknown_command", "Unknown command.", /Home Assistant has not restarted since PadSpan's update/]]) {
   const srv = server({ board: null, textError: err(code, message) });
   const s = await opened(srv);
@@ -393,6 +426,104 @@ for (const [code, message, said] of [
   await wait(12);
   check(`mac: ${code}: said in plain words, no offer`, said.test(q(path, "paste-msg").textContent) && !path.querySelector("[data-capture-offer]")
     && q(path, "paste-msg").style.color === "var(--bt-bad)", q(path, "paste-msg").textContent);
+}
+
+// ── reader: a server that holds the result, and says where each offer came from ──────────────────────────────
+{
+  const srv = server();
+  const s = await opened(srv);
+  let { path } = s.draw();
+  q(path, "use-reader").click(); s.draw();
+  ({ path } = s.draw());
+  q(path, "start").click();
+  await wait(12);
+  ({ path } = s.draw());
+  srv.board.result = null;
+  srv.offers.unshift({ offer_id: "offer_pasted", name_hint: "", matched_count: 0, verified: false, age_s: 1, source: "pasted", board_id: null },
+                     { offer_id: "offer_other_board", name_hint: "", matched_count: 0, verified: false, age_s: 1, source: "irk_capture", board_id: "dev2" },
+                     { offer_id: "offer_mac_reader", name_hint: "Kim's iPhone", matched_count: 0, verified: false, age_s: 1, source: "iphone_reader", board_id: null },
+                     { offer_id: "offer_this_board", name_hint: "", matched_count: 1, verified: true, age_s: 1, source: "irk_capture", board_id: "dev1" });
+  // A capture: the result held, the board preparing while it takes its new name.
+  Object.assign(srv.board, { status: "advertising", preparing: true, ble_name: IRK, result: { kind: "captured", at: "2026-12-29T18:00:00Z", ble_name: IRK } });
+  await tick();
+  const shown = path.querySelectorAll("[data-capture-offer]").map(n => n.getAttribute("data-capture-offer"));
+  check("reader: only this board's captures, never a pasted key, another board's or the Mac reader's", JSON.stringify(shown) === JSON.stringify(["offer_this_board"]), shown);
+  check("reader: result: Key received ✓ held while the board takes its new name, no tap words for the old name",
+    q(path, "status").textContent === "Key received ✓" && q(path, "pair").textContent === "", [q(path, "status").textContent, q(path, "pair").textContent]);
+  Object.assign(srv.board, { preparing: false, ble_name: "IRK HR 0B1C" });
+  await tick();
+  check("reader: result: then the new name to tap", q(path, "status").textContent === "Key received ✓" && /tap “IRK HR 0B1C”/.test(q(path, "pair").textContent));
+  // The next phone shares no key.
+  Object.assign(srv.board, { status: "advertising", preparing: true, result: { kind: "no_irk", at: "2026-12-29T18:02:00Z", ble_name: "IRK HR 0B1C" } });
+  await tick();
+  check("reader: result: no_irk while the new name isn't there: forget the old one, wait", /forget “IRK HR 0B1C” in Settings → Bluetooth, then wait for the key reader's new name/
+    .test(q(path, "status").textContent), q(path, "status").textContent);
+  Object.assign(srv.board, { preparing: false, ble_name: "IRK HR 5D6E" });
+  await tick();
+  check("reader: result: no_irk names the old name, then the new one", q(path, "status").textContent
+    === "That phone paired but didn't share its key: on it, forget “IRK HR 0B1C” in Settings → Bluetooth, then tap “IRK HR 5D6E”.", q(path, "status").textContent);
+  srv.board.result = { kind: "reconnected", at: "2026-12-29T18:03:00Z", ble_name: "IRK HR 5D6E" };
+  await tick();
+  check("reader: result: a phone that paired before reconnected", q(path, "status").textContent === "A phone that paired before reconnected; nothing new to save.");
+  srv.board.result = { kind: "captured", at: "2026-12-29T18:04:00Z", ble_name: "IRK HR 5D6E" };
+  await tick();
+  s.state._irkCapture.done = "✓ Saved “Sam's iPad”.";
+  ({ path } = s.draw());
+  q(path, "another").click();
+  await wait(12);
+  ({ path } = s.draw());
+  await tick();
+  check("reader: result: Add another phone clears Key received ✓ though the server still holds it", q(path, "status").textContent === "Waiting for a phone…", q(path, "status").textContent);
+  srv.board.result = null; srv.board.status = "pairing";
+  await tick();
+  srv.board.result = { kind: "captured", at: "2026-12-29T18:06:00Z", ble_name: "IRK HR 5D6E" }; srv.board.status = "advertising";
+  await tick();
+  check("reader: result: the next phone's key received shows again", q(path, "status").textContent === "Key received ✓");
+}
+
+// ── leave: every way out runs the same leave, the Mac way's offer too ────────────────────────────────────────
+for (const how of ["panel's leave (a menu pick, a link, Basic's Back)", "another Bluetooth tab"]) {
+  const srv = server({ board: null });
+  const s = await opened(srv);
+  let { path, root } = s.draw();
+  q(path, "use-mac").click();
+  ({ path } = s.draw());
+  q(path, "paste").value = PLIST;
+  q(path, "read").click();
+  await wait(12);
+  ({ path, root } = s.draw());
+  check(`leave: ${how}: the Mac's offer is there first`, !!path.querySelector('[data-capture-offer="offer_mac"]'));
+  if (how.startsWith("panel")) {
+    // panel.js _leaveKeySteps calls this hook, from every way out of the screen.
+    s.state._irkCapture.leave();
+  } else {
+    root.querySelectorAll("button").find(b => b.getAttribute("role") === "tab" && b.textContent !== "IRK Manager" && !/active/.test(b.className)).click();
+  }
+  await wait(12);
+  check(`leave: ${how}: the Mac's unsaved offer is dropped, nothing disarmed, the choice again`,
+    s.calls.some(c => c[0] === "padspan_ha/irk_offer_discard" && c[1].offer_id === "offer_mac")
+    && !s.calls.some(c => c[0] === "padspan_ha/key_reader_disarm") && s.state._irkCapture.way === "", s.calls.map(c => c[0]));
+}
+{
+  // The key reader armed, left through panel.js's leave: disarmed, its offers dropped.
+  const srv = server();
+  const s = await opened(srv);
+  let { path } = s.draw();
+  q(path, "use-reader").click(); s.draw();
+  ({ path } = s.draw());
+  q(path, "start").click();
+  await wait(12);
+  s.draw();
+  srv.offers.unshift({ offer_id: "offer_r", name_hint: "", matched_count: 0, verified: false, age_s: 1, source: "irk_capture", board_id: "dev1" });
+  await tick();
+  s.state._irkCapture.leave();
+  await wait(12);
+  check("leave: panel's leave with the key reader armed: disarmed, its offer dropped, no poll left",
+    s.calls.some(c => c[0] === "padspan_ha/key_reader_disarm") && s.calls.some(c => c[0] === "padspan_ha/irk_offer_discard" && c[1].offer_id === "offer_r") && !pending(), [s.calls.map(c => c[0]), pending(), s.state._irkCapture.offers]);
+  const n = s.calls.length;
+  s.state._irkCapture.leave();
+  await wait(12);
+  check("leave: nothing open, nothing sent", s.calls.length === n);
 }
 
 // ── Which saves say the key came from an irk-capture ESP32 ─────────────────

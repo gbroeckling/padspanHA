@@ -124,7 +124,7 @@ offline, steht da, seit wann: Steck ihn dort ein, wo er WLAN hat.</li>
 <li><b>Dein Mac</b>: für dein eigenes iPhone, iPad oder deine Apple Watch, nur Geräte mit demselben Apple
 Account wie der Mac (oder mit ihm gekoppelt). Für das Handy von jemand anderem brauchst du den
 Schlüsselleser.</li>
-<li><b>Einen Schlüsselleser bauen</b>: eine kleine ESP32-Platine (etwa 5–10 $), in wenigen Minuten aus dem
+<li><b>Einen Schlüsselleser bauen</b>: eine kleine, günstige ESP32-Platine, in wenigen Minuten aus dem
 Browser deines Computers installiert, auf
 <a href="/guides/iphone-key-reader/de/">der Seite zum Schlüsselleser</a>. Dafür brauchst
 du einmal einen Computer: Ein iPhone kann ihn nicht installieren. Empfohlen, wenn PadSpan keinen
@@ -141,9 +141,11 @@ gibt ihm eine neue Bluetooth-Identität, und stellt danach zurück, was es geän
 auf dem iPhone <b>Einstellungen → Bluetooth</b>, tippe auf den Namen des Schlüssellesers und auf
 <b>Koppeln</b>. Eine Apple Watch zeigt ihn unter <b>Gesundheitsgeräte</b>.</li>
 <li>Eine Zeile sagt laufend, was der Schlüsselleser tut: wartet auf ein Handy, koppelt,
-<b>Schlüssel erhalten ✓</b>, oder was schiefging. Hat sich das Handy gekoppelt, aber seinen Schlüssel
-nicht geteilt, ignoriere den Schlüsselleser auf dem Handy (<b>Einstellungen → Bluetooth</b>) und
-tippe erneut darauf.</li>
+<b>Schlüssel erhalten ✓</b>, oder was schiefging, und sagt, wie es beim letzten Handy lief, bis sich
+das nächste koppelt. Hat sich das Handy gekoppelt, aber seinen Schlüssel nicht geteilt, ignoriere
+auf dem Handy den Namen, mit dem es gekoppelt war (<b>Einstellungen → Bluetooth</b>), und tippe dann
+auf den neuen Namen des Schlüssellesers: Die Zeile nennt beide. Der Schlüsselleser bekommt nach
+jedem Handy einen neuen Namen, damit ein schon gekoppeltes Handy nicht dazwischenkommt.</li>
 <li>Der Schlüssel erscheint mit <b>Speichern</b>. Er wird unter dem Namen gespeichert, der Person gegeben,
 und PadSpan folgt dem Handy.</li>
 <li><b>Noch ein Handy hinzufügen</b> lässt den Schlüsselleser auf das nächste warten: mehrere Handys in

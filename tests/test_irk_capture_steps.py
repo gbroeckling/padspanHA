@@ -177,8 +177,8 @@ def run() -> dict:
     return json.loads(lines[-1])
 
 
-@pytest.mark.parametrize("prefix,least", [("choice:", 11), ("reader:", 34), ("mac:", 16), ("leave:", 5), ("manager:", 2), ("card:", 1),
-                                           ("marker:", 4)])
+@pytest.mark.parametrize("prefix,least", [("choice:", 12), ("reader:", 50), ("mac:", 16), ("leave:", 11), ("look:", 3), ("manager:", 2),
+                                           ("card:", 1), ("marker:", 4)])
 def test_add_a_phone(run: dict, prefix: str, least: int) -> None:
     got = {k: v for k, v in run["cases"].items() if k.startswith(prefix)}
     assert len(got) >= least, f"{prefix} ran {len(got)} of {least}: {sorted(run['cases'])}"
@@ -207,3 +207,30 @@ def test_no_dead_mac_command_anywhere():
         text = p.read_text(encoding="utf-8", errors="ignore")
         hits += [f"{rel}: {d}" for d in _DEAD if d in text]
     assert not hits, hits
+
+
+def _panel() -> str:
+    return (_ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "panel.js").read_text(encoding="utf-8")
+
+
+def test_every_way_out_of_the_screen_runs_add_a_phones_one_leave():
+    """A menu pick, a link, a notification's link and Basic's Back all go through panel.js _leaveKeySteps; it calls the
+    hook renderAddPhone leaves on its state, which is leaveAddPhone itself (no second copy). Bluetooth's other tabs
+    call leaveAddPhone too."""
+    panel = _panel()
+    body = panel[panel.index("_leaveKeySteps(){"):panel.index("_leaveView(id){")]
+    assert 'if (addPhone && typeof addPhone.leave === "function") addPhone.leave();' in body
+    irk = (_ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "iphone_irk.js").read_text(encoding="utf-8")
+    assert irk.count("S.leave = () => leaveAddPhone(ctx, S);") == 1 and irk.count("export async function leaveAddPhone(") == 1
+    bt = (_ROOT / "custom_components" / "padspan_ha" / "www" / "padspan-ha" / "views" / "bluetooth.js").read_text(encoding="utf-8")
+    assert bt.count('if (ctx.state.btTab === "irk_panel" && id !== "irk_panel") leaveAddPhone(ctx);') == 1
+
+
+def test_sample_mode_reads_the_key_reader_state():
+    """Add a phone's choice reads key_reader_state: in Sample mode that is a read (answered from the sample house, so
+    no boards), never refused as a change; arming, the paste and Save stay changes."""
+    panel = _panel()
+    reads = panel[panel.index("const READS = new Set("):panel.index('.split(" ").map(t => "padspan_ha/" + t));')]
+    assert " key_reader_state" in reads
+    for change in ("key_reader_arm", "key_reader_disarm", "irk_offer_text", "irk_offer_save", "irk_offer_discard"):
+        assert change not in reads, change
