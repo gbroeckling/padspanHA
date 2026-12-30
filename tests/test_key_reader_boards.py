@@ -76,13 +76,15 @@ def _eid(role: str) -> str:
 
 class _Board:
     """One irk-capture board in the rig's Home Assistant: its registry entries, its states, the state-change listeners
-    PadSpan holds on them, and the service calls it gets (a profile change reboots it: Status unavailable, then back,
-    advertising on as start_on_boot turns it on)."""
+    PadSpan holds on them, and the service calls it gets (a profile change reboots it: every entity unavailable, then
+    back, advertising on as start_on_boot turns it on). As Home Assistant does, a call to an entity that is unavailable
+    or not there is dropped without a word (`dropped`). `hold`: an Event a Refresh BLE Identity press waits for."""
 
     def __init__(self, rig, monkeypatch, *, profile="Keyboard", advertising="off", status="advertising",
                  irk="unknown", missing=(), comes_back=True, renames=True) -> None:
         self.rig, self.calls, self.listeners, self.fail = rig, [], [], set()
         self.comes_back, self.renames, self.names = comes_back, renames, 0
+        self.missing, self.saved, self.dropped, self.stop_listeners, self.hold = set(missing), {}, [], [], None
         rig.reg.entities = {}
         for role, (eid, original) in _ENTS.items():
             if role in missing:
@@ -107,10 +109,23 @@ class _Board:
         monkeypatch.setattr(KR, "BOARD_RESTART_S", 0.2)
         monkeypatch.setattr(KR, "BOARD_NAME_S", 0.2)
         rig.hass.async_create_background_task = lambda coro, name: asyncio.get_running_loop().create_task(coro)
+        rig.hass.async_create_task = lambda coro, name=None: asyncio.get_running_loop().create_task(coro)
+
+        def _listen_once(event, cb):
+            entry = (event, cb)
+            self.stop_listeners.append(entry)
+            return lambda: self.stop_listeners.remove(entry)
+        rig.hass.bus.async_listen_once = _listen_once
 
         async def _service(domain, service, data, blocking=False, **kw):
             assert blocking is True
+            st = rig.states.get(data["entity_id"])
+            if st is None or st.state == "unavailable":           # Home Assistant: only available entities are called
+                self.dropped.append((domain, service, data["entity_id"]))
+                return
             self.calls.append((domain, service, data["entity_id"], {k: v for k, v in data.items() if k != "entity_id"}))
+            if (domain, service) == ("button", "press") and self.hold is not None:
+                await self.hold.wait()
             if (domain, service) in self.fail:
                 raise RuntimeError("the board did not answer")
             if (domain, service) == ("switch", "turn_on"):
@@ -135,14 +150,20 @@ class _Board:
                 if eid in eids:
                     cb(SimpleNamespace(data={"entity_id": eid, "old_state": old, "new_state": new}))
 
+    def _roles(self) -> list[str]:
+        return [r for r in ("irk", "profile", "refresh", "ble_name", "advertising", "status") if r not in self.missing]
+
     def reboot(self) -> None:
-        self.put(_eid("status"), "unavailable")
+        for role in self._roles():
+            if self.rig.states[_eid(role)].state != "unavailable":
+                self.saved[role] = self.rig.states[_eid(role)].state
+            self.put(_eid(role), "unavailable")
         if self.comes_back:
             asyncio.get_running_loop().call_soon(self.back)
 
     def back(self) -> None:
-        self.put(_eid("advertising"), "on")       # start_on_boot
-        self.put(_eid("status"), "advertising")
+        for role in self._roles():                # the Status last: what PadSpan waits on
+            self.put(_eid(role), {"advertising": "on", "status": "advertising"}.get(role) or self.saved.get(role, "unknown"))
 
     def did(self) -> list[tuple[str, str]]:
         return [(d, s) for d, s, _e, _x in self.calls]
@@ -191,12 +212,24 @@ async def test_an_offline_board_says_since_when(rig, monkeypatch):
 
 
 async def test_a_board_on_older_firmware_skips_what_it_lacks(rig, monkeypatch):
-    """No Status entity: never online (it can't say it is). No advertising switch, profile or name: null and empty."""
+    """No Status entity: online when any of its other entities is (only what needs the Status is skipped). No
+    advertising switch, profile or name: null and empty, its status unknown."""
     _Board(rig, monkeypatch, missing=("status", "advertising", "profile", "ble_name"))
     row = (await _state(rig))["boards"][0]
-    assert row == {"board_id": _DEV, "name": "Hall key reader", "ble_name": None, "online": False, "status": "offline",
+    assert row == {"board_id": _DEV, "name": "Hall key reader", "ble_name": None, "online": True, "status": "unknown",
                    "profile": "", "advertising": None, "preparing": False, "offline_since": None, "problem": None,
                    "result": None}
+
+
+async def test_a_board_with_no_status_entity_is_offline_only_when_all_its_entities_are(rig, monkeypatch):
+    b = _Board(rig, monkeypatch, missing=("status",))
+    row = (await _state(rig))["boards"][0]
+    assert row["online"] is True and row["status"] == "idle"         # from its advertising switch, as the firmware does
+    for role in ("irk", "advertising", "profile", "refresh", "ble_name"):
+        b.put(_eid(role), "unavailable", fire=False)
+    row = (await _state(rig))["boards"][0]
+    assert row["online"] is False and row["status"] == "offline" and row["offline_since"] == "2026-12-29T18:05:07+00:00"
+    assert (await _arm(rig, board_id=_DEV)).error[0] == "board_offline"
 
 
 def test_a_boards_entities_are_found_by_their_original_names_first(rig, monkeypatch):
@@ -281,13 +314,18 @@ async def test_a_board_that_does_not_come_back_or_a_failed_call_is_said_and_coun
     assert row["problem"] == "profile" and row["preparing"] is False
     assert b.did() == [("select", "select_option")]                 # nothing more for a board that is gone
     assert _counted(rig)["key_reader:board_problem"] == 1
+    # Put back: the board is waited for, still not there, so nothing is called and nothing said to be put back (Home
+    # Assistant would drop the calls without a word): its profile and its advertising each said and counted.
     await _ws(KR.ws_key_reader_disarm, rig.hass)
+    await asyncio.sleep(0.3)
     await _settle()
+    assert b.did() == [("select", "select_option")] and b.dropped == []
+    assert _counted(rig)["key_reader:board_problem"] == 3 and "key_reader:board_restored" not in _counted(rig)
     b2 = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on")
     b2.fail.add(("button", "press"))
     c = await _arm(rig, board_id=_DEV)
     assert c.error is None and (await _state(rig))["boards"][0]["problem"] == "identity"
-    assert _counted(rig)["key_reader:board_problem"] == 2
+    assert _counted(rig)["key_reader:board_problem"] == 4
 
 
 async def test_arming_without_a_board_is_as_before(rig, monkeypatch):
@@ -343,6 +381,68 @@ async def test_a_key_the_board_held_before_arming_is_not_offered(rig, monkeypatc
     b.put(_eid("status"), "captured")
     await _settle()
     assert len((await _state(rig))["offers"]) == 1
+
+
+async def test_with_a_status_entity_only_captured_offers_a_key(rig, monkeypatch):
+    """Firmware publishes the key before the Status, and republishes a bonded phone's old key when it comes back:
+    with a Status entity, the IRK sensor alone offers nothing."""
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on")
+    await _arm(rig, board_id=_DEV)
+    b.put(_eid("irk"), _OTHER)                                      # a bonded phone reconnecting
+    b.put(_eid("status"), "reconnected")
+    await _settle()
+    assert (await _state(rig))["offers"] == [] and b.did() == [("button", "press")]
+    assert all(_eid("irk") not in eids for eids, _cb in b.listeners)
+
+
+async def test_without_a_status_entity_the_irk_sensor_offers_the_key(rig, monkeypatch):
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on", missing=("status",))
+    c = await _arm(rig, board_id=_DEV)
+    assert c.error is None and b.did() == [("button", "press")]
+    b.put(_eid("irk"), _KEY)
+    await _settle()
+    offers = (await _state(rig))["offers"]
+    assert len(offers) == 1 and offers[0]["source"] == "irk_capture" and offers[0]["board_id"] == _DEV
+    assert b.did() == [("button", "press"), ("button", "press")]
+    assert (await _state(rig))["boards"][0]["result"] is None       # no Status: nothing to say what came of it
+
+
+async def test_advertising_that_went_off_after_a_capture_is_turned_on_again(rig, monkeypatch):
+    """Firmware that stops advertising after a capture (1.7.x), or the owner: the next phone must still find it."""
+    _on(rig)
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on")
+    await _arm(rig, board_id=_DEV)
+    b.put(_eid("status"), "pairing")
+    b.put(_eid("irk"), _KEY)
+    b.put(_eid("advertising"), "off")
+    b.put(_eid("status"), "captured")
+    await _settle()
+    assert b.did() == [("button", "press"), ("button", "press"), ("switch", "turn_on")]
+    assert rig.states[_eid("advertising")].state == "on" and (await _state(rig))["boards"][0]["preparing"] is False
+    assert _counted(rig)["key_reader:board_advertising_on"] == 1
+    b.calls.clear()
+    await _disarm_by("disarm")(rig)
+    assert b.calls == []                                            # it was on at arming: left on
+
+
+async def test_a_step_still_running_when_the_arming_ends_is_cancelled(rig, monkeypatch):
+    """A Refresh BLE Identity still going when the arming ends is stopped: nothing after it is pressed or turned on,
+    and the board is put back without waiting for it."""
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
+    await _arm(rig, board_id=_DEV)
+    b.hold = asyncio.Event()                                        # the next press does not come back
+    b.put(_eid("status"), "pairing")
+    b.put(_eid("irk"), _KEY)
+    b.put(_eid("advertising"), "off")
+    b.put(_eid("status"), "captured")
+    await _settle()
+    assert b.did()[-1] == ("button", "press") and (await _state(rig))["boards"][0]["preparing"] is True
+    b.calls.clear()
+    await _disarm_by("disarm")(rig)
+    assert b.did() == [("select", "select_option"), ("switch", "turn_off")]
+    b.hold.set()
+    await _settle()
+    assert b.did() == [("select", "select_option"), ("switch", "turn_off")]
 
 
 async def test_a_phone_that_shares_no_key_is_said_and_the_board_refreshed(rig, monkeypatch):
@@ -599,8 +699,59 @@ async def test_an_arming_ended_while_the_board_restarts_still_puts_it_back(rig, 
     await _settle(5)
     b.back()
     await _settle(60)
+    # The board put back only once it is there again: no call dropped as Home Assistant drops one to a board away.
     assert b.did() == [("select", "select_option"), ("select", "select_option"), ("switch", "turn_off")]
-    assert b.calls[1][3] == {"option": "Keyboard"}
+    assert b.calls[1][3] == {"option": "Keyboard"} and b.dropped == []
+    assert rig.states[_eid("profile")].state == "Keyboard" and rig.states[_eid("advertising")].state == "off"
+
+
+async def test_starting_again_during_the_put_back_waits_for_it_and_reads_the_board_as_it_is(rig, monkeypatch):
+    """Start again after the minutes ran out, while the board is still being put back (it restarts into its old
+    profile): the new arming waits, preparing meanwhile, then reads the board as it truly is, so its own end puts back
+    the owner's profile and advertising again."""
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
+    await _arm(rig, board_id=_DEV)
+    b.calls.clear()
+    b.comes_back = False
+    rig.clock.t += 600
+    rig.timers[-1].cb()                                             # the minutes are up: the put-back starts
+    await _settle(10)
+    assert b.did() == [("select", "select_option")] and rig.states[_eid("status")].state == "unavailable"
+    c = await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)    # restarting: not refused as offline
+    assert c.error is None and c.result["board"]["preparing"] is True
+    await _settle(10)
+    row = (await _state(rig))["boards"][0]
+    assert row["preparing"] is True and row["status"] == "restarting" and b.did() == [("select", "select_option")]
+    b.comes_back = True
+    b.back()                                                        # back in Keyboard, advertising on (start_on_boot)
+    await _settle(80)
+    assert b.calls == [("select", "select_option", _eid("profile"), {"option": "Keyboard"}),
+                       ("switch", "turn_off", _eid("advertising"), {}),
+                       ("select", "select_option", _eid("profile"), {"option": "Heart Sensor"}),
+                       ("button", "press", _eid("refresh"), {})]
+    assert (await _state(rig))["boards"][0]["preparing"] is False and b.dropped == []
+    b.calls.clear()
+    await _disarm_by("disarm")(rig)
+    assert b.calls == [("select", "select_option", _eid("profile"), {"option": "Keyboard"}),
+                       ("switch", "turn_off", _eid("advertising"), {})]
+
+
+async def test_home_assistant_stopping_puts_the_board_back(rig, monkeypatch):
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
+    await _arm(rig, board_id=_DEV)
+    assert [e for e, _cb in b.stop_listeners] == ["homeassistant_stop"]
+    b.calls.clear()
+    b.stop_listeners[0][1](SimpleNamespace(data={}))
+    await _settle(60)
+    assert b.did() == [("select", "select_option"), ("switch", "turn_off")]
+    assert (await _state(rig))["armed"] is False and not b.listeners
+
+
+async def test_a_disarm_removes_the_stop_listener(rig, monkeypatch):
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on")
+    await _arm(rig, board_id=_DEV)
+    await _disarm_by("disarm")(rig)
+    assert b.stop_listeners == []
 
 
 # ── a key pasted from anywhere (irk_offer_text) ─────────────────────────────

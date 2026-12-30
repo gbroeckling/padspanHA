@@ -107,9 +107,10 @@ def _iso(ts: float) -> str:
 
 def _kr(hass: HomeAssistant) -> dict[str, Any]:
     """This start's key reader state, in memory only: a restart forgets the readers, the offers and being armed.
-    `board` is the board armed now (_Board), or None."""
+    `board` is the board armed now (_Board), or None; `restoring`: {board_id: the task putting it back} (_end_board)."""
     return hass.data.setdefault(DOMAIN, {}).setdefault(
-        DATA_KEY_READER, {"armed_until": 0.0, "readers": {}, "offers": {}, "timer": None, "board": None})
+        DATA_KEY_READER, {"armed_until": 0.0, "readers": {}, "offers": {}, "timer": None, "board": None,
+                          "restoring": {}})
 
 
 def _armed(kr: dict[str, Any]) -> bool:
@@ -173,10 +174,11 @@ class _Board:
     """The board armed now, for this arming only (kr["board"]): what PadSpan changed on it, to put back at the end.
     `profile_was`: the profile it had, when PadSpan chose Heart Sensor; `advertising_was_off`: its advertising was off
     at arming (PadSpan's switch, or the reboot of a profile change, turns it on: start_on_boot); `taken`: the key last
-    offered from it, so one capture is one offer (its IRK entity and its Status both say it); `busy`: its steps running
-    now (_prepare, and each _refresh), while which it is `preparing`: not ready for a phone, nor its name current;
-    `result`: what came of the last phone, {kind, at, ble_name} (_result), kept until the next phone connects, so a
-    short Status ("no_irk" before the new identity's "advertising") is not missed between two polls."""
+    offered from it, so one capture is one offer; `busy`: its steps running now (_prepare, each _refresh and each
+    _after_phone), while which it is `preparing`: not ready for a phone, nor its name current; `result`: what came of
+    the last phone, {kind, at, ble_name}, kept until the next phone connects, so a short Status ("no_irk" before the
+    new identity's "advertising") is not missed between two polls; `tasks`: its steps in the background, cancelled when
+    its arming ends, so nothing is pressed after it or while it is put back (_end_board)."""
 
     def __init__(self, board: dict[str, Any]) -> None:
         self.board_id: str = board["board_id"]
@@ -190,12 +192,31 @@ class _Board:
         self.profile_was: str | None = None
         self.advertising_was_off = False
         self.unsub: Any = None
-        self.task: Any = None
+        self.stop_unsub: Any = None
+        self.tasks: set[Any] = set()
 
 
 def _state(hass: HomeAssistant, eid: str | None) -> str | None:
     st = hass.states.get(eid) if eid else None
     return None if st is None else str(st.state)
+
+
+def _available(hass: HomeAssistant, eid: str | None) -> bool:
+    """Whether Home Assistant has the entity and it is available: a service call to any other is dropped unsaid."""
+    return bool(eid) and _state(hass, eid) not in (None, "unavailable")
+
+
+def _presence(ents: dict[str, str]) -> str | None:
+    """The entity a board's being there is read from, through a restart too: its Status, else (older firmware) its BLE
+    Profile select, else its IRK sensor. Every entity of an ESPHome device goes unavailable with it."""
+    return ents.get("status") or ents.get("profile") or ents.get("irk")
+
+
+def _online(hass: HomeAssistant, ents: dict[str, str]) -> bool:
+    """Whether the board is there: its Status available; on firmware with no Status entity, any of its entities."""
+    if ents.get("status"):
+        return _available(hass, ents["status"])
+    return any(_available(hass, e) for e in ents.values())
 
 
 def _ble_name(hass: HomeAssistant, eid: str | None) -> str | None:
@@ -205,19 +226,29 @@ def _ble_name(hass: HomeAssistant, eid: str | None) -> str | None:
 
 
 def _board_row(hass: HomeAssistant, kr: dict[str, Any], board: dict[str, Any]) -> dict[str, Any]:
-    """A board as key_reader_state lists it: what the panel and the app show and arm it by; never its key."""
+    """A board as key_reader_state lists it: what the panel and the app show and arm it by; never its key. A board
+    with no Status entity (older firmware) says its status from its advertising switch, as the firmware's own Status
+    does when no phone is connected: advertising, idle, or unknown without that switch too."""
     ents = board["entities"]
     sess = kr.get("board")
     sess = sess if sess is not None and sess.board_id == board["board_id"] else None
-    st = hass.states.get(ents["status"]) if ents.get("status") else None
-    online = st is not None and str(st.state) != "unavailable"
-    since = getattr(st, "last_changed", None) if st is not None and not online else None
+    online = _online(hass, ents)
+    seen = hass.states.get(_presence(ents)) if not online and _presence(ents) else None
+    since = getattr(seen, "last_changed", None)
     advertising = _state(hass, ents.get("advertising"))
+    if sess is not None and sess.restarting:
+        status = "restarting"
+    elif not online:
+        status = "offline"
+    elif ents.get("status"):
+        status = str(_state(hass, ents["status"]))
+    else:
+        status = {"on": "advertising", "off": "idle"}.get(str(advertising), "unknown")
     return {
         "board_id": board["board_id"], "name": board["name"],
         "ble_name": _ble_name(hass, ents.get("ble_name")),
         "online": online,
-        "status": "restarting" if sess is not None and sess.restarting else (str(st.state) if online else "offline"),
+        "status": status,
         "profile": board["profile"],
         "advertising": True if advertising == "on" else False if advertising == "off" else None,
         "preparing": bool(sess is not None and sess.busy > 0),
@@ -238,14 +269,25 @@ def _background(hass: HomeAssistant, coro: Any) -> Any:
     return hass.async_create_background_task(coro, "padspan_ha key reader board")
 
 
+def _board_task(hass: HomeAssistant, sess: _Board, coro: Any) -> Any:
+    """One of the armed board's steps in the background, kept with it (sess.tasks) until it ends."""
+    task = _background(hass, coro)
+    sess.tasks.add(task)
+    task.add_done_callback(sess.tasks.discard)
+    return task
+
+
 async def _call(hass: HomeAssistant, sess: _Board, domain: str, service: str, role: str, problem: str,
                 **data: Any) -> bool:
-    """One service call to the armed board's own entity for `role`, waited for (BOARD_CALL_S at most). A failed one is
-    said on the board (problem: profile, advertising or identity) and counted, never raised. Whether it went."""
+    """One service call to the armed board's own entity for `role`, waited for (BOARD_CALL_S at most). Home Assistant
+    drops a call to an entity that is unavailable without a word, so one is not made then. A call not made or failed
+    is said on the board (problem: profile, advertising or identity) and counted, never raised. Whether it went."""
     eid = sess.ents.get(role)
     if not eid:
         return False
     try:
+        if not _available(hass, eid):
+            raise LookupError("the entity is unavailable")
         await asyncio.wait_for(hass.services.async_call(domain, service, {"entity_id": eid, **data}, blocking=True),
                                BOARD_CALL_S)
     except Exception as err:  # noqa: BLE001 — said on the board, counted; the arming goes on
@@ -285,8 +327,10 @@ class _Watch:
 
 
 def _reboot(hass: HomeAssistant, sess: _Board) -> _Watch:
-    """The board's Status watched through a reboot: back once it has gone unavailable and come back."""
-    down = False
+    """The board watched through a reboot (_presence): back once it has gone unavailable and come back. A board
+    already down when the watch starts is back at its first available state."""
+    eid = str(_presence(sess.ents))
+    down = not _available(hass, eid)
 
     def _back(new: Any) -> bool:
         nonlocal down
@@ -294,12 +338,24 @@ def _reboot(hass: HomeAssistant, sess: _Board) -> _Watch:
             down = True
             return False
         return down
-    return _Watch(hass, sess.ents["status"], _back)
+    return _Watch(hass, eid, _back)
 
 
 async def _came_back(hass: HomeAssistant, sess: _Board, reboot: _Watch) -> bool:
     """Whether the board is back from its reboot (or, after BOARD_RESTART_S, whether it is there now)."""
-    return await reboot.wait(BOARD_RESTART_S) or _state(hass, sess.ents["status"]) not in (None, "unavailable")
+    return await reboot.wait(BOARD_RESTART_S) or _available(hass, _presence(sess.ents))
+
+
+async def _there(hass: HomeAssistant, sess: _Board) -> bool:
+    """The board waited for until it is there (_presence available), BOARD_RESTART_S at most. Whether it is."""
+    eid = _presence(sess.ents)
+    if not eid or _available(hass, eid):
+        return bool(eid)
+    watch = _Watch(hass, eid, lambda new: new is not None and str(new.state) != "unavailable")
+    try:
+        return await watch.wait(BOARD_RESTART_S) or _available(hass, eid)
+    finally:
+        watch.stop()
 
 
 async def _refresh(hass: HomeAssistant, sess: _Board) -> None:
@@ -324,10 +380,20 @@ async def _refresh(hass: HomeAssistant, sess: _Board) -> None:
         sess.busy -= 1
 
 
-async def _prepare(hass: HomeAssistant, sess: _Board) -> None:
+async def _prepare(hass: HomeAssistant, kr: dict[str, Any], sess: _Board) -> None:
     """The board readied for a phone, in order: Heart Sensor chosen (it reboots; waited for), advertising on, a new
-    identity. A step the board has no entity for is skipped (older firmware)."""
+    identity. A step the board has no entity for is skipped (older firmware). The board's last arming still putting
+    it back (kr["restoring"]) is waited for first, so what it is read as is what it truly is."""
     try:
+        putting_back = kr["restoring"].get(sess.board_id)
+        if putting_back is not None and not putting_back.done():
+            sess.restarting = True
+            try:
+                await asyncio.wait({putting_back})
+                await _there(hass, sess)
+            finally:
+                sess.restarting = False
+        sess.advertising_was_off = _state(hass, sess.ents.get("advertising")) == "off"
         profile = _state(hass, sess.ents.get("profile"))
         if sess.ents.get("profile") and profile not in (None, "unknown", "unavailable", BOARD_PROFILE):
             sess.restarting = True
@@ -353,11 +419,28 @@ async def _prepare(hass: HomeAssistant, sess: _Board) -> None:
         sess.busy -= 1
 
 
+async def _after_phone(hass: HomeAssistant, kr: dict[str, Any], sess: _Board) -> None:
+    """After a phone (a capture, or one that shared no key): a new identity, then advertising on again if it went off
+    (firmware that stops after a capture, or the owner), so the next phone finds the board. `preparing` meanwhile."""
+    sess.busy += 1
+    try:
+        await _refresh(hass, sess)
+        if kr.get("board") is sess and _state(hass, sess.ents.get("advertising")) == "off" and await _call(
+                hass, sess, "switch", "turn_on", "advertising", "advertising"):
+            _count(hass, "board_advertising_on")
+    finally:
+        sess.busy -= 1
+
+
 async def _restore(hass: HomeAssistant, sess: _Board) -> None:
-    """What PadSpan changed on the board put back, once its steps have stopped: its profile (one more reboot, nobody
-    pairing then), then its advertising off again if it was off at arming."""
-    if sess.task is not None:
-        await asyncio.wait({sess.task})
+    """What PadSpan changed on the board put back, once its steps have stopped and the board is there: its profile
+    (one more reboot, nobody pairing then), then its advertising off again if it was off at arming. A board not there
+    is not put back: said (problem) and counted by _call, never taken as done."""
+    if sess.tasks:
+        await asyncio.wait(set(sess.tasks))
+    if sess.profile_was is None and not sess.advertising_was_off:
+        return
+    await _there(hass, sess)
     did = False
     if sess.profile_was is not None:
         reboot = _reboot(hass, sess)
@@ -369,7 +452,7 @@ async def _restore(hass: HomeAssistant, sess: _Board) -> None:
         if did and not back:
             sess.problem = "profile"
             _count(hass, "board_problem")
-    if sess.advertising_was_off and _state(hass, sess.ents.get("advertising")) == "on":
+    if sess.advertising_was_off and _state(hass, sess.ents.get("advertising")) != "off":
         did = await _call(hass, sess, "switch", "turn_off", "advertising", "advertising") or did
     if did:
         _count(hass, "board_restored")
@@ -377,11 +460,14 @@ async def _restore(hass: HomeAssistant, sess: _Board) -> None:
 
 
 def _start_board(hass: HomeAssistant, kr: dict[str, Any], board: dict[str, Any]) -> _Board:
-    """The board armed: watched (its Status and IRK entities) and readied in the background (_prepare)."""
+    """The board armed: watched and readied in the background (_prepare). A phone's key is offered when its Status
+    says "captured" (its IRK sensor read then: firmware publishes the key before the Status, and republishes a bonded
+    phone's old key when it reconnects); only a board with no Status entity is watched by its IRK sensor. Home
+    Assistant stopping ends the arming too, the board put back as far as it can be."""
     sess = _Board(board)
-    sess.advertising_was_off = _state(hass, sess.ents.get("advertising")) == "off"
     kr["board"] = sess
-    watched = [e for e in (sess.ents.get("status"), sess.ents.get("irk")) if e]
+    status = sess.ents.get("status")
+    watched = [status] if status else [e for e in (sess.ents.get("irk"),) if e]
 
     @callback
     def _changed(event: Any) -> None:
@@ -392,7 +478,7 @@ def _start_board(hass: HomeAssistant, kr: dict[str, Any], board: dict[str, Any])
         now, was = (None if new is None else str(new.state)), (None if old is None else str(old.state))
         if now == was:
             return
-        if eid == sess.ents.get("status"):
+        if status and eid == status:
             if now in ("pairing", "capturing"):
                 sess.taken = None                                  # a phone connecting: its key is a new capture
                 sess.result = None
@@ -405,17 +491,26 @@ def _start_board(hass: HomeAssistant, kr: dict[str, Any], board: dict[str, Any])
             elif now == "no_irk":
                 _fire(hass, "no_irk", board_id=sess.board_id)
                 _count(hass, "board_no_irk")
-                _background(hass, _refresh(hass, sess))
-        elif eid == sess.ents.get("irk"):
+                _board_task(hass, sess, _after_phone(hass, kr, sess))
+        elif not status and eid == sess.ents.get("irk"):
             _capture(hass, kr, sess, now)
+
+    @callback
+    def _stopping(_event: Any) -> None:
+        sess.stop_unsub = None                                     # listened to once: gone with this call
+        if kr.get("board") is sess:
+            _cancel_timer(kr)
+            kr["armed_until"] = 0.0
+            _end_board(hass, kr, at_stop=True)
     sess.unsub = _track(hass, watched, _changed)
-    sess.task = _background(hass, _prepare(hass, sess))
+    sess.stop_unsub = hass.bus.async_listen_once("homeassistant_stop", _stopping)
+    _board_task(hass, sess, _prepare(hass, kr, sess))
     return sess
 
 
 def _capture(hass: HomeAssistant, kr: dict[str, Any], sess: _Board, raw: str | None) -> None:
-    """A key on the armed board's IRK entity, after this arming started: offered once (offer), then a new identity.
-    Its "Failed: IRK not used", unknown or unavailable is no key."""
+    """A key on the armed board's IRK entity, after this arming started: offered once (offer), then a new identity
+    (_after_phone). Its "Failed: IRK not used", unknown or unavailable is no key."""
     from .private_ble_resolver import _parse_irk  # noqa: PLC0415
     key = _parse_irk(raw) if raw and raw not in ("unknown", "unavailable") else None
     if key is None or key == sess.taken:
@@ -430,21 +525,32 @@ def _capture(hass: HomeAssistant, kr: dict[str, Any], sess: _Board, raw: str | N
         except KeyRefused as refused:
             _LOGGER.info("Key reader: what the board %s read is not a phone's key (%s)", sess.name, refused.code)
         if kr.get("board") is sess:
-            await _refresh(hass, sess)
-    _background(hass, _offer_it())
+            await _after_phone(hass, kr, sess)
+    _board_task(hass, sess, _offer_it())
 
 
-def _end_board(hass: HomeAssistant, kr: dict[str, Any]) -> None:
-    """The armed board's arming over (Disarm, its minutes up, PadSpan unloaded, or another arming): watched no more,
-    its steps stopped, and what PadSpan changed put back (_restore). Nothing for a house with no board armed."""
+def _end_board(hass: HomeAssistant, kr: dict[str, Any], *, at_stop: bool = False) -> None:
+    """The armed board's arming over (Disarm, its minutes up, PadSpan unloaded, Home Assistant stopping, or another
+    arming): watched no more, its steps cancelled, and what PadSpan changed put back (_restore), kept by board in
+    kr["restoring"] until done, so the board's next arming waits for it (_prepare). At Home Assistant's stop the
+    restore is a task Home Assistant waits for (as long as its stop lets it); else a background one. Nothing for a
+    house with no board armed."""
     sess, kr["board"] = kr.get("board"), None
     if sess is None:
         return
     if sess.unsub is not None:
         sess.unsub()
-    if sess.task is not None and not sess.task.done():
-        sess.task.cancel()
-    _background(hass, _restore(hass, sess))
+    stop_unsub, sess.stop_unsub = sess.stop_unsub, None
+    if stop_unsub is not None:
+        stop_unsub()
+    for task in list(sess.tasks):
+        if not task.done():
+            task.cancel()
+    coro = _restore(hass, sess)
+    task = hass.async_create_task(coro, "padspan_ha key reader board") if at_stop else _background(hass, coro)
+    restoring = kr.setdefault("restoring", {})
+    restoring[sess.board_id] = task
+    task.add_done_callback(lambda t: restoring.pop(sess.board_id, None) if restoring.get(sess.board_id) is t else None)
 
 
 @websocket_api.websocket_command({
@@ -492,7 +598,10 @@ async def ws_key_reader_arm(hass: HomeAssistant, connection, msg) -> None:
             connection.send_error(msg["id"], "not_found", "That key reader is not in Home Assistant.")
             return
         same = kr.get("board") is not None and kr["board"].board_id == board_id
-        if not same and not _board_row(hass, kr, board)["online"]:
+        putting_back = kr.setdefault("restoring", {}).get(board_id)
+        # Its last arming still putting it back (it may be restarting): this arming waits for that (_prepare).
+        putting_back = putting_back is not None and not putting_back.done()
+        if not same and not putting_back and not _board_row(hass, kr, board)["online"]:
             _count(hass, "board_refused_offline")
             connection.send_error(msg["id"], "board_offline", "The key reader is offline: plug it in where it has Wi-Fi.")
             return

@@ -249,13 +249,17 @@ verbindet, zum nächsten Warten oder zu Disarm, damit ein kurzer Status zwischen
 verloren geht.
 `padspan_ha/key_reader_arm` mit einer `board_id` macht dieses Board im Hintergrund bereit: sein BLE
 Profile auf Heart Sensor (es startet neu; `status` sagt `restarting`), sein Advertising an, falls es aus
-war, und Refresh BLE Identity gedrückt. Solange PadSpan wartet, beobachtet es die Entitäten Status und
-IRK des Boards, bietet jeden erfassten Schlüssel so an, wie es `irk_offer` tut, löst `state: no_irk`
+war, und Refresh BLE Identity gedrückt. Solange PadSpan wartet, beobachtet es den Status des Boards und
+bietet den Schlüssel seines IRK-Sensors an, wenn der Status `captured` sagt (bei Firmware ohne
+Status-Entität jeden Schlüssel, den der IRK-Sensor zeigt), so wie es `irk_offer` tut, löst `state: no_irk`
 mit der `board_id` aus, wenn ein Handy gekoppelt hat, ohne seinen Schlüssel zu teilen, und drückt nach
-jedem Handy Refresh BLE Identity; das Board bleibt `preparing`, bis es seinen neuen Namen zeigt
+jedem Handy Refresh BLE Identity (und schaltet das Advertising wieder an, falls es aus ging); das Board bleibt `preparing`, bis es seinen neuen Namen zeigt
 (höchstens 10 Sekunden). Jedes Angebot nennt in `key_reader_state` und im Ereignis seine `source`
-(`irk_capture`, `pasted` oder `iphone_reader`) und, wenn es von einem Board kommt, dessen `board_id`. Disarm, das Ende der Minuten oder das Entladen von PadSpan stellen
-zurück, was es geändert hat. Ein Board, das offline ist, wird mit `board_offline` abgelehnt. Ein
+(`irk_capture`, `pasted` oder `iphone_reader`) und, wenn es von einem Board kommt, dessen `board_id`. Disarm, das Ende der Minuten, das Entladen von PadSpan oder das Beenden
+von Home Assistant stellen zurück, was es geändert hat, sobald das Board wieder da ist (ein Aufruf an
+eine nicht verfügbare Entität gilt nicht als erledigt: er steht als `problem`), und das nächste Warten
+mit dem Board wartet darauf. Ein Board, das offline ist, wird mit `board_offline` abgelehnt; ein Board
+ohne Status-Entität ist online, wenn irgendeine seiner Entitäten es ist. Ein
 eingefügter Schlüssel von überall, auch alles aus dem Passwortfeld des Schlüsselbund-Eintrags des
 Macs, wird mit `padspan_ha/irk_offer_text` angeboten, ohne zu warten.
 
