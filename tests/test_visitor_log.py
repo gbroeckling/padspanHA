@@ -128,6 +128,14 @@ def test_a_day_is_a_day_and_a_young_log_says_since_when():
     assert full.summary(T0 + 25 * 3600 - 300)["full_day"] is True
 
 
+def test_an_address_that_can_link_nothing_more_keeps_only_its_times_and_link():
+    log = VL.VisitorLog(None)
+    evening(log, [Device("a", {"s1": -60, "s2": -75}, T0, T0 + 3 * 3600)], T0, T0 + 3 * 3600)
+    old = [r for r in log.addrs.values() if T0 + 3 * 3600 - r["l"] > VL.FP_KEEP_S + 60]
+    assert old and all(r["fp0"] == {} and r["fp1"] == {} for r in old)
+    assert log.summary(T0 + 3 * 3600)["phones"] == 1
+
+
 def test_estimates_closer_than_a_tick_add_no_tick():
     log = VL.VisitorLog(None)
     assert log.note([], {"a": {"s1": -60}}, {}, T0) is True

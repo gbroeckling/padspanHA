@@ -77,6 +77,8 @@ DEVICES_PER_PERSON_HIGH = 1.0   # the top of the range: every device a person
 DEVICES_PER_PERSON = 1.25       # the estimate: one in four carries a watch as well
 DEVICES_PER_PERSON_LOW = 2.0    # the bottom: everyone carries a watch as well
 SAVE_DELAY_S = 300
+FP_KEEP_S = 3600       # an address that ended this long ago links nothing more: its fingerprints go
+_FIELDS = frozenset({"f", "l", "fp0", "fp1", "p", "n", "d"})
 
 
 def _fp(prints: dict[str, Any]) -> dict[str, int]:
@@ -110,7 +112,7 @@ class VisitorLog:
         self.known = {str(k): list(v) for k, v in known.items()
                       if isinstance(v, list) and len(v) == 3} if isinstance(known, dict) else {}
         self.addrs = {str(k): v for k, v in addrs.items()
-                      if isinstance(v, dict) and {"f", "l", "fp0", "fp1"} <= set(v)} if isinstance(addrs, dict) else {}
+                      if isinstance(v, dict) and _FIELDS <= set(v)} if isinstance(addrs, dict) else {}
         self.ticks = [t for t in ticks if isinstance(t, list) and len(t) == 4
                       and all(isinstance(x, (int, float)) for x in t)] if isinstance(ticks, list) else []
         self._prune(time.time())
@@ -212,6 +214,11 @@ class VisitorLog:
             gone += keep[:len(keep) - MAX_ADDRS]
         for a in gone:
             del self.addrs[a]
+        # A day of a party is ~10,000 addresses: what the file keeps of each that
+        # can link nothing more is its times and its link.
+        for r in self.addrs.values():
+            if r["d"] and now - float(r["l"]) > FP_KEEP_S and (r["fp0"] or r["fp1"]):
+                r["fp0"], r["fp1"] = {}, {}
 
     # ── The answer ──────────────────────────────────────────────────────────
 
