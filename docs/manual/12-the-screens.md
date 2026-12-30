@@ -207,12 +207,35 @@ was reached** show the working.
 
 - **Hybrid counting** also uses person entities and occupancy and motion sensors; untick it to count
   phones only.
+- **Count different people over the day** (off until you tick it): for a party or an open house; see
+  below.
 - **Phone clustering**: phones heard at nearly the same strength by every receiver count as one
   person (a phone and its watch). **Save & Refresh** applies a new threshold.
 - **Record the real count**: type how many people are really there and **Save**. The **Accuracy**
   card then shows how often PadSpan's estimate and the real count agree.
 
 The same number is the **People in building** card on the Overview.
+
+With **Count different people over the day** ticked, the card also shows **Different people, last
+24 h**: about how many different people were in the house over the day, when no single moment holds
+everyone. Tick it before guests arrive: the phones and watches heard as you tick it are taken as
+the household's own and left out. It counts the known people, plus the iPhones and watches nobody
+claims, each followed across its address changes (a phone changes its address about every 15
+minutes). The range is **by watch share**: from every device being a person to every guest also
+wearing a watch. **Most at once** is the busiest minute. Click the card for how the number was
+reached.
+
+Only iPhones, Apple Watches and some fitness watches announce themselves. A guest with an Android
+phone, or with nothing that announces itself, counts only when PadSpan knows their phone, so the real
+number can be above the range. **Record the real count** at a busy moment makes up for that: the card
+then also shows the day's count **scaled by your count** (your count divided by what PadSpan counted
+at that minute). A guest out of the receivers' reach long enough for their phone to change its
+address counts again when they come back, and a guest leaving as another arrives in the same room
+can count as one. Until it has counted for a day, it says **since** when it started.
+
+The day's log is kept in Home Assistant through a restart and saved every five minutes. Unticking
+the switch removes it; ticking it again starts afresh. A Home Assistant backup made while it is on
+carries that day's log.
 
 ## Traceback
 

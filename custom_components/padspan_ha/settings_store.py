@@ -510,6 +510,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # records that here, and never touches it again (off stays off after).
     "atlas_default_v1_applied": False,
     "ha_entity_occupancy_enabled": False,  # expose occupancy estimate sensors to HA
+    "visitors_24h_enabled": False,         # People in building counts different people over the day (visitor_log.py): off, nothing kept (the Occupancy screen, beside Hybrid counting)
     "subzones_enabled": False,             # sub-zones (subzones.py): bed/couch/desk areas with their own sensors
     "screens_remote_enabled": False,       # open screens listed, reloaded and spoken to from HA (screens.py)
     "bermuda_ignore": False,  # experimental: ignore all Bermuda integration data

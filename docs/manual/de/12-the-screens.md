@@ -201,6 +201,8 @@ dahinter. **Gezählt** listet jede Person und wie sie gefunden wurde; **Räume m
 
 - **Hybridzählung** nutzt auch Personen-Entitäten und Belegungs- und Bewegungsmelder; nimm das
   Häkchen weg, um nur Handys zu zählen.
+- **Verschiedene Personen über den Tag zählen** (aus, bis du es anhakst): für eine Feier oder einen
+  Tag der offenen Tür; siehe unten.
 - **Handys gruppieren**: Handys, die jeder Empfänger fast gleich stark hört, zählen als eine Person
   (ein Handy und seine Uhr). **Übernehmen** wendet einen neuen Schwellenwert an.
 - **Die echte Zahl festhalten**: Tipp ein, wie viele Personen wirklich da sind, und wähl
@@ -208,6 +210,29 @@ dahinter. **Gezählt** listet jede Person und wie sie gefunden wurde; **Räume m
   übereinstimmen.
 
 Dieselbe Zahl ist die Karte **Personen im Gebäude** in der Übersicht.
+
+Mit dem Häkchen bei **Verschiedene Personen über den Tag zählen** zeigt die Karte außerdem
+**Verschiedene Personen, letzte 24 h**: ungefähr wie viele verschiedene Personen über den Tag im Haus
+waren, wenn kein einzelner Moment alle umfasst. Hak es an, bevor Gäste kommen: Die Handys und Uhren,
+die beim Anhaken zu hören sind, gelten als die des Haushalts und werden nicht gezählt. Es
+zählt die bekannten Personen und dazu die iPhones und Uhren, die niemandem zugeordnet sind, jedes
+über seine Adresswechsel verfolgt (ein Handy wechselt seine Adresse etwa alle 15 Minuten). Die
+Spanne richtet sich **nach dem Uhrenanteil**: von jedem Gerät als Person bis zu jedem Gast, der
+zusätzlich eine Uhr trägt. **Die meisten auf einmal** ist die vollste Minute. Klick auf die Karte, um
+zu sehen, wie die Zahl zustande kommt.
+
+Nur iPhones, Apple Watches und einige Fitnessuhren machen sich bemerkbar. Ein Gast mit Android-Handy
+oder ohne ein Gerät, das sich bemerkbar macht, zählt nur, wenn PadSpan sein Handy kennt, die echte
+Zahl kann also über der Spanne liegen. **Die echte Zahl festhalten** zu einem vollen Moment gleicht
+das aus: Die Karte zeigt dann auch die Tageszählung **hochgerechnet mit deiner Zählung** (deine Zahl
+geteilt durch das, was PadSpan in dieser Minute gezählt hat). Ein Gast, der so lange außer Reichweite
+der Empfänger ist, dass sein Handy die Adresse wechselt, zählt bei der Rückkehr erneut, und ein Gast,
+der geht, während im selben Raum ein anderer kommt, kann als einer zählen. Bis es einen Tag lang
+gezählt hat, steht dort, **seit** wann.
+
+Das Tagesprotokoll bleibt in Home Assistant über einen Neustart erhalten und wird alle fünf Minuten
+gespeichert. Häkchen weg entfernt es; wieder angehakt beginnt es neu. Ein Home-Assistant-Backup, das
+gemacht wird, während es an ist, enthält das Protokoll dieses Tages.
 
 ## Traceback
 
