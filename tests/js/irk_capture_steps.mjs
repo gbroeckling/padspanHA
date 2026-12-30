@@ -600,7 +600,7 @@ for (const tie of [false, true]) {
   ({ path } = s.draw());
   q(path, "start").click();
   await wait(12);
-  s.draw();
+  ({ path } = s.draw());
   srv.offers.unshift({ offer_id: "offer_k", name_hint: "", matched_count: 1, verified: true, age_s: 1, source: "irk_capture", board_id: "dev1" });
   await tick();
   const row = path.querySelector('[data-capture-offer="offer_k"]');

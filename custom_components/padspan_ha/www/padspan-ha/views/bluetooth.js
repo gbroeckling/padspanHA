@@ -2494,10 +2494,10 @@ text_sensor:
 #   https://github.com/DerekSeaman/irk-capture
 # Pinned to v1.8.2: the package and the component it pulls must match,
 # so change both v1.8.2 lines together. Needs ESPHome 2026.12 or newer.
-# It can't be a Bluetooth proxy at the same time. It starts as a keyboard
-# ("Logitech K380"): before pairing an iPhone or Apple Watch, set its
-# BLE Profile to Heart Sensor in Home Assistant; then it shows up as
-# "IRK Capture".
+# It can't be a Bluetooth proxy at the same time. Add it to Home Assistant,
+# then in PadSpan use Setup on an iPhone's row and press Start: PadSpan
+# sets the board up itself (its BLE Profile, a fresh name for each phone).
+# Pair the phone only after Start.
 
 esphome:
   name: padspan-key-reader
