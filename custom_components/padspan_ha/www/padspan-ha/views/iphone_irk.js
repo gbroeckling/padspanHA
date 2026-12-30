@@ -98,20 +98,32 @@ const SAVED = {
   card: (a) => a.telemetryEvent("phone_key_saved_card"),
 };
 
+/** A phone row's name (both Track Your Phone cards, and Add a phone opened from the row): whose it is beside what
+ *  the phone calls itself, so two called "iPhone" tell apart (companion_discover's person_name; none when no one, or
+ *  more than one, has it). Not said again when the name already has the person's name as whole words ("Jordan's
+ *  iPad"; "Samsung" is not "Sam"). */
+export function phoneRowName(phone) {
+  const name = phone.device_name || t("Phone");
+  const who = phone.person_name || "";
+  const words = (s) => ` ${s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ")} `;
+  return who && !words(name).includes(words(who)) ? `${name} — ${who}` : name;
+}
+
 /** Add a phone for this phone: named and given to its person already. */
 export function openIphoneSetup(ctx, phone) {
   const p = phone || {};
   leaveAddPhone(ctx);                     // a key reader this page armed is let go first, its unsaved keys with it
   // deviceId: a key saved from Add a phone is tied to this phone (irk_offer_save device_id); rowName: what the row
-  // calls it, for the Mac way's "This is …" (a pasted key may be another of the owner's devices).
-  // nameTyped: the name is the row's until the person types one.
-  ctx.state._irkCapture = { name: String(p.device_name || ""), nameTyped: false, person: String(p.person || ""), deviceId: String(p.device_id || ""),
-    rowName: String(p.device_name || ""), kind: "iphone", way: "", offers: [], done: "" };
+  // calls it (phoneRowName: "iPhone — Jordan"), for the title, the name and the Mac way's "This is …" (a pasted key
+  // may be another of the owner's devices). nameTyped: the name is the row's until the person types one.
+  const rowName = phoneRowName(p);
+  ctx.state._irkCapture = { name: p.device_name ? rowName : "", nameTyped: false, person: String(p.person || ""), deviceId: String(p.device_id || ""),
+    rowName, kind: "iphone", way: "", offers: [], done: "" };
   ctx.state._iphoneSetup = true;          // the IRK Manager draws its phone wizard, whatever its switches say,
                                           // until another screen is opened (panel.js clears it)
   ctx.state._iphoneSetupScroll = true;    // Advanced: scrolled to Add a phone once it is drawn
   tel(ctx, (a) => a.telemetryEvent("phone_key_row_setup"));
-  FOCUS.openFocus(ctx, FOCUS.part("iphoneCapture", { title: t("Track {name}", { name: p.device_name || "iPhone" }) }));
+  FOCUS.openFocus(ctx, FOCUS.part("iphoneCapture", { title: t("Track {name}", { name: rowName }) }));
 }
 
 /** An iPhone row's button: Setup, or the done look when its key is linked. */
@@ -440,7 +452,9 @@ function drawChoice(ctx, S, pathEl) {
     if (b.online) {
       const use = el("button", { class: "btn tiny bt-btn-info", "data-capture": "use-reader", "data-board": b.board_id }, t("Use it"));
       use.addEventListener("click", () => { Object.assign(S, { way: "reader", boardId: b.board_id, board: b, done: "", armMsg: "" }); ctx.actions.renderRooms(); });
-      choice("reader", title, b === best, t("For any iPhone or Apple Watch, yours or a visitor's: it pairs with the key reader once."), use);
+      // A board PadSpan is restarting (its last use put back): online, offered; Start waits for it (key_reader_arm).
+      const ready = b.status === "restarting" ? " " + t("It's restarting after its last use: Start gets it ready.") : "";
+      choice("reader", title, b === best, t("For any iPhone or Apple Watch, yours or a visitor's: it pairs with the key reader once.") + ready, use);
     } else {
       const when = b.offline_since ? new Date(b.offline_since).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";
       choice("reader-offline", title, false, when ? t("Offline since {when}: plug it in where it has Wi-Fi.", { when }) : t("Offline: plug it in where it has Wi-Fi."), null);

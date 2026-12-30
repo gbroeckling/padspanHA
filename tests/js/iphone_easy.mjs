@@ -493,4 +493,33 @@ for (const mode of ["basic", "advanced"]) {
     && !!find(pixel, n => n.localName === "button" && n.textContent === "Add IRK"), pixel && pixel.textContent);
 }
 
+// ── whose: Add a phone opened from such a row goes by the row's name, with the row's own phone (2026-12-30) ─────────
+// Two phones both called "iPhone": the row says "iPhone — Jordan" (phoneRowName), and so do its Setup's title, the name
+// it fills in and the Mac way's "This is …"; the key is tied to that row's own device id.
+for (const mode of ["basic", "advanced"]) {
+  const phones = [
+    { entity_id: "", device_name: "iPhone", model: "iPhone18,3", model_name: "iPhone 17", manufacturer: "Apple", state: "sensor_not_registered",
+      attributes: {}, person: "person.jordan", person_name: "Jordan", has_irk: false, key_via: "", device_id: "dev-jordan" },
+    { entity_id: "", device_name: "iPhone", model: "iPhone16,1", model_name: "iPhone 15", manufacturer: "Apple", state: "sensor_not_registered",
+      attributes: {}, person: "person.alex", person_name: "Alex", has_irk: false, key_via: "", device_id: "dev-alex" },
+  ];
+  const { ctx } = makeCtx({ complexity: mode, _phones: phones });
+  const root = OV.render(ctx);
+  for (let i = 0; i < 12; i++) await wait();
+  const rowOf = (name) => find(root, x => x.children && x.children[0] && x.children[0].children && x.children[0].children[0] && x.children[0].children[0].textContent === name);
+  const jordan = rowOf("iPhone — Jordan"), alex = rowOf("iPhone — Alex");
+  check(`row: ${mode}: two phones called "iPhone" are two rows by whose they are`, !!jordan && !!alex);
+  find(alex, n => attr(n, "data-phone-key") === "setup").click();
+  find(jordan, n => attr(n, "data-phone-key") === "setup").click();
+  const S = ctx.state._irkCapture || {};
+  check(`row: ${mode}: its Setup names it as the row does, with that row's own phone`, S.name === "iPhone — Jordan" && S.rowName === "iPhone — Jordan"
+    && S.deviceId === "dev-jordan" && S.person === "person.jordan", { name: S.name, rowName: S.rowName, deviceId: S.deviceId, person: S.person });
+  if (mode === "basic") check("row: basic: its Setup's title is the row's name", ctx.state._focus && ctx.state._focus.title === "Track iPhone — Jordan", ctx.state._focus);
+  offerWs(ctx, []);
+  ctx.state._irkPanelStatus = wizardState()._irkPanelStatus;
+  const steps = await pasted(ctx);
+  const box = find(steps, n => attr(n, "data-capture") === "offer-tie");
+  check(`row: ${mode}: the Mac way asks “This is iPhone — Jordan”`, !!box && /This is iPhone — Jordan/.test(box.parentNode.textContent), steps && steps.textContent.slice(0, 300));
+}
+
 console.log(JSON.stringify({ cases, failures }));

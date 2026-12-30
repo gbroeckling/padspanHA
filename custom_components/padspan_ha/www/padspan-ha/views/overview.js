@@ -16,7 +16,7 @@ const [
   { mergeObjectLayer, trailPush, trailSvg, trailReframe, prefersStill, keepLoopPhase, drawnSpots, spotsMoved },
   { tierAtLeast: _ovTierAtLeast, surfacesForEdition: _ovSurfaces },
   HELD,
-  { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, irkAdd, noPhonesText, helpNoteText, transmitterAdvice },
+  { iphoneGuideOn, isApplePhone, iphoneRowMeta, iphoneRowButton, iphoneKeyHelp, keyFields, linkKey, linkFailedText, irkAdd, noPhonesText, helpNoteText, transmitterAdvice, phoneRowName },
   { t, tn },
   { whosWhereCard, followedOf },
   { locationHealthLine },
@@ -53,7 +53,7 @@ const [
   import(`./iphone_irk.js${new URL(import.meta.url).search}`)
     .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, iphoneRowMeta: () => "", iphoneRowButton: (c, p, b) => b,
                     iphoneKeyHelp: () => "", keyFields: null, linkKey: async () => [], linkFailedText: () => "", irkAdd: null,
-                    noPhonesText: () => "", helpNoteText: () => "", transmitterAdvice: () => "" })),
+                    noPhonesText: () => "", helpNoteText: () => "", transmitterAdvice: () => "", phoneRowName: (p) => p.device_name || "Phone" })),
   // The panel's words in its language (views/i18n.js; English is the key).
   import(`./i18n.js${new URL(import.meta.url).search}`),
   // "Who's where now" (whos_where.js): a house with no rooms drawn yet sees who
@@ -98,15 +98,6 @@ async function _rowKeySave(ctx, phone, f, irk, force, tie = false) {
   const r = await irkAdd(ctx, { name, irk_hex: irk, force, follow: true,
     ...(phone.device_id ? { device_id: phone.device_id, ...(tie ? { tie: true } : {}) } : {}) });
   return r && r.canonical_id ? linkFailedText(await linkKey(ctx, r.canonical_id, name, f.person(), "overview")) : "";
-}
-// A phone row's name (both Track Your Phone cards): whose it is beside what the phone calls itself, so two
-// called "iPhone" tell apart (companion_discover's person_name; none when no one, or more than one, has it). Not
-// said again when the name already has the person's name as whole words ("Jordan's iPad"; "Samsung" is not "Sam").
-function phoneRowName(phone) {
-  const name = phone.device_name || t("Phone");
-  const who = phone.person_name || "";
-  const words = (s) => ` ${s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ")} `;
-  return who && !words(name).includes(words(who)) ? `${name} — ${who}` : name;
 }
 // Its key, in words, on the line under the name: an iPhone is followed by its key alone, so it says when there is
 // none; an Android phone sends its own beacon and needs none, so only a key it has is said.

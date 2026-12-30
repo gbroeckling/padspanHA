@@ -171,6 +171,25 @@ const q = (path, k) => path && path.querySelector(`[data-capture="${k}"]`);
   check("choice: only an offline board: nothing is marked recommended, its plug-it-in line leads (as the app does)", !path.querySelector('[data-capture="recommended"]')
     && path.querySelectorAll("[data-add-way]")[0] === off);
 }
+{
+  // A board PadSpan is restarting (its last use being put back): key_reader_state says online and "restarting", so it
+  // is offered, Use it, with words that it is getting ready; Start arms it (the server takes the put-back over).
+  const srv = server({ board: { ...BOARD, online: true, status: "restarting", preparing: false } });
+  const s = await opened(srv);
+  let { path } = s.draw();
+  const reader = way(path, "reader");
+  check("choice: a board PadSpan is restarting is offered, with Use it and getting-ready words", !!reader && !way(path, "reader-offline")
+    && !!q(reader, "use-reader") && /It's restarting after its last use: Start gets it ready\./.test(reader.textContent)
+    && !!reader.querySelector('[data-capture="recommended"]'), reader && reader.textContent);
+  q(reader, "use-reader").click();
+  ({ path } = s.draw());
+  q(path, "start").click();
+  await wait(12);
+  ({ path } = s.draw());
+  check("reader: Start on a restarting board arms it, getting it ready", s.calls.some(c => c[0] === "padspan_ha/key_reader_arm" && c[1].board_id === "dev1")
+    && q(path, "status").textContent === "Getting the key reader ready…", q(path, "status") && q(path, "status").textContent);
+  await IP.leaveAddPhone(s.ctx);
+}
 for (const [label, srv] of [["no board", server({ board: null })],
                             ["an older PadSpan", Object.assign(server(), { answers: { "padspan_ha/key_reader_state": () => { throw err("unknown_command", "Unknown command."); } } })]]) {
   const s = await opened(srv);
