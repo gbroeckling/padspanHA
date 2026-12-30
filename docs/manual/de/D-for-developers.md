@@ -241,7 +241,12 @@ Bluetooth-Protokoll des lesenden iPhones und bietet ihn PadSpan an. Die Befehle 
 
 Ein irk-capture-ESP32 in Home Assistant ist ebenfalls ein Schlüsselleser. `padspan_ha/key_reader_state`
 führt jeden unter `boards` (`board_id`, sein Name, der Name, unter dem er sendet, als `ble_name`,
-`online`, `status`, `profile`, `advertising`, `preparing`, `offline_since`, `problem`).
+`online`, `status`, `profile`, `advertising`, `preparing`, `offline_since`, `problem`, `result`). Für das
+wartende Board hält `result`, was beim letzten Handy herauskam, `{kind, at, ble_name}`: `captured`,
+`no_irk`, `failed` oder `reconnected` (ein früher gekoppeltes Handy kam zurück: kein neuer Schlüssel,
+nichts gedrückt), wann, und den Namen, den das Handy sah. Es bleibt bis zum nächsten Handy, das sich
+verbindet, zum nächsten Warten oder zu Disarm, damit ein kurzer Status zwischen zwei Abfragen nicht
+verloren geht.
 `padspan_ha/key_reader_arm` mit einer `board_id` macht dieses Board im Hintergrund bereit: sein BLE
 Profile auf Heart Sensor (es startet neu; `status` sagt `restarting`), sein Advertising an, falls es aus
 war, und Refresh BLE Identity gedrückt. Solange PadSpan wartet, beobachtet es die Entitäten Status und

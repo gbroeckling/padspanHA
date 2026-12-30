@@ -179,7 +179,7 @@ async def test_key_reader_state_lists_each_board_and_never_its_key(rig, monkeypa
     st = await _state(rig)
     assert st["boards"] == [{"board_id": _DEV, "name": "Hall key reader", "ble_name": "IRK HR 7F3A", "online": True,
                              "status": "advertising", "profile": "Keyboard", "advertising": False, "preparing": False,
-                             "offline_since": None, "problem": None}]
+                             "offline_since": None, "problem": None, "result": None}]
     _none_of_the_keys_in(st)
 
 
@@ -195,7 +195,8 @@ async def test_a_board_on_older_firmware_skips_what_it_lacks(rig, monkeypatch):
     _Board(rig, monkeypatch, missing=("status", "advertising", "profile", "ble_name"))
     row = (await _state(rig))["boards"][0]
     assert row == {"board_id": _DEV, "name": "Hall key reader", "ble_name": None, "online": False, "status": "offline",
-                   "profile": "", "advertising": None, "preparing": False, "offline_since": None, "problem": None}
+                   "profile": "", "advertising": None, "preparing": False, "offline_since": None, "problem": None,
+                   "result": None}
 
 
 def test_a_boards_entities_are_found_by_their_original_names_first(rig, monkeypatch):
@@ -439,6 +440,71 @@ async def test_after_a_capture_the_board_prepares_again_until_its_new_name_shows
     await _settle()
     row = (await _state(rig))["boards"][0]
     assert row["preparing"] is False and row["ble_name"] == "IRK HR 7F3C"
+
+
+# ── what came of the last phone (result) ────────────────────────────────────
+
+async def _row(rig) -> dict:
+    return (await _state(rig))["boards"][0]
+
+
+async def test_no_irk_is_kept_after_the_board_advertises_again_with_the_name_the_phone_saw(rig, monkeypatch):
+    """The refresh after no_irk puts Status back to advertising at once, maybe before a 2 s poll sees no_irk."""
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on")
+    await _arm(rig, board_id=_DEV)
+    assert (await _row(rig))["result"] is None and (await _row(rig))["ble_name"] == "IRK HR 7F3B"
+    rig.clock.t += 42
+    b.put(_eid("status"), "pairing")
+    b.put(_eid("irk"), "Failed: IRK not used")
+    b.put(_eid("status"), "no_irk")
+    await _settle()
+    b.put(_eid("status"), "advertising")
+    row = await _row(rig)
+    assert row["status"] == "advertising" and row["ble_name"] == "IRK HR 7F3C"      # refreshed since
+    assert row["result"] == {"kind": "no_irk", "at": KR._iso(rig.clock.t), "ble_name": "IRK HR 7F3B"}
+
+
+async def test_captured_is_kept_until_the_next_phone_connects(rig, monkeypatch):
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on")
+    await _arm(rig, board_id=_DEV)
+    b.put(_eid("status"), "pairing")
+    b.put(_eid("irk"), _KEY)
+    b.put(_eid("status"), "captured")
+    await _settle()
+    b.put(_eid("status"), "advertising")
+    assert (await _row(rig))["result"]["kind"] == "captured" and (await _row(rig))["result"]["ble_name"] == "IRK HR 7F3B"
+    b.put(_eid("status"), "pairing")
+    assert (await _row(rig))["result"] is None
+    b.put(_eid("status"), "failed")
+    assert (await _row(rig))["result"]["kind"] == "failed"
+    _none_of_the_keys_in(await _state(rig))
+
+
+async def test_a_phone_that_comes_back_is_recorded_with_nothing_pressed_or_offered(rig, monkeypatch):
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on", irk=_KEY)
+    await _arm(rig, board_id=_DEV)
+    b.calls.clear()
+    b.put(_eid("status"), "reconnected")
+    await _settle()
+    row = await _row(rig)
+    assert row["result"]["kind"] == "reconnected" and row["result"]["ble_name"] == "IRK HR 7F3B"
+    assert b.calls == [] and (await _state(rig))["offers"] == []
+
+
+async def test_the_result_goes_with_disarm_and_a_new_arming(rig, monkeypatch):
+    b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on")
+    await _arm(rig, board_id=_DEV)
+    b.put(_eid("status"), "no_irk")
+    await _settle()
+    assert (await _row(rig))["result"]["kind"] == "no_irk"
+    await _arm(rig, board_id=_DEV)                                  # "Add another phone"
+    assert (await _row(rig))["result"] is None
+    b.put(_eid("status"), "advertising")
+    b.put(_eid("status"), "no_irk")
+    await _settle()
+    assert (await _row(rig))["result"]["kind"] == "no_irk"
+    await _ws(KR.ws_key_reader_disarm, rig.hass)
+    assert (await _row(rig))["result"] is None
 
 
 # ── where an offer came from ────────────────────────────────────────────────

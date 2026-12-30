@@ -221,7 +221,10 @@ PadSpan. The commands are in `ws_key_reader.py`, every one for administrators on
 
 An irk-capture ESP32 in Home Assistant is a key reader too. `padspan_ha/key_reader_state` lists each
 as `boards` (`board_id`, its name, the name it advertises as `ble_name`, `online`, `status`, `profile`,
-`advertising`, `preparing`, `offline_since`, `problem`). `padspan_ha/key_reader_arm` with a `board_id`
+`advertising`, `preparing`, `offline_since`, `problem`, `result`). For the board armed, `result` holds what came of
+the last phone, `{kind, at, ble_name}`: `captured`, `no_irk`, `failed` or `reconnected` (a phone paired
+before came back: no new key, nothing pressed), when, and the name the phone saw. It stays until the
+next phone connects, the next arming or disarm, so a short Status between two polls is not missed. `padspan_ha/key_reader_arm` with a `board_id`
 readies that board in the background: its BLE Profile set to Heart Sensor (it restarts; `status` says
 `restarting`), its advertising turned on if it was off, and Refresh BLE Identity pressed. While armed,
 PadSpan watches the board's Status and IRK entities, offers each captured key the way `irk_offer`
@@ -404,7 +407,7 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/key_reader_arm` | `minutes` (optional), `board_id` (optional) | always | `ws_key_reader.py` | **Add a phone**: PadSpan waits 1 to 30 minutes (10) for a phone to pair with the key reader, and fires `padspan_key_reader`. With `board_id` (an irk-capture ESP32 from key_reader_state's boards), PadSpan readies that board in the background (BLE Profile to Heart Sensor, advertising on, a new identity), offers each key it captures, and on disarm puts back what it changed; refused with `board_offline` or `not_found`. Answers {armed_until, board?}. |
 | `padspan_ha/key_reader_disarm` | – | always | `ws_key_reader.py` | Stop waiting for a phone. |
 | `padspan_ha/key_reader_hello` | `reader_name`, `version`, `profile_ok`, `profile_expires` (optional) | always | `ws_key_reader.py` | A key reader says it is there (its Mac's service, every minute), with whether its iPhone's Bluetooth logging profile is on and when it ends. |
-| `padspan_ha/key_reader_state` | – | always | `ws_key_reader.py` | Whether PadSpan waits for a phone, the key readers heard from in the last 3 minutes, the irk-capture boards in Home Assistant ({board_id, name, ble_name, online, status, profile, advertising, preparing, offline_since, problem}; preparing until the board shows its new name after each new identity), and the offered keys by offer_id, each with its source (irk_capture, pasted, iphone_reader) and board_id (never a key). |
+| `padspan_ha/key_reader_state` | – | always | `ws_key_reader.py` | Whether PadSpan waits for a phone, the key readers heard from in the last 3 minutes, the irk-capture boards in Home Assistant ({board_id, name, ble_name, online, status, profile, advertising, preparing, offline_since, problem, result}; preparing until the board shows its new name after each new identity; result, for the board armed, what came of the last phone: {kind: captured, no_irk, failed or reconnected, at, ble_name: the name the phone saw}, kept until the next phone connects, the next arming or disarm), and the offered keys by offer_id, each with its source (irk_capture, pasted, iphone_reader) and board_id (never a key). |
 | `padspan_ha/label_link_answer` | `key`, `address`, `same` | with Enhanced security | `ws_objects.py` | "This looks like <label>: same device?" answered (label_follow.py). |
 | `padspan_ha/label_link_hint_off` | `key` | with Enhanced security | `ws_objects.py` | The pointer to a device's IRK, dismissed for good. |
 | `padspan_ha/label_link_undo` | `key` | with Enhanced security | `ws_objects.py` | One click removes a link: the name goes back to the device's first address. |
