@@ -174,7 +174,9 @@ class _Board:
     `profile_was`: the profile it had, when PadSpan chose Heart Sensor; `advertising_was_off`: its advertising was off
     at arming (PadSpan's switch, or the reboot of a profile change, turns it on: start_on_boot); `taken`: the key last
     offered from it, so one capture is one offer (its IRK entity and its Status both say it); `busy`: its steps running
-    now (_prepare, and each _refresh), while which it is `preparing`: not ready for a phone, nor its name current."""
+    now (_prepare, and each _refresh), while which it is `preparing`: not ready for a phone, nor its name current;
+    `result`: what came of the last phone, {kind, at, ble_name} (_result), kept until the next phone connects, so a
+    short Status ("no_irk" before the new identity's "advertising") is not missed between two polls."""
 
     def __init__(self, board: dict[str, Any]) -> None:
         self.board_id: str = board["board_id"]
@@ -183,6 +185,7 @@ class _Board:
         self.taken: bytes | None = board["irk_bytes"]       # a key it held before this arming is not offered
         self.busy = 1                                       # _prepare, started with it (_start_board)
         self.restarting = False
+        self.result: dict[str, Any] | None = None
         self.problem = ""
         self.profile_was: str | None = None
         self.advertising_was_off = False
@@ -195,6 +198,12 @@ def _state(hass: HomeAssistant, eid: str | None) -> str | None:
     return None if st is None else str(st.state)
 
 
+def _ble_name(hass: HomeAssistant, eid: str | None) -> str | None:
+    """The name a board advertises (its BLE Device Name), or None when it has none to say."""
+    name = _state(hass, eid)
+    return name if name not in (None, "", "unknown", "unavailable") else None
+
+
 def _board_row(hass: HomeAssistant, kr: dict[str, Any], board: dict[str, Any]) -> dict[str, Any]:
     """A board as key_reader_state lists it: what the panel and the app show and arm it by; never its key."""
     ents = board["entities"]
@@ -203,11 +212,10 @@ def _board_row(hass: HomeAssistant, kr: dict[str, Any], board: dict[str, Any]) -
     st = hass.states.get(ents["status"]) if ents.get("status") else None
     online = st is not None and str(st.state) != "unavailable"
     since = getattr(st, "last_changed", None) if st is not None and not online else None
-    ble_name = _state(hass, ents.get("ble_name"))
     advertising = _state(hass, ents.get("advertising"))
     return {
         "board_id": board["board_id"], "name": board["name"],
-        "ble_name": ble_name if ble_name not in (None, "", "unknown", "unavailable") else None,
+        "ble_name": _ble_name(hass, ents.get("ble_name")),
         "online": online,
         "status": "restarting" if sess is not None and sess.restarting else (str(st.state) if online else "offline"),
         "profile": board["profile"],
@@ -215,6 +223,7 @@ def _board_row(hass: HomeAssistant, kr: dict[str, Any], board: dict[str, Any]) -
         "preparing": bool(sess is not None and sess.busy > 0),
         "offline_since": since.replace(microsecond=0).isoformat() if hasattr(since, "isoformat") else None,
         "problem": (sess.problem or None) if sess is not None else None,
+        "result": dict(sess.result) if sess is not None and sess.result is not None else None,
     }
 
 
@@ -296,8 +305,9 @@ async def _came_back(hass: HomeAssistant, sess: _Board, reboot: _Watch) -> bool:
 async def _refresh(hass: HomeAssistant, sess: _Board) -> None:
     """A new identity for the board: no phone paired before reconnects, and the name shown is the one it advertises.
     The board is `preparing` until its BLE Device Name shows a name other than the one before the press (the app
-    connects by it the moment preparing ends), or BOARD_NAME_S has passed (firmware that does not say its new name;
-    the app then looks for any "IRK " board). A board with no name entity does not wait."""
+    connects by it the moment preparing ends), or BOARD_NAME_S has passed (firmware that does not say its new name: the
+    app, which pairs only by the board's exact name, then looks for the old one and says so after 30 s). A board with
+    no name entity does not wait."""
     sess.busy += 1
     eid = sess.ents.get("ble_name")
     before = _state(hass, eid)
@@ -385,7 +395,12 @@ def _start_board(hass: HomeAssistant, kr: dict[str, Any], board: dict[str, Any])
         if eid == sess.ents.get("status"):
             if now in ("pairing", "capturing"):
                 sess.taken = None                                  # a phone connecting: its key is a new capture
-            elif now == "captured":
+                sess.result = None
+            elif now in ("captured", "no_irk", "failed", "reconnected"):
+                # Before the new identity that follows: the name the phone saw. A phone paired before that came back
+                # (reconnected) brings no new key: recorded, nothing pressed.
+                sess.result = {"kind": now, "at": _iso(_now()), "ble_name": _ble_name(hass, sess.ents.get("ble_name"))}
+            if now == "captured":
                 _capture(hass, kr, sess, _state(hass, sess.ents.get("irk")))
             elif now == "no_irk":
                 _fire(hass, "no_irk", board_id=sess.board_id)
@@ -492,9 +507,12 @@ async def ws_key_reader_arm(hass: HomeAssistant, connection, msg) -> None:
         _end_board(hass, kr)
         _fire(hass, "disarmed")
     kr["timer"] = hass.loop.call_later(minutes * 60, _expired)
-    # Armed again with the same board ("Add another phone"): it stays as it is readied. Anything else ends its arming.
+    # Armed again with the same board ("Add another phone"): it stays as it is readied, the last phone's result
+    # cleared. Anything else ends its arming.
     if kr.get("board") is not None and kr["board"].board_id != board_id:
         _end_board(hass, kr)
+    elif kr.get("board") is not None:
+        kr["board"].result = None
     if board is not None and kr.get("board") is None:
         _start_board(hass, kr, board)
         _count(hass, "board_armed")
