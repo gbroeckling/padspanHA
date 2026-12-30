@@ -798,6 +798,23 @@ async def test_a_new_arming_takes_over_the_put_back_and_puts_back_the_boards_own
     assert _owed(rig) == {}
 
 
+async def test_a_taken_over_restart_that_never_ends_is_said(rig, monkeypatch):
+    """The restart the arming took over from the put-back does not end within BOARD_RESTART_S: said as the profile
+    problem, as when the arming's own profile change does not come back, and the board offline."""
+    _on(rig)
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off", comes_back=False)
+    await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)
+    await _settle(5)
+    await _ws(KR.ws_key_reader_disarm, rig.hass)
+    await _settle(5)
+    assert (await _ws(KR.ws_key_reader_arm, rig.hass, board_id=_DEV)).error is None
+    await asyncio.sleep(0.3)
+    await _settle()
+    row = await _row(rig)
+    assert (row["problem"], row["preparing"], row["status"]) == ("profile", False, "offline")
+    assert b.did() == [("select", "select_option")] and _counted(rig)["key_reader:board_problem"] == 1
+
+
 async def test_starting_again_after_the_put_back_restarted_the_board_waits_for_it_then_prepares_it(rig, monkeypatch):
     """Start again after the minutes ran out, while the put-back's own profile change restarts the board: taken over,
     not refused, the board waited for (restarting) and then prepared as usual; the put-back's advertising step never

@@ -443,6 +443,8 @@ async def _prepare(hass: HomeAssistant, kr: dict[str, Any], sess: _Board) -> Non
     try:
         if sess.reboot is not None:
             if not await _came_back(hass, sess):
+                sess.problem = "profile"          # as when its own profile change does not come back
+                _count(hass, "board_problem")
                 return
         elif not _online(hass, sess.ents) and not await _there(hass, sess):
             return
