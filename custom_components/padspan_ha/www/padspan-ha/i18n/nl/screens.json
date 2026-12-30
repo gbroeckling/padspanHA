@@ -648,5 +648,25 @@
 "Send to": "Versturen naar",
 "Reading your device names. Track shows here once PadSpan has loaded them.": "Je apparaatnamen worden gelezen. ‘Volgen’ verschijnt hier zodra PadSpan ze heeft geladen.",
 "Your device names could not be read: {why}": "Je apparaatnamen konden niet worden gelezen: {why}",
-"PadSpan tries again every minute.": "PadSpan probeert het elke minuut opnieuw."
+"PadSpan tries again every minute.": "PadSpan probeert het elke minuut opnieuw.",
+"Different people, last 24 h": "Verschillende mensen, laatste 24 u",
+"Different people since {time}": "Verschillende mensen sinds {time}",
+"most at once: {n} at {time}": "de meeste tegelijk: {n} om {time}",
+"{n} known people": {
+"one": "{n} bekende persoon",
+"other": "{n} bekende mensen"
+},
+"{n} phones and watches nobody claims, followed across their address changes": {
+"one": "{n} telefoon of horloge die niemand claimt, gevolgd over zijn adreswisselingen",
+"other": "{n} telefoons en horloges die niemand claimt, gevolgd over hun adreswisselingen"
+},
+"{n} of them taken as known people's own phones": {
+"one": "{n} daarvan gezien als de eigen telefoon van een bekende",
+"other": "{n} daarvan gezien als de eigen telefoons van bekenden"
+},
+"~{n} others beyond the known": {
+"one": "~{n} ander naast de bekenden",
+"other": "~{n} anderen naast de bekenden"
+},
+"The top of the range counts every phone and watch as a person; the estimate takes one guest in four wearing a watch as well, the bottom every guest. Only iPhones, Apple Watches and some fitness watches announce themselves: a guest with an Android phone is counted only when PadSpan knows their phone. Someone out of the receivers' reach long enough for their phone to change its address counts again when they come back.": "De bovenkant van het bereik telt elke telefoon en elk horloge als een persoon; de schatting neemt aan dat één op de vier gasten ook een horloge draagt, de onderkant iedere gast. Alleen iPhones, Apple Watches en sommige sporthorloges laten van zich horen: een gast met een Android-telefoon wordt alleen geteld als PadSpan zijn telefoon kent. Wie zo lang buiten bereik van de ontvangers is dat de telefoon van adres wisselt, telt opnieuw bij terugkomst."
 }

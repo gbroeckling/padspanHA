@@ -648,5 +648,25 @@
 "Send to": "Senden an",
 "Reading your device names. Track shows here once PadSpan has loaded them.": "Deine Gerätenamen werden gelesen. „Verfolgen“ erscheint hier, sobald PadSpan sie geladen hat.",
 "Your device names could not be read: {why}": "Deine Gerätenamen konnten nicht gelesen werden: {why}",
-"PadSpan tries again every minute.": "PadSpan versucht es jede Minute erneut."
+"PadSpan tries again every minute.": "PadSpan versucht es jede Minute erneut.",
+"Different people, last 24 h": "Verschiedene Personen, letzte 24 h",
+"Different people since {time}": "Verschiedene Personen seit {time}",
+"most at once: {n} at {time}": "die meisten auf einmal: {n} um {time}",
+"{n} known people": {
+"one": "{n} bekannte Person",
+"other": "{n} bekannte Personen"
+},
+"{n} phones and watches nobody claims, followed across their address changes": {
+"one": "{n} Handy oder Uhr, das niemandem zugeordnet ist, über seine Adresswechsel verfolgt",
+"other": "{n} Handys und Uhren, die niemandem zugeordnet sind, über ihre Adresswechsel verfolgt"
+},
+"{n} of them taken as known people's own phones": {
+"one": "{n} davon als eigenes Handy einer bekannten Person gewertet",
+"other": "{n} davon als eigene Handys bekannter Personen gewertet"
+},
+"~{n} others beyond the known": {
+"one": "~{n} weitere Person neben den Bekannten",
+"other": "~{n} weitere Personen neben den Bekannten"
+},
+"The top of the range counts every phone and watch as a person; the estimate takes one guest in four wearing a watch as well, the bottom every guest. Only iPhones, Apple Watches and some fitness watches announce themselves: a guest with an Android phone is counted only when PadSpan knows their phone. Someone out of the receivers' reach long enough for their phone to change its address counts again when they come back.": "Das obere Ende zählt jedes Handy und jede Uhr als Person; die Schätzung nimmt an, dass jeder vierte Gast zusätzlich eine Uhr trägt, das untere Ende jeder Gast. Nur iPhones, Apple Watches und einige Fitnessuhren machen sich bemerkbar: Ein Gast mit Android-Handy wird nur gezählt, wenn PadSpan sein Handy kennt. Wer so lange außer Reichweite der Empfänger ist, dass sein Handy die Adresse wechselt, wird bei der Rückkehr erneut gezählt."
 }

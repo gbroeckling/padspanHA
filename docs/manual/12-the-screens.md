@@ -214,6 +214,16 @@ was reached** show the working.
 
 The same number is the **People in building** card on the Overview.
 
+The card also shows **Different people, last 24 h**: how many different people were in the house
+over the day, for a party or an open house, when no single moment holds everyone. It counts known
+people, plus the phones and watches nobody claims, each followed across its address changes. The
+range runs from every device being a person to every guest also wearing a watch, and **most at
+once** is the busiest minute. Click the card for how the number was reached. Only iPhones, Apple
+Watches and some fitness watches announce themselves, so a guest with an Android phone counts only
+when PadSpan knows their phone; a guest out of the receivers' reach long enough for their phone to
+change its address counts again when they come back. Until it has counted for a day, it says
+**since** the time it started.
+
 ## Traceback
 
 A replay of where your devices went. About every 10 seconds PadSpan records where each device you

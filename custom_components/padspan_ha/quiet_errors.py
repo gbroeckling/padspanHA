@@ -48,7 +48,8 @@ import time
 from collections import defaultdict
 from typing import Any
 
-MAX_SITES = 1024                 # sites `note` counts at most; any past that go under OVERFLOW
+MAX_SITES = 2048                 # sites `note` counts at most; any past that go under OVERFLOW (1024 until
+                                 # the list itself reached 1023, Dec 2026)
 TEXT_MAX = 200                   # characters kept of an error's text
 KEEP_EVERY_S = 1.0               # a site's kept error is replaced at most this often
 OVERFLOW = "quiet_errors:other"  # not expected: sites are fixed names, far fewer than MAX_SITES
@@ -660,6 +661,7 @@ setup:entry_rain_wet
 setup:entry_report_declaration
 setup:entry_update_check
 setup:entry_vacation
+setup:entry_visitor_log
 setup:entry_wled_exact
 setup:entry_zigbee_twins
 setup:feeds_bluetooth
@@ -688,6 +690,7 @@ setup:unload_panel
 setup:unload_power_teams
 setup:unload_robot_beacon
 setup:unload_robot_run
+setup:unload_visitor_log
 setup:unload_presence
 setup:unload_rain_wet
 setup:unload_tags
@@ -928,6 +931,7 @@ vacation_mode:sun_times
 vacation_mode:tick_bump
 vacation_mode:tick_wled_power
 vacation_mode:who_from_connection
+visitor_log:sample
 vacuum_import:anchor
 vacuum_import:clean_status
 vacuum_import:plain
@@ -1128,6 +1132,7 @@ ws_objects:label_set_registry
 ws_objects:label_set_resolver
 ws_objects:object_label_list
 ws_occupancy:entity_area_name
+ws_occupancy:visitor_log
 ws_plan_ai:anthropic_set_up
 ws_plan_ai:candidates
 ws_plan_ai:helper_undo

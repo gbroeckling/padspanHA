@@ -116,6 +116,28 @@ async function card(answer) {
   check("modal: prints no undefined", clean(body), body);
 }
 
+// The day's count (visitor_log.py): different people over the last 24 hours.
+{
+  const c0 = await card(LIVE);
+  check("card: no day line without the day's count", !c0.txt.includes("Different people"), c0.txt);
+  const day = { ...LIVE, visitors_24h: { estimate: 52, low: 33, high: 65, known: ["Alex", "Jordan"], others: 50,
+    others_low: 31, others_high: 63, phones: 65, absorbed: 2, peak: 47, peak_at: 1767040800, since: 1766990000, full_day: true } };
+  const c = await card(day);
+  check("card: the day's count", c.txt.includes("Different people, last 24 h") && c.txt.includes("~52")
+    && c.txt.includes("33–65") && c.txt.includes("most at once: 47 at"), c.txt);
+  check("card: the day prints no undefined", clean(c.txt), c.txt);
+  c.node.click();
+  await settle();
+  const body = c.modals[0] ? text(c.modals[0].body) : "";
+  check("modal: the day's section", body.includes("2 known people: Alex, Jordan")
+    && body.includes("65 phones and watches nobody claims, followed across their address changes")
+    && body.includes("2 of them taken as known people's own phones")
+    && body.includes("~50 others beyond the known (possibly 31–63)") && body.includes("Android"), body);
+  check("modal: the day prints no undefined", clean(body), body);
+  const young = await card({ ...day, visitors_24h: { ...day.visitors_24h, full_day: false } });
+  check("card: a young log says since when", young.txt.includes("Different people since "), young.txt);
+}
+
 {
   const one = { ...LIVE, total_estimate: 1, total_low: 1, total_high: 1, known: 1, unknown: 0,
     people: [LIVE.people[0]], evidence: { ...LIVE.evidence, persons_unlocated: [], phone_clusters: 0, things_seen: [] } };

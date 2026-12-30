@@ -648,5 +648,25 @@
 "Send to": "Envoyer à",
 "Reading your device names. Track shows here once PadSpan has loaded them.": "Lecture des noms de vos appareils. « Suivre » apparaît ici dès que PadSpan les a chargés.",
 "Your device names could not be read: {why}": "Les noms de vos appareils n’ont pas pu être lus : {why}",
-"PadSpan tries again every minute.": "PadSpan réessaie chaque minute."
+"PadSpan tries again every minute.": "PadSpan réessaie chaque minute.",
+"Different people, last 24 h": "Personnes différentes, dernières 24 h",
+"Different people since {time}": "Personnes différentes depuis {time}",
+"most at once: {n} at {time}": "le plus à la fois : {n} à {time}",
+"{n} known people": {
+"one": "{n} personne connue",
+"other": "{n} personnes connues"
+},
+"{n} phones and watches nobody claims, followed across their address changes": {
+"one": "{n} téléphone ou montre que personne ne revendique, suivi à travers ses changements d’adresse",
+"other": "{n} téléphones et montres que personne ne revendique, suivis à travers leurs changements d’adresse"
+},
+"{n} of them taken as known people's own phones": {
+"one": "{n} d’entre eux compté comme le téléphone d’une personne connue",
+"other": "{n} d’entre eux comptés comme les téléphones de personnes connues"
+},
+"~{n} others beyond the known": {
+"one": "~{n} autre personne en plus des personnes connues",
+"other": "~{n} autres personnes en plus des personnes connues"
+},
+"The top of the range counts every phone and watch as a person; the estimate takes one guest in four wearing a watch as well, the bottom every guest. Only iPhones, Apple Watches and some fitness watches announce themselves: a guest with an Android phone is counted only when PadSpan knows their phone. Someone out of the receivers' reach long enough for their phone to change its address counts again when they come back.": "Le haut de la fourchette compte chaque téléphone et chaque montre comme une personne ; l’estimation suppose qu’un invité sur quatre porte aussi une montre, le bas que tous en portent une. Seuls les iPhone, les Apple Watch et certaines montres de sport se signalent : un invité avec un téléphone Android n’est compté que si PadSpan connaît son téléphone. Une personne hors de portée des récepteurs assez longtemps pour que son téléphone change d’adresse est comptée à nouveau à son retour."
 }

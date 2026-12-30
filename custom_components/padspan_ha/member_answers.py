@@ -321,6 +321,7 @@ rooms.{room people phones occupancy motion agreement}
 evidence.{persons_home persons_unlocated phone_clusters phone_addresses occupancy_rooms motion_rooms
  unaccounted_rooms stuck_sensors}
 evidence.things_seen.{label kind room}
+visitors_24h.{estimate low high known others others_low others_high phones absorbed peak peak_at since full_day}
 accuracy.overall.**
 accuracy.recent.**
 """),

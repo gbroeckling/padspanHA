@@ -555,6 +555,27 @@ async def compute_occupancy_estimate(hass: HomeAssistant) -> dict[str, Any]:
     high = firm + len(unaccounted)
     unknown = estimate - known
 
+    # The day's count (visitor_log.py): who this estimate counted and the
+    # rotating addresses it weighed, each with when it was last heard. Its own
+    # failure never costs the count now.
+    visitors = None
+    try:
+        from .visitor_log import get_visitor_log  # noqa: PLC0415
+        vlog = get_visitor_log(hass)
+        if vlog is not None:
+            now = time.time()
+            heard: dict[str, float] = {}
+            for ad in ads:
+                addr = str(ad.get("address") or "").upper()
+                age = ad.get("age_s")
+                if addr in fps and isinstance(age, (int, float)):
+                    heard[addr] = max(heard.get(addr, 0.0), now - float(age))
+            vlog.note(people, fps, heard, now)
+            visitors = vlog.summary(now)
+    except Exception as err:
+        _quiet_error("ws_occupancy:visitor_log")
+        _LOGGER.debug("visitor log failed: %s", err)
+
     if not hybrid or known == 0:
         confidence = "low"
     elif not unknown_phones and not unaccounted and all(p["room"] and not p.get("assumed") for p in people):
@@ -644,6 +665,7 @@ async def compute_occupancy_estimate(hass: HomeAssistant) -> dict[str, Any]:
             "stuck_sensors": sensed["stuck_sensors"],
             "things_seen": things,
         },
+        "visitors_24h": visitors,
         "hybrid_enabled": hybrid,
         "cluster_threshold": thresh,
         "training_count": len(training),
