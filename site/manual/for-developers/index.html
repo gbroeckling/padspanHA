@@ -284,12 +284,15 @@ before came back: no new key, nothing pressed), when, and the name the phone saw
 next phone connects, the next arming or disarm, so a short Status between two polls is not missed. <code>padspan_ha/key_reader_arm</code> with a <code>board_id</code>
 readies that board in the background: its BLE Profile set to Heart Sensor (it restarts; <code>status</code> says
 <code>restarting</code>), its advertising turned on if it was off, and Refresh BLE Identity pressed. While armed,
-PadSpan watches the board's Status and IRK entities, offers each captured key the way <code>irk_offer</code>
-does, fires <code>state: no_irk</code> with the <code>board_id</code> when a phone paired without sharing its key, and
-presses Refresh BLE Identity after each phone; the board stays <code>preparing</code> until it shows its new name
+PadSpan watches the board's Status, offers the key on its IRK sensor when the Status says <code>captured</code>
+(on firmware with no Status entity, each key the IRK sensor shows), the way <code>irk_offer</code> does, fires <code>state: no_irk</code> with the <code>board_id</code> when a phone paired without sharing its key, and
+presses Refresh BLE Identity after each phone (and turns advertising on again if it went off); the board stays <code>preparing</code> until it shows its new name
 (10 seconds at most). Each offer, in <code>key_reader_state</code> and in the event, says its <code>source</code>
-(<code>irk_capture</code>, <code>pasted</code> or <code>iphone_reader</code>) and, for a board's capture, its <code>board_id</code>. Disarm, the minutes running out or PadSpan unloading
-put back what it changed. A board that is offline is refused with <code>board_offline</code>. A key pasted from
+(<code>irk_capture</code>, <code>pasted</code> or <code>iphone_reader</code>) and, for a board's capture, its <code>board_id</code>. Disarm, the minutes running out, PadSpan unloading or Home Assistant stopping
+put back what it changed, once the board is there again (a call to an unavailable entity is not taken
+as done: it is said as a <code>problem</code>), and the board's next arming waits for that. A board that is
+offline is refused with <code>board_offline</code>; a board with no Status entity is online when any of its
+entities is. A key pasted from
 anywhere, including everything from the password box of the Mac's Keychain entry, is offered with
 <code>padspan_ha/irk_offer_text</code>, with no need to arm.</p>
 <p>The key is in no answer, no event and no log line: an offer goes by its <code>offer_id</code>, and the key

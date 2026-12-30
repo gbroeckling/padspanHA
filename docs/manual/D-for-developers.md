@@ -227,12 +227,15 @@ before came back: no new key, nothing pressed), when, and the name the phone saw
 next phone connects, the next arming or disarm, so a short Status between two polls is not missed. `padspan_ha/key_reader_arm` with a `board_id`
 readies that board in the background: its BLE Profile set to Heart Sensor (it restarts; `status` says
 `restarting`), its advertising turned on if it was off, and Refresh BLE Identity pressed. While armed,
-PadSpan watches the board's Status and IRK entities, offers each captured key the way `irk_offer`
-does, fires `state: no_irk` with the `board_id` when a phone paired without sharing its key, and
-presses Refresh BLE Identity after each phone; the board stays `preparing` until it shows its new name
+PadSpan watches the board's Status, offers the key on its IRK sensor when the Status says `captured`
+(on firmware with no Status entity, each key the IRK sensor shows), the way `irk_offer` does, fires `state: no_irk` with the `board_id` when a phone paired without sharing its key, and
+presses Refresh BLE Identity after each phone (and turns advertising on again if it went off); the board stays `preparing` until it shows its new name
 (10 seconds at most). Each offer, in `key_reader_state` and in the event, says its `source`
-(`irk_capture`, `pasted` or `iphone_reader`) and, for a board's capture, its `board_id`. Disarm, the minutes running out or PadSpan unloading
-put back what it changed. A board that is offline is refused with `board_offline`. A key pasted from
+(`irk_capture`, `pasted` or `iphone_reader`) and, for a board's capture, its `board_id`. Disarm, the minutes running out, PadSpan unloading or Home Assistant stopping
+put back what it changed, once the board is there again (a call to an unavailable entity is not taken
+as done: it is said as a `problem`), and the board's next arming waits for that. A board that is
+offline is refused with `board_offline`; a board with no Status entity is online when any of its
+entities is. A key pasted from
 anywhere, including everything from the password box of the Mac's Keychain entry, is offered with
 `padspan_ha/irk_offer_text`, with no need to arm.
 
