@@ -226,16 +226,23 @@ the last phone, `{kind, at, ble_name}`: `captured`, `no_irk`, `failed` or `recon
 before came back: no new key, nothing pressed), when, and the name the phone saw. It stays until the
 next phone connects, the next arming or disarm, so a short Status between two polls is not missed. `padspan_ha/key_reader_arm` with a `board_id`
 readies that board in the background: its BLE Profile set to Heart Sensor (it restarts; `status` says
-`restarting`), its advertising turned on if it was off, and Refresh BLE Identity pressed. While armed,
+`restarting`, and `online` stays true, until it is back or 90 seconds pass without it), its advertising turned on if
+it was off, and Refresh BLE Identity pressed. While armed,
 PadSpan watches the board's Status, offers the key on its IRK sensor when the Status says `captured`
 (on firmware with no Status entity, each key the IRK sensor shows), the way `irk_offer` does, fires `state: no_irk` with the `board_id` when a phone paired without sharing its key, and
 presses Refresh BLE Identity after each phone (and turns advertising on again if it went off); the board stays `preparing` until it shows its new name
 (10 seconds at most). Each offer, in `key_reader_state` and in the event, says its `source`
 (`irk_capture`, `pasted` or `iphone_reader`) and, for a board's capture, its `board_id`. Disarm, the minutes running out, PadSpan unloading or Home Assistant stopping
-put back what it changed, once the board is there again (a call to an unavailable entity is not taken
-as done: it is said as a `problem`), and the board's next arming waits for that. A board that is
-offline is refused with `board_offline`; a board with no Status entity is online when any of its
-entities is. A key pasted from
+put back what it changed, once the board is there again: its profile (one more restart, listed as
+`restarting` and online as above), then its advertising. A call to an unavailable entity is not taken as
+done. Arming the board while its put-back is still running takes the put-back over: never refused as
+offline, it waits for a restart the put-back started, and carries over what the board had before
+PadSpan's first change, so its own end puts that back. At Home Assistant's stop, a put-back already
+running is waited for and every put-back gets 40 seconds at most. A put-back that fails is kept in memory
+for that board until it is done: `key_reader_state` shows it as the board's `problem` `restore`, and it is
+tried again at that board's next arming or at a disarm while the board is there (a restart of Home
+Assistant forgets it). A board that is offline is refused with `board_offline`; a board with no Status
+entity is online when any of its entities is. A key pasted from
 anywhere, including everything from the password box of the Mac's Keychain entry, is offered with
 `padspan_ha/irk_offer_text`, with no need to arm.
 
