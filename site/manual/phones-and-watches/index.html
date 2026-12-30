@@ -73,7 +73,7 @@ is. One step per phone fixes that, and then PadSpan puts it in a room by name.</
 <table>
   <tr><th></th><th>What it needs</th><th>Then in PadSpan</th></tr>
   <tr><td>Android phone</td><td>The Companion app's <b>BLE Transmitter</b>, switched on</td><td><b>Track Your Phone → Track this phone</b></td></tr>
-  <tr><td>iPhone</td><td>Its key (the IRK) in Home Assistant's <b>Private BLE Device</b>. You get the key once, from a Mac or an irk-capture ESP32</td><td><b>Track</b> in <b>Who's where now</b>, or a name in <b>All objects</b></td></tr>
+  <tr><td>iPhone</td><td>Its key (the IRK), read once with a key reader (an irk-capture ESP32) or from your Mac</td><td><b>Setup</b> on its row in <b>Track Your Phone</b></td></tr>
   <tr><td>Apple Watch</td><td>Its own key, the same way as an iPhone</td><td>The same</td></tr>
 </table>
 </div>
@@ -112,22 +112,60 @@ then restart Home Assistant and turn the transmitter on in the app.</li>
 receivers to hear it well", with what to change. The phone shows in its room within seconds of a
 receiver hearing it.</p>
 <h2 id="iphone">iPhone</h2>
-<p>The iPhone app has no BLE Transmitter, so an iPhone is recognised by its key. You get the key once,
-in one of two ways.</p>
-<p><b>On a Mac</b> signed in to the same iCloud account: open Keychain Access, find the iPhone's Bluetooth
-entry and copy its Remote IRK. Home Assistant's Private BLE Device page has the steps, and how to
-tell which entry is the iPhone.</p>
-<p><b>With an irk-capture ESP32</b>: irk-capture is an ESPHome package for a spare ESP32
-(<a href="/guides/iphone-key-reader/">the key reader page</a> puts it on one from your
-browser). First, on the ESP32's page in Home Assistant, set <b>BLE Profile</b> to <b>Heart Sensor</b>: it
-starts in its Keyboard profile (<b>Logitech K380</b>), the one for Android phones. Then in PadSpan, open
-the <b>Overview</b>, <b>Track Your Phone</b>, and press <b>Setup</b> on the iPhone's row. It takes you through one
-device at a time: type its name and whose it is, pair the iPhone with the ESP32 in the iPhone's
-<b>Settings → Bluetooth</b> (it shows up as <b>IRK Capture</b>), then <b>Find the key</b> and <b>Save</b>. Afterwards remove the pairing from the
-iPhone, and before the next device give the ESP32 a new Bluetooth identity (its
-<b>Refresh BLE Identity</b> button in Home Assistant), so the last device doesn't connect to it again.
-That ESP32 can't be a receiver at the same time.</p>
-<p>Then give the key to Home Assistant, in either place:</p>
+<p>The iPhone app has no BLE Transmitter, so an iPhone is recognised by its key. PadSpan reads the key
+once. In PadSpan, open the <b>Overview</b>, <b>Track Your Phone</b>, and press <b>Setup</b> on the iPhone's row.
+It asks <b>How do you want to add this phone?</b> and lists the ways that work for your house, with the
+one it recommends marked:</p>
+<ul>
+<li><b>Your key reader</b>, shown by the name the phone will see (for example "IRK HR 7F3A"): an ESP32
+running irk-capture, for any iPhone or Apple Watch, yours or a visitor's. When it's offline it says
+since when: plug it in where it has Wi-Fi.</li>
+<li><b>Your Mac</b>: for your own iPhone, iPad or Apple Watch, only devices on the same Apple Account as
+the Mac (or paired with it). Someone else's phone needs the key reader.</li>
+<li><b>Make a key reader</b>: a small, inexpensive ESP32 board, installed from your computer's browser in
+a few minutes on <a href="/guides/iphone-key-reader/">the key reader page</a>. It needs
+a computer once: an iPhone can't install it. Recommended when PadSpan finds no key reader.</li>
+</ul>
+<h3 id="with-the-key-reader">With the key reader</h3>
+<ol>
+<li>Type the phone's name and whose it is. From a phone's row they're filled in already.</li>
+<li>Pick <b>iPhone</b> or <b>Apple Watch</b>.</li>
+<li>Press <b>Start</b>. PadSpan gets the key reader ready (<b>Getting the key reader ready…</b>): it sets its
+BLE Profile to Heart Sensor, turns its advertising on and gives it a new Bluetooth identity, and
+puts back what it changed when you're done. Then on the iPhone open <b>Settings → Bluetooth</b>, tap
+the key reader's name and <b>Pair</b>. An Apple Watch lists it under <b>Health Devices</b>.</li>
+<li>A live line says what the key reader is doing: waiting for a phone, pairing, <b>Key received ✓</b>, or
+what went wrong, and keeps saying how the last phone went until the next one pairs. If the phone
+paired but didn't share its key, forget the name it paired with on the phone (<b>Settings →
+Bluetooth</b>), then tap the key reader's new name: the line names both. The key reader takes a new
+name after each phone, so a phone that paired before can't get in the way.</li>
+<li>The key shows up with <b>Save</b>. It is saved under the name, given to the person, and the phone is
+followed.</li>
+<li><b>Add another phone</b> keeps the key reader waiting for the next one: several phones in one sitting.</li>
+</ol>
+<p>PadSpan waits up to 10 minutes. Leaving the screen stops it and drops any key you didn't save. You can
+remove the pairing on the phone afterwards; PadSpan doesn't need it. That ESP32 can't be a receiver at
+the same time.</p>
+<h3 id="with-your-mac">With your Mac</h3>
+<ol>
+<li>Type the name and whose it is.</li>
+<li>On the Mac, open Keychain Access: press ⌘ Space and type Keychain Access. If the Passwords app is
+offered instead, click <b>Open Keychain Access</b>. If it asks for your Mac password, type it.</li>
+<li>Type <code>bluetooth</code> in the search box at the top right. It searches every keychain, so there's no
+need to pick one in the sidebar. Nothing listed? Click <b>iCloud</b> (or <b>Local Items</b>) in the
+sidebar and search again.</li>
+<li>Open the entries named with a long code (8-4-4-4-12 letters and digits), one at a time. The right
+ones show <b>Account</b> starting with "Public" and <b>Where</b> "BluetoothLE". There may be several:
+iPhone, iPad, Apple Watch and other things paired with this Mac.</li>
+<li>Tick <b>Show password</b>, type your Mac password, then select all the text in the password box (⌘ A)
+and copy it (⌘ C).</li>
+<li>Paste it in PadSpan's box and press <b>Read the key</b>. PadSpan finds the key in it and says whether
+it hears that phone right now; if not, you can still save it. "That entry has no phone key" means:
+try the next entry. Opened from a phone's row, tick <b>This is …</b> when the key is that phone's (an
+entry may be your iPad or Apple Watch instead). Then <b>Save</b>.</li>
+</ol>
+<h3 id="a-key-you-already-have">A key you already have</h3>
+<p>A key can also be added by hand, in either place:</p>
 <ul>
 <li><b>In Home Assistant</b>: <b>Settings → Devices &amp; services → Add integration → Private BLE Device</b>,
 and paste it.</li>
@@ -143,21 +181,20 @@ Either way, keep the iPhone awake, with Bluetooth on, near a receiver: Home Assi
 only once it hears the phone it belongs to. Adding a key needs a Home Assistant administrator.
 PadSpan reloads its list of keys every five minutes, so a key added in Home Assistant reaches it
 within about five minutes.</p>
-<p>Last, name the iPhone in PadSpan: <b>Who's where now</b> shows it with a <b>Track</b> button beside its
+<p>Then name the iPhone in PadSpan: <b>Who's where now</b> shows it with a <b>Track</b> button beside its
 name. Or, on the Overview's <b>Objects</b> card (Advanced mode), open <b>All objects</b>, choose <b>Tag</b> on
-its row, type a name and choose <b>Save label</b>.</p>
-<p><b>Check a key</b> without saving it: in the phone wizard's <b>I have an iPhone</b> path, paste it and
-choose <b>Check</b>. PadSpan says how many of the changing addresses it hears now are this iPhone.</p>
+its row, type a name and choose <b>Save label</b>. <b>Test only</b> in <b>Bluetooth → IRK Manager</b> checks a
+key without saving it.</p>
 <h2 id="apple-watch">Apple Watch</h2>
-<p>An Apple Watch has its own key, separate from its iPhone's. Get it the same two ways: from Keychain
-Access, or by pairing the watch with the irk-capture ESP32 from the watch's own Bluetooth settings.
-Add it to Private BLE Device as an entry of its own and name the watch in PadSpan the same way.</p>
+<p>An Apple Watch has its own key, separate from its iPhone's. Add it the same way, as a device of its
+own: pair the watch with the key reader from the watch's own Bluetooth settings (<b>Health Devices</b>),
+or read its entry from your Mac's Keychain Access.</p>
 <p>A watch that keeps one fixed Bluetooth address (some Garmins do) has no key and needs none: name it
 like a tag (<a href="/manual/tags-and-beacons/">chapter 7</a>).</p>
 <h2 id="the-phone-wizard">The phone wizard</h2>
 <p>Setup's phone step, and <b>Bluetooth → IRK Manager</b> in Advanced mode, open <b>Track your phone</b>,
-with three ways in: <b>I have an Android phone</b>, <b>I have an iPhone</b> and
-<b>I have an IRK Capture ESP32</b>. Each has the steps above, in the panel.</p>
+with two ways in: <b>I have an iPhone or Apple Watch</b> (the choices above) and
+<b>I have an Android phone</b>. Each has the steps above, in the panel.</p>
 <p>On an install from before 0.38.165, the Overview's <b>Track Your Phone</b> card shows iPhones the
 Android steps unless <b>Settings → Features → iPhone Setup Path</b> is on. Newer installs start with it
 on. <b>Phone Setup Wizard</b> on the same tab turns the wizard itself on or off.</p>

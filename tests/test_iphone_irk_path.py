@@ -5,9 +5,9 @@
 
 iPhone owners looked for "BLE Transmitter", which only the Android Companion
 App has. With Settings → Features → iPhone Setup Path (iphone_irk_guide, off
-by default) an iPhone gets the IRK steps instead: get the key, add it with
-Private BLE Device, check it resolves. Off, every screen reads as before, and
-the Android path never changes either way.
+by default) the phone wizard shows, its iPhone path Add a phone (the key
+reader, the Mac, or making a key reader). Off, every screen reads as before,
+and the Android path never changes either way.
 """
 
 from __future__ import annotations
@@ -75,8 +75,8 @@ def test_iphone_path_renders_and_android_path_does_not_move():
     out = json.loads(r.stdout.strip().splitlines()[-1])
     assert out == {
         "offSame": True, "noWizSame": True, "noWizHasNoWizard": True,
-        "androidSame": True, "androidSaysTransmitter": True, "todayIphoneOld": True,
-        "iphoneNoTransmitter": True, "iphoneSteps": True, "detected": True, "checked": True,
+        "androidSame": True, "androidSaysTransmitter": True, "oneIphonePath": True,
+        "addPhoneDrawn": True, "noDeadCommand": True,
         "onlyGuideShowsPath": True, "metaNoTransmitter": True,
         "apple": [True, True, True, True, False, False, False],
         "guide": [True, False, False, False],

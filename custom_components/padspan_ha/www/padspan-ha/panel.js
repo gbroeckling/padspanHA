@@ -447,7 +447,7 @@ function _sampleKind(payload){
     + "room_connections_get room_tags rooms_overlap setup_phones setup_tips status store_backup_list subzones_list system_critics tags_status tester_preview tester_status traceback_get "
     + "traceback_objects vacation_log_get vacation_preview vacuum_cal_pending_list vacuum_robot_status vacuum_status wled_backups wled_devices "
     + "wled_exact_list wled_get wled_look_get wled_teams_get power_teams_get lights_follow_get motion_reconnects sensor_reports house_rev vacuum_import_preview irk_validate "
-    + "companion_discover energy_get energy_spikes ripple_links").split(" ").map(t => "padspan_ha/" + t));
+    + "companion_discover energy_get energy_spikes ripple_links key_reader_state").split(" ").map(t => "padspan_ha/" + t));
   for (const t of ["config/entity_registry/list", "config/entity_registry/list_for_display", "config/entity_registry/get",
                    "config/device_registry/list", "config/area_registry/list", "config/floor_registry/list",
                    "history/history_during_period"]) READS.add(t);
@@ -4823,6 +4823,10 @@ class PadSpanHaApp extends HTMLElement {
   // Another screen: the key reader's steps an iPhone row's Setup opened close (views/iphone_irk.js), with the phone
   // they were for, and the Bluetooth view's notes of the last key saved are left behind.
   _leaveKeySteps(){
+    // Add a phone lets go the one way it does from its own Back (views/iphone_irk.js leaveAddPhone): the key reader it
+    // armed is disarmed, the keys it got and didn't save are dropped.
+    const addPhone = this.state._irkCapture;
+    if (addPhone && typeof addPhone.leave === "function") addPhone.leave();
     this.state._iphoneSetup = false;
     if (this.state._irkCapture) this.state._irkCapture.deviceId = "";
     this.state._irkAddNote = null;

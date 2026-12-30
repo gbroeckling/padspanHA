@@ -2412,45 +2412,12 @@ function _settingsPresence(ctx, el){
 <!-- ── iPhone / iPad ── -->
 <div style="margin-bottom:16px">
   <div style="font-weight:700;color:#60a5fa;font-size:13px;margin-bottom:4px">Apple iPhone / iPad / Apple Watch</div>
-  <p style="margin:0 0 6px">${md(t("Apple does NOT expose the IRK in iOS settings. You need a **Mac** signed into the **same iCloud account**."))}</p>
-  <div style="font-weight:600;color:#a7f3d0;margin-bottom:4px">${t("Method 1: Mac Keychain Access (recommended)")}</div>
-  <ol style="margin:0 0 8px;padding-left:20px">
-    <li>${md(t("On your Mac, open **Keychain Access** (search in Spotlight)."))}</li>
-    <li>${md(t("In the top menu, select **Keychain Access → Preferences → Show Keychain Status in Menu Bar** (if needed)."))}</li>
-    <li>${md(t("Ensure you're viewing the **iCloud** or **login** keychain (sidebar)."))}</li>
-    <li>${md(t("In the search bar, type **BluetoothLE** or **GattServer**."))}</li>
-    <li>${t("Look for entries like {c1} or similar.", { c1: "<code style=\"background:#1a2a1a;padding:1px 4px;border-radius:3px\">com.apple.bluetooth.\u2026LTK</code>" })}</li>
-    <li>${md(t("Double-click each entry → click **Show password** (enter your Mac password)."))}</li>
-    <li>${md(t("The data contains a **plist** or binary blob. Look for a 16-byte (32 hex character) value labeled **IRK** or **IdentityResolvingKey**."))}</li>
-    <li>${t("Copy the 32-character hex string and paste it above.")}</li>
-  </ol>
-
-  <div style="font-weight:600;color:#a7f3d0;margin-bottom:4px">${t("Method 2: macOS Terminal (faster if you know your way around)")}</div>
-  <ol style="margin:0 0 8px;padding-left:20px">
-    <li>${md(t("Open **Terminal** on your Mac."))}</li>
-    <li>${t("Run:")} <code style="background:#1a2a1a;padding:2px 6px;border-radius:3px;display:inline-block;margin:2px 0">
-      sudo defaults read /private/var/root/Library/Preferences/com.apple.bluetoothd.plist</code></li>
-    <li>${t("Enter your admin password.")}</li>
-    <li>${md(t("Search the output for your iPhone/iPad/Watch name. Under its entry, find the **IRK** field."))}</li>
-    <li>${md(t("The IRK will be shown as a **base64** string (e.g., {c1}) or as hex data inside angle brackets ({c2}).", { c1: "<code style=\"background:#1a2a1a;padding:1px 4px;border-radius:3px\">aBcDeFgHiJkLmNoPqRsTuA==</code>", c2: "<code style=\"background:#1a2a1a;padding:1px 4px;border-radius:3px\">&lt;a1b2c3d4 e5f6a7b8\u2026&gt;</code>" }))}</li>
-    <li>${t("Paste either format — PadSpan accepts both hex and base64.")}</li>
-  </ol>
-
-  <div style="font-weight:600;color:#a7f3d0;margin-bottom:4px">${t("Method 3: an ESP32 key reader (irk-capture)")}</div>
-  <ol style="margin:0 0 8px;padding-left:20px">
-    <li>${t("Without a Mac, use an ESP32 running irk-capture (github.com/DerekSeaman/irk-capture). Bluetooth → ESPHome Configs has a ready-made config for it.")}</li>
-    <li>${md(t("Add it to Home Assistant (Settings → Devices & services → ESPHome) and set its **BLE Profile** to **Heart Sensor**."))}</li>
-    <li>${t("On the iPhone, open Settings → Bluetooth and tap “IRK Capture” to pair.")}</li>
-    <li>${t("After pairing, the key shows in Home Assistant as the ESP32's IRK sensor. Setup on the iPhone's row (Overview → Track Your Phone) finds it for you.")}</li>
-    <li>${t("Copy the 32-hex-character IRK and paste it above.")}</li>
-  </ol>
-
-  <div style="background:#1a1a0a;border:1px solid #92400e;border-radius:6px;padding:8px 10px;margin-top:4px">
-    <div style="font-weight:600;color:#fbbf24;font-size:11px;margin-bottom:2px">${t("Apple Watch Note")}</div>
-    <div style="font-size:11px;color:#d4d4aa">
-      ${t("Apple Watch has its own separate IRK (different from the paired iPhone). You need to find and add it separately. Look for the Watch's Bluetooth name in the Keychain/plist data. Each Watch will appear as a separate device.")}
-    </div>
-  </div>
+  <p style="margin:0 0 6px">${md(t("Apple doesn't show the key anywhere on the phone. PadSpan reads it for you: press **Setup** on the iPhone's row (Overview → Track Your Phone) and pick one of the ways that work for your house:"))}</p>
+  <ul style="margin:0 0 8px;padding-left:20px">
+    <li>${md(t("**A key reader** (an ESP32 running irk-capture): any iPhone or Apple Watch, yours or a visitor's. The phone pairs with it once and PadSpan offers the key."))}</li>
+    <li>${md(t("**Your Mac**: your own iPhone, iPad or Apple Watch, only devices on the same Apple Account as the Mac (or paired with it). You copy the key's entry from Keychain Access and paste it."))}</li>
+  </ul>
+  <p style="margin:0 0 8px">${t("An Apple Watch has its own key, apart from its iPhone's: add it as a device of its own, the same way.")}</p>
 </div>
 
 <!-- ── Android ── -->

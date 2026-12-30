@@ -1,24 +1,68 @@
 {
-  "name": "IRK Capture (irk-capture 1.7.12, ESPHome 2026.11.2)",
-  "version": "1.7.12",
+  "name": "IRK Capture (irk-capture 1.8.2, ESPHome 2026.12.3)",
+  "version": "1.8.2",
   "home_assistant_domain": "esphome",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32",
-      "parts": [{"path": "esp32/firmware.factory.bin", "offset": 0}]
+      "parts": [
+        {
+          "path": "esp32/firmware.factory.bin",
+          "offset": 0
+        }
+      ],
+      "ota": {
+        "path": "esp32/firmware.ota.bin",
+        "md5": "3bdf8832c50eec519610842109ab1b11",
+        "summary": "irk-capture 1.8.2: advertising stays off when you turn it off, Bluetooth recovers when it never starts, and the firmware is smaller.",
+        "release_url": "https://github.com/DerekSeaman/irk-capture/releases/tag/v1.8.2"
+      }
     },
     {
       "chipFamily": "ESP32-C3",
-      "parts": [{"path": "esp32c3/firmware.factory.bin", "offset": 0}]
+      "parts": [
+        {
+          "path": "esp32c3/firmware.factory.bin",
+          "offset": 0
+        }
+      ],
+      "ota": {
+        "path": "esp32c3/firmware.ota.bin",
+        "md5": "64cd0c1b990da2aed160da99d3fcddfc",
+        "summary": "irk-capture 1.8.2: advertising stays off when you turn it off, Bluetooth recovers when it never starts, and the firmware is smaller.",
+        "release_url": "https://github.com/DerekSeaman/irk-capture/releases/tag/v1.8.2"
+      }
     },
     {
       "chipFamily": "ESP32-S3",
-      "parts": [{"path": "esp32s3/firmware.factory.bin", "offset": 0}]
+      "parts": [
+        {
+          "path": "esp32s3/firmware.factory.bin",
+          "offset": 0
+        }
+      ],
+      "ota": {
+        "path": "esp32s3/firmware.ota.bin",
+        "md5": "cd5b141869d562d2d95fed8a2189bef7",
+        "summary": "irk-capture 1.8.2: advertising stays off when you turn it off, Bluetooth recovers when it never starts, and the firmware is smaller.",
+        "release_url": "https://github.com/DerekSeaman/irk-capture/releases/tag/v1.8.2"
+      }
     },
     {
       "chipFamily": "ESP32-C6",
-      "parts": [{"path": "esp32c6/firmware.factory.bin", "offset": 0}]
+      "parts": [
+        {
+          "path": "esp32c6/firmware.factory.bin",
+          "offset": 0
+        }
+      ],
+      "ota": {
+        "path": "esp32c6/firmware.ota.bin",
+        "md5": "2438a59a9c2a477ed3d3f83d5925e5a4",
+        "summary": "irk-capture 1.8.2: advertising stays off when you turn it off, Bluetooth recovers when it never starts, and the firmware is smaller.",
+        "release_url": "https://github.com/DerekSeaman/irk-capture/releases/tag/v1.8.2"
+      }
     }
   ]
 }

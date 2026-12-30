@@ -17,11 +17,11 @@
 // our own module URL so the ?b= cache-buster propagates.
 // If it can't load, the page goes on as it always was (the guide reads as off).
 const { deviceName, deviceWhat, listWhat, addressBadge, serviceWords, serviceHow, fillHowKnown } = await import(`./device_name.js${new URL(import.meta.url).search}`);
-// renderCaptureSteps: the IRK Capture ESP32's steps in the phone wizard. personPicker and linkKey: a saved key's
-// name and whose it is, the one way every save does it.
-const { iphoneGuideOn, isApplePhone, renderIphonePath, renderCaptureSteps, phoneConsent, personPicker, linkKey, linkFailedText, irkAdd, alreadyText } =
+// renderAddPhone: Add a phone, the phone wizard's iPhone and Apple Watch path. personPicker and linkKey: a saved
+// key's name and whose it is, the one way every save does it.
+const { iphoneGuideOn, renderAddPhone, leaveAddPhone, phoneConsent, personPicker, linkKey, linkFailedText, irkAdd, alreadyText } =
   await import(`./iphone_irk.js${new URL(import.meta.url).search}`)
-    .catch(() => ({ iphoneGuideOn: () => false, isApplePhone: () => false, renderIphonePath: () => {}, renderCaptureSteps: () => {}, phoneConsent: () => "",
+    .catch(() => ({ iphoneGuideOn: () => false, renderAddPhone: () => {}, leaveAddPhone: async () => {}, phoneConsent: () => "",
                     personPicker: () => document.createElement("select"), linkKey: async () => [], linkFailedText: () => "",
                     irkAdd: (ctx, msg) => ctx.actions.wsCall("padspan_ha/irk_add", msg), alreadyText: () => "" }));
 // The panel's words in its language (views/i18n.js; English is the key). So far
@@ -270,6 +270,7 @@ export function render(ctx) {
         role: "tab",
         "aria-selected": ctx.state.btTab === id ? "true" : "false",
         onclick: () => {
+          if (ctx.state.btTab === "irk_panel" && id !== "irk_panel") leaveAddPhone(ctx);   // Add a phone lets go with its tab
           ctx.state.btTab = id;
           if (ctx.actions.telemetryEvent) ctx.actions.telemetryEvent("tab:bluetooth/" + id);
           ctx.actions.renderRooms();
@@ -293,7 +294,7 @@ export function render(ctx) {
     if (opts.link) {
       d.setAttribute("role", "button");
       d.setAttribute("tabindex", "0");
-      const go = () => { ctx.state.btTab = opts.link; ctx.actions.renderRooms(); };
+      const go = () => { if (ctx.state.btTab === "irk_panel" && opts.link !== "irk_panel") leaveAddPhone(ctx); ctx.state.btTab = opts.link; ctx.actions.renderRooms(); };
       d.addEventListener("click", go);
       d.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     }
@@ -2478,30 +2479,30 @@ text_sensor:
     get connection() { return t("Key reader for iPhones"); },
     get badge() { return t("Not a scanner"); },
     badgeColor: "#c4b5fd",
-    get description() { return t("Turns a spare ESP32 into the key reader an iPhone or Apple Watch pairs with once, so PadSpan can follow it through its rotating addresses. Built on irk-capture by Derek Seaman (MIT licence), pinned to its v1.7.12 release."); },
+    get description() { return t("Turns a spare ESP32 into the key reader an iPhone or Apple Watch pairs with once, so PadSpan can follow it through its rotating addresses. Built on irk-capture by Derek Seaman (MIT licence), pinned to its v1.8.2 release."); },
     get notes() {
       return [
         t("It can't be a Bluetooth proxy at the same time: use a spare board, or flash one for a while and flash its proxy config back afterwards"),
-        t("It starts as a keyboard (“Logitech K380”). Before pairing an iPhone or Apple Watch, set its BLE Profile to Heart Sensor on its page in Home Assistant; then the iPhone shows it as “IRK Capture”"),
-        t("The key shows in Home Assistant as its IRK sensor. Then in PadSpan: Overview → Track Your Phone → Setup on the iPhone's row"),
-        t("Needs ESPHome 2026.9.0 or newer and the ESP-IDF framework. Set board to yours, and fill in the secrets as in the other configs"),
+        t("Add it to Home Assistant (Settings → Devices & services → ESPHome). Then in PadSpan: Overview → Track Your Phone → Setup on the iPhone's row (or the phone wizard in Bluetooth → IRK Manager), press Start, and pair the phone when PadSpan says"),
+        t("PadSpan sets the board up itself: its BLE Profile to Heart Sensor, and a fresh name for each phone. Pair only after Start: a key the board read before isn't offered"),
+        t("Needs ESPHome 2026.12 or newer and the ESP-IDF framework. Set board to yours, and fill in the secrets as in the other configs"),
       ];
     },
     link: { href: "https://github.com/DerekSeaman/irk-capture", get text() { return t("irk-capture on GitHub (Derek Seaman, MIT licence) →"); } },
     yaml: `# PadSpan — key reader for iPhones and Apple Watches (not a scanner)
 # Built on irk-capture by Derek Seaman, MIT licence:
 #   https://github.com/DerekSeaman/irk-capture
-# Pinned to v1.7.12: the package and the component it pulls must match,
-# so change both v1.7.12 lines together.
-# It can't be a Bluetooth proxy at the same time. It starts as a keyboard
-# ("Logitech K380"): before pairing an iPhone or Apple Watch, set its
-# BLE Profile to Heart Sensor in Home Assistant; then it shows up as
-# "IRK Capture".
+# Pinned to v1.8.2: the package and the component it pulls must match,
+# so change both v1.8.2 lines together. Needs ESPHome 2026.12 or newer.
+# It can't be a Bluetooth proxy at the same time. Add it to Home Assistant,
+# then in PadSpan use Setup on an iPhone's row and press Start: PadSpan
+# sets the board up itself (its BLE Profile, a fresh name for each phone).
+# Pair the phone only after Start.
 
 esphome:
   name: padspan-key-reader
   friendly_name: "PadSpan Key Reader"
-  min_version: 2026.9.0
+  min_version: 2026.12.0
 
 esp32:
   board: esp32dev               # or esp32-c3-devkitm-1, esp32-s3-devkitc-1, esp32-c6-devkitc-1
@@ -2530,11 +2531,11 @@ captive_portal:
 packages:
   device:
     url: https://github.com/DerekSeaman/irk-capture
-    ref: v1.7.12
+    ref: v1.8.2
     file: ESPHome Devices/irk-capture-base.yaml
 
 substitutions:
-  irk_component_ref: v1.7.12`,
+  irk_component_ref: v1.8.2`,
   },
 ];
 
@@ -2831,25 +2832,23 @@ function renderIrkPanel(ctx, snap) {
     const wizCard = el("div", { class: "bt-panel", style: "margin-bottom:12px", "data-focus-part": "phone_wizard" });
     wizCard.appendChild(el("div", { class: "bt-panel-head" }, [
       el("div", { class: "bt-panel-title" }, t("Track your phone")),
-      el("div", { class: "bt-panel-sub" }, (t("Three ways in, depending on what you have.") + " " + phoneConsent()).trim()),
+      el("div", { class: "bt-panel-sub" }, (t("Two ways in, depending on what you have.") + " " + phoneConsent()).trim()),
       el("span", { class: "bt-chip ok" }, t("wizard")),
     ]));
 
-    // One shape for the three paths, so they read as alternatives rather than
-    // three differently-coloured cards.
+    // One shape for the two paths, so they read as alternatives rather than
+    // differently-coloured cards.
     const _path = (title, tone) => {
       const d = el("div", { style: "padding:11px 12px;background:var(--bt-inset);border:1px solid var(--bt-line);border-radius:10px;margin-bottom:8px" });
       d.appendChild(el("div", { style: `font-weight:700;font-size:13px;color:var(--bt-${tone});margin-bottom:5px` }, title));
       return d;
     };
 
-    // Path A — IRK Capture ESP32: name and person first, iPhone or Apple
-    // Watch, save, remove the pairing, a new identity before the next device
-    // (iphone_irk.js renderCaptureSteps). Saved through _addIrk, so the same
-    // live check as Add & validate.
-    const pathA = _path(t("I have an IRK Capture ESP32"), "info");
+    // Path A — an iPhone or Apple Watch: Add a phone (iphone_irk.js renderAddPhone), the ways that work for this
+    // house now: its key reader, the owner's Mac, or making a key reader.
+    const pathA = _path(t("I have an iPhone or Apple Watch"), "info");
     pathA.setAttribute("data-focus-part", "iphone_capture");     // Basic: an iPhone row's Setup shows only this (focus.js)
-    renderCaptureSteps(ctx, pathA, (name, irk, msgEl, after, via, extra) => _addIrk(ctx, name, irk, msgEl, after, false, via, extra));
+    renderAddPhone(ctx, pathA);
     wizCard.appendChild(pathA);
     if (ctx.state._iphoneSetupScroll) {
       ctx.state._iphoneSetupScroll = false;
@@ -2873,26 +2872,6 @@ function renderIrkPanel(ctx, snap) {
     trackRow.appendChild(trackBtn);
     pathB.appendChild(trackRow);
     wizCard.appendChild(pathB);
-
-    // Path C — iPhone. With the iPhone setup path on: the IRK steps and a
-    // check, and never the Android-only BLE Transmitter.
-    const pathC = _path(t("I have an iPhone"), "ok");
-    if (_iphoneOn) {
-      renderIphonePath(ctx, pathC, mobileApps.filter(n => isApplePhone({ name: n })));
-    } else {
-      pathC.appendChild(el("div", { class: "muted", style: "font-size:12px;line-height:1.55;margin-bottom:6px" },
-        t("For iPhone tracking you need the IRK (Identity Resolving Key). The easiest method is the IRK Capture ESP32 tool.") + " " +
-        t("Alternative: if you have a Mac, extract the IRK from Keychain Access.")));
-      const irkLink = el("a", {
-        href: "https://github.com/DerekSeaman/irk-capture",
-        target: "_blank",
-        rel: "noopener noreferrer",
-        class: "bt-link",
-        style: "font-size:12px",
-      }, "github.com/DerekSeaman/irk-capture");
-      pathC.appendChild(irkLink);
-    }
-    wizCard.appendChild(pathC);
 
     wrap.appendChild(wizCard);
   }
@@ -2950,7 +2929,7 @@ function renderIrkPanel(ctx, snap) {
       el("dt", {}, t("Android")),
       el("dd", {}, t("None needed: the Companion app's BLE Transmitter (Overview \u2192 Track Your Phone)")),
       el("dt", {}, t("iPhone / iPad")),
-      el("dd", {}, t("On a Mac: sudo defaults read /private/var/root/Library/Preferences/com.apple.bluetoothd.plist")),
+      el("dd", {}, t("Track your phone above: a key reader (an ESP32 running irk-capture), or Keychain Access on your Mac")),
       el("dt", {}, t("Linux bonds")),
       el("dd", {}, t("Found for you by Auto-detect, above")),
       el("dt", {}, t("Anything else")),

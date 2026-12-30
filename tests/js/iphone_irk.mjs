@@ -1,5 +1,5 @@
-// The iPhone setup path (#69): with iphone_irk_guide on, the phone wizard's
-// iPhone path walks through the IRK and never says "BLE Transmitter"; off,
+// The iPhone setup path (#69): with iphone_irk_guide on, the phone wizard shows
+// (its iPhone path is Add a phone, views/iphone_irk.js renderAddPhone); off,
 // the IRK Manager renders exactly as before, and the Android path never moves.
 import { pathToFileURL } from "node:url";
 const ROOT = process.argv[2];
@@ -42,25 +42,19 @@ const today = draw({ phone_wizard_enabled: true });
 const off = draw({ phone_wizard_enabled: true, iphone_irk_guide: false });
 const on = draw({ phone_wizard_enabled: true, iphone_irk_guide: true });
 const noWiz = draw({}), noWizOff = draw({ iphone_irk_guide: false }), onlyGuide = draw({ iphone_irk_guide: true });
-const iph = path(on, "I have an iPhone");
-const btn = iph && (function find(n) { if (n.localName === "button" && n.textContent === "Check") return n; for (const c of n.children || []) { const f = find(c); if (f) return f; } return null; })(iph);
-const inp = iph && (function find(n) { if (n.localName === "input") return n; for (const c of n.children || []) { const f = find(c); if (f) return f; } return null; })(iph);
-inp.value = "00112233445566778899aabbccddeeff";
-btn.click();
-await new Promise(r => globalThis._realSetTimeout(r, 20));
-const iphText = iph.textContent;
+const IPH = "I have an iPhone or Apple Watch";
+const onText = path(on, IPH) ? path(on, IPH).textContent : "";
 console.log(JSON.stringify({
   offSame: ser(today) === ser(off),
   noWizSame: ser(noWiz) === ser(noWizOff),
-  noWizHasNoWizard: !path(noWiz, "I have an iPhone"),
+  noWizHasNoWizard: !path(noWiz, IPH),
   androidSame: path(today, "I have an Android phone").textContent === path(on, "I have an Android phone").textContent,
   androidSaysTransmitter: /BLE Transmitter/.test(path(on, "I have an Android phone").textContent),
-  todayIphoneOld: /Keychain Access/.test(path(today, "I have an iPhone").textContent),
-  iphoneNoTransmitter: !/Transmitter/i.test(iphText),
-  iphoneSteps: /Private BLE Device/.test(iphText) && /irk-capture/.test(iphText) && /bluetoothd\.plist/.test(iphText),
-  detected: /Looks like an iPhone: Alex's iPhone\./.test(iphText),
-  checked: calls.length === 1 && calls[0][0] === "padspan_ha/irk_validate" && /It resolves: 2 of 5/.test(iph.textContent),
-  onlyGuideShowsPath: !!path(onlyGuide, "I have an iPhone") && /Private BLE Device/.test(path(onlyGuide, "I have an iPhone").textContent),
+  // One iPhone path, Add a phone, whatever the iPhone setting says: no second "I have an iPhone" with its own steps.
+  oneIphonePath: !!path(today, IPH) && !!path(on, IPH) && !path(on, "I have an iPhone") && !path(today, "I have an iPhone"),
+  addPhoneDrawn: /Looking for your key reader|How do you want to add this phone/.test(onText),
+  noDeadCommand: !/bluetoothd|defaults read/.test(ser(on) + ser(today)),
+  onlyGuideShowsPath: !!path(onlyGuide, IPH),
   metaNoTransmitter: !/Transmitter/i.test(IP.iphoneMeta() + IP.iphoneKeyHelp()),
   apple: [
     IP.isApplePhone({ manufacturer: "Apple", model: "iPhone15,2" }),

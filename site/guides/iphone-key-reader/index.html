@@ -94,14 +94,16 @@ footer p{margin:4px 0}
 <p>Home Assistant finds the board by itself. Open <b>Settings → Devices &amp; services</b>, where it waits under <b>Discovered</b> as <b>IRK Capture</b> with a short code after it. Select <b>Add</b>.</p>
 
 <h2>Read the key in PadSpan</h2>
-<p>First, on the board's page in Home Assistant, set <b>BLE Profile</b> to <b>Heart Sensor</b>. The board starts out as a keyboard called <b>Logitech K380</b>, irk-capture's profile for Android phones; Heart Sensor is its profile for Apple devices. The board restarts when you change it.</p>
-<p>In PadSpan, open the <b>Overview</b>, then <b>Track Your Phone</b>, and press <b>Setup</b> on the iPhone's row. PadSpan takes you through the rest: pair the iPhone with the board, find the key and save it.</p>
-<p>On the iPhone, the board then shows up in <b>Settings → Bluetooth</b> as <b>IRK Capture</b>. After you press its <b>Refresh BLE Identity</b> button in Home Assistant, it's called <b>IRK HR</b> followed by four letters and numbers. An Apple Watch pairs from its own <b>Settings → Bluetooth</b>, where the board is listed under <b>Health Devices</b>.</p>
+<p>In PadSpan, open the <b>Overview</b>, then <b>Track Your Phone</b>, and press <b>Setup</b> on the iPhone's row. Pick <b>Your key reader</b>, type the phone's name and whose it is, and press <b>Start</b>. PadSpan sets the board up itself (it switches its BLE Profile to Heart Sensor and gives it a fresh name), so there's nothing to change on the board's page.</p>
+<p>When PadSpan says so, open <b>Settings → Bluetooth</b> on the iPhone and tap the name PadSpan shows, <b>IRK HR</b> followed by four letters and numbers, then <b>Pair</b>. An Apple Watch pairs from its own <b>Settings → Bluetooth</b>, where the board is listed under <b>Health Devices</b>. Pair only after <b>Start</b>: a key the board read before isn't offered.</p>
+<p>The key comes up in PadSpan with <b>Save</b>. <b>Add another phone</b> keeps the board waiting for the next one, with a new name for each phone. You can remove the pairing on the phone afterwards; PadSpan doesn't need it.</p>
 
 <h2>Good to know</h2>
 <ul>
   <li>The board can't be a Bluetooth proxy at the same time. Use a spare one, or put the key reader on a proxy for an afternoon and install the proxy firmware again afterwards.</li>
   <li>A key generally doesn't change. Once each iPhone and watch is done, the board can go back in a drawer.</li>
+  <li>Updates come to Home Assistant: once a new version of the key reader reaches PadSpan's main branch on GitHub, open the board's page, select <b>Firmware</b>, then <b>Install</b>.</li>
+  <li>A board you installed from this page before, with version 1.7.12, doesn't get those updates yet. Install it from this page once more, and they come from then on.</li>
   <li>Android phones don't need a key. They use the Companion app's BLE Transmitter instead: <a href="/guides/phone-room-presence/">Which room is my phone in?</a> shows how.</li>
 </ul>
 
@@ -109,7 +111,7 @@ footer p{margin:4px 0}
 <p>The key goes from the board to your own Home Assistant, over your own network, and stays there. It is never sent to PadSpan, and this page never sees it. Your Wi-Fi password goes from your browser to the board over the USB cable, and nowhere else.</p>
 
 <h2>What's on the board</h2>
-<p>The firmware is irk-capture version 1.7.12, built with ESPHome 2026.11.2, plus the few lines that let you install it from this page and give it your Wi-Fi. You can read exactly what goes on the board: the configuration for each chip is public, with no passwords or keys in it (<a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32.yaml">ESP32</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32c3.yaml">ESP32-C3</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32s3.yaml">ESP32-S3</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32c6.yaml">ESP32-C6</a>). If you use the ESPHome Device Builder, you can adopt the board there and give it a key of its own.</p>
+<p>The firmware is irk-capture version 1.8.2, built with ESPHome 2026.12.3, plus the few lines that let you install it from this page, give it your Wi-Fi and get its updates. You can read exactly what goes on the board: the configuration for each chip is public, with no passwords or keys in it (<a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32.factory.yaml">ESP32</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32c3.factory.yaml">ESP32-C3</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32s3.factory.yaml">ESP32-S3</a>, <a href="https://github.com/gbroeckling/padspanHA/blob/main/site/guides/iphone-key-reader/firmware/esp32c6.factory.yaml">ESP32-C6</a>). If you use the ESPHome Device Builder, you can adopt the board there and give it a key of its own; it then gets its updates from the Builder.</p>
 
 <h2>Credit</h2>
 <p>The key reader is <a href="https://github.com/DerekSeaman/irk-capture">irk-capture</a> by Derek Seaman, used under the MIT License. PadSpan only packages it so that you can install it from your browser. The installer is <a href="https://esphome.github.io/esp-web-tools/">ESP Web Tools</a>, by ESPHome.</p>
@@ -134,7 +136,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.</pre>
-<p>The firmware is also built from <a href="https://github.com/esphome/esphome/tree/2026.11.2">ESPHome 2026.11.2</a>, whose part that runs on the board is under the GNU GPL version 3, and <a href="https://github.com/espressif/esp-idf/tree/v5.5.6">ESP-IDF v5.5.6</a> with its <a href="https://github.com/espressif/esp-idf/tree/v5.5.6/components/bt/host/nimble">NimBLE Bluetooth stack</a>, under the Apache License 2.0. Their source, at exactly those versions, is at those links.</p>
+<p>The firmware is also built from <a href="https://github.com/esphome/esphome/tree/2026.12.3">ESPHome 2026.12.3</a>, whose part that runs on the board is under the GNU GPL version 3, and <a href="https://github.com/espressif/esp-idf/tree/v6.1.1">ESP-IDF v6.1.1</a> with its <a href="https://github.com/espressif/esp-idf/tree/v6.1.1/components/bt/host/nimble">NimBLE Bluetooth stack</a>, under the Apache License 2.0. Their source, at exactly those versions, is at those links.</p>
 <p style="font-size:13px;color:var(--mut)">Something here out of date? <a href="https://github.com/gbroeckling/padspanHA/issues">Open an issue</a> and it gets fixed.</p>
 
 <div class="cta">

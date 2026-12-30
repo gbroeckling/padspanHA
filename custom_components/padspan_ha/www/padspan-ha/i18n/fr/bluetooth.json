@@ -279,18 +279,13 @@
 "Auto-detect failed": "Échec de la détection",
 "Auto-Detect IRKs": "Détecter les IRK",
 "Track your phone": "Suivre votre téléphone",
-"Three ways in, depending on what you have.": "Trois façons de faire, selon ce que vous avez.",
 "wizard": "assistant",
-"I have an IRK Capture ESP32": "J’ai un ESP32 IRK Capture",
 "I have an Android phone": "J’ai un téléphone Android",
 "The easiest way to track an Android phone: Install the HA Companion App → Settings → Companion app → Manage sensors → BLE Transmitter → Enable.": "Le plus simple pour suivre un téléphone Android : installez l’application HA Companion → « Settings → Companion app → Manage sensors → BLE Transmitter → Enable ».",
 "Your phone will broadcast an iBeacon signal that PadSpan tracks automatically. No IRK needed.": "Votre téléphone émettra un signal iBeacon que PadSpan suit automatiquement. Pas besoin d’IRK.",
 "In the same place, set Transmit power to High and Advertise mode to Low latency: out of the box it sends too weakly to be heard well.": "Au même endroit, réglez « Transmit power » sur « High » et « Advertise mode » sur « Low latency » : par défaut, il émet trop faiblement pour être bien capté.",
 "Then press Track beside it on the Overview's Track Your Phone card, so PadSpan knows it is yours.": "Appuyez ensuite sur « Suivre » à côté de lui, sur la carte « Suivre votre téléphone » de « Aperçu », pour que PadSpan sache qu’il est à vous.",
 "Track it on the Overview →": "Le suivre dans « Aperçu » →",
-"I have an iPhone": "J’ai un iPhone",
-"For iPhone tracking you need the IRK (Identity Resolving Key). The easiest method is the IRK Capture ESP32 tool.": "Pour suivre un iPhone, il vous faut son IRK (Identity Resolving Key). Le plus simple est l’outil ESP32 IRK Capture.",
-"Alternative: if you have a Mac, extract the IRK from Keychain Access.": "Autre solution : si vous avez un Mac, récupérez l’IRK dans le Trousseau d’accès.",
 "Companion apps": "Applications Companion",
 "Android phones don't need one: the Companion app's BLE Transmitter sends a fixed ID instead (track the phone from Overview → Track Your Phone). The iPhone app doesn't show its key: get it once from a Mac or an irk-capture ESP32.": "Les téléphones Android n’en ont pas besoin : le BLE Transmitter de l’application Companion envoie un identifiant fixe (suivez le téléphone depuis Aperçu → Suivre votre téléphone). L’application iPhone ne montre pas sa clé : récupérez-la une fois depuis un Mac ou un ESP32 irk-capture.",
 "How this install is doing": "Comment va cette installation",
@@ -301,7 +296,6 @@
 "Android": "Android",
 "None needed: the Companion app's BLE Transmitter (Overview → Track Your Phone)": "Aucune : le BLE Transmitter de l’application Companion (Aperçu → Suivre votre téléphone)",
 "iPhone / iPad": "iPhone / iPad",
-"On a Mac: sudo defaults read /private/var/root/Library/Preferences/com.apple.bluetoothd.plist": "Sur un Mac : sudo defaults read /private/var/root/Library/Preferences/com.apple.bluetoothd.plist",
 "Linux bonds": "Appairages Linux",
 "Found for you by Auto-detect, above": "Trouvés pour vous par « Détecter les IRK », ci-dessus",
 "Anything else": "Tout le reste",
@@ -344,59 +338,32 @@
 "4. The diagnostic sensors (IP, signal, temp) appear in HA as entities and PadSpan reads them with zero extra setup.": "4. Les capteurs de diagnostic (IP, signal, température) apparaissent dans HA comme entités et PadSpan les lit sans aucun réglage de plus.",
 "5. For Ethernet boards: adjust the ethernet: section pins to match your specific board (W5500, LAN8720, etc).": "5. Pour les cartes Ethernet : adaptez les broches de la section ethernet: à votre carte (W5500, LAN8720, etc.).",
 "6. All configs use active: false (passive scanning). PadSpan only needs RSSI — active scanning adds no benefit and wastes airtime.": "6. Toutes les configurations utilisent active: false (scan passif). PadSpan n’a besoin que du RSSI — le scan actif n’apporte rien et gaspille du temps d’antenne.",
-"✓ Saved “{name}” — it resolves {n} rotating addresses right now.": {
-"one": "✓ « {name} » enregistré — il résout 1 adresse tournante en ce moment.",
-"other": "✓ « {name} » enregistré — il résout {n} adresses tournantes en ce moment."
-},
-"{n} IRKs loaded": {
-"one": "1 IRK chargé",
-"other": "{n} IRK chargés"
-},
-"{n} addresses resolved": {
-"one": "1 adresse résolue",
-"other": "{n} adresses résolues"
-},
-"{n} devices tracked": {
-"one": "1 appareil suivi",
-"other": "{n} appareils suivis"
-},
-"{n} rotating-MAC devices detected but unresolvable — no IRKs configured": {
-"one": "1 appareil à MAC tournante détecté mais impossible à résoudre — aucun IRK configuré",
-"other": "{n} appareils à MAC tournante détectés mais impossibles à résoudre — aucun IRK configuré"
-},
-"{n} further RPAs seen that match no registered IRK": {
-"one": "1 autre RPA vue qui ne correspond à aucun IRK enregistré",
-"other": "{n} autres RPA vues qui ne correspondent à aucun IRK enregistré"
-},
-"Valid! Matched {n} rotating addresses{fmt}. Addresses: {list}": {
-"one": "Valide ! {n} adresse tournante trouvée{fmt}. Adresses : {list}",
-"other": "Valide ! {n} adresses tournantes trouvées{fmt}. Adresses : {list}"
-},
-"Found {n} IRKs: {fresh} new, {ok} verified against live RPAs.": {
-"one": "{n} IRK trouvée : {fresh} nouvelle, {ok} vérifiée sur le trafic en direct.",
-"other": "{n} IRK trouvées : {fresh} nouvelles, {ok} vérifiées sur le trafic en direct."
-},
-"{n} companion apps with an IRK: {list}": {
-"one": "{n} application Companion avec une IRK : {list}",
-"other": "{n} applications Companion avec une IRK : {list}"
-},
-"{n} companion apps without one: {list}": {
-"one": "{n} application Companion sans IRK : {list}",
-"other": "{n} applications Companion sans IRK : {list}"
-},
+"✓ Saved “{name}” — it resolves {n} rotating addresses right now.": {"one": "✓ « {name} » enregistré — il résout 1 adresse tournante en ce moment.", "other": "✓ « {name} » enregistré — il résout {n} adresses tournantes en ce moment."},
+"{n} IRKs loaded": {"one": "1 IRK chargé", "other": "{n} IRK chargés"},
+"{n} addresses resolved": {"one": "1 adresse résolue", "other": "{n} adresses résolues"},
+"{n} devices tracked": {"one": "1 appareil suivi", "other": "{n} appareils suivis"},
+"{n} rotating-MAC devices detected but unresolvable — no IRKs configured": {"one": "1 appareil à MAC tournante détecté mais impossible à résoudre — aucun IRK configuré", "other": "{n} appareils à MAC tournante détectés mais impossibles à résoudre — aucun IRK configuré"},
+"{n} further RPAs seen that match no registered IRK": {"one": "1 autre RPA vue qui ne correspond à aucun IRK enregistré", "other": "{n} autres RPA vues qui ne correspondent à aucun IRK enregistré"},
+"Valid! Matched {n} rotating addresses{fmt}. Addresses: {list}": {"one": "Valide ! {n} adresse tournante trouvée{fmt}. Adresses : {list}", "other": "Valide ! {n} adresses tournantes trouvées{fmt}. Adresses : {list}"},
+"Found {n} IRKs: {fresh} new, {ok} verified against live RPAs.": {"one": "{n} IRK trouvée : {fresh} nouvelle, {ok} vérifiée sur le trafic en direct.", "other": "{n} IRK trouvées : {fresh} nouvelles, {ok} vérifiées sur le trafic en direct."},
+"{n} companion apps with an IRK: {list}": {"one": "{n} application Companion avec une IRK : {list}", "other": "{n} applications Companion avec une IRK : {list}"},
+"{n} companion apps without one: {list}": {"one": "{n} application Companion sans IRK : {list}", "other": "{n} applications Companion sans IRK : {list}"},
 "Capturing an IRK from a phone or watch needs the ESPHome IRK Capture tool:": "Pour capturer l’IRK d’un téléphone ou d’une montre, il faut l’outil ESPHome IRK Capture :",
 "Home Assistant has no Private BLE Device entries. PadSpan resolves the keys it holds on its own; a Private BLE Device entry adds a Home Assistant device you can automate on.": "Home Assistant n’a aucune entrée Private BLE Device. PadSpan résout lui-même les clés qu’il détient ; une entrée Private BLE Device ajoute un appareil Home Assistant utilisable dans vos automatisations.",
 "It can't be a Bluetooth proxy at the same time: use a spare board, or flash one for a while and flash its proxy config back afterwards": "Il ne peut pas être un proxy Bluetooth en même temps : prenez une carte libre, ou flashez-en une pour un temps puis remettez sa configuration de proxy",
 "Key reader for iPhones": "Lecteur de clé pour iPhone",
-"Needs ESPHome 2026.9.0 or newer and the ESP-IDF framework. Set board to yours, and fill in the secrets as in the other configs": "Nécessite ESPHome 2026.9.0 ou plus récent et le framework ESP-IDF. Indiquez votre carte et remplissez les secrets comme dans les autres configurations",
+"Needs ESPHome 2026.12 or newer and the ESP-IDF framework. Set board to yours, and fill in the secrets as in the other configs": "Nécessite ESPHome 2026.12 ou plus récent et le framework ESP-IDF. Indiquez votre carte et remplissez les secrets comme dans les autres configurations",
 "No Private BLE Device entries in Home Assistant": "Aucune entrée Private BLE Device dans Home Assistant",
 "No keys found: no irk-capture ESP32 in Home Assistant holds one ({boards} looked at), and this Home Assistant has no Bluetooth bonds with one ({rpas} rotating addresses tested).": "Aucune clé trouvée : aucun ESP32 irk-capture dans Home Assistant n’en détient ({boards} examinés), et ce Home Assistant n’a aucune association Bluetooth qui en ait une ({rpas} adresses tournantes testées).",
 "Not a scanner": "Pas un scanner",
 "Pair it with an ESP32 running irk-capture; the key shows in Home Assistant as that ESP32's IRK sensor": "Associez-le à un ESP32 sous irk-capture ; la clé apparaît dans Home Assistant comme le capteur IRK de cet ESP32",
 "Private BLE Device entries in Home Assistant": "Entrées Private BLE Device dans Home Assistant",
-"Turns a spare ESP32 into the key reader an iPhone or Apple Watch pairs with once, so PadSpan can follow it through its rotating addresses. Built on irk-capture by Derek Seaman (MIT licence), pinned to its v1.7.12 release.": "Fait d’un ESP32 libre le lecteur de clé auquel un iPhone ou une Apple Watch s’associe une fois, pour que PadSpan le suive malgré ses adresses tournantes. Basé sur irk-capture de Derek Seaman (licence MIT), figé sur sa version v1.7.12.",
+"Turns a spare ESP32 into the key reader an iPhone or Apple Watch pairs with once, so PadSpan can follow it through its rotating addresses. Built on irk-capture by Derek Seaman (MIT licence), pinned to its v1.8.2 release.": "Fait d’un ESP32 libre le lecteur de clé auquel un iPhone ou une Apple Watch s’associe une fois, pour que PadSpan le suive malgré ses adresses tournantes. Basé sur irk-capture de Derek Seaman (licence MIT), figé sur sa version v1.8.2.",
 "irk-capture on GitHub (Derek Seaman, MIT licence) →": "irk-capture sur GitHub (Derek Seaman, licence MIT) →",
-"It starts as a keyboard (“Logitech K380”). Before pairing an iPhone or Apple Watch, set its BLE Profile to Heart Sensor on its page in Home Assistant; then the iPhone shows it as “IRK Capture”": "Il démarre comme un clavier (« Logitech K380 »). Avant d’associer un iPhone ou une Apple Watch, réglez son BLE Profile sur Heart Sensor sur sa page dans Home Assistant ; l’iPhone l’affiche alors comme « IRK Capture »",
-"The key shows in Home Assistant as its IRK sensor. Then in PadSpan: Overview → Track Your Phone → Setup on the iPhone's row": "La clé apparaît dans Home Assistant comme son capteur IRK. Puis dans PadSpan : Aperçu → Suivre votre téléphone → Configuration sur la ligne de l’iPhone",
-"It's this phone's key": "C’est la clé de ce téléphone"
+"Add it to Home Assistant (Settings → Devices & services → ESPHome). Then in PadSpan: Overview → Track Your Phone → Setup on the iPhone's row (or the phone wizard in Bluetooth → IRK Manager), press Start, and pair the phone when PadSpan says": "Ajoutez-le à Home Assistant (Paramètres → Appareils et services → ESPHome). Puis dans PadSpan : Aperçu → Suivre votre téléphone → Configuration sur la ligne de l’iPhone (ou l’assistant téléphone dans Bluetooth → Gestionnaire d’IRK), appuyez sur Démarrer et jumelez le téléphone quand PadSpan le dit",
+"PadSpan sets the board up itself: its BLE Profile to Heart Sensor, and a fresh name for each phone. Pair only after Start: a key the board read before isn't offered": "PadSpan prépare la carte lui-même : son BLE Profile sur Heart Sensor, et un nouveau nom pour chaque téléphone. Jumelez seulement après Démarrer : une clé lue par la carte avant n’est pas proposée",
+"It's this phone's key": "C’est la clé de ce téléphone",
+"I have an iPhone or Apple Watch": "J’ai un iPhone ou une Apple Watch",
+"Track your phone above: a key reader (an ESP32 running irk-capture), or Keychain Access on your Mac": "« Suivre votre téléphone » ci-dessus : un lecteur de clé (un ESP32 sous irk-capture), ou Trousseau d’accès sur votre Mac",
+"Two ways in, depending on what you have.": "Deux façons de faire, selon ce que vous avez."
 }

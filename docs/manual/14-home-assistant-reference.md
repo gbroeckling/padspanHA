@@ -411,15 +411,17 @@ Vacation Mode is turned on or off, or pauses because someone is home.
 
 ### `padspan_key_reader`
 
-The iPhone key reader: PadSpan starts or stops waiting for a phone to pair with the reader (**Add a phone**, its minutes up, or stopped), or the reader offers the key of a phone that paired. The reader's service on its Mac listens for it. Never the key itself.
+The key reader: PadSpan starts or stops waiting for a phone to pair with the reader (**Add a phone**, its minutes up, or stopped), a reader offers the key of a phone that paired (or a key is pasted), or a phone paired with an irk-capture board without sharing its key. The iPhone key reader's service on its Mac listens for it. Never the key itself.
 
 | Data | What it is |
 |---|---|
-| `state` | `armed` (waiting), `disarmed` or `offer`. |
+| `state` | `armed` (waiting), `disarmed`, `offer` or `no_irk` (a phone paired with the board armed but did not share its key). |
 | `until` | For `armed`: when it stops waiting (ISO time, UTC). |
 | `offer_id` | For `offer`: the offer's id, to save or discard it by. |
 | `name_hint` | For `offer`: the name the reader read for the phone, or empty. |
 | `matched_count` | For `offer`: how many rotating addresses on the air the key matches now. |
+| `source` | For `offer`: where the key came from: `irk_capture` (a board), `pasted`, or `iphone_reader` (the iPhone key reader's Mac). |
+| `board_id` | For `no_irk`, and for an `offer` from a board: the Home Assistant device id of the irk-capture board (null for an offer from anywhere else). |
 <!-- /generated:events -->
 
 With **Room-change tag events** on, each `padspan_room_change` also comes as Home Assistant's own

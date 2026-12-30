@@ -474,15 +474,17 @@ devices you have named.</p>
 </table>
 </div>
 <h3 id="padspan_key_reader"><code>padspan_key_reader</code></h3>
-<p>The iPhone key reader: PadSpan starts or stops waiting for a phone to pair with the reader (<b>Add a phone</b>, its minutes up, or stopped), or the reader offers the key of a phone that paired. The reader's service on its Mac listens for it. Never the key itself.</p>
+<p>The key reader: PadSpan starts or stops waiting for a phone to pair with the reader (<b>Add a phone</b>, its minutes up, or stopped), a reader offers the key of a phone that paired (or a key is pasted), or a phone paired with an irk-capture board without sharing its key. The iPhone key reader's service on its Mac listens for it. Never the key itself.</p>
 <div style="overflow-x:auto">
 <table>
   <tr><th>Data</th><th>What it is</th></tr>
-  <tr><td><code>state</code></td><td><code>armed</code> (waiting), <code>disarmed</code> or <code>offer</code>.</td></tr>
+  <tr><td><code>state</code></td><td><code>armed</code> (waiting), <code>disarmed</code>, <code>offer</code> or <code>no_irk</code> (a phone paired with the board armed but did not share its key).</td></tr>
   <tr><td><code>until</code></td><td>For <code>armed</code>: when it stops waiting (ISO time, UTC).</td></tr>
   <tr><td><code>offer_id</code></td><td>For <code>offer</code>: the offer's id, to save or discard it by.</td></tr>
   <tr><td><code>name_hint</code></td><td>For <code>offer</code>: the name the reader read for the phone, or empty.</td></tr>
   <tr><td><code>matched_count</code></td><td>For <code>offer</code>: how many rotating addresses on the air the key matches now.</td></tr>
+  <tr><td><code>source</code></td><td>For <code>offer</code>: where the key came from: <code>irk_capture</code> (a board), <code>pasted</code>, or <code>iphone_reader</code> (the iPhone key reader's Mac).</td></tr>
+  <tr><td><code>board_id</code></td><td>For <code>no_irk</code>, and for an <code>offer</code> from a board: the Home Assistant device id of the irk-capture board (null for an offer from anywhere else).</td></tr>
 </table>
 </div>
 <p>With <b>Room-change tag events</b> on, each <code>padspan_room_change</code> also comes as Home Assistant's own

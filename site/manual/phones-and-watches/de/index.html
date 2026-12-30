@@ -74,7 +74,7 @@ Schritt pro Handy löst das, und dann steckt PadSpan es mit Namen in einen Raum.
 <table>
   <tr><th></th><th>Was es braucht</th><th>Dann in PadSpan</th></tr>
   <tr><td>Android-Handy</td><td>Den <b>BLE Transmitter</b> der Companion App, eingeschaltet</td><td><b>Dein Handy verfolgen → Dieses Handy verfolgen</b></td></tr>
-  <tr><td>iPhone</td><td>Seinen Schlüssel (den IRK) in <b>Private BLE Device</b> von Home Assistant. Den Schlüssel holst du einmal, von einem Mac oder einem irk-capture-ESP32</td><td><b>Verfolgen</b> in <b>Wer ist wo</b>, oder ein Name in <b>Alle Objekte</b></td></tr>
+  <tr><td>iPhone</td><td>Seinen Schlüssel (den IRK), einmal ausgelesen mit einem Schlüsselleser (einem irk-capture-ESP32) oder von deinem Mac</td><td><b>Einrichtung</b> in seiner Zeile unter <b>Dein Handy verfolgen</b></td></tr>
   <tr><td>Apple Watch</td><td>Einen eigenen Schlüssel, genauso wie beim iPhone</td><td>Genauso</td></tr>
 </table>
 </div>
@@ -113,23 +113,70 @@ dort ein; starte dann Home Assistant neu und schalte den Transmitter in der App 
 „Sendet zu schwach, als dass die Empfänger es gut hören“, mit dem, was du ändern sollst. Das Handy
 erscheint in seinem Raum, Sekunden nachdem ein Empfänger es hört.</p>
 <h2 id="iphone">iPhone</h2>
-<p>Die iPhone-App hat keinen BLE Transmitter, deshalb wird ein iPhone an seinem Schlüssel erkannt. Den
-Schlüssel holst du einmal, auf einem von zwei Wegen.</p>
-<p><b>Auf einem Mac</b>, der beim selben iCloud-Konto angemeldet ist: Öffne die Schlüsselbundverwaltung,
-such den Bluetooth-Eintrag des iPhones und kopier seinen Remote IRK. Die Seite zu Private BLE Device
-bei Home Assistant hat die Schritte, und wie du erkennst, welcher Eintrag das iPhone ist.</p>
-<p><b>Mit einem irk-capture-ESP32</b>: irk-capture ist ein ESPHome-Paket für einen freien ESP32
-(<a href="/guides/iphone-key-reader/de/">die Seite zum Schlüsselleser</a> spielt es dir aus
-dem Browser auf). Stell zuerst auf der Seite des ESP32 in Home Assistant <b>BLE Profile</b> auf
-<b>Heart Sensor</b>: Er startet im Profil Keyboard (<b>Logitech K380</b>), dem für Android-Handys. Öffne dann
-in PadSpan die <b>Übersicht</b>, <b>Dein Handy verfolgen</b>, und drück in der Zeile des iPhones auf
-<b>Einrichtung</b>. Es führt dich Gerät für Gerät hindurch: Gib seinen Namen ein und wem es gehört,
-kopple das iPhone unter <b>Einstellungen → Bluetooth</b> des iPhones mit dem ESP32 (er erscheint als
-<b>IRK Capture</b>), dann <b>Schlüssel suchen</b> und <b>Speichern</b>. Entferne danach die Kopplung vom iPhone, und gib dem ESP32 vor dem nächsten Gerät
-eine neue Bluetooth-Identität (sein Knopf <b>Refresh BLE Identity</b> in Home Assistant), damit sich
-das letzte Gerät nicht wieder mit ihm verbindet. Dieser ESP32 kann nicht gleichzeitig ein Empfänger
-sein.</p>
-<p>Dann gib den Schlüssel an Home Assistant, an einer von zwei Stellen:</p>
+<p>Die iPhone-App hat keinen BLE Transmitter, deshalb wird ein iPhone an seinem Schlüssel erkannt.
+PadSpan liest den Schlüssel einmal aus. Öffne in PadSpan die <b>Übersicht</b>, <b>Dein Handy verfolgen</b>,
+und drück in der Zeile des iPhones auf <b>Einrichtung</b>. Es fragt <b>Wie möchtest du dieses Handy
+hinzufügen?</b> und listet die Wege, die bei dir funktionieren, den empfohlenen markiert:</p>
+<ul>
+<li><b>Dein Schlüsselleser</b>, mit dem Namen, den das Handy sehen wird (zum Beispiel „IRK HR 7F3A“): ein
+ESP32 mit irk-capture, für jedes iPhone und jede Apple Watch, deine oder die eines Besuchers. Ist er
+offline, steht da, seit wann: Steck ihn dort ein, wo er WLAN hat.</li>
+<li><b>Dein Mac</b>: für dein eigenes iPhone, iPad oder deine Apple Watch, nur Geräte mit demselben Apple
+Account wie der Mac (oder mit ihm gekoppelt). Für das Handy von jemand anderem brauchst du den
+Schlüsselleser.</li>
+<li><b>Einen Schlüsselleser bauen</b>: eine kleine, günstige ESP32-Platine, in wenigen Minuten aus dem
+Browser deines Computers installiert, auf
+<a href="/guides/iphone-key-reader/de/">der Seite zum Schlüsselleser</a>. Dafür brauchst
+du einmal einen Computer: Ein iPhone kann ihn nicht installieren. Empfohlen, wenn PadSpan keinen
+Schlüsselleser findet.</li>
+</ul>
+<h3 id="mit-dem-schlüsselleser">Mit dem Schlüsselleser</h3>
+<ol>
+<li>Gib den Namen des Handys ein und wem es gehört. Aus der Zeile eines Handys ist beides schon
+ausgefüllt.</li>
+<li>Wähl <b>iPhone</b> oder <b>Apple Watch</b>.</li>
+<li>Drück <b>Start</b>. PadSpan bereitet den Schlüsselleser vor (<b>Der Schlüsselleser wird
+vorbereitet…</b>): Es stellt sein BLE Profile auf Heart Sensor, schaltet sein Advertising ein und
+gibt ihm eine neue Bluetooth-Identität, und stellt danach zurück, was es geändert hat. Öffne dann
+auf dem iPhone <b>Einstellungen → Bluetooth</b>, tippe auf den Namen des Schlüssellesers und auf
+<b>Koppeln</b>. Eine Apple Watch zeigt ihn unter <b>Gesundheitsgeräte</b>.</li>
+<li>Eine Zeile sagt laufend, was der Schlüsselleser tut: wartet auf ein Handy, koppelt,
+<b>Schlüssel erhalten ✓</b>, oder was schiefging, und sagt, wie es beim letzten Handy lief, bis sich
+das nächste koppelt. Hat sich das Handy gekoppelt, aber seinen Schlüssel nicht geteilt, ignoriere
+auf dem Handy den Namen, mit dem es gekoppelt war (<b>Einstellungen → Bluetooth</b>), und tippe dann
+auf den neuen Namen des Schlüssellesers: Die Zeile nennt beide. Der Schlüsselleser bekommt nach
+jedem Handy einen neuen Namen, damit ein schon gekoppeltes Handy nicht dazwischenkommt.</li>
+<li>Der Schlüssel erscheint mit <b>Speichern</b>. Er wird unter dem Namen gespeichert, der Person gegeben,
+und PadSpan folgt dem Handy.</li>
+<li><b>Noch ein Handy hinzufügen</b> lässt den Schlüsselleser auf das nächste warten: mehrere Handys in
+einem Rutsch.</li>
+</ol>
+<p>PadSpan wartet bis zu 10 Minuten. Verlässt du die Seite, hört es auf und verwirft jeden Schlüssel, den
+du nicht gespeichert hast. Die Kopplung kannst du danach auf dem Handy entfernen; PadSpan braucht sie
+nicht. Dieser ESP32 kann nicht gleichzeitig ein Empfänger sein.</p>
+<h3 id="mit-deinem-mac">Mit deinem Mac</h3>
+<ol>
+<li>Gib den Namen ein und wem es gehört.</li>
+<li>Öffne auf dem Mac die Schlüsselbundverwaltung: Drück ⌘ Leertaste und tippe
+Schlüsselbundverwaltung. Wird stattdessen die App „Passwörter“ angeboten, klick auf
+<b>Schlüsselbundverwaltung öffnen</b>. Fragt sie nach dem Passwort deines Macs, gib es ein.</li>
+<li>Tippe <code>bluetooth</code> in das Suchfeld oben rechts. Es durchsucht jeden Schlüsselbund, du musst also
+keinen in der Seitenleiste wählen. Nichts gefunden? Klick in der Seitenleiste auf <b>iCloud</b> (oder
+<b>Lokale Objekte</b>) und such noch einmal.</li>
+<li>Öffne die Einträge, deren Name ein langer Code ist (8-4-4-4-12 Buchstaben und Ziffern), einen nach
+dem anderen. Die richtigen zeigen bei <b>Account</b> etwas, das mit „Public“ beginnt, und bei <b>Ort</b>
+„BluetoothLE“. Es können mehrere sein: iPhone, iPad, Apple Watch und andere Dinge, die mit diesem
+Mac gekoppelt sind.</li>
+<li>Hak <b>Passwort einblenden</b> an, gib das Passwort deines Macs ein, markiere dann den ganzen Text im
+Passwortfeld (⌘ A) und kopiere ihn (⌘ C).</li>
+<li>Füg ihn in das Feld in PadSpan ein und drück <b>Schlüssel lesen</b>. PadSpan findet den Schlüssel darin
+und sagt, ob es dieses Handy gerade hört; wenn nicht, kannst du es trotzdem speichern. „Dieser
+Eintrag hat keinen Handy-Schlüssel“ heißt: Versuch den nächsten Eintrag. Aus der Zeile eines Handys
+geöffnet, hak <b>Das ist …</b> an, wenn der Schlüssel zu diesem Handy gehört (ein Eintrag kann auch dein
+iPad oder deine Apple Watch sein). Dann <b>Speichern</b>.</li>
+</ol>
+<h3 id="ein-schlüssel-den-du-schon-hast">Ein Schlüssel, den du schon hast</h3>
+<p>Ein Schlüssel lässt sich auch von Hand eintragen, an einer von zwei Stellen:</p>
 <ul>
 <li><b>In Home Assistant</b>: <b>Einstellungen → Geräte &amp; Dienste → Integration hinzufügen → Private BLE
 Device</b>, und füg ihn ein.</li>
@@ -147,25 +194,22 @@ Nähe eines Empfängers: Home Assistant nimmt einen Schlüssel erst an, wenn es 
 er gehört. Einen Schlüssel einzutragen braucht einen Administrator von Home Assistant. PadSpan lädt
 seine Liste der Schlüssel alle fünf Minuten neu, ein in Home Assistant eingetragener Schlüssel kommt
 also innerhalb von etwa fünf Minuten an.</p>
-<p>Zum Schluss benenne das iPhone in PadSpan: <b>Wer ist wo</b> zeigt es mit einem Knopf <b>Verfolgen</b>
+<p>Dann benenne das iPhone in PadSpan: <b>Wer ist wo</b> zeigt es mit einem Knopf <b>Verfolgen</b>
 neben seinem Namen. Oder öffne auf der Karte <b>Objekte</b> der Übersicht (Modus Erweitert)
 <b>Alle Objekte</b>, wähl <b>Benennen</b> in seiner Zeile, gib einen Namen ein und wähl
-<b>Namen speichern</b>.</p>
-<p><b>Einen Schlüssel prüfen</b>, ohne ihn zu speichern: Füg ihn im Weg <b>Ich habe ein iPhone</b> des
-Handy-Assistenten ein und wähl <b>Prüfen</b>. PadSpan sagt, wie viele der wechselnden Adressen, die es
-gerade hört, zu diesem iPhone gehören.</p>
+<b>Namen speichern</b>. <b>Nur testen</b> unter <b>Bluetooth → IRK-Verwaltung</b> prüft einen Schlüssel, ohne
+ihn zu speichern.</p>
 <h2 id="apple-watch">Apple Watch</h2>
-<p>Eine Apple Watch hat einen eigenen Schlüssel, getrennt von dem ihres iPhones. Hol ihn auf denselben
-zwei Wegen: aus der Schlüsselbundverwaltung oder indem du die Uhr in ihren eigenen
-Bluetooth-Einstellungen mit dem irk-capture-ESP32 koppelst. Trag ihn als eigenen Eintrag in Private
-BLE Device ein und benenne die Uhr in PadSpan auf dieselbe Weise.</p>
+<p>Eine Apple Watch hat einen eigenen Schlüssel, getrennt von dem ihres iPhones. Füg sie auf dieselbe
+Weise als eigenes Gerät hinzu: Kopple die Uhr in ihren eigenen Bluetooth-Einstellungen
+(<b>Gesundheitsgeräte</b>) mit dem Schlüsselleser, oder lies ihren Eintrag aus der
+Schlüsselbundverwaltung deines Macs.</p>
 <p>Eine Uhr, die eine feste Bluetooth-Adresse behält (manche Garmins tun das), hat keinen Schlüssel und
 braucht keinen: Benenne sie wie einen Tag (<a href="/manual/tags-and-beacons/de/">Kapitel 7</a>).</p>
 <h2 id="der-handy-assistent">Der Handy-Assistent</h2>
 <p>Der Handy-Schritt der Einrichtung und <b>Bluetooth → IRK-Verwaltung</b> im Modus Erweitert öffnen
-<b>Dein Handy verfolgen</b>, mit drei Wegen hinein: <b>Ich habe ein Android-Handy</b>,
-<b>Ich habe ein iPhone</b> und <b>Ich habe einen IRK-Capture-ESP32</b>. Jeder hat die Schritte von oben,
-im Panel.</p>
+<b>Dein Handy verfolgen</b>, mit zwei Wegen hinein: <b>Ich habe ein iPhone oder eine Apple Watch</b> (die
+Auswahl von oben) und <b>Ich habe ein Android-Handy</b>. Jeder hat die Schritte von oben, im Panel.</p>
 <p>Bei einer Installation von vor 0.38.165 zeigt die Karte <b>Dein Handy verfolgen</b> der Übersicht
 iPhones die Android-Schritte, außer <b>Einstellungen → Funktionen → iPhone-Einrichtungsweg</b> ist
 eingeschaltet. Neuere Installationen starten mit eingeschaltetem Schalter. <b>Phone Setup Wizard</b>

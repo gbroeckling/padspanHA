@@ -9,23 +9,32 @@ Administrators only, every command.
 
     padspan_ha/key_reader_hello    {reader_name, version, profile_ok,      the Mac's service, every minute: a reader
                                     profile_expires?}                      seen in the last READER_SEEN_S is listed
-    padspan_ha/key_reader_arm      {minutes: 1..30, 10}                    waiting for a phone; {armed_until}
+    padspan_ha/key_reader_arm      {minutes: 1..30, 10, board_id?}         waiting for a phone; {armed_until, board?}
     padspan_ha/key_reader_disarm   {}                                      not waiting any more
-    padspan_ha/key_reader_state    {}                                      armed, the readers and the offers, no keys
+    padspan_ha/key_reader_state    {}                                      armed, the readers, the boards and the
+                                                                           offers, no keys
     padspan_ha/irk_offer           {irk_hex, name_hint?, source,           a key read by a reader, while armed only
                                     reader_name?}
+    padspan_ha/irk_offer_text      {text}                                  a key pasted from anywhere (the Mac's
+                                                                           Keychain text too), armed or not
     padspan_ha/irk_offer_save      {offer_id, name, person_entity_id?,     saved as the key reader's steps save one
                                     new_person_name?, follow? (true),      (ws_irk.add_key, ws_objects.set_label,
                                     device_id?}                            ws_settings.add_carried)
     padspan_ha/irk_offer_discard   {offer_id}
 
 Each change of state is the Home Assistant event EVENT ({state: armed, until} / {state: disarmed} / {state: offer,
-offer_id, name_hint, matched_count}), which the Mac's service listens for: it taps the reader's "Bluetooth Pairing
-Request" only while armed.
+offer_id, name_hint, matched_count} / {state: no_irk, board_id}), which the Mac's service listens for: it taps the
+reader's "Bluetooth Pairing Request" only while armed.
+
+An irk-capture ESP32 in Home Assistant (ws_irk._irk_capture_devices) is a key reader too (2026-12-29): armed with its
+board_id, PadSpan readies the board (its BLE Profile to Heart Sensor, its advertising on, a new identity), watches its
+Status and IRK entities and offers each key it captures, gives it a new identity after each phone, and on disarm puts
+back what it changed (one put-back a board, which the board's next arming takes over). Only during an arming the owner
+started with that board, or its put-back; never another board, never otherwise.
 
 The key itself is kept in memory, in its offer only (OFFER_TTL_S, at most OFFERS_MAX), until it is saved into
 PadSpan's own key store or dropped. It is in no answer, no event and no log line: an offer goes by its offer_id.
-Nothing here runs without the reader: a house without one never arms, and is offered nothing.
+Nothing here runs without a reader: a house without one never arms, and is offered nothing but what the owner pastes.
 """
 
 from __future__ import annotations
@@ -38,7 +47,7 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
 from .const import (
@@ -47,7 +56,7 @@ from .const import (
 from .quiet_errors import note as _quiet_error
 from .safe_store import async_load_readable, wrap_store
 from .ws_common import id_text, name_text
-from .ws_irk import KeyRefused, _looks_like_a_beacon_uuid, add_key, best_key_reading, known_keys
+from .ws_irk import KeyRefused, _irk_capture_devices, _looks_like_a_beacon_uuid, add_key, best_key_reading, known_keys
 from .ws_objects import set_label
 from .ws_settings import add_carried, carries_key
 
@@ -73,7 +82,14 @@ PENDING_MAX = 20
 _DATA_PENDING = DATA_KEY_READER_PENDING
 BACKUP_SLOT = "key_reader"   # the backup before a save (ws_backup._auto_backup), apart from the shared list
 BACKUPS_KEPT = 3
-
+# A board (an irk-capture ESP32) as the key reader: the profile a phone pairs with, the wait for the board to come back
+# after a profile change reboots it, and how long one service call to it may take.
+BOARD_PROFILE = "Heart Sensor"
+BOARD_RESTART_S = 90
+BOARD_CALL_S = 15
+BOARD_NAME_S = 10            # after Refresh BLE Identity: the wait for the board's new name to show in Home Assistant
+BOARD_STOP_S = 40            # Home Assistant stopping: a put-back gets this long at most (its stop waits 100 s for all)
+TEXT_MAX = 8000              # irk_offer_text: the Mac's Keychain text is about 1 kB
 
 
 def _now() -> float:
@@ -92,9 +108,17 @@ def _iso(ts: float) -> str:
 
 
 def _kr(hass: HomeAssistant) -> dict[str, Any]:
-    """This start's key reader state, in memory only: a restart forgets the readers, the offers and being armed."""
+    """This start's key reader state, in memory only: a restart forgets the readers, the offers and being armed.
+    `board` is the board armed now (_Board), or None; `put_back`: {board_id: the _Board of an arming that ended with
+    something still to put back} (_put_back), one a board; `stop_unsub`: Home Assistant's stop listened for while a
+    board is armed or being put back (_watch_stop); `stopping`: Home Assistant is stopping."""
     return hass.data.setdefault(DOMAIN, {}).setdefault(
-        DATA_KEY_READER, {"armed_until": 0.0, "readers": {}, "offers": {}, "timer": None})
+        DATA_KEY_READER, {"armed_until": 0.0, "readers": {}, "offers": {}, "timer": None, "board": None,
+                          "put_back": {}, "stop_unsub": None, "stopping": False})
+
+
+def _put_backs(kr: dict[str, Any]) -> dict[str, Any]:
+    return kr.setdefault("put_back", {})
 
 
 def _armed(kr: dict[str, Any]) -> bool:
@@ -114,7 +138,10 @@ def _fire(hass: HomeAssistant, kind: str, **data: Any) -> None:
         hass.bus.async_fire(EVENT, {"state": "armed", "until": data["until"]})
     elif kind == "offer":
         hass.bus.async_fire(EVENT, {"state": "offer", "offer_id": data["offer_id"], "name_hint": data["name_hint"],
-                                    "matched_count": data["matched_count"]})
+                                    "matched_count": data["matched_count"], "source": data["source"],
+                                    "board_id": data["board_id"]})
+    elif kind == "no_irk":
+        hass.bus.async_fire(EVENT, {"state": "no_irk", "board_id": data["board_id"]})
     else:
         hass.bus.async_fire(EVENT, {"state": "disarmed"})
 
@@ -129,22 +156,552 @@ def _cancel_timer(kr: dict[str, Any]) -> None:
 def _disarm(hass: HomeAssistant, kr: dict[str, Any]) -> None:
     _cancel_timer(kr)
     kr["armed_until"] = 0.0
+    _end_board(hass, kr)
+    _retry_put_backs(hass, kr)
     _fire(hass, "disarmed")
 
 
 def async_stop_key_reader(hass: HomeAssistant) -> None:
     """PadSpan unloaded (__init__.async_unload_entry): its wait for a phone ends with it, its timer cancelled, so no
     "disarmed" from this start reaches the Mac's service after a reload has armed again. Kept in memory only, it is
-    gone at the next start anyway."""
+    gone at the next start anyway. A board armed now is watched no more and gets back what PadSpan changed."""
     kr = hass.data.get(DOMAIN, {}).get(DATA_KEY_READER)
     if kr:
         _cancel_timer(kr)
         kr["armed_until"] = 0.0
+        _end_board(hass, kr)
 
 
 def _arm_state(kr: dict[str, Any]) -> dict[str, Any]:
     armed = _armed(kr)
     return {"armed": armed, "armed_until": _iso(kr["armed_until"]) if armed else None}
+
+
+# ── a board (an irk-capture ESP32) as the key reader ──────────────────────────
+
+class _Board:
+    """The board armed now, for this arming only (kr["board"]), then, while anything is left to put back, its put-back
+    (kr["put_back"]): what PadSpan changed on it, to put back at the end. `profile_was`: the profile it had before
+    PadSpan's first change, when PadSpan chose Heart Sensor; `advertising_was_off`: its advertising was off before
+    PadSpan's first change (PadSpan's switch, or the reboot of a profile change, turns it on: start_on_boot); each taken
+    off once it is put back, so what is left is what is still owed. `reboot`: a restart PadSpan caused, watched until
+    the board is seen back (_reboot); `task`: its put-back while it runs, with its time limit `limit`; `taken`: the key last
+    offered from it, so one capture is one offer; `busy`: its steps running now (_prepare, each _refresh and each
+    _after_phone), while which it is `preparing`: not ready for a phone, nor its name current; `result`: what came of
+    the last phone, {kind, at, ble_name}, kept until the next phone connects, so a short Status ("no_irk" before the
+    new identity's "advertising") is not missed between two polls; `tasks`: its steps in the background, cancelled when
+    its arming ends, so nothing is pressed after it or while it is put back (_end_board)."""
+
+    def __init__(self, board: dict[str, Any]) -> None:
+        self.board_id: str = board["board_id"]
+        self.name: str = board["name"]
+        self.ents: dict[str, str] = dict(board["entities"])
+        self.taken: bytes | None = board["irk_bytes"]       # a key it held before this arming is not offered
+        self.busy = 1                                       # _prepare, started with it (_start_board)
+        self.result: dict[str, Any] | None = None
+        self.problem = ""
+        self.profile_was: str | None = None
+        self.advertising_was_off = False
+        self.reboot: _Watch | None = None
+        self.task: Any = None
+        self.limit: Any = None
+        self.unsub: Any = None
+        self.tasks: set[Any] = set()
+
+    def take_over(self, old: _Board) -> None:
+        """The board's unfinished put-back (old, an earlier arming of it) taken over by this arming, never refused as
+        offline: stopped, what the board had before PadSpan's first change carried over, so this arming's own end puts
+        back the board's own profile and advertising (never "Heart Sensor"), and a restart the put-back started is
+        waited for by this arming (_prepare). A put-back that failed (_put_back) is carried over the same way."""
+        self.profile_was, self.advertising_was_off = old.profile_was, old.advertising_was_off
+        self.reboot, old.reboot = old.reboot, None
+        task, old.task = old.task, None
+        if task is not None and not task.done():
+            task.cancel()
+
+
+def _state(hass: HomeAssistant, eid: str | None) -> str | None:
+    st = hass.states.get(eid) if eid else None
+    return None if st is None else str(st.state)
+
+
+def _available(hass: HomeAssistant, eid: str | None) -> bool:
+    """Whether Home Assistant has the entity and it is available: a service call to any other is dropped unsaid."""
+    return bool(eid) and _state(hass, eid) not in (None, "unavailable")
+
+
+def _presence(ents: dict[str, str]) -> str | None:
+    """The entity a board's being there is read from, through a restart too: its Status, else (older firmware) its BLE
+    Profile select, else its IRK sensor. Every entity of an ESPHome device goes unavailable with it."""
+    return ents.get("status") or ents.get("profile") or ents.get("irk")
+
+
+def _online(hass: HomeAssistant, ents: dict[str, str]) -> bool:
+    """Whether the board is there: its Status available; on firmware with no Status entity, any of its entities."""
+    if ents.get("status"):
+        return _available(hass, ents["status"])
+    return any(_available(hass, e) for e in ents.values())
+
+
+def _ble_name(hass: HomeAssistant, eid: str | None) -> str | None:
+    """The name a board advertises (its BLE Device Name), or None when it has none to say."""
+    name = _state(hass, eid)
+    return name if name not in (None, "", "unknown", "unavailable") else None
+
+
+def _board_row(hass: HomeAssistant, kr: dict[str, Any], board: dict[str, Any]) -> dict[str, Any]:
+    """A board as key_reader_state lists it: what the panel and the app show and arm it by; never its key. A board
+    with no Status entity (older firmware) says its status from its advertising switch, as the firmware's own Status
+    does when no phone is connected: advertising, idle, or unknown without that switch too. A board PadSpan itself is
+    restarting (its arming's profile change, or its put-back's) is "restarting" and online, so the panel and the app
+    offer it, until it is seen back or BOARD_RESTART_S has passed without it (then offline, as any board away). A
+    put-back that failed is the problem "restore" until it is done (_put_back)."""
+    ents = board["entities"]
+    sess = kr.get("board")
+    sess = sess if sess is not None and sess.board_id == board["board_id"] else None
+    owed = _put_backs(kr).get(board["board_id"])
+    restarting = (sess or owed) is not None and (sess or owed).reboot is not None
+    online = restarting or _online(hass, ents)
+    seen = hass.states.get(_presence(ents)) if not online and _presence(ents) else None
+    since = getattr(seen, "last_changed", None)
+    advertising = _state(hass, ents.get("advertising"))
+    if restarting:
+        status = "restarting"
+    elif not online:
+        status = "offline"
+    elif ents.get("status"):
+        status = str(_state(hass, ents["status"]))
+    else:
+        status = {"on": "advertising", "off": "idle"}.get(str(advertising), "unknown")
+    return {
+        "board_id": board["board_id"], "name": board["name"],
+        "ble_name": _ble_name(hass, ents.get("ble_name")),
+        "online": online,
+        "status": status,
+        "profile": board["profile"],
+        "advertising": True if advertising == "on" else False if advertising == "off" else None,
+        "preparing": bool(sess is not None and sess.busy > 0),
+        "offline_since": since.replace(microsecond=0).isoformat() if hasattr(since, "isoformat") else None,
+        "problem": (sess.problem or None) if sess is not None else
+                   "restore" if owed is not None and owed.task is None else None,
+        "result": dict(sess.result) if sess is not None and sess.result is not None else None,
+    }
+
+
+def _track(hass: HomeAssistant, entity_ids: list[str], cb: Any) -> Any:
+    from homeassistant.helpers.event import async_track_state_change_event  # noqa: PLC0415
+    return async_track_state_change_event(hass, entity_ids, cb)
+
+
+def _background(hass: HomeAssistant, coro: Any) -> Any:
+    """An armed board's steps run apart from the command that started them (its answer is sent at once), and never
+    hold up Home Assistant's stop (which ends the arming: _stopping). Its put-back is not one of these (_put_back)."""
+    return hass.async_create_background_task(coro, "padspan_ha key reader board")
+
+
+def _board_task(hass: HomeAssistant, sess: _Board, coro: Any) -> Any:
+    """One of the armed board's steps in the background, kept with it (sess.tasks) until it ends."""
+    task = _background(hass, coro)
+    sess.tasks.add(task)
+    task.add_done_callback(sess.tasks.discard)
+    return task
+
+
+async def _call(hass: HomeAssistant, sess: _Board, domain: str, service: str, role: str, problem: str,
+                **data: Any) -> bool:
+    """One service call to the armed board's own entity for `role`, waited for (BOARD_CALL_S at most). Home Assistant
+    drops a call to an entity that is unavailable without a word, so one is not made then. A call not made or failed
+    is said on the board (problem: profile, advertising or identity) and counted, never raised. Whether it went."""
+    eid = sess.ents.get(role)
+    if not eid:
+        return False
+    try:
+        if not _available(hass, eid):
+            raise LookupError("the entity is unavailable")
+        await asyncio.wait_for(hass.services.async_call(domain, service, {"entity_id": eid, **data}, blocking=True),
+                               BOARD_CALL_S)
+    except Exception as err:  # noqa: BLE001 — said on the board, counted; the arming goes on
+        sess.problem = problem
+        _count(hass, "board_problem")
+        _LOGGER.warning("Key reader: %s.%s on the board %s did not go through (%s)", domain, service, sess.name,
+                        type(err).__name__)
+        return False
+    return True
+
+
+class _Watch:
+    """One of the armed board's entities watched from before the call that changes it: `done(new_state)` says when
+    the change has come (it may keep its own count of what it has seen). wait() says whether it came in time; stop()
+    ends the watch, once."""
+
+    def __init__(self, hass: HomeAssistant, eid: str, done: Any) -> None:
+        self.came = asyncio.Event()
+
+        @callback
+        def _seen(event: Any) -> None:
+            if done(event.data.get("new_state")):
+                self.came.set()
+        self.unsub = _track(hass, [eid], _seen)
+
+    async def wait(self, seconds: float) -> bool:
+        if self.came.is_set():
+            return True
+        try:
+            await asyncio.wait_for(self.came.wait(), seconds)
+            return True
+        except asyncio.TimeoutError:
+            return False
+
+    def stop(self) -> None:
+        unsub, self.unsub = self.unsub, None
+        if unsub is not None:
+            unsub()
+
+
+def _reboot(hass: HomeAssistant, sess: _Board) -> _Watch:
+    """A restart PadSpan causes (a profile change), watched from before the call that causes it: back once the board
+    has gone unavailable and come back (_presence); a board already down when the watch starts is back at its first
+    available state. Kept with the board (sess.reboot), not with the step that started it, until the board is seen
+    back or BOARD_RESTART_S has passed since (_came_back): whoever goes on with the board waits on it, the put-back of
+    the same arming or the arming that takes that put-back over (_Board.take_over). The board is "restarting" while it
+    is kept (_board_row)."""
+    eid = str(_presence(sess.ents))
+    down = not _available(hass, eid)
+
+    def _back(new: Any) -> bool:
+        nonlocal down
+        if new is None or str(new.state) == "unavailable":
+            down = True
+            return False
+        return down
+    watch = _Watch(hass, eid, _back)
+    watch.until = asyncio.get_running_loop().time() + BOARD_RESTART_S
+    sess.reboot = watch
+    return watch
+
+
+def _reboot_over(sess: _Board) -> None:
+    """The board's restart watched no more: seen back, given up, or the call that would have caused it not made."""
+    watch, sess.reboot = sess.reboot, None
+    if watch is not None:
+        watch.stop()
+
+
+async def _came_back(hass: HomeAssistant, sess: _Board) -> bool:
+    """Whether the board is back from the restart PadSpan caused (sess.reboot), waited for until BOARD_RESTART_S from
+    the restart's start; after that, whether it is there now. A step cancelled while it waits leaves the watch to
+    whoever goes on with the board."""
+    watch = sess.reboot
+    if watch is not None:
+        back = await watch.wait(max(0.0, watch.until - asyncio.get_running_loop().time()))
+        if sess.reboot is watch:
+            _reboot_over(sess)
+        if back:
+            return True
+    return _available(hass, _presence(sess.ents))
+
+
+async def _there(hass: HomeAssistant, sess: _Board) -> bool:
+    """The board waited for until it is there (_presence available), BOARD_RESTART_S at most. Whether it is."""
+    eid = _presence(sess.ents)
+    if not eid or _available(hass, eid):
+        return bool(eid)
+    watch = _Watch(hass, eid, lambda new: new is not None and str(new.state) != "unavailable")
+    try:
+        return await watch.wait(BOARD_RESTART_S) or _available(hass, eid)
+    finally:
+        watch.stop()
+
+
+async def _refresh(hass: HomeAssistant, sess: _Board) -> None:
+    """A new identity for the board: no phone paired before reconnects, and the name shown is the one it advertises.
+    The board is `preparing` until its BLE Device Name shows a name other than the one before the press (the app
+    connects by it the moment preparing ends), or BOARD_NAME_S has passed (firmware that does not say its new name: the
+    app, which pairs only by the board's exact name, then looks for the old one and says so after 30 s). A board with
+    no name entity does not wait."""
+    sess.busy += 1
+    eid = sess.ents.get("ble_name")
+    before = _state(hass, eid)
+    named = _Watch(hass, eid, lambda new: new is not None and str(new.state) not in (
+        "", "unknown", "unavailable", str(before))) if eid else None
+    try:
+        if await _call(hass, sess, "button", "press", "refresh", "identity"):
+            _count(hass, "board_identity_refreshed")
+            if named is not None and not await named.wait(BOARD_NAME_S):
+                _LOGGER.debug("Key reader: the board %s showed no new name within %d s", sess.name, BOARD_NAME_S)
+    finally:
+        if named is not None:
+            named.stop()
+        sess.busy -= 1
+
+
+async def _prepare(hass: HomeAssistant, kr: dict[str, Any], sess: _Board) -> None:
+    """The board readied for a phone, in order: Heart Sensor chosen (it reboots; waited for), advertising on, a new
+    identity. A step the board has no entity for is skipped (older firmware). A board whose put-back this arming took
+    over (_Board.take_over) is waited for first: through the restart that put-back started ("restarting"), else until it
+    is there; what it had before PadSpan's first change stays what this arming's end puts back."""
+    try:
+        if sess.reboot is not None:
+            if not await _came_back(hass, sess):
+                sess.problem = "profile"          # as when its own profile change does not come back
+                _count(hass, "board_problem")
+                return
+        elif not _online(hass, sess.ents) and not await _there(hass, sess):
+            return
+        sess.advertising_was_off = sess.advertising_was_off or _state(hass, sess.ents.get("advertising")) == "off"
+        profile = _state(hass, sess.ents.get("profile"))
+        if sess.ents.get("profile") and profile not in (None, "unknown", "unavailable", BOARD_PROFILE):
+            was = sess.profile_was
+            sess.profile_was = was or profile    # before the call: an arming ended during it still puts it back
+            _reboot(hass, sess)
+            if not await _call(hass, sess, "select", "select_option", "profile", "profile", option=BOARD_PROFILE):
+                sess.profile_was = was
+                _reboot_over(sess)
+            else:
+                _count(hass, "board_profile_set")
+                if not await _came_back(hass, sess):
+                    sess.problem = "profile"
+                    _count(hass, "board_problem")
+                    return
+        if _state(hass, sess.ents.get("advertising")) == "off" and await _call(
+                hass, sess, "switch", "turn_on", "advertising", "advertising"):
+            _count(hass, "board_advertising_on")
+        await _refresh(hass, sess)
+    finally:
+        sess.busy -= 1
+
+
+async def _after_phone(hass: HomeAssistant, kr: dict[str, Any], sess: _Board) -> None:
+    """After a phone (a capture, or one that shared no key): a new identity, then advertising on again if it went off
+    (firmware that stops after a capture, or the owner), so the next phone finds the board. `preparing` meanwhile."""
+    sess.busy += 1
+    try:
+        await _refresh(hass, sess)
+        if kr.get("board") is sess and _state(hass, sess.ents.get("advertising")) == "off" and await _call(
+                hass, sess, "switch", "turn_on", "advertising", "advertising"):
+            _count(hass, "board_advertising_on")
+    finally:
+        sess.busy -= 1
+
+
+async def _restore(hass: HomeAssistant, sess: _Board) -> None:
+    """What PadSpan changed on the board put back, once its steps have stopped and the board is there (after the
+    restart PadSpan started, while one is under way): its profile (one more reboot, nobody pairing then), then, with its
+    profile back, its advertising off again if it was off before PadSpan's first change. Each is taken off what is
+    owed once it is done, so what is left is what still needs putting back (_put_back). A board not there is not put
+    back: said (problem) and counted by _call, never taken as done."""
+    if sess.tasks:
+        await asyncio.wait(set(sess.tasks))
+    if sess.reboot is not None:
+        await _came_back(hass, sess)
+    else:
+        await _there(hass, sess)
+    did = False
+    if sess.profile_was is not None and _state(hass, sess.ents.get("profile")) == sess.profile_was:
+        sess.profile_was = None                   # back already: a put-back's restart that came back late
+    if sess.profile_was is not None:
+        _reboot(hass, sess)
+        if not await _call(hass, sess, "select", "select_option", "profile", "profile", option=sess.profile_was):
+            _reboot_over(sess)
+        else:
+            did = True
+            if await _came_back(hass, sess):
+                sess.profile_was = None
+            else:
+                sess.problem = "profile"
+                _count(hass, "board_problem")
+    if sess.profile_was is None and sess.advertising_was_off:
+        if _state(hass, sess.ents.get("advertising")) == "off":
+            sess.advertising_was_off = False
+        elif await _call(hass, sess, "switch", "turn_off", "advertising", "advertising"):
+            sess.advertising_was_off, did = False, True
+    if did and sess.profile_was is None and not sess.advertising_was_off:
+        _count(hass, "board_restored")
+        _LOGGER.info("Key reader: the board %s got back what PadSpan changed", sess.name)
+
+
+def _start_board(hass: HomeAssistant, kr: dict[str, Any], board: dict[str, Any]) -> _Board:
+    """The board armed: watched and readied in the background (_prepare), its unfinished put-back taken over
+    (_Board.take_over). A phone's key is offered when its Status says "captured" (its IRK sensor read then: firmware
+    publishes the key before the Status, and republishes a bonded phone's old key when it reconnects); only a board
+    with no Status entity is watched by its IRK sensor. Home Assistant stopping ends the arming too (_stopping)."""
+    sess = _Board(board)
+    old = _put_backs(kr).pop(sess.board_id, None)
+    if old is not None:
+        sess.take_over(old)
+    kr["board"] = sess
+    status = sess.ents.get("status")
+    watched = [status] if status else [e for e in (sess.ents.get("irk"),) if e]
+
+    @callback
+    def _changed(event: Any) -> None:
+        if kr.get("board") is not sess:
+            return
+        eid = event.data.get("entity_id")
+        new, old = event.data.get("new_state"), event.data.get("old_state")
+        now, was = (None if new is None else str(new.state)), (None if old is None else str(old.state))
+        if now == was:
+            return
+        if status and eid == status:
+            if now in ("pairing", "capturing"):
+                sess.taken = None                                  # a phone connecting: its key is a new capture
+                sess.result = None
+            elif now in ("captured", "no_irk", "failed", "reconnected"):
+                # Before the new identity that follows: the name the phone saw. A phone paired before that came back
+                # (reconnected) brings no new key: recorded, nothing pressed.
+                sess.result = {"kind": now, "at": _iso(_now()), "ble_name": _ble_name(hass, sess.ents.get("ble_name"))}
+            if now == "captured":
+                _capture(hass, kr, sess, _state(hass, sess.ents.get("irk")))
+            elif now == "no_irk":
+                _fire(hass, "no_irk", board_id=sess.board_id)
+                _count(hass, "board_no_irk")
+                _board_task(hass, sess, _after_phone(hass, kr, sess))
+        elif not status and eid == sess.ents.get("irk"):
+            _capture(hass, kr, sess, now)
+
+    sess.unsub = _track(hass, watched, _changed)
+    _watch_stop(hass, kr)
+    _board_task(hass, sess, _prepare(hass, kr, sess))
+    return sess
+
+
+def _capture(hass: HomeAssistant, kr: dict[str, Any], sess: _Board, raw: str | None) -> None:
+    """A key on the armed board's IRK entity, after this arming started: offered once (offer), then a new identity
+    (_after_phone). Its "Failed: IRK not used", unknown or unavailable is no key."""
+    from .private_ble_resolver import _parse_irk  # noqa: PLC0415
+    key = _parse_irk(raw) if raw and raw not in ("unknown", "unavailable") else None
+    if key is None or key == sess.taken:
+        return
+    sess.taken = key
+
+    async def _offer_it() -> None:
+        try:
+            answer, _how = await offer(hass, kr, str(raw), source="irk_capture", board_id=sess.board_id,
+                                       reader=sess.name)
+            _count(hass, "board_offer_verified" if answer["verified"] else "board_offer")
+        except KeyRefused as refused:
+            _LOGGER.info("Key reader: what the board %s read is not a phone's key (%s)", sess.name, refused.code)
+        if kr.get("board") is sess:
+            await _after_phone(hass, kr, sess)
+    _board_task(hass, sess, _offer_it())
+
+
+def _end_board(hass: HomeAssistant, kr: dict[str, Any]) -> None:
+    """The armed board's arming over (Disarm, its minutes up, PadSpan unloaded, Home Assistant stopping, or another
+    arming): watched no more, its steps cancelled, and what PadSpan changed put back (_put_back). Nothing for a house
+    with no board armed."""
+    sess, kr["board"] = kr.get("board"), None
+    if sess is None:
+        return
+    if sess.unsub is not None:
+        sess.unsub()
+    for task in list(sess.tasks):
+        if not task.done():
+            task.cancel()
+    _put_back(hass, kr, sess)
+    _unwatch_stop(kr)
+
+
+def _put_back(hass: HomeAssistant, kr: dict[str, Any], sess: _Board) -> None:
+    """What PadSpan changed on the board put back (_restore), as a task Home Assistant waits for at its stop
+    (_stopping), never a background one, which its stop cancels. Kept by board in kr["put_back"] until everything is
+    put back: the board's next arming takes it over (_start_board), and one that fails stays there, shown as the
+    problem "restore" (_board_row), and is tried again at the board's next arming (carried over) or a disarm
+    (_retry_put_backs). In memory only: a restart of Home Assistant forgets it. Nothing for a board PadSpan left as it
+    was."""
+    backs = _put_backs(kr)
+    if sess.profile_was is None and not sess.advertising_was_off:
+        if backs.get(sess.board_id) is sess:
+            backs.pop(sess.board_id, None)
+        _reboot_over(sess)
+        return
+    backs[sess.board_id] = sess
+    sess.problem = ""
+    _watch_stop(hass, kr)
+
+    async def _run() -> None:
+        try:
+            async with asyncio.timeout(None) as limit:
+                sess.limit = limit
+                if kr.get("stopping"):
+                    _cut_short(sess)
+                await _restore(hass, sess)
+        except TimeoutError:
+            _LOGGER.warning("Key reader: Home Assistant stopped before the board %s was put back", sess.name)
+        finally:
+            sess.limit = None
+            _reboot_over(sess)                    # a restart nobody goes on to wait for (taken over: none here)
+
+    task = hass.async_create_task(_run(), "padspan_ha key reader put-back")
+    sess.task = task
+
+    def _done(t: Any) -> None:
+        if sess.task is t:
+            sess.task = None
+        if backs.get(sess.board_id) is not sess:  # taken over by the board's next arming
+            return
+        if sess.profile_was is None and not sess.advertising_was_off:
+            backs.pop(sess.board_id, None)
+        else:
+            _LOGGER.warning("Key reader: the board %s is not put back yet; PadSpan tries again at its next arming or a "
+                            "disarm", sess.name)
+        _unwatch_stop(kr)
+    task.add_done_callback(_done)
+
+
+def _retry_put_backs(hass: HomeAssistant, kr: dict[str, Any]) -> None:
+    """A put-back that failed tried again, at a disarm (the panel's leave sends one), for a board that is there now."""
+    for sess in list(_put_backs(kr).values()):
+        if sess.task is None and _online(hass, sess.ents):
+            _put_back(hass, kr, sess)
+
+
+def _cut_short(sess: _Board) -> None:
+    """A put-back given BOARD_STOP_S at most from now (Home Assistant stopping), well within its stop's 100 s."""
+    limit = sess.limit
+    if limit is not None:
+        by = asyncio.get_running_loop().time() + BOARD_STOP_S
+        if limit.when() is None or limit.when() > by:
+            limit.reschedule(by)
+
+
+def _watch_stop(hass: HomeAssistant, kr: dict[str, Any]) -> None:
+    """Home Assistant's stop listened for, once, while a board is armed or being put back (_stopping)."""
+    if kr.get("stop_unsub") is not None or kr.get("stopping"):
+        return
+
+    @callback
+    def _heard(_event: Any) -> None:
+        kr["stop_unsub"] = None                   # listened to once: gone with this call
+        _stopping(hass, kr)
+    kr["stop_unsub"] = hass.bus.async_listen_once("homeassistant_stop", _heard)
+
+
+def _unwatch_stop(kr: dict[str, Any]) -> None:
+    """The stop listened for no more once no board is armed and no put-back runs."""
+    if kr.get("board") is None and not any(s.task is not None for s in _put_backs(kr).values()):
+        unsub, kr["stop_unsub"] = kr.get("stop_unsub"), None
+        if unsub is not None:
+            unsub()
+
+
+def _stopping(hass: HomeAssistant, kr: dict[str, Any]) -> None:
+    """Home Assistant stopping: the board armed now is put back as its arming ends, and every put-back running, a
+    put-back started a moment before too, gets BOARD_STOP_S at most and is waited for by a task made now. Home
+    Assistant's stop (core.async_stop) cancels background tasks and sets aside the tasks running when it began (it
+    cancels them after its final writes); it waits, up to 100 s, only for tasks made after it began."""
+    kr["stopping"] = True
+    if kr.get("board") is not None:
+        _cancel_timer(kr)
+        kr["armed_until"] = 0.0
+        _end_board(hass, kr)
+    running = []
+    for sess in _put_backs(kr).values():
+        if sess.task is not None:
+            _cut_short(sess)
+            running.append(sess.task)
+    if running:
+        hass.async_create_task(asyncio.wait(running), "padspan_ha key reader put-backs at stop")
 
 
 @websocket_api.websocket_command({
@@ -173,13 +730,32 @@ async def ws_key_reader_hello(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.websocket_command({
     "type": "padspan_ha/key_reader_arm",
     vol.Optional("minutes", default=ARM_MINUTES): vol.All(int, vol.Range(min=1, max=30)),
+    # An irk-capture ESP32 to read the key with (key_reader_state's boards), by its Home Assistant device id: PadSpan
+    # readies it and offers what it captures. Without it, the iPhone key reader's Mac or this iPhone alone.
+    vol.Optional("board_id"): vol.All(id_text, vol.Length(min=1, max=64)),
 })
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_key_reader_arm(hass: HomeAssistant, connection, msg) -> None:
     """Wait for a phone to pair with the key reader for a few minutes (Add a phone): only then does the reader
-    tap its pairing request, and only then is a key it reads offered."""
+    tap its pairing request, and only then is a key it reads offered. With a board, PadSpan readies it in the
+    background (key_reader_state says how far) and offers each key it captures."""
     kr = _kr(hass)
+    board_id = str(msg.get("board_id") or "")
+    board = None
+    if board_id:
+        board = next((b for b in _irk_capture_devices(hass) if b["board_id"] == board_id), None)
+        if board is None:
+            connection.send_error(msg["id"], "not_found", "That key reader is not in Home Assistant.")
+            return
+        same = kr.get("board") is not None and kr["board"].board_id == board_id
+        # Its last arming's put-back still running (it may be restarting): this arming takes it over (_start_board).
+        owed = _put_backs(kr).get(board_id)
+        putting_back = owed is not None and owed.task is not None
+        if not same and not putting_back and not _board_row(hass, kr, board)["online"]:
+            _count(hass, "board_refused_offline")
+            connection.send_error(msg["id"], "board_offline", "The key reader is offline: plug it in where it has Wi-Fi.")
+            return
     minutes = int(msg.get("minutes") or ARM_MINUTES)
     _cancel_timer(kr)
     kr["armed_until"] = _now() + minutes * 60
@@ -188,12 +764,24 @@ async def ws_key_reader_arm(hass: HomeAssistant, connection, msg) -> None:
     def _expired() -> None:          # this arming's own timer: a new one, or Disarm, cancels it
         kr["timer"] = None
         kr["armed_until"] = 0.0
+        _end_board(hass, kr)
         _fire(hass, "disarmed")
     kr["timer"] = hass.loop.call_later(minutes * 60, _expired)
+    # Armed again with the same board ("Add another phone"): it stays as it is readied, the last phone's result
+    # cleared. Anything else ends its arming.
+    if kr.get("board") is not None and kr["board"].board_id != board_id:
+        _end_board(hass, kr)
+    elif kr.get("board") is not None:
+        kr["board"].result = None
+    if board is not None and kr.get("board") is None:
+        _start_board(hass, kr, board)
+        _count(hass, "board_armed")
     _fire(hass, "armed", until=until)
     _count(hass, "armed")
-    _LOGGER.info("Key reader: waiting for a phone for %d minutes", minutes)
-    connection.send_result(msg["id"], {"armed_until": until})
+    _LOGGER.info("Key reader: waiting for a phone for %d minutes%s", minutes,
+                 f" with the board {board['name']}" if board is not None else "")
+    connection.send_result(msg["id"], {"armed_until": until,
+                                       **({"board": _board_row(hass, kr, board)} if board is not None else {})})
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/key_reader_disarm"})
@@ -209,8 +797,8 @@ async def ws_key_reader_disarm(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_key_reader_state(hass: HomeAssistant, connection, msg) -> None:
-    """Whether PadSpan is waiting for a phone, the key readers seen in the last 3 minutes, and the keys offered,
-    newest first, each by its offer_id (never the key)."""
+    """Whether PadSpan is waiting for a phone, the key readers seen in the last 3 minutes, the irk-capture boards in
+    Home Assistant, and the keys offered, newest first, each by its offer_id (never the key)."""
     kr = _kr(hass)
     _drop_old(kr)
     now = _now()
@@ -218,7 +806,8 @@ async def ws_key_reader_state(hass: HomeAssistant, connection, msg) -> None:
     offers = []
     for oid, rec in sorted(kr["offers"].items(), key=lambda kv: -kv[1]["at"]):
         row = {"offer_id": oid, "name_hint": rec["name_hint"], "matched_count": rec["matched_count"],
-               "verified": rec["verified"], "age_s": int(now - rec["at"])}
+               "verified": rec["verified"], "age_s": int(now - rec["at"]), "source": rec["source"],
+               "board_id": rec["board_id"]}
         saved_as = known.get(rec["irk"].hex())
         if saved_as is not None:
             row["already_saved_as"] = saved_as
@@ -226,7 +815,44 @@ async def ws_key_reader_state(hass: HomeAssistant, connection, msg) -> None:
     readers = [{"reader_name": n, "last_seen_s": int(now - r["at"]), "profile_ok": r["profile_ok"],
                 "profile_expires": r["profile_expires"]}
                for n, r in sorted(kr["readers"].items(), key=lambda kv: -kv[1]["at"])]
-    connection.send_result(msg["id"], {**_arm_state(kr), "readers": readers, "offers": offers})
+    boards = [_board_row(hass, kr, b) for b in _irk_capture_devices(hass)]
+    connection.send_result(msg["id"], {**_arm_state(kr), "readers": readers, "boards": boards, "offers": offers})
+
+
+async def offer(hass: HomeAssistant, kr: dict[str, Any], text: str, *, source: str, board_id: str | None = None,
+                name_hint: str = "", reader: str = "") -> tuple[dict[str, Any], str]:
+    """A phone's key offered: read the way irk_validate reads one (best_key_reading), kept in memory until it is saved
+    or dropped, the event fired. The one way every key reader offers one: the Mac's (irk_offer), a board's capture
+    (_capture) and a pasted text (irk_offer_text). Each offer says where it came from, in key_reader_state and the
+    event: `source` (iphone_reader, irk_capture, pasted) and, for a board's capture, its `board_id`, so whoever waits on
+    a board tells its own capture from a key offered elsewhere. The same key again is the same offer, from where it
+    came last. Raises KeyRefused (invalid,
+    not_an_irk); else (the answer, never the key; how the key was read, best_key_reading's read_as)."""
+    _drop_old(kr)
+    best = best_key_reading(hass, text)
+    if best is None:
+        raise KeyRefused("invalid", "Could not parse IRK. Enter 32 hex chars or base64.")
+    irk, matched = best["irk_bytes"], len(best["matched"])
+    if not matched:
+        beacon = _looks_like_a_beacon_uuid(hass, irk)
+        if beacon:
+            raise KeyRefused("not_an_irk", beacon)
+    name_hint = str(name_hint or "").strip()[:64]
+    same = {irk, bytes(reversed(irk))}
+    oid = next((o for o, rec in kr["offers"].items() if rec["irk"] in same), None)
+    if oid is None:
+        if len(kr["offers"]) >= OFFERS_MAX:
+            kr["offers"].pop(min(kr["offers"], key=lambda o: kr["offers"][o]["at"]), None)
+        oid = "offer_" + secrets.token_hex(6)
+    kr["offers"][oid] = {"irk": irk, "name_hint": name_hint, "matched_count": matched, "verified": matched > 0,
+                         "at": _now(), "source": source, "board_id": board_id or None}
+    saved_as = (await known_keys(hass)).get(irk.hex())
+    _fire(hass, "offer", offer_id=oid, name_hint=name_hint, matched_count=matched, source=source,
+          board_id=board_id or None)
+    _LOGGER.info("Key reader: a phone's key offered by %s (%d rotating addresses match it)",
+                 str(reader or "a key reader")[:64], matched)
+    return ({"offer_id": oid, "matched_count": matched, "verified": matched > 0,
+             **({"already_saved_as": saved_as} if saved_as is not None else {})}, str(best["read_as"]))
 
 
 @websocket_api.websocket_command({
@@ -239,42 +865,43 @@ async def ws_key_reader_state(hass: HomeAssistant, connection, msg) -> None:
 @websocket_api.require_admin
 @websocket_api.async_response
 async def ws_irk_offer(hass: HomeAssistant, connection, msg) -> None:
-    """Offer a phone's key a key reader read, while PadSpan waits for a phone: read the way irk_validate reads one
-    (best_key_reading), kept in memory until it is saved or dropped. The same key again is the same offer."""
+    """Offer a phone's key a key reader read, while PadSpan waits for a phone (offer, the one way a key is offered)."""
     kr = _kr(hass)
     _drop_old(kr)
     if not _armed(kr):
         _count(hass, "offer_refused_not_armed")
         connection.send_error(msg["id"], "not_armed", "PadSpan is not waiting for a phone: press Add a phone first.")
         return
-    best = best_key_reading(hass, msg["irk_hex"])
-    if best is None:
-        _count(hass, "offer_refused_invalid")
-        connection.send_error(msg["id"], "invalid", "Could not parse IRK. Enter 32 hex chars or base64.")
+    try:
+        answer, _how = await offer(hass, kr, msg["irk_hex"], source=msg["source"],
+                                   name_hint=str(msg.get("name_hint") or ""), reader=str(msg.get("reader_name") or ""))
+    except KeyRefused as refused:
+        _count(hass, "offer_refused_" + refused.code)
+        connection.send_error(msg["id"], refused.code, *refused.args, **refused.kwargs)
         return
-    irk, matched = best["irk_bytes"], len(best["matched"])
-    if not matched:
-        beacon = _looks_like_a_beacon_uuid(hass, irk)
-        if beacon:
-            _count(hass, "offer_refused_not_an_irk")
-            connection.send_error(msg["id"], "not_an_irk", beacon)
-            return
-    name_hint = str(msg.get("name_hint") or "").strip()[:64]
-    same = {irk, bytes(reversed(irk))}
-    oid = next((o for o, rec in kr["offers"].items() if rec["irk"] in same), None)
-    if oid is None:
-        if len(kr["offers"]) >= OFFERS_MAX:
-            kr["offers"].pop(min(kr["offers"], key=lambda o: kr["offers"][o]["at"]), None)
-        oid = "offer_" + secrets.token_hex(6)
-    kr["offers"][oid] = {"irk": irk, "name_hint": name_hint, "matched_count": matched, "verified": matched > 0,
-                         "at": _now()}
-    saved_as = (await known_keys(hass)).get(irk.hex())
-    _fire(hass, "offer", offer_id=oid, name_hint=name_hint, matched_count=matched)
-    _count(hass, "offer_verified" if matched > 0 else "offer")
-    _LOGGER.info("Key reader: a phone's key offered by %s (%d rotating addresses match it)",
-                 str(msg.get("reader_name") or "a key reader")[:64], matched)
-    connection.send_result(msg["id"], {"offer_id": oid, "matched_count": matched, "verified": matched > 0,
-                                       **({"already_saved_as": saved_as} if saved_as is not None else {})})
+    _count(hass, "offer_verified" if answer["verified"] else "offer")
+    connection.send_result(msg["id"], answer)
+
+
+@websocket_api.websocket_command({
+    "type": "padspan_ha/irk_offer_text",
+    vol.Required("text"): vol.All(str, vol.Length(min=1, max=TEXT_MAX)),
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_irk_offer_text(hass: HomeAssistant, connection, msg) -> None:
+    """Offer a phone's key the owner pasted: 32 hex characters, base64, or everything from the password box of the
+    Mac's Keychain entry (its Remote IRK). Needs no arming. Answers as irk_offer does, never the key."""
+    try:
+        answer, how = await offer(hass, _kr(hass), msg["text"], source="pasted", reader="a pasted text")
+    except KeyRefused as refused:
+        _count(hass, "pasted_refused")
+        connection.send_error(msg["id"], refused.code, *refused.args, **refused.kwargs)
+        return
+    _count(hass, "pasted_offer")
+    if how.startswith("keychain"):
+        _count(hass, "pasted_offer_keychain")
+    connection.send_result(msg["id"], answer)
 
 
 def _people(hass: HomeAssistant) -> Any:
@@ -617,4 +1244,4 @@ async def ws_irk_offer_discard(hass: HomeAssistant, connection, msg) -> None:
 
 
 WS_COMMANDS = (ws_key_reader_hello, ws_key_reader_arm, ws_key_reader_disarm, ws_key_reader_state, ws_irk_offer,
-               ws_irk_offer_save, ws_irk_offer_discard)
+               ws_irk_offer_text, ws_irk_offer_save, ws_irk_offer_discard)

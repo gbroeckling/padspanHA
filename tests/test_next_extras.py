@@ -175,9 +175,9 @@ def test_the_consent_lines():
     consent = "Only add the phones of people who've agreed."
     assert consent in _read("views/iphone_irk.js") and consent in _read("views/settings.js")
     irk = _read("views/iphone_irk.js")
-    # 2026-12-13: an iPhone's Setup opens the key reader's steps (renderCaptureSteps, below), which say it; no alert.
+    # 2026-12-13: an iPhone's Setup opens Add a phone (renderAddPhone, below), whose name step says it; no alert.
     assert "export function iphoneSetupAlert(" not in irk
-    assert "phoneConsent()" in irk[irk.index("export function renderCaptureSteps("):]
+    assert "phoneConsent()" in irk[irk.index("export function renderAddPhone("):]
     assert "phoneConsent()" in _read("views/bluetooth.js")
     assert "Tell your guest their tag is followed" in _read("views/guests.js")
     assert "including neighbours' and passers-by's" in _read("views/settings.js")

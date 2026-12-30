@@ -9,7 +9,6 @@ new one or none. The key is in no answer, no event and no log line."""
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import logging
 import pathlib
@@ -62,11 +61,12 @@ class _People:
 
 
 class _Reg:
-    """The entity registry: PadSpan's trackers by unique_id, and the persons."""
+    """The entity registry: PadSpan's trackers by unique_id, the persons, and the entities by entity id."""
 
     def __init__(self) -> None:
         self.trackers: dict[str, str] = {}
         self.persons: dict[str, str] = {}          # entity_id -> the collection's item id
+        self.entities: dict = {}                   # no irk-capture board (tests/test_key_reader_boards.py has them)
 
     def async_get_entity_id(self, domain, platform, unique_id):
         if domain == "device_tracker" and platform == DOMAIN:
@@ -233,7 +233,7 @@ def test_every_command_is_admin_only_registered_and_in_the_manual():
     src = (_CC / "ws_key_reader.py").read_text(encoding="utf-8")
     cmds = re.findall(r'"type": "padspan_ha/([a-z_]+)"', src)
     assert cmds == ["key_reader_hello", "key_reader_arm", "key_reader_disarm", "key_reader_state", "irk_offer",
-                    "irk_offer_save", "irk_offer_discard"]
+                    "irk_offer_text", "irk_offer_save", "irk_offer_discard"]
     for chunk in src.split("@websocket_api.websocket_command(")[1:]:
         head = chunk[:chunk.index("async def")]
         assert "@websocket_api.require_admin" in head and "@websocket_api.async_response" in head
@@ -249,7 +249,8 @@ def test_every_command_is_admin_only_registered_and_in_the_manual():
 def test_the_save_is_the_key_reader_steps_own_and_no_second_copy():
     """One save: irk_add's (add_key), object_label_set's (set_label) and the steps' linkKey carry (add_carried)."""
     src = (_CC / "ws_key_reader.py").read_text(encoding="utf-8")
-    assert "from .ws_irk import KeyRefused, _looks_like_a_beacon_uuid, add_key, best_key_reading, known_keys" in src
+    assert ("from .ws_irk import KeyRefused, _irk_capture_devices, _looks_like_a_beacon_uuid, add_key, best_key_reading, "
+            "known_keys") in src
     assert "from .ws_objects import set_label" in src and "from .ws_settings import add_carried" in src
     assert "irk_devices" not in src and "atlas_3d_carries" not in src and "followed_addrs" not in src
     irk = (_CC / "ws_irk.py").read_text(encoding="utf-8")
@@ -332,10 +333,10 @@ async def test_an_offer_is_read_like_irk_validate_and_never_says_the_key(rig, ca
     oid = c.result["offer_id"]
     assert c.result == {"offer_id": oid, "matched_count": 1, "verified": True}
     assert rig.events[-1] == ("padspan_key_reader", {"state": "offer", "offer_id": oid, "name_hint": "Kim's iPhone",
-                                                     "matched_count": 1})
+                                                     "matched_count": 1, "source": "iphone_reader", "board_id": None})
     st = (await _ws(KR.ws_key_reader_state, rig.hass)).result
     assert st["offers"] == [{"offer_id": oid, "name_hint": "Kim's iPhone", "matched_count": 1, "verified": True,
-                             "age_s": 0}]
+                             "age_s": 0, "source": "iphone_reader", "board_id": None}]
     # Kept as read: PadSpan's resolver tries both byte orders (private_ble_resolver._address_matches_irk).
     assert rig.hass.data[DOMAIN][KR.DATA_KEY_READER]["offers"][oid]["irk"].hex() in (_SECRETS[0], _SECRETS[1])
     _no_key_in(c.result, st, rig.events, caplog.text)
@@ -732,15 +733,15 @@ async def test_a_key_padspan_already_has_is_named_again_and_given_to_its_person(
 
 
 async def test_a_key_saved_from_its_base64_is_the_same_key_named_on_the_id_it_is_tracked_by(rig):
-    """A key PadSpan saved before from its base64 (as Home Assistant prints it) is kept as decoded: byte-reversed
-    from the hex the reader sends, and tracked by that id. It is the key the offer says PadSpan has: its Save adds no
-    second record, and the name, the follow, the carry and the tracker ask all go to the id it is tracked by. The IRK
-    Manager's Remove of the key it lists then takes it, and the ask, as a whole."""
+    """A key a PadSpan before 2026-12-29 saved from its base64 (as Home Assistant prints it) is kept as decoded:
+    byte-reversed from the hex the reader sends, and tracked by that id. (Since then irk_add reads base64 reversed, as
+    Home Assistant does: best_key_reading.) It is the key the offer says PadSpan has: its Save adds no second record,
+    and the name, the follow, the carry and the tracker ask all go to the id it is tracked by. The IRK Manager's Remove
+    of the key it lists then takes it, and the ask, as a whole."""
     rev = bytes.fromhex(_KEY)[::-1]
     tracked = f"irk:{rev.hex()}"
-    added = await _ws(ws_irk.ws_irk_add, rig.hass, name="Old name", irk_hex=base64.b64encode(rev).decode())
-    assert added.error is None and added.result["canonical_id"] == tracked
-    assert rig.settings.data["irk_devices"] == [{"name": "Old name", "irk_hex": rev.hex()}]
+    rig.settings.data["irk_devices"] = [{"name": "Old name", "irk_hex": rev.hex()}]      # as that PadSpan saved it
+    await rig.resolver.async_load()
     offer = (await _armed_offer(rig)).result                      # the hex, as the reader sends it
     assert offer["already_saved_as"] == "Old name"
     c = await _ws(KR.ws_irk_offer_save, rig.hass, offer_id=offer["offer_id"], name="Kim's iPhone",
