@@ -818,8 +818,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _quiet_error("setup:entry_forensics")
         _LOGGER.debug("Forensics setup failed: %s", err)
 
-    # People in building's day count (visitor_log.py): its file, and an
-    # estimate a minute when nothing else asked for one.
+    # People in building's day count (visitor_log.py), only while counting is
+    # on: its file, and an estimate a minute when nothing else asked for one.
     try:
         from .visitor_log import async_setup_visitor_log
         await async_setup_visitor_log(hass)

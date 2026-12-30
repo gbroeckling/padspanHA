@@ -183,3 +183,388 @@ def test_without_the_log_the_estimate_is_unchanged(monkeypatch):
     from tests.test_occupancy_people import _estimate, _the_house
     res = _estimate(_the_house(monkeypatch))
     assert res["visitors_24h"] is None and res["total_estimate"] == 2
+
+
+# ── The independent review of a21d4476d: each of these failed there ──
+# Every call below goes the way ws_occupancy.compute_occupancy_estimate goes:
+# note(), then summary(), on every estimate, whether or not the note became a tick.
+
+import time as _time  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from custom_components.padspan_ha.const import DATA_SETTINGS  # noqa: E402
+
+FP_A = {"s1": -60.0, "s2": -70.0}
+FP_X = {"s1": -61.0, "s2": -71.0}     # the next guest, a metre away
+
+
+def ask(log, now, seen, claimed=()):
+    """One occupancy estimate. seen: {address: (fingerprint, last heard)}."""
+    log.note([], {a: fp for a, (fp, _h) in seen.items()}, {a: h for a, (_fp, h) in seen.items()}, now,
+             **({"claimed": claimed} if claimed else {}))
+    return log.summary(now)
+
+
+def _two_phones(between_ticks_at: float, a_gap: float):
+    """Guest A (address A0, then A1 from T+400) and guest X (X0, then X1 from T-1), side by side.
+    At the tick at T, A0's freshest advert is a_gap seconds old. Someone else asks between_ticks_at seconds
+    after that tick (a second screen, the card clicked, the Atlas's room sheet)."""
+    log = VL.VisitorLog(None)
+    T = T0 + 600
+    ask(log, T - 60, {"A0": (FP_A, T - 61), "X0": (FP_X, T - 61)})
+    ask(log, T, {"A0": (FP_A, T - a_gap), "X0": (FP_X, T - 2), "X1": (FP_X, T - 0.5)})
+    x = T + between_ticks_at
+    ask(log, x, {"A0": (FP_A, x - 1), "X0": (FP_X, T - 2), "X1": (FP_X, x - 1)})
+    for k in range(1, 16):
+        t = T + 60 * k
+        seen = {"X1": (FP_X, t - 1)}
+        if t - (T - 2) <= 120:
+            seen["X0"] = (FP_X, T - 2)
+        if t < T + 400:
+            seen["A0"] = (FP_A, t - 1)
+        else:
+            seen["A1"] = (FP_A, t - 1)
+            if t - (T + 399) <= 120:
+                seen["A0"] = (FP_A, T + 399)
+        s = ask(log, t, seen)
+    return s
+
+
+def test_control_with_no_call_between_ticks_two_phones_are_two():
+    assert _two_phones(between_ticks_at=0.0, a_gap=3.0)["phones"] == 2
+
+
+def test_the_card_clicked_48_s_after_a_tick_does_not_make_a_third_phone():
+    """A1: summary() between ticks judged A0 ended on the tick's stale times and handed it X's new address."""
+    assert _two_phones(between_ticks_at=48.0, a_gap=3.0)["phones"] == 2
+
+
+def test_one_overview_screen_polling_at_30_s_does_not_make_a_third_phone():
+    assert _two_phones(between_ticks_at=30.0, a_gap=16.0)["phones"] == 2
+
+
+def test_a_phone_silent_for_70_s_across_its_address_change_is_one_phone():
+    """B4: the old address waits the whole LINK_S for its successor, not only its first look."""
+    log = VL.VisitorLog(None)
+    t = T0
+    while t <= T0 + 600:
+        ask(log, t, {"A0": (FP_A, t - 1)})
+        t += 60
+    last = T0 + 599
+    while t <= T0 + 1800:                                      # silent 70 s (a coat room, a porch), then A1
+        seen = {}
+        if t - last <= 120:
+            seen["A0"] = (FP_A, last)
+        if t >= last + 70:
+            seen["A1"] = (FP_A, t - 1)
+        ask(log, t, seen)
+        t += 60
+    assert log.summary(t)["phones"] == 1
+
+
+def test_a_known_phones_new_address_seen_before_padspan_claims_it_is_not_a_guest_for_the_day(monkeypatch):
+    """B2: the presence coordinator resolves an IRK phone's new address at its next poll; an estimate in
+    between saw it unclaimed. Once claimed it leaves the log."""
+    from tests.test_occupancy_people import SCANNERS, _ad, _estimate, _hass, _obj
+    now = [T0]
+    monkeypatch.setattr(_time, "time", lambda: now[0])
+    log = VL.VisitorLog(None)
+    OLD, NEW = "4F:49:7F:E7:CD:2B", "5A:11:22:33:44:55"
+
+    def ads(addr):
+        return [_ad(addr, "s1", -60, apple="Nearby Info"), _ad(addr, "s2", -70, apple="Nearby Info")]
+
+    def house(addr, every):
+        h = _hass(monkeypatch, ads=ads(NEW), scanners=SCANNERS, objects={
+            "private:p": _obj("private:p", "private_ble", label="Phone", room="Kitchen", address=addr,
+                              all_addresses=every)})
+        h.data[DOMAIN][VL.DATA_VISITOR_LOG] = log
+        return h
+
+    _estimate(house(OLD, [OLD]))             # the coordinator's last poll still has the old address
+    for k in range(1, 10):
+        now[0] = T0 + 60 * k
+        v = _estimate(house(NEW, [OLD, NEW]))["visitors_24h"]
+    assert v["phones"] == 0 and v["estimate"] == 1, v
+
+
+def test_a_known_person_whose_phone_is_seen_before_home_assistant_says_home_is_one_person(monkeypatch):
+    """B3: heard as a phone of its own ("iPhone") before the person is home, then as the person: one."""
+    from tests.test_occupancy_people import PERSONS, SCANNERS, TRACKERS, _estimate, _hass, _obj, _person
+    now = [T0]
+    monkeypatch.setattr(_time, "time", lambda: now[0])
+    log = VL.VisitorLog(None)
+    phone = _obj("private:jordan", "private_ble", name="iPhone", room="Kitchen", address="4F:49:7F:E7:CD:2B")
+    away = _person("person.jordan", "Jordan", "device_tracker.iphone", state="not_home")
+    for k, person in enumerate([away, away, PERSONS[2], PERSONS[2], PERSONS[2]]):
+        now[0] = T0 + 60 * k
+        h = _hass(monkeypatch, persons=[person], trackers=TRACKERS, objects={"private:jordan": dict(phone)},
+                  scanners=SCANNERS)
+        h.data[DOMAIN][VL.DATA_VISITOR_LOG] = log
+        res = _estimate(h)
+        assert res["total_estimate"] == 1          # the live count is right every minute
+    v = res["visitors_24h"]
+    assert v["estimate"] == 1 and v["known"] == ["Jordan"], v["known"]
+
+
+# ── The review's fixes, one test each ──────────────────────────────────────
+
+def test_after_a_restart_an_address_not_yet_heard_again_has_not_ended(monkeypatch):
+    """A1, the start: silence is counted only from when this run began listening. A0, kept across the
+    restart and not yet heard again, took X's new address at the first tick, and A's own next address
+    then started a phone of its own."""
+    before = VL.VisitorLog(None)
+    T = T0 + 600
+    for k in range(5):
+        t = T0 + 360 + 60 * k
+        ask(before, t, {"A0": (FP_A, t - 1), "X0": (FP_X, t - 1)})
+    log = VL.VisitorLog(None)                     # Home Assistant restarted: the log as loaded
+    log.known, log.addrs, log.ticks = before.known, before.addrs, before.ticks
+    t = T + 100                                   # X changed address while it was down; A0 heard again at T+130
+    ask(log, t, {"X1": (FP_X, t - 1)})
+    for k in range(1, 12):
+        t = T + 100 + 60 * k
+        seen = {"X1": (FP_X, t - 1)}
+        if t < T + 500:
+            seen["A0"] = (FP_A, t - 1)
+        else:
+            seen["A1"] = (FP_A, t - 1)
+            if t - (T + 499) <= 120:
+                seen["A0"] = (FP_A, T + 499)
+        s = ask(log, t, seen)
+    assert s["phones"] == 2
+
+
+class _Store:
+    """Home Assistant's Store, written down."""
+
+    def __init__(self, hass=None, version=1, key=""):
+        self.key, self.saved, self.removed = key, [], 0
+
+    async def async_load(self):
+        return None
+
+    async def async_save(self, data):
+        import copy
+        self.saved.append(copy.deepcopy(data))
+
+    async def async_remove(self):
+        self.removed += 1
+
+
+def _run(coro):
+    return asyncio.new_event_loop().run_until_complete(coro)
+
+
+def _event_helpers(monkeypatch, **fns):
+    """homeassistant.helpers.event, with only what the test gives it."""
+    import sys
+    monkeypatch.setitem(sys.modules, "homeassistant.helpers.event", SimpleNamespace(**fns))
+
+
+def _house(monkeypatch, on: bool):
+    sampler = {"started": 0, "stopped": 0}
+
+    def _interval(hass, fn, every):
+        sampler["started"] += 1
+        return lambda: sampler.__setitem__("stopped", sampler["stopped"] + 1)
+
+    _event_helpers(monkeypatch, async_track_time_interval=_interval,
+                   async_call_later=lambda hass, delay, cb: (lambda: None))
+    stores: list[_Store] = []
+    monkeypatch.setattr(VL, "Store", lambda hass, v, key: stores.append(_Store(hass, v, key)) or stores[-1])
+    tasks: list = []
+    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={VL.SETTING: on})}},
+                           async_create_task=lambda c: tasks.append(c))
+    return hass, sampler, stores, tasks
+
+
+def test_counting_is_off_by_default_and_then_nothing_runs_or_is_kept(monkeypatch):
+    """A2: off (the default), no sampler, no log, no file."""
+    from custom_components.padspan_ha.settings_store import DEFAULT_SETTINGS
+    assert DEFAULT_SETTINGS[VL.SETTING] is False
+    hass, sampler, stores, _tasks = _house(monkeypatch, on=False)
+    _run(VL.async_setup_visitor_log(hass))
+    assert sampler["started"] == 0 and VL.get_visitor_log(hass) is None and not stores
+
+
+def test_switched_on_it_starts_from_now_and_switched_off_it_removes_the_log(monkeypatch):
+    """A2: on starts an empty log ("since" the first tick) and the sampler; off stops the sampler and
+    removes the log, from memory and from disk."""
+    monkeypatch.setattr(_time, "time", lambda: T0)
+    hass, sampler, stores, tasks = _house(monkeypatch, on=True)
+    _run(VL.async_apply_setting(hass))
+    for c in tasks:
+        c.close()                                  # the first estimate, at once (not run here)
+    log = VL.get_visitor_log(hass)
+    assert log is not None and sampler["started"] == 1 and log.started == T0
+    log.note([], {"a": FP_A}, {}, T0 + 5)
+    s = log.summary(T0 + 5)
+    assert s["since"] == T0 + 5 and s["full_day"] is False
+
+    hass.data[DOMAIN][DATA_SETTINGS].data[VL.SETTING] = False
+    _run(VL.async_apply_setting(hass))
+    assert VL.get_visitor_log(hass) is None and sampler["stopped"] == 1 and stores[-1].removed == 1
+
+
+def test_the_log_is_saved_within_five_minutes_while_ticks_keep_coming(monkeypatch):
+    """B1: a tick a minute against Store.async_delay_save's five minutes restarted its wait for ever, so
+    nothing was written until a clean stop. Now one save is due five minutes after a change, whatever
+    comes meanwhile."""
+    later = []
+    _event_helpers(monkeypatch, async_call_later=lambda hass, delay, cb: later.append((delay, cb)) or (lambda: None))
+    monkeypatch.setattr(VL, "Store", _Store)
+    tasks: list = []
+    log = VL.VisitorLog(SimpleNamespace(data={}, async_create_task=lambda c: tasks.append(c)))
+    for k in range(10):
+        log.note([], {"a": FP_A}, {}, T0 + 60 * k)
+    assert [d for d, _cb in later] == [VL.SAVE_DELAY_S]
+    later[0][1]()                                   # five minutes on
+    _run(tasks.pop())
+    assert len(log.store.saved) == 1 and len(log.store.saved[0]["ticks"]) == 10
+    log.note([], {"a": FP_A}, {}, T0 + 660)
+    assert len(later) == 2                          # the next change has its own save
+
+
+def test_an_address_claimed_after_it_was_linked_leaves_and_its_predecessor_links_again():
+    """B2: a known phone's new address, seen a poll before PadSpan knew it, took a guest's ended address
+    as its predecessor. Once claimed it leaves the log, and the guest's address waits for its own next."""
+    log = VL.VisitorLog(None)
+    for k in range(4):
+        ask(log, T0 + 60 * k, {"A0": (FP_A, T0 + 60 * k - 1)})
+    t = T0 + 240                                     # A0 last heard T0+179; K1 (a known phone's) appears
+    ask(log, t, {"A0": (FP_A, T0 + 179), "K1": (FP_X, t - 1)})
+    assert log.addrs["K1"]["p"] == "A0"
+    ask(log, t + 60, {"K1": (FP_X, t + 59), "A1": (FP_A, t + 59)}, claimed={"K1"})   # A back after a porch
+    s = ask(log, t + 120, {"A1": (FP_A, t + 119)}, claimed={"K1"})
+    assert "K1" not in log.addrs and log.addrs["A1"]["p"] == "A0" and s["phones"] == 1
+
+
+def test_a_real_count_scales_the_day_by_this_logs_own_figure_at_that_minute():
+    """B5: the owner's count at a busy moment against the log's own people figure at the nearest tick."""
+    log = VL.VisitorLog(None)
+    devs = [Device(f"g{i}", own_receivers(i), T0, T0 + 3600) for i in range(10)]
+    evening(log, devs, T0, T0 + 3600)
+    plain = log.summary(T0 + 3600)
+    assert plain["scaled"] is None and plain["estimate"] == 8          # ten devices by one in four with a watch
+    s = log.summary(T0 + 3600, [(T0 + 1810, 12)])                      # "12 here" at 30 minutes
+    assert (s["scaled"], s["scaled_count"], s["scaled_at"], s["scaled_figure"]) == (12, 12, T0 + 1810, 8)
+    assert log.summary(T0 + 3600, [(T0 - 7200, 30)])["scaled"] is None   # before the log: not this day's
+
+
+def test_a_count_for_one_room_does_not_scale_the_day(monkeypatch):
+    """B5: Record the real count's history (settings.occupancy_training), whole-house counts only."""
+    from datetime import datetime, timezone
+    from tests.test_occupancy_people import SCANNERS, _ad, _estimate, _hass
+    now = [T0]
+    monkeypatch.setattr(_time, "time", lambda: now[0])
+    log = VL.VisitorLog(None)
+    guest = [_ad("4F:49:7F:E7:CD:2B", "s3", -60, apple="Nearby Info"), _ad("4F:49:7F:E7:CD:2B", "s2", -85, apple="Nearby Info")]
+    iso = datetime.fromtimestamp(T0, timezone.utc).isoformat()
+    for training, want in (([{"ts": iso, "actual": 3, "room": "Kitchen"}], None),
+                           ([{"ts": iso, "actual": 3, "room": ""}], 3)):
+        h = _hass(monkeypatch, ads=guest, scanners=SCANNERS, settings={"occupancy_training": training})
+        h.data[DOMAIN][VL.DATA_VISITOR_LOG] = log
+        assert _estimate(h)["visitors_24h"]["scaled"] == want
+
+
+def test_most_at_once_does_not_count_an_address_and_the_one_carrying_it_on_as_two():
+    """C1: for 45 s after a change both addresses are heard lately; once linked they are one device."""
+    log = VL.VisitorLog(None)
+    fp = {"s1": -60, "s2": -70}
+    log.note([], {"a#0": fp}, {"a#0": T0 - 1}, T0)
+    log.note([], {"a#0": fp, "a#1": fp}, {"a#0": T0 + 20, "a#1": T0 + 59}, T0 + 60)
+    for k in range(2, 6):
+        log.note([], {"a#1": fp}, {"a#1": T0 + 60 * k - 1}, T0 + 60 * k)
+    assert log.addrs["a#1"]["p"] == "a#0"
+    assert max(t[2] for t in log.ticks) == 1 and log.summary(T0 + 300)["peak"] == 1
+
+
+def test_a_new_address_first_heard_by_fewer_receivers_still_links_once_they_hear_it():
+    """C2: at first sight a new address is heard by two of the four receivers, a few dB under the old
+    address's two-minute best; each receiver it lacked charged 20 dB, so its own phone failed to link."""
+    log = VL.VisitorLog(None)
+    full = {"s1": -60, "s2": -66, "s3": -72, "s4": -78}
+    for k in range(4):
+        log.note([], {"a#0": full}, {"a#0": T0 + 60 * k - 1}, T0 + 60 * k)
+    thin = {"s1": -68, "s2": -74}                                # 8 dB under, two receivers
+    log.note([], {"a#0": full, "a#1": thin}, {"a#0": T0 + 179, "a#1": T0 + 238}, T0 + 240)
+    for k in range(5, 10):
+        log.note([], {"a#1": full}, {"a#1": T0 + 60 * k - 1}, T0 + 60 * k)
+    assert log.addrs["a#1"]["p"] == "a#0" and log.summary(T0 + 540)["phones"] == 1
+
+
+def test_links_are_as_many_as_can_be_made_the_closest_breaking_ties():
+    """C3: closest-first gave the earlier ended address the new address it was nearest by noise; the
+    other ended address then had none in its window. Two phones counted three."""
+    log = VL.VisitorLog(None)
+    fa, fb = {"s1": -60, "s2": -70}, {"s1": -62, "s2": -73}
+    ca, cb = {"s1": -63, "s2": -73}, {"s1": -61, "s2": -71}      # cb is nearer to fa than ca is
+    log.note([], {"Ea": fa, "Eb": fb}, {"Ea": T0 - 1, "Eb": T0 - 1}, T0)
+    log.note([], {"Ea": fa, "Eb": fb}, {"Ea": T0 + 59, "Eb": T0 + 59}, T0 + 60)
+    log.note([], {"Ea": fa, "Eb": fb}, {"Ea": T0 + 119, "Eb": T0 + 119}, T0 + 120)
+    log.note([], {"Ea": fa, "Eb": fb, "Ca": ca}, {"Ea": T0 + 150, "Eb": T0 + 179, "Ca": T0 + 160}, T0 + 180)
+    log.note([], {"Ea": fa, "Eb": fb, "Ca": ca, "Cb": cb},
+             {"Ea": T0 + 150, "Eb": T0 + 195, "Ca": T0 + 239, "Cb": T0 + 235}, T0 + 240)
+    for k in range(5, 9):
+        t = T0 + 60 * k
+        log.note([], {"Ca": ca, "Cb": cb}, {"Ca": t - 1, "Cb": t - 1}, t)
+    assert (log.addrs["Ca"]["p"], log.addrs["Cb"]["p"]) == ("Ea", "Eb")
+    assert log.summary(T0 + 480)["phones"] == 2
+
+
+def test_the_households_devices_heard_when_counting_began_are_left_out_along_their_chains():
+    """C4: switched on, what the first tick hears is the household's (a watch, an iPad); followed across
+    its address changes, it never counts as a guest. A known person home then, unplaced, is not taken as
+    a guest's phone either."""
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    home = [{"name": "Alex", "entity_id": "person.alex", "room": None}]
+    watch = Device("watch", own_receivers(1), T0, T0 + 4 * 3600, phase=300)
+    guest = Device("guest", own_receivers(2), T0 + 3600, T0 + 3 * 3600, phase=100)
+    evening(log, [watch, guest], T0, T0 + 4 * 3600, people=lambda t: home)
+    s = log.summary(T0 + 4 * 3600)
+    assert s["household"] == 1 and s["phones"] == 1 and s["absorbed"] == 0
+    assert (s["estimate"], s["known"]) == (2, ["Alex"])            # Alex and the guest
+    assert all(r["h"] for a, r in log.addrs.items() if a.startswith("watch"))
+
+
+def test_a_row_of_the_wrong_kind_in_the_file_is_left_out_and_the_rest_kept():
+    """C7: a time written as text made the load raise, so the feature never started and the file was
+    never rewritten."""
+    log = VL.VisitorLog(None)
+    evening(log, [Device("a", {"s1": -60, "s2": -75}, T0, T0 + 3600)], T0, T0 + 3600)
+    data = log._data()
+    good = dict(next(iter(data["addrs"].values())))
+    data["addrs"]["text time"] = {**good, "f": "yesterday"}
+    data["addrs"]["text print"] = {**good, "fp0": {"s1": "-60"}}
+    data["known"]["person.x"] = {"f": "x", "l": T0, "u": False, "n": "X", "k": [], "s": False}
+    data["ticks"] = [list(t) for t in data["ticks"]] + [[T0 + 3600, "2", 0, 0]]
+
+    class _S:
+        async def async_load(self):
+            return data
+
+    again = VL.VisitorLog(None)
+    again.store = _S()
+    VL.time.time, real = (lambda: T0 + 3600), VL.time.time
+    try:
+        _run(again.async_load())
+    finally:
+        VL.time.time = real
+    assert "text time" not in again.addrs and "text print" not in again.addrs and "person.x" not in again.known
+    assert len(again.ticks) == len(log.ticks) and again.summary(T0 + 3600)["phones"] == 1
+
+
+def test_an_address_from_long_before_a_restart_does_not_wait_across_it():
+    """A1, the start: the wait across a restart is one address change at most; a log loaded after a day
+    off does not hand yesterday's last addresses today's first ones."""
+    before = VL.VisitorLog(None)
+    for k in range(3):
+        ask(before, T0 + 60 * k, {"A0": (FP_A, T0 + 60 * k - 1)})
+    log = VL.VisitorLog(None)
+    log.known, log.addrs, log.ticks = before.known, before.addrs, before.ticks
+    t = T0 + 6 * 3600                             # six hours later
+    for k in range(4):
+        ask(log, t + 60 * k, {"B0": (FP_A, t + 60 * k - 1)})
+    assert log.addrs["B0"]["p"] is None and log.summary(t + 180)["phones"] == 2

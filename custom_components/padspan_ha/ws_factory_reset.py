@@ -586,10 +586,9 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
     # kept every last-seen room, and Forensics every session.
     from .const import (  # noqa: PLC0415
         DATA_DEVICE_REGISTRY, DATA_FORENSICS, DATA_LOST_AND_FOUND,
-        FORENSICS_STORE_KEY, LOST_AND_FOUND_STORE_KEY, VISITOR_LOG_STORE_KEY,
+        FORENSICS_STORE_KEY, LOST_AND_FOUND_STORE_KEY,
     )
     from .device_registry import DEVICE_REGISTRY_STORE_KEY  # noqa: PLC0415
-    from .visitor_log import DATA_VISITOR_LOG  # noqa: PLC0415
     for _key, _dkey, _empty, _reset in (
         (DEVICE_REGISTRY_STORE_KEY, DATA_DEVICE_REGISTRY, {"version": 1, "devices": {}},
          lambda o: (o._devices.clear(), o._index.clear(), o._ephemeral.clear())),
@@ -597,9 +596,6 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
          lambda o: o.records.clear()),
         (FORENSICS_STORE_KEY, DATA_FORENSICS, {"addrs": {}},
          lambda o: o.addrs.clear()),
-        # People in building's day count (visitor_log.py): who was home today.
-        (VISITOR_LOG_STORE_KEY, DATA_VISITOR_LOG, {"known": {}, "addrs": {}, "ticks": []},
-         lambda o: (o.known.clear(), o.addrs.clear(), o.ticks.clear())),
     ):
         try:
             await _St(hass, 1, _key).async_save(_empty)
@@ -610,6 +606,17 @@ async def ws_factory_reset(hass: HomeAssistant, connection, msg) -> None:
         except Exception as e:
             _LOGGER.warning("Factory reset: %s — %s", _key, e)
             errors.append(_key)
+
+    # ── 9f. People in building's day count (visitor_log.py) ──────────────
+    # The settings went back to their defaults, where counting is off: the
+    # sampler stops and the log goes, file and all, as switching it off does.
+    try:
+        from .visitor_log import async_stop_visitor_log  # noqa: PLC0415
+        await async_stop_visitor_log(hass, clear=True)
+        cleared += 1
+    except Exception as e:
+        _LOGGER.warning("Factory reset: visitor log — %s", e)
+        errors.append("padspan_ha.visitor_log")
 
     # ── 10. Object history (plain dict, not a store class) ────────────────
     try:
