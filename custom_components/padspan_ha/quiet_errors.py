@@ -670,6 +670,7 @@ setup:feeds_tags
 setup:feeds_tasmota
 setup:flush_forensics
 setup:flush_traceback
+setup:flush_visitor_log
 setup:init_model
 setup:padspan_ids
 setup:room_walk_default

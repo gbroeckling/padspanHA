@@ -243,20 +243,20 @@ def test_one_overview_screen_polling_at_30_s_does_not_make_a_third_phone():
     assert _two_phones(between_ticks_at=30.0, a_gap=16.0)["phones"] == 2
 
 
-def test_a_phone_silent_for_70_s_across_its_address_change_is_one_phone():
-    """B4: the old address waits the whole LINK_S for its successor, not only its first look."""
+def test_a_phone_silent_for_40_s_across_its_address_change_is_one_phone():
+    """B4: an address change inside a silence of 40 s (a bag, a coat room) is still one phone. (The review's
+    first version had 70 s; a silence that long is the "out of reach counts again" the card states.)"""
     log = VL.VisitorLog(None)
     t = T0
     while t <= T0 + 600:
         ask(log, t, {"A0": (FP_A, t - 1)})
         t += 60
     last = T0 + 599
-    while t <= T0 + 1800:                                      # silent 70 s (a coat room, a porch), then A1
+    while t <= T0 + 1800:                                      # silent 40 s, then A1
         seen = {}
         if t - last <= 120:
             seen["A0"] = (FP_A, last)
-        if t >= last + 70:
-            seen["A1"] = (FP_A, t - 1)
+        seen["A1"] = (FP_A, last + 40 if t == T0 + 660 else t - 1)
         ask(log, t, seen)
         t += 60
     assert log.summary(t)["phones"] == 1
@@ -430,13 +430,14 @@ def test_an_address_claimed_after_it_was_linked_leaves_and_its_predecessor_links
     """B2: a known phone's new address, seen a poll before PadSpan knew it, took a guest's ended address
     as its predecessor. Once claimed it leaves the log, and the guest's address waits for its own next."""
     log = VL.VisitorLog(None)
-    for k in range(4):
+    for k in range(5):
         ask(log, T0 + 60 * k, {"A0": (FP_A, T0 + 60 * k - 1)})
-    t = T0 + 240                                     # A0 last heard T0+179; K1 (a known phone's) appears
-    ask(log, t, {"A0": (FP_A, T0 + 179), "K1": (FP_X, t - 1)})
-    assert log.addrs["K1"]["p"] == "A0"
-    ask(log, t + 60, {"K1": (FP_X, t + 59), "A1": (FP_A, t + 59)}, claimed={"K1"})   # A back after a porch
-    s = ask(log, t + 120, {"A1": (FP_A, t + 119)}, claimed={"K1"})
+    t = T0 + 300            # A0 last heard T0+250; A1 first 40 s later; K1 (a known phone's) nearer to A0 by chance
+    near_a = {"s1": -61.0, "s2": -71.0}
+    ask(log, t, {"A0": (FP_A, T0 + 250), "K1": (FP_A, t - 2), "A1": (near_a, T0 + 290)})
+    assert log.addrs["K1"]["p"] == "A0" and log.addrs["A1"]["p"] is None
+    ask(log, t + 60, {"K1": (FP_A, t + 59), "A1": (near_a, t + 59)}, claimed={"K1"})
+    s = ask(log, t + 120, {"A1": (near_a, t + 119)}, claimed={"K1"})
     assert "K1" not in log.addrs and log.addrs["A1"]["p"] == "A0" and s["phones"] == 1
 
 
@@ -568,3 +569,120 @@ def test_an_address_from_long_before_a_restart_does_not_wait_across_it():
     for k in range(4):
         ask(log, t + 60 * k, {"B0": (FP_A, t + 60 * k - 1)})
     assert log.addrs["B0"]["p"] is None and log.summary(t + 180)["phones"] == 2
+
+
+# ── The re-check of 47267f65a ──────────────────────────────────────────────
+
+def test_link_window_is_the_silence_plus_one_tick():
+    """B7: an ended address waits for its next only as long as that next needs to be noted."""
+    assert VL.LINK_S == VL.DEAD_S + VL.SAMPLE_EVERY_S
+
+
+def test_a_guest_leaving_while_another_arrives_by_the_same_door_are_two():
+    """B7: L's last address ends at the door; A is first heard at the door 100 s later. No phone changes
+    address: two people came. Waiting 180 s, L took A as its next."""
+    log = VL.VisitorLog(None)
+    door = {"s1": -66.0, "s2": -71.0}
+    t = T0
+    while t <= T0 + 1800:
+        seen = {}
+        if t <= T0 + 900:
+            seen["L0"] = (door if t >= T0 + 840 else FP_A, min(t - 1, T0 + 899))
+        elif t - (T0 + 899) <= 120:
+            seen["L0"] = (door, T0 + 899)
+        if t >= T0 + 1000:
+            seen["A0"] = (door if t < T0 + 1100 else FP_X, t - 1)
+        ask(log, t, seen)
+        t += 60
+    assert log.summary(t)["phones"] == 2
+
+
+def test_after_a_restart_silence_counts_from_when_the_receivers_hear_again():
+    """Restart grace: after a restart the receivers delivered nothing for two minutes. X changed address
+    while Home Assistant was down; A kept its address, heard again 30 s after the receivers came back. Counted
+    from the run's first tick, A0 had ended and took X's new address (nearest now): three phones for two."""
+    log = VL.VisitorLog(None)
+    T = T0 + 600
+    t = T0
+    while t <= T:
+        ask(log, t, {"A0": (FP_A, t - 1), "X0": (FP_X, t - 1)})
+        t += 60
+    log.listen_from = None                           # a new run
+    back = T + 120
+    for k in range(20):
+        t = back + 60 * k
+        seen = {}
+        if k >= 2:                                    # the receivers deliver again from back+120
+            seen["X1"] = (FP_A, t - 1)
+            if k >= 3:
+                seen["A0"] = (FP_A, t - 1) if k < 12 else (FP_A, back + 659)
+            if k >= 12:
+                seen["A1"] = (FP_A, t - 1)
+        ask(log, t, seen)
+    assert log.listen_from == back + 120
+    assert log.summary(t)["phones"] == 2
+
+
+def test_the_day_is_scaled_by_the_count_taken_when_the_log_counted_most():
+    """The scale: a count of 2 taken just after switching on, when the log's own figure was 1, doubled the
+    whole evening. Of the counts in the window, the one at the busiest moment is used, not the latest."""
+    log = VL.VisitorLog(None)
+    for k in range(50):
+        t = T0 + 60 * k
+        seen = {"A0": (FP_A, t - 1)}
+        if k < 35:                                    # guests arrive one a minute, and are gone by 35 minutes
+            for g in range(min(k, 20)):
+                seen[f"G{g}"] = ({f"r{g}": -60.0, f"q{g}": -70.0}, t - 1)
+        ask(log, t, seen)
+    counts = [(T0 + 5, 2), (T0 + 1500, 20), (T0 + 1700, 30), (T0 + 2900, 2)]
+    s = log.summary(t, counts)
+    assert s["scaled_count"] == 30 and s["scaled_at"] == T0 + 1700        # the latest of the busiest
+    assert s["scaled"] == int(s["estimate"] * 30 / s["scaled_figure"] + 0.5)
+    alone = log.summary(t, [(T0 + 5, 2)])
+    assert alone["scaled_figure"] == 1 and s["scaled_figure"] > 10       # the early count's figure was 1
+
+
+def test_a_phones_key_is_kept_only_as_a_one_way_hash(monkeypatch):
+    """An IRK phone's object key holds its IRK; the log needs only sameness, and its file goes into Home
+    Assistant's backups while counting is on."""
+    import json
+    from tests.test_occupancy_people import SCANNERS, _estimate, _hass, _obj
+    monkeypatch.setattr(_time, "time", lambda: T0)
+    key = "irk:00112233445566778899aabbccddeeff"
+    log = VL.VisitorLog(None)
+    h = _hass(monkeypatch, scanners=SCANNERS, objects={key: _obj(key, "private_ble", name="iPhone", room="Kitchen",
+                                                                 address="4F:49:7F:E7:CD:2B")})
+    h.data[DOMAIN][VL.DATA_VISITOR_LOG] = log
+    assert _estimate(h)["visitors_24h"]["estimate"] == 1
+    text = json.dumps(log._data())
+    assert "00112233445566778899aabbccddeeff" not in text and key not in text
+    assert list(log.known) == ["key:" + VL._key_hash(key)]
+
+
+def test_after_a_restart_an_address_delivered_two_minutes_late_is_not_taken_as_ended():
+    """Restart grace (the re-check's probe): the receivers deliver X's new address at the first tick and A's
+    unchanged address two minutes later; X now sits where A does. An address last heard before the run
+    listened waits its silence plus a tick, as a new one does, so A0 does not take X1."""
+    log = VL.VisitorLog(None)
+    T = T0 + 600
+    t = T0
+    while t <= T:
+        ask(log, t, {"A0": (FP_A, t - 1), "X0": (FP_X, t - 1)})
+        t += 60
+    log.listen_from = None
+    back = T + 120
+    t = back
+    while t <= back + 1200:
+        seen = {"X1": (FP_A, t - 1)}
+        if t - back >= 120:
+            if t < back + 600:
+                seen["A0"] = (FP_A, t - 1)
+            else:
+                seen["A1"] = (FP_A, t - 1)
+                if t - (back + 599) <= 120:
+                    seen["A0"] = (FP_A, back + 599)
+        if t < back + 30 and t - T <= 120:
+            seen["X0"] = (FP_X, T - 1)
+        ask(log, t, seen)
+        t += 60
+    assert log.summary(t)["phones"] == 2

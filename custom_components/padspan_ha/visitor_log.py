@@ -15,10 +15,11 @@ nothing else asked (the sampler below). What is kept, for a day (one file,
 VISITOR_LOG_STORE_KEY):
   known  {identity: {f, l, u, n, k, s}}: each known person the estimate
          counted home, by who they are (their person entity, else their
-         phone's key), not by the name shown: first and last counted,
+         phone's key, hashed), not by the name shown: first and last counted,
          u: at some estimate no device of theirs placed them (their phone was
          probably one of the rotating addresses), n: the name shown, k: the
-         keys of the PadSpan phones that were theirs, s: home when counting
+         keys of the PadSpan phones that were theirs, each a one-way hash
+         (_key_hash: an IRK phone's key holds its IRK), s: home when counting
          was switched on.
   addrs  {address: {f, l, fp0, fp1, p, n, d, h}}: each rotating phone or watch
          address the estimate weighed (unclaimed, inside, two receivers:
@@ -61,6 +62,7 @@ are counted only when PadSpan knows them (a person, a phone key).
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 import time
@@ -85,8 +87,10 @@ SAMPLE_EVERY_S = 60    # the sampler makes an estimate when none came for this l
 DEAD_S = 45.0          # an address not heard for this long has ended, when a look-alike has begun (from its
                        # own last advert, not the estimate's 120 s: waiting longer left every change of the
                        # last two minutes counted as one more phone, about eight at a party of fifty)
-LINK_S = 180.0         # a new address first heard this soon after another ended can be that phone's next;
-                       # the ended one waits this long for it
+LINK_S = DEAD_S + SAMPLE_EVERY_S   # a new address first heard this soon after another ended can be that
+                       # phone's next, and the ended one waits this long for it: its silence plus the one tick
+                       # by which its next address's first-heard time is late. Longer (180 s), a guest leaving
+                       # by the door took the next one arriving through it, about 7 % of a party's devices
 LINK_EARLY_S = 30.0    # ... or this much before it: a phone heard every few seconds ends a little late
 LINK_DBM = 15.0        # fingerprints this close (RMS dBm) at the change; looser than a cluster's 8, as
                        # the two are a tick apart and a receiver may hear only one of them
@@ -142,11 +146,18 @@ def _known_ok(v: Any) -> bool:
             and all(isinstance(k, str) for k in v["k"]) and isinstance(v.get("s"), bool))
 
 
+def _key_hash(key: str) -> str:
+    """A phone's key as the log keeps it: one way, as only sameness is needed
+    (an IRK phone's key holds its IRK, and the file goes into Home
+    Assistant's backups while counting is on)."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
 def _identity(p: dict[str, Any]) -> tuple[str, str, set[str]]:
     """Who a counted person is (their person entity, else their phone's key,
-    else the name shown), the name shown, and their phones' keys."""
+    else the name shown), the name shown, and their phones' keys, hashed."""
     name = str(p.get("name") or "").strip()
-    keys = {str(k) for k in (p.get("keys") or ()) if k}
+    keys = {_key_hash(str(k)) for k in (p.get("keys") or ()) if k}
     ident = str(p.get("entity_id") or "")
     if not ident and keys:
         ident = "key:" + sorted(keys)[0]
@@ -224,7 +235,8 @@ class VisitorLog:
         self.addrs: dict[str, dict[str, Any]] = {}
         self.ticks: list[list[Any]] = []
         self.started: float | None = None
-        self.listen_from: float | None = None   # this run's first tick: silence before it is not silence
+        self.listen_from: float | None = None   # this run's first tick that heard anything: silence before it
+                                                # is not silence
         self._mark = False                      # the next tick's addresses and people are the household's
         self._save_unsub: Any = None
 
@@ -315,7 +327,9 @@ class VisitorLog:
         now = time.time() if now is None else float(now)
         if now - self.last_tick() < MIN_TICK_S:
             return False
-        if self.listen_from is None:
+        if self.listen_from is None and prints:
+            # Silence counts from the first tick that hears anything: after a
+            # restart the receivers can take minutes to deliver again.
             self.listen_from = now
         mark, self._mark = self._mark, False
         for addr in [a for a in claimed if a in self.addrs]:
@@ -402,9 +416,15 @@ class VisitorLog:
             last = float(r["l"])
             return max(last, listen) if listen - last <= RESTART_GAP_S else last
 
+        def _quiet_for(r: dict[str, Any]) -> float:
+            # One last heard before this run listened (a restart) gets what a
+            # new address gets, its silence plus a tick: the receivers deliver
+            # again over the first ticks, not all at the first.
+            return LINK_S if float(r["l"]) < listen else DEAD_S
+
         ended = []
         for a, r in self.addrs.items():
-            if r["d"] or now - _end(r) < DEAD_S:
+            if r["d"] or now - _end(r) < _quiet_for(r):
                 continue
             if r["n"]:
                 r["d"] = True
@@ -518,8 +538,9 @@ class VisitorLog:
 
         # The owner's real count at a busy moment takes in what the shares
         # cannot: watches, Android phones, anyone with nothing that announces
-        # itself. The latest one in the window, against this log's own figure
-        # at the tick nearest it.
+        # itself. Of the counts in the window, the one taken when this log's
+        # own figure was highest (the latest of equals), against that figure:
+        # a count of 2 just after switching on doubled the whole evening.
         scaled = None
         for ts, real in sorted((float(ts), int(real)) for ts, real in headcounts
                                if _num(ts) and _num(real) and real > 0):
@@ -527,7 +548,7 @@ class VisitorLog:
                 continue
             near = min(ticks, key=lambda t: abs(float(t[0]) - ts))
             fig = _at_once(near)
-            if abs(float(near[0]) - ts) <= HEADCOUNT_NEAR_S and fig > 0:
+            if abs(float(near[0]) - ts) <= HEADCOUNT_NEAR_S and fig > 0 and (scaled is None or fig >= scaled[3]):
                 scaled = (int(estimate * real / fig + 0.5), real, ts, fig)
         return {
             "estimate": estimate,

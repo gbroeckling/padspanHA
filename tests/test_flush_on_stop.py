@@ -28,6 +28,18 @@ async def test_stop_writes_forensics_and_traceback():
     tb.async_flush.assert_awaited_once()
 
 
+@pytest.mark.asyncio
+async def test_stop_writes_the_day_count_while_counting_is_on():
+    """visitor_log.py saves within five minutes of a change on its own timer, which a stop never reaches."""
+    from custom_components.padspan_ha.visitor_log import DATA_VISITOR_LOG
+    vl = MagicMock()
+    vl.async_save_now = AsyncMock()
+    hass = MagicMock()
+    hass.data = {DOMAIN: {DATA_VISITOR_LOG: vl}}
+    await pkg._async_flush_history(hass)
+    vl.async_save_now.assert_awaited_once()
+
+
 def test_setup_listens_for_home_assistant_stopping():
     src = inspect.getsource(pkg.async_setup_entry)
     assert "async_listen_once(EVENT_HOMEASSISTANT_STOP, _flush_on_stop)" in src
