@@ -2057,6 +2057,10 @@ class PadSpanLightsApp extends HTMLElement {
         // Trails: Traceback's own history (padspan_ha/traceback_get), read
         // by the view only while a screen has them on.
         trails: { read: (msg)=>this._hass.callWS(msg) },
+        // People in building (padspan_ha/occupancy_estimate) for Live Aboard's
+        // people chip (live_aboard_panel.js): read only while the chip can show
+        // and the page is in sight, every 30 s as Overview's card (it does real work).
+        occupancy: { read: ()=>this._hass.callWS({ type:"padspan_ha/occupancy_estimate" }), everyMs: 30000 },
         emergency: this.state._emerg && this.state._emerg.test && this.state._emerg.test.active
           ? (this.state._emerg.members || []).map(m => m && m.entity_id).filter(Boolean) : null,
         // The 3D file (doors and windows drawn in 3D, heights): read when

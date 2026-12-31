@@ -2,6 +2,7 @@
 
 ### Changed
 - **Different people, last 24 h, is now a range: "at least 6, up to 14".** At least is the busiest minute, scaled by your count when you use **Record the real count** at a busy moment. Up to is the day's count, and **the upper end rises on its own**: a sleeping Mac, iPad or watch gives itself a new address each time it wakes, and a wake PadSpan cannot tie to the device before counts as one more for the day. The card says so. Its details show how much your house added on its own in the first hour after you switched counting on ("With nobody arriving, this house added 2 in its first hour"), so you can judge the upper end; switched on long before guests come, the upper end has longer to rise.
+- **Live Aboard's people chip says how many are in the building.** On the wall and the Atlas sidebar it read "People: 3 home", the people drawn as figures, while People in building counted 7. It now reads "People: 7 in building · 3 home" (a tap still goes to each one drawn), and while Count different people over the day is on, a second line says "Today: at least 6, up to 14" as the Overview's card does. The count is read every 30 seconds, only while people are shown and the page is in sight; without it the chip says "3 home" as before.
 - **Switch counting on at least 15 minutes before guests arrive.** Everything heard in those 15 minutes is taken as the household's, including a Mac or iPad that was asleep the moment you ticked the box. Until now only what was heard at that moment was left out.
 
 ### Fixed

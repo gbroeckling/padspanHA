@@ -396,6 +396,7 @@ const PIECE_D = PICK_R / 2;                // a press on a linked piece: a marke
 const CLOSE_PX = 8;                        // lights this much alike in reach of a tap: the chosen floor's, else the one in front
 const TIE_PX = 2;                          // any other two devices this near alike on screen: the one in front wins
 const PEOPLE_MS = 5000;                    // the people layer reads the live snapshot at most this often
+const OCC_MS = 30000;                      // the people chip's people in building, at most this often (Overview's card's own)
 const READ_H = 0.45, READ_PX = [22, 30];   // a readout chip's height (m), and never under / over this on screen (px)
 const READ_W = 520, READ_C = 72;           // its canvas: the pill is drawn inside, as wide as its words
 const RING_R0 = 0.6;                       // the motion ring's radius (m) at 1 (the Atlas's 0.7 → 2.4)
@@ -1186,6 +1187,8 @@ function createSlot(slotKey){
   let cornerEl = null, cornerOn = false;
   // The live read's own clock (Show people, Show tags & scanners): see peopleClock.
   let peopleTimer = null;
+  // People in building for the people chip (occClock): the last answer, when it came, when asked, the read out, its clock.
+  let occAns = null, occGot = 0, occAt = 0, occLoad = null, occTimer = null;
   // What this browser keeps for the view (its saved views, the first-time
   // card seen): the host's {get(k), set(k, v)}; without one, this page load's.
   let prefs = null;
@@ -1242,6 +1245,8 @@ function createSlot(slotKey){
     try { if (walkC) walkC.dispose(); } catch (_) { /* gone with the view */ }
     walkC = null; walkSaved = null; walkMemo = null;
     if (peopleTimer !== null) { clearTimeout(peopleTimer); peopleTimer = null; }
+    if (occTimer !== null) { clearTimeout(occTimer); occTimer = null; }
+    occAns = null; occAt = 0; occLoad = null;
     try { if (layer) layer.dispose(); } catch (_) { /* gone with the view */ }
     layer = null; furnishP = null; topCb = null; plansP = null;
     for (const o of observers) { try { o(); } catch (_) { /* gone */ } }
@@ -4027,6 +4032,7 @@ function createSlot(slotKey){
    *  the page or the panel out of sight), switched off, or the card gone: it
    *  stops, and starts again when the view shows. */
   function peopleClock(){
+    occClock();
     if (peopleTimer !== null) { clearTimeout(peopleTimer); peopleTimer = null; }
     const pp = liveReader();
     if (!pp || !stage || !tracked || failed || !shouldDraw()) return;
@@ -4037,6 +4043,42 @@ function createSlot(slotKey){
       if (q && stage && tracked && shouldDraw()) readPeople(q);
       peopleClock();
     }), wait + 25);
+  }
+
+  /** The host's reader of people in building (p.occupancy: {read(), everyMs}, occupancy_estimate) while Show
+   *  people is on, else null: the people chip (live_aboard_panel.js) then says "{n} home" alone. */
+  function occReader(){
+    const p = lastP;
+    return p && p.people && typeof p.people === "object" && p.occupancy && typeof p.occupancy.read === "function" ? p.occupancy : null;
+  }
+  /** The people chip's read, on peopleClock's lifecycle: every OCC_MS (the host's everyMs if longer), only while
+   *  the view shows on a page in sight with the chip there (not bare: its bars aside, the chip with them). Hidden,
+   *  switched off or gone: it stops, and starts again with the people's clock. */
+  function occClock(){
+    if (occTimer !== null) { clearTimeout(occTimer); occTimer = null; }
+    const r = occReader();
+    if (!r || !stage || failed || !shouldDraw()) return;
+    const every = Math.max(OCC_MS, Number(r.everyMs) || 0);
+    occTimer = setTimeout(guard(() => {
+      occTimer = null;
+      const q = occReader();
+      if (q && stage && !failed && shouldDraw() && !bare) readOcc(q, every);
+      occClock();
+    }), (bare ? PEOPLE_MS : Math.max(0, every - (Date.now() - occAt))) + 25);   // bare: no read, a look every 5 s
+  }
+  function readOcc(r, every){
+    if (occLoad || Date.now() - occAt < every) return;
+    occAt = Date.now();
+    const mine = occLoad = Promise.resolve().then(() => r.read()).then((res) => {
+      if (occLoad !== mine) return;
+      occLoad = null; occAns = res && typeof res === "object" ? res : null; occGot = Date.now();
+      if (panel) panel.peopleChanged();
+    }, () => {
+      if (occLoad !== mine) return;
+      occLoad = null;
+      // A failed read keeps what the chip says for a while, then the chip says "{n} home" alone.
+      if (occAns && Date.now() - occGot > 3 * every) { occAns = null; if (panel) panel.peopleChanged(); }
+    });
   }
 
   // ── sensors: motion, Motion · Air, the readouts (part B) ──────────────────
@@ -7359,6 +7401,8 @@ function createSlot(slotKey){
       setTarget: (a) => { cam.target.fromArray(a); applyCam(); },
       quality: () => (profileOf().pbr ? "high" : "low"), still: HOUSE.prefersStill,
       toast: (t) => toast(t), render: () => requestRender(),
+      // People in building as last read (occClock), only while Show people is on.
+      building: () => (occReader() ? occAns : null),
     });
   }
   /** The director: what it needs of the view and of the panel. */

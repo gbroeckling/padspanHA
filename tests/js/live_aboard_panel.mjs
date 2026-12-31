@@ -146,7 +146,8 @@ const P = () => ({ model: MODEL, floors: MODEL.floors, lightsByEid: {}, hidden: 
   edit: H.edit, furnish: H.furnish, mapOnly: true, floorSteps: steps(), prefs,
   setTopFloor: (fid) => { H.calls.push(["top", fid]); H.top = fid; poll(); },
   people: { snapshot: () => H.snap }, tags: { snapshot: () => H.snap },
-  settings3d: H.settings, admin: H.admin, saveSetting: async (k, v) => { H.saved.push([k, v]); return true; }, tell: H.tell || null });
+  settings3d: H.settings, admin: H.admin, saveSetting: async (k, v) => { H.saved.push([k, v]); return true; }, tell: H.tell || null,
+  occupancy: H.occ || null });
 let slot = null;
 function poll(){
   const c = document.createElement("div"), stage = document.createElement("div");
@@ -683,6 +684,72 @@ await tryCase("corner: on a wall, Views ▾ and Walk's Stop walking keep clear o
     dial.remove();
     LA.releaseLiveAboardSlot("panel-corner");
     H.kiosk = false;
+  }
+});
+
+// ── the People chip with people in building (the wall's) ────────────────────
+await tryCase("chip: on a wall, people in building beside those drawn, the day's range while counted, read every 30 s only in sight", async () => {
+  LA.releaseLiveAboardSlot("panel-home");
+  H.kiosk = true; H.settings = SET(); H.top = null; H.snap = SNAP();
+  let reads = 0, answer = { total_estimate: 7, visitors_24h: null };
+  H.occ = { read: async () => { reads++; return answer; }, everyMs: 30000 };
+  try {
+    await open("panel-occ");
+    await later(100, 20);
+    const plain = S().panel.chip.text, first = reads;
+    answer = { total_estimate: 7, visitors_24h: { at_least: 6, up_to: 14 } };   // Count different people over the day on
+    await later(31000, 20);
+    const day = S().panel.chip.text, dayEl = slot.element.querySelector(".la3d-pday"), second = reads;
+    await later(10000, 20);
+    const notYet = reads;                                      // never sooner than 30 s
+    document.visibilityState = "hidden"; fire("document", "visibilitychange", {});
+    await later(95000, 30);
+    const hidden = reads;
+    document.visibilityState = "visible"; fire("document", "visibilitychange", {});
+    await later(1000, 30);
+    const back = reads;
+    // The tap still goes to each one drawn.
+    const before = S().panel.visited;
+    click(slot.element.querySelector("[data-la3d-people]").querySelectorAll("button")[0]);
+    await later(1000, 40);
+    const went = S().panel.visited;
+    check("chip: on a wall, people in building beside those drawn, the day's range while counted, read every 30 s only in sight",
+      plain === "People:7 in building ·4 home" && first === 1
+      && day === "People:7 in building ·4 homeToday: at least 6, up to 14" && dayEl && second === 2 && notYet === 2
+      && hidden === 2 && back === 3 && went && went !== before,
+      { plain, first, day, second, notYet, hidden, back, before, went });
+  } finally {
+    document.visibilityState = "visible";
+    LA.releaseLiveAboardSlot("panel-occ");
+    H.occ = null;
+  }
+});
+await tryCase("chip: without people in building (none to read, a failed read) it says '{n} home' alone; with Show people off it is hidden and nothing is read", async () => {
+  H.kiosk = true; H.settings = SET(); H.top = null; H.snap = SNAP();
+  let reads = 0;
+  try {
+    H.occ = null;
+    await open("panel-occ2");
+    await later(31000, 20);
+    const none = S().panel.chip.text;
+    LA.releaseLiveAboardSlot("panel-occ2");
+    H.occ = { read: async () => { reads++; throw new Error("unavailable"); }, everyMs: 30000 };
+    await open("panel-occ2");
+    await later(31000, 20);
+    const failed = S().panel.chip.text, failedReads = reads;
+    LA.releaseLiveAboardSlot("panel-occ2");
+    reads = 0;
+    H.occ = { read: async () => { reads++; return { total_estimate: 7, visitors_24h: { at_least: 6, up_to: 14 } }; }, everyMs: 30000 };
+    H.settings = SET({ atlas_3d_people: false });
+    await open("panel-occ2");
+    await later(61000, 30);
+    const off = S().panel.chip;
+    check("chip: without people in building (none to read, a failed read) it says '{n} home' alone; with Show people off it is hidden and nothing is read",
+      none === "People:4 home" && failed === "People:4 home" && failedReads >= 1 && off.shown === false && reads === 0,
+      { none, failed, failedReads, off, reads });
+  } finally {
+    LA.releaseLiveAboardSlot("panel-occ2");
+    H.occ = null; H.kiosk = false; H.settings = SET();
   }
 });
 
