@@ -679,13 +679,16 @@
 "Count different people over the day": "Verschiedene Personen über den Tag zählen",
 "for a party or an open house: the People in building card adds how many different people came in the last 24 hours, as a range. Switch it on at least 15 minutes before guests arrive: what is heard in those 15 minutes is taken as the household's. Off removes the day's log.": "für eine Feier oder einen Tag der offenen Tür: Die Karte „Personen im Gebäude“ zeigt zusätzlich als Spanne, wie viele verschiedene Personen in den letzten 24 Stunden da waren. Schalte es mindestens 15 Minuten vor der Ankunft der Gäste ein: Was in diesen 15 Minuten zu hören ist, gilt als das des Haushalts. Aus entfernt das Tagesprotokoll.",
 "at least {low}, up to {high}": "mindestens {low}, bis zu {high}",
-"at least: the busiest minute, {time}": "mindestens: die vollste Minute, {time}",
-"at least: the busiest minute, {time}, scaled by your count of {count}": "mindestens: die vollste Minute, {time}, hochgerechnet mit deiner Zählung von {count}",
 "up to: the day's count, which rises on its own as sleeping Macs, iPads and watches wake": "bis zu: die Tageszählung, die von selbst steigt, wenn schlafende Macs, iPads und Uhren aufwachen",
-"At least: the busiest minute, {n} at {time}.": "Mindestens: die vollste Minute, {n} um {time}.",
-"Your count of {count} at {time}, against PadSpan's {figure} then, scales it to {n}.": "Deine Zählung von {count} um {time}, gegenüber PadSpans {figure} zu dieser Zeit, rechnet sie auf {n} hoch.",
-"Record the real count below at a busy moment, and the lower end is scaled by it.": "Halte unten zu einem vollen Moment die echte Zahl fest, dann wird das untere Ende damit hochgerechnet.",
 "Up to: the day's count, ~{n}. It rises on its own: a sleeping Mac, iPad or watch takes a new address each time it wakes, and a wake PadSpan cannot tie to the device before counts as one more for the day.": "Bis zu: die Tageszählung, ~{n}. Sie steigt von selbst: Ein schlafender Mac, ein iPad oder eine Uhr nimmt bei jedem Aufwachen eine neue Adresse, und ein Aufwachen, das PadSpan nicht dem Gerät von vorher zuordnen kann, zählt für den Tag als eines mehr.",
 "With nobody arriving, this house added {n} in its first hour.": "Ohne dass jemand kam, hat dieses Haus in seiner ersten Stunde {n} dazugezählt.",
-"After an hour of counting, this shows how many the house added on its own in that hour.": "Nach einer Stunde Zählung steht hier, wie viele das Haus in dieser Stunde von selbst dazugezählt hat."
+"After an hour of counting, this shows how many the house added on its own in that hour.": "Nach einer Stunde Zählung steht hier, wie viele das Haus in dieser Stunde von selbst dazugezählt hat.",
+"at least: your count of {count} at {time}": "mindestens: deine Zählung von {count} um {time}",
+"at least: the most heard at one moment, {time}, two devices to a guest; never below your count": "mindestens: die meisten auf einmal gehört, {time}, zwei Geräte pro Gast; nie unter deiner Zählung",
+"at least: from 15 minutes after counting began, the most heard at one moment": "mindestens: ab 15 Minuten nach Beginn der Zählung die meisten auf einmal gehört",
+"At least is a floor from one moment: the known people then, plus the phones and watches heard then beyond the household's, two to a guest, as nobody carries more than two that announce themselves. A device that fails to link adds nothing to it, so it does not rise on its own. It is never below your own count.": "Mindestens ist eine Untergrenze aus einem Moment: die bekannten Personen zu dieser Zeit, dazu die dann gehörten Handys und Uhren über die des Haushalts hinaus, zwei pro Gast, da niemand mehr als zwei Geräte trägt, die sich bemerkbar machen. Ein Gerät, das sich nicht zuordnen lässt, zählt hier nicht mit, daher steigt sie nicht von selbst. Sie liegt nie unter deiner eigenen Zählung.",
+"The most heard at one moment: {n} at {time}.": "Die meisten auf einmal gehört: {n} um {time}.",
+"It counts from 15 minutes after counting began.": "Sie zählt ab 15 Minuten nach Beginn der Zählung.",
+"Your count of {count} at {time} is the lower end.": "Deine Zählung von {count} um {time} ist das untere Ende.",
+"Record the real count below at a busy moment: the lower end is never below it.": "Halte unten zu einem vollen Moment die echte Zahl fest: Das untere Ende liegt nie darunter."
 }

@@ -211,7 +211,7 @@ export function occupancyOf(list, walkers, states, motionMap){
   const visitors_24h = { estimate: n, low: n, high: n, known: people.map(p => p.name), others: 0, others_low: 0, others_high: 0,
                          phones: 0, household: 0, absorbed: 0, peak: n, peak_at: nowS, since: nowS - 86400, full_day: true,
                          scaled: null, scaled_count: null, scaled_at: null, scaled_figure: null,
-                         at_least: n, up_to: n, drift: 0 };
+                         at_least: n, up_to: n, drift: 0, floor: n, floor_at: nowS, counted: null, counted_at: null };
   return { total_estimate: n, total_low: n, total_high: n, confidence: "high", known: n, unknown: 0, people, visitors_24h,
            rooms: Object.values(rooms).sort((a, b) => a.room.localeCompare(b.room)),
            evidence: { persons_home: people.map(p => p.name), persons_unlocated: [], phone_clusters: mine.length, phone_addresses: mine.length,

@@ -679,13 +679,16 @@
 "Count different people over the day": "Compter les personnes différentes sur la journée",
 "for a party or an open house: the People in building card adds how many different people came in the last 24 hours, as a range. Switch it on at least 15 minutes before guests arrive: what is heard in those 15 minutes is taken as the household's. Off removes the day's log.": "pour une fête ou des portes ouvertes : la carte Personnes dans le bâtiment ajoute, en fourchette, combien de personnes différentes sont venues ces dernières 24 heures. Activez-le au moins 15 minutes avant l’arrivée des invités : ce qui est entendu pendant ces 15 minutes est considéré comme appartenant au foyer. Le désactiver supprime le journal de la journée.",
 "at least {low}, up to {high}": "au moins {low}, jusqu’à {high}",
-"at least: the busiest minute, {time}": "au moins : la minute la plus chargée, {time}",
-"at least: the busiest minute, {time}, scaled by your count of {count}": "au moins : la minute la plus chargée, {time}, ajustée d’après votre comptage de {count}",
 "up to: the day's count, which rises on its own as sleeping Macs, iPads and watches wake": "jusqu’à : le compte du jour, qui monte de lui-même quand des Mac, iPad et montres en veille se réveillent",
-"At least: the busiest minute, {n} at {time}.": "Au moins : la minute la plus chargée, {n} à {time}.",
-"Your count of {count} at {time}, against PadSpan's {figure} then, scales it to {n}.": "Votre comptage de {count} à {time}, face aux {figure} de PadSpan à ce moment, l’ajuste à {n}.",
-"Record the real count below at a busy moment, and the lower end is scaled by it.": "Notez le vrai nombre ci-dessous à un moment chargé : le bas de la fourchette est alors ajusté d’après lui.",
 "Up to: the day's count, ~{n}. It rises on its own: a sleeping Mac, iPad or watch takes a new address each time it wakes, and a wake PadSpan cannot tie to the device before counts as one more for the day.": "Jusqu’à : le compte du jour, ~{n}. Il monte de lui-même : un Mac, un iPad ou une montre en veille prend une nouvelle adresse à chaque réveil, et un réveil que PadSpan ne peut pas rattacher à l’appareil d’avant compte comme un de plus pour la journée.",
 "With nobody arriving, this house added {n} in its first hour.": "Sans que personne n’arrive, cette maison en a ajouté {n} pendant sa première heure.",
-"After an hour of counting, this shows how many the house added on its own in that hour.": "Après une heure de comptage, ceci indique combien la maison en a ajouté d’elle-même pendant cette heure."
+"After an hour of counting, this shows how many the house added on its own in that hour.": "Après une heure de comptage, ceci indique combien la maison en a ajouté d’elle-même pendant cette heure.",
+"at least: your count of {count} at {time}": "au moins : votre comptage de {count} à {time}",
+"at least: the most heard at one moment, {time}, two devices to a guest; never below your count": "au moins : le plus entendu à un même moment, {time}, deux appareils par invité ; jamais sous votre comptage",
+"at least: from 15 minutes after counting began, the most heard at one moment": "au moins : dès 15 minutes après le début du comptage, le plus entendu à un même moment",
+"At least is a floor from one moment: the known people then, plus the phones and watches heard then beyond the household's, two to a guest, as nobody carries more than two that announce themselves. A device that fails to link adds nothing to it, so it does not rise on its own. It is never below your own count.": "Au moins est un plancher tiré d’un seul moment : les personnes connues à ce moment-là, plus les téléphones et montres entendus alors au-delà de ceux du foyer, deux par invité, car personne ne porte plus de deux appareils qui se signalent. Un appareil qui ne peut pas être rattaché n’y ajoute rien, il ne monte donc pas de lui-même. Il n’est jamais sous votre propre comptage.",
+"The most heard at one moment: {n} at {time}.": "Le plus entendu à un même moment : {n} à {time}.",
+"It counts from 15 minutes after counting began.": "Il compte dès 15 minutes après le début du comptage.",
+"Your count of {count} at {time} is the lower end.": "Votre comptage de {count} à {time} est le bas de la fourchette.",
+"Record the real count below at a busy moment: the lower end is never below it.": "Notez le vrai nombre ci-dessous à un moment chargé : le bas de la fourchette n’est jamais en dessous."
 }

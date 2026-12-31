@@ -4560,12 +4560,15 @@ export function renderClassic(ctx, opts){
     const _dayWhen = (v) => v.full_day ? t("Different people, last 24 h") : t("Different people since {time}", { time: _when(v.since) });
     // The range of the others is the watch share's (visitor_log.py): Android phones are outside it.
     const _dayRange = (low, high) => t("{low}–{high} by watch share", { low, high });
-    // How many came, as a range (visitor_log.summary): at least the busiest minute, by the owner's real count
-    // when there is one; up to the day's count, which runs high and rises on its own.
+    // How many came, as a range (visitor_log.summary): at least a floor from one moment (people heard then, two
+    // devices to a guest), never below the owner's own count; up to the day's count, which rises on its own.
     const _dayBoth = (v) => t("at least {low}, up to {high}", { low: v.at_least, high: v.up_to });
-    const _dayLow = (v) => Number.isFinite(v.scaled)
-      ? t("at least: the busiest minute, {time}, scaled by your count of {count}", { time: _when(v.peak_at), count: v.scaled_count })
-      : t("at least: the busiest minute, {time}", { time: _when(v.peak_at) });
+    const _byCount = (v) => Number.isFinite(v.counted) && v.counted >= (v.floor || 0);
+    const _dayLow = (v) => _byCount(v)
+      ? t("at least: your count of {count} at {time}", { count: v.counted, time: _when(v.counted_at) })
+      : Number.isFinite(v.floor_at)
+        ? t("at least: the most heard at one moment, {time}, two devices to a guest; never below your count", { time: _when(v.floor_at) })
+        : t("at least: from 15 minutes after counting began, the most heard at one moment");
 
     const _fill = (res) => {
       // No estimate in the answer (an older backend, a failed read): a dash, never "undefined".
@@ -4720,11 +4723,11 @@ export function renderClassic(ctx, opts){
           const line = (txt) => el("div",{style:"font-size:11px;color:#94a3b8;line-height:1.5"},txt);
           body.appendChild(H(_dayWhen(v)));
           body.appendChild(el("div",{style:"font-weight:800;font-size:20px;color:#5eead4"},_dayBoth(v)));
-          body.appendChild(line(t("At least: the busiest minute, {n} at {time}.", { n: v.peak, time: _when(v.peak_at) }) + " "
-            + (Number.isFinite(v.scaled)
-              ? t("Your count of {count} at {time}, against PadSpan's {figure} then, scales it to {n}.",
-                { count: v.scaled_count, time: _when(v.scaled_at), figure: v.scaled_figure, n: v.scaled })
-              : t("Record the real count below at a busy moment, and the lower end is scaled by it."))));
+          body.appendChild(line(t("At least is a floor from one moment: the known people then, plus the phones and watches heard then beyond the household's, two to a guest, as nobody carries more than two that announce themselves. A device that fails to link adds nothing to it, so it does not rise on its own. It is never below your own count.") + " "
+            + (Number.isFinite(v.floor_at) ? t("The most heard at one moment: {n} at {time}.", { n: v.floor, time: _when(v.floor_at) })
+              : t("It counts from 15 minutes after counting began."))
+            + (_byCount(v) ? " " + t("Your count of {count} at {time} is the lower end.", { count: v.counted, time: _when(v.counted_at) })
+              : Number.isFinite(v.counted) ? "" : " " + t("Record the real count below at a busy moment: the lower end is never below it."))));
           body.appendChild(line(t("Up to: the day's count, ~{n}. It rises on its own: a sleeping Mac, iPad or watch takes a new address each time it wakes, and a wake PadSpan cannot tie to the device before counts as one more for the day.", { n: v.estimate })));
           body.appendChild(el("div",{style:"font-size:11px;font-weight:700;color:#94a3b8;line-height:1.5"},
             Number.isFinite(v.drift)
