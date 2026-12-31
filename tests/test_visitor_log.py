@@ -99,8 +99,10 @@ def test_the_old_address_still_in_the_estimates_two_minutes_is_not_a_second_devi
     # Changed address 10 s later: the estimate still holds the old one, heard 70 s ago.
     log.note([], {"a#0": {"s1": -60, "s2": -70}, "a#1": {"s1": -61, "s2": -70}},
              {"a#0": T0 + 10, "a#1": T0 + 78}, T0 + 80)
-    assert log.ticks[-1][2] == 1
-    s = log.summary(T0 + 80)
+    for k in range(1, 4):                       # a#1 heard on, till the two are judged
+        log.note([], {"a#1": {"s1": -61, "s2": -70}}, {"a#1": T0 + 80 + 60 * k}, T0 + 80 + 60 * k)
+    assert log.ticks[1][2] == 1
+    s = log.summary(T0 + 260)
     assert s["phones"] == 1 and s["peak"] == 1
 
 
@@ -171,10 +173,13 @@ def test_the_estimate_notes_its_phones_and_answers_with_the_day(monkeypatch):
     log = VL.VisitorLog(None)
     guest = [_ad("4F:49:7F:E7:CD:2B", "s3", -60, apple="Nearby Info"),
              _ad("4F:49:7F:E7:CD:2B", "s2", -85, apple="Nearby Info")]
+    now = [T0]
+    monkeypatch.setattr(_time, "time", lambda: now[0])
     h = _hass(monkeypatch, ads=guest, scanners=SCANNERS)
     h.data[DOMAIN][VL.DATA_VISITOR_LOG] = log
-    res = _estimate(h)
-    v = res["visitors_24h"]
+    assert _estimate(h)["visitors_24h"]["phones"] == 0        # not judged yet (B2)
+    now[0] += VL.JUDGED_S
+    v = _estimate(h)["visitors_24h"]
     assert v["phones"] == 1 and v["estimate"] == 1 and v["peak"] == 1
     assert list(log.addrs) == ["4F:49:7F:E7:CD:2B"]
 
@@ -441,8 +446,9 @@ def test_an_address_claimed_after_it_was_linked_leaves_and_its_predecessor_links
     assert "K1" not in log.addrs and log.addrs["A1"]["p"] == "A0" and s["phones"] == 1
 
 
-def test_a_real_count_scales_the_day_by_this_logs_own_figure_at_that_minute():
-    """B5: the owner's count at a busy moment against the log's own people figure at the nearest tick."""
+def test_a_real_count_scales_the_busiest_minute_by_this_logs_own_figure_at_that_minute():
+    """B5: the owner's count at a busy moment against the log's own people figure at the nearest tick scales
+    the busiest minute, the lower end; the upper end is the day's count, never below it."""
     log = VL.VisitorLog(None)
     devs = [Device(f"g{i}", own_receivers(i), T0, T0 + 3600) for i in range(10)]
     evening(log, devs, T0, T0 + 3600)
@@ -450,6 +456,7 @@ def test_a_real_count_scales_the_day_by_this_logs_own_figure_at_that_minute():
     assert plain["scaled"] is None and plain["estimate"] == 8          # ten devices by one in four with a watch
     s = log.summary(T0 + 3600, [(T0 + 1810, 12)])                      # "12 here" at 30 minutes
     assert (s["scaled"], s["scaled_count"], s["scaled_at"], s["scaled_figure"]) == (12, 12, T0 + 1810, 8)
+    assert (s["at_least"], s["up_to"], plain["at_least"], plain["up_to"]) == (12, 12, 8, 8)
     assert log.summary(T0 + 3600, [(T0 - 7200, 30)])["scaled"] is None   # before the log: not this day's
 
 
@@ -466,6 +473,9 @@ def test_a_count_for_one_room_does_not_scale_the_day(monkeypatch):
                            ([{"ts": iso, "actual": 3, "room": ""}], 3)):
         h = _hass(monkeypatch, ads=guest, scanners=SCANNERS, settings={"occupancy_training": training})
         h.data[DOMAIN][VL.DATA_VISITOR_LOG] = log
+        now[0] = T0
+        _estimate(h)
+        now[0] = T0 + VL.JUDGED_S                 # the guest judged: the count's minute recounted to one
         assert _estimate(h)["visitors_24h"]["scaled"] == want
 
 
@@ -637,7 +647,7 @@ def test_the_day_is_scaled_by_the_count_taken_when_the_log_counted_most():
     counts = [(T0 + 5, 2), (T0 + 1500, 20), (T0 + 1700, 30), (T0 + 2900, 2)]
     s = log.summary(t, counts)
     assert s["scaled_count"] == 30 and s["scaled_at"] == T0 + 1700        # the latest of the busiest
-    assert s["scaled"] == int(s["estimate"] * 30 / s["scaled_figure"] + 0.5)
+    assert s["scaled"] == s["at_least"] == int(s["peak"] * 30 / s["scaled_figure"] + 0.5)
     alone = log.summary(t, [(T0 + 5, 2)])
     assert alone["scaled_figure"] == 1 and s["scaled_figure"] > 10       # the early count's figure was 1
 
@@ -736,20 +746,20 @@ def _day_of_wakes(log, wakes, start, end, others=(), people=lambda t: [], seed=1
 
 def test_a_device_that_wakes_now_and_then_with_new_addresses_does_not_climb():
     """Three hours of a device that comes and goes, beside a guest's phone heard all along: three phones (the
-    device's two addresses at once, and the guest's); at any minute at most one wake and one address change
-    not yet judged on top."""
+    device's two addresses at once, and the guest's). A wake or an address change not yet judged does not count
+    (B2); only a wake still awake when judged, before the device has come back twice, can show for a minute."""
     log = VL.VisitorLog(None)
     end = T0 + 3 * 3600
     wakes = _wakes(3, T0, end - 600)
     guest = Device("guest", own_receivers(1), T0, end, phase=200)
     assert len(wakes) > 25                       # ... over fifty addresses
-    most, t = 0, T0
+    minutes, t = [], T0
     while t < end:
         _day_of_wakes(log, wakes, t, t + 60, others=[guest])
-        most = max(most, log.summary(t)["phones"])
+        minutes.append(log.summary(t)["phones"])
         t += 60
     assert log.summary(end)["phones"] == 3
-    assert most <= 3 + 2 + 1
+    assert max(minutes) <= 3 + 2 and sum(p > 3 for p in minutes) <= 2
 
 
 def test_the_households_device_that_wakes_now_and_then_stays_the_households():
@@ -757,7 +767,11 @@ def test_the_households_device_that_wakes_now_and_then_stays_the_households():
     log = VL.VisitorLog(None)
     log.start(T0)
     wakes = _wakes(5, T0 - 10, T0 + 4 * 3600 - 600)
-    _day_of_wakes(log, wakes, T0, T0 + 4 * 3600, seed=2)
+    t = T0
+    while t < T0 + 4 * 3600:
+        _day_of_wakes(log, wakes, t, t + 60, seed=int(t))
+        assert log.summary(t)["phones"] == 0, t - T0    # on the card at no minute either (B2)
+        t += 60
     s = log.summary(T0 + 4 * 3600)
     assert s["phones"] == 0 and s["household"] == 2
     assert s["estimate"] == s["peak"] == 0
@@ -784,3 +798,66 @@ def test_a_guest_arriving_where_a_stranger_passed_or_a_device_woke_is_still_a_gu
         ask(log, t, seen)
         t += 60
     assert log.summary(t)["phones"] == 2
+
+
+def _timed(log, wakes, end, step=60.0, start=T0):
+    """Ticks every `step` from `start`; wakes: [(first, last, address)], one address each, heard from first to
+    last, in the estimate until 120 s after."""
+    t = start
+    while t < end:
+        seen = {a: (WAKER, min(t, last)) for first, last, a in wakes if first <= t and t - last <= 120}
+        ask(log, t, seen)
+        t += step
+    return log.summary(end)
+
+
+def test_a_device_whose_silence_fell_between_ticks_is_still_one_device():
+    """B1: w1 and w2 are linked across a 70-s silence, but the tick after w1 came 31 s after its last advert, so
+    nothing at a tick says the device went quiet. w2 then goes quiet with nothing carrying it on: the device
+    has shown it comes and goes, whatever ticks fell in its silences, and is the one that went quiet before
+    (w0). Judged by the ticks alone, w1-w2 stayed a device of its own all day."""
+    log = VL.VisitorLog(None)
+    wakes = [(T0, T0 + 20, "w0"), (T0 + 200, T0 + 209, "w1"), (T0 + 279, T0 + 372, "w2"), (T0 + 700, T0 + 710, "w3")]
+    s = _timed(log, wakes, T0 + 1500)
+    assert log.addrs["w2"]["p"] == "w1" and log.addrs["w1"]["p"] == "w0"
+    assert s["phones"] == 1
+
+
+def test_a_device_asleep_longer_than_an_hour_is_one_device_when_it_wakes():
+    """B3: a Mac on power nap, awake 30 s every 90 minutes for eight hours. Its last address keeps its last
+    fingerprint for the day, so each wake is the device back; with fingerprints gone after an hour each was a
+    new one."""
+    log = VL.VisitorLog(None)
+    wakes = [(T0 + k * 5400, T0 + k * 5400 + 30, f"nap{k}") for k in range(6)]
+    s = _timed(log, wakes, T0 + 6 * 5400)
+    assert s["phones"] == 1
+    old = [r for a, r in log.addrs.items() if a != "nap5"]
+    assert all(r["fp0"] == {} and r["fp1"] == {} for r in old)        # the inner addresses keep no fingerprint
+    assert log.addrs["nap5"]["fp1"]
+
+
+def test_a_household_device_asleep_when_counting_began_is_the_households():
+    """B4: switched on while the household's Mac sleeps; it wakes five minutes later and every few minutes
+    after. What is heard while counting settles (one address change) is the household's."""
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    wakes = _wakes(7, T0 + 300, T0 + 3 * 3600 - 600)
+    _day_of_wakes(log, wakes, T0, T0 + 3 * 3600)
+    s = log.summary(T0 + 3 * 3600)
+    assert s["phones"] == 0 and s["household"] == 2
+
+
+def test_the_houses_own_drift_is_what_it_added_in_its_first_hour():
+    """A1: two strangers' devices first heard in the first hour after switching on (the household alone, as
+    the switch asks) are this house's drift; a guest arriving later is not. Shown once the hour is over."""
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    watch = Device("watch", own_receivers(1), T0, T0 + 3 * 3600, phase=300)
+    drift = [Device(f"d{i}", own_receivers(2 + i), T0 + 1200 * (i + 1), T0 + 1200 * (i + 1) + 300) for i in range(2)]
+    guest = Device("guest", own_receivers(9), T0 + 5000, T0 + 3 * 3600)
+    evening(log, [watch, *drift], T0, T0 + 3500)
+    assert log.summary(T0 + 3500)["drift"] is None
+    evening(log, [watch, *drift, guest], T0 + 3500, T0 + 3 * 3600)
+    s = log.summary(T0 + 3 * 3600)
+    assert s["drift"] == 2 and s["phones"] == 3 and s["household"] == 1
+    assert s["at_least"] == s["peak"] <= s["up_to"] == s["estimate"]

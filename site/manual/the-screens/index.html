@@ -261,23 +261,33 @@ card then shows how often PadSpan's estimate and the real count agree.</li>
 </ul>
 <p>The same number is the <b>People in building</b> card on the Overview.</p>
 <p>With <b>Count different people over the day</b> ticked, the card also shows <b>Different people, last
-24 h</b>: about how many different people were in the house over the day, when no single moment holds
-everyone. Tick it before guests arrive: the phones and watches heard as you tick it are taken as
-the household's own and left out. It counts the known people, plus the iPhones and watches nobody
-claims, each followed across its address changes (a phone changes its address about every 15
-minutes). A Mac, an iPad or a watch on its charger takes a new address each time it wakes; heard
-again where it went quiet within the hour, it is that device back, and the household's own stays
-left out. The range is <b>by watch share</b>: from every device being a person to every guest also
-wearing a watch. <b>Most at once</b> is the busiest minute. Click the card for how the number was
-reached.</p>
+24 h</b> as a range, <b>at least</b> so many and <b>up to</b> so many: how many different people were in the
+house over the day, when no single moment holds everyone. Tick it at least 15 minutes before guests
+arrive: everything heard in those 15 minutes is taken as the household's own and left out, a Mac or
+iPad asleep when you ticked it too.</p>
+<ul>
+<li><b>At least</b> is the busiest minute: the most people PadSpan counted at once.</li>
+<li><b>Up to</b> is the day's count: the known people, plus the iPhones and watches nobody claims, each
+followed across its address changes (a phone changes its address about every 15 minutes). <b>It
+rises on its own.</b> A Mac, an iPad or a watch on its charger takes a new address each time it
+wakes; heard again where it went quiet, it is that device back, but a wake PadSpan cannot tie to
+the device before counts as one more for the day. The longer counting is on, the higher it can
+run: switch it on shortly before guests arrive, not hours before.</li>
+<li>The card's details show <b>how many your house added on its own</b> in the first hour after you
+switched counting on ("With nobody arriving, this house added 2 in its first hour"), measured
+while only the household was home, so you can judge how high the upper end runs. They also show
+how each end was reached, and the day's count's range <b>by watch share</b>: from every device being
+a person to every guest also wearing a watch.</li>
+</ul>
 <p>Only iPhones, Apple Watches and some fitness watches announce themselves. A guest with an Android
-phone, or with nothing that announces itself, counts only when PadSpan knows their phone, so the real
-number can be above the range. <b>Record the real count</b> at a busy moment makes up for that: the card
-then also shows the day's count <b>scaled by your count</b> (your count divided by what PadSpan counted
-at that minute). A guest out of the receivers' reach long enough for their phone to change its
-address counts again when they come back, and a guest leaving as another arrives in the same room
-can count as one. So can a guest who came and went within one address change, or who arrives where
-such a waking device went quiet in the last hour. Until it has counted for a day, it says <b>since</b>
+phone, or with nothing that announces itself, counts only when PadSpan knows their phone, so the
+real number can be above both ends. <b>Record the real count</b> at a busy moment makes up for that:
+the lower end is then the busiest minute <b>scaled by your count</b> (your count divided by what
+PadSpan counted at that minute). A guest out of the receivers' reach long enough for their phone to
+change its address counts again when they come back, and a guest leaving as another arrives in the
+same room can count as one. So can a guest who came and went within one address change, or who
+arrives where a waking device went quiet; and a guest whose own phone goes quiet now and then (in a
+bag, out of reach) can count as such a device. Until it has counted for a day, it says <b>since</b>
 when it started.</p>
 <p>The day's log is kept in Home Assistant through a restart and saved every five minutes. Unticking
 the switch removes it; ticking it again starts afresh. A Home Assistant backup made while it is on

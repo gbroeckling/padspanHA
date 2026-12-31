@@ -19,19 +19,20 @@ VISITOR_LOG_STORE_KEY):
          u: at some estimate no device of theirs placed them (their phone was
          probably one of the rotating addresses), n: the name shown, k: the
          keys of the PadSpan phones that were theirs, each a one-way hash
-         (_key_hash: an IRK phone's key holds its IRK), s: home when counting
-         was switched on.
+         (_key_hash: an IRK phone's key holds its IRK), s: home while counting
+         settled after it was switched on (SETTLE_S).
   addrs  {address: {f, l, fp0, fp1, p, n, d, h}}: each rotating phone or watch
          address the estimate weighed (unclaimed, inside, two receivers:
          ws_occupancy._phone_candidates), first and last heard, its
          fingerprint at the start (grown over FP0_GROW_S) and at the last
          tick, the address it carries on from (p), whether one carries on from
          it (n), whether its linking is over (d), and whether it is the
-         household's own (h: heard when counting was switched on, or carried
-         on from one that was).
+         household's own (h: heard while counting settled after it was
+         switched on, or carried on from one that was).
   ticks  [[ts, known, devices, unplaced]], one a minute at most: the known
          people counted, the devices heard then (one per chain, the
-         household's left out) and the known people no device of theirs placed.
+         household's and those not yet judged left out) and the known people
+         no device of theirs placed.
   started  when counting was switched on.
 
 A phone changes its address about every 15 minutes, so a day's addresses are
@@ -44,8 +45,9 @@ addresses as it can (a matching, the closest fingerprints breaking ties). A
 wrong link between two guests' rotations changes nothing, as each still counts
 once; a guest outside the receivers long enough to change address counts twice.
 A device that comes and goes (a Mac, an iPad, a watch on its charger: a new
-address at every wake) is followed across its silences too, within the hour
-its fingerprint is kept: VisitorLog._come_back.
+address at every wake) is followed across its silences too: _come_back. Some
+of its wakes still link to nothing, so the day's count runs high and rises on
+its own; the answer is a range from the busiest minute up (summary).
 
 The count: known people, plus the people the phones and watches nobody claims
 stand for, less the known people whose own phone was probably among them.
@@ -101,16 +103,28 @@ LINK_DBM = 15.0        # fingerprints this close (RMS dBm) at the change; looser
 FP0_GROW_S = 120.0     # a new address's first fingerprint takes in the receivers that first hear it this long
                        # (the estimate's own window, ws_occupancy.PHONE_AD_MAX_AGE_S): at first sight it is
                        # often heard by fewer of them than the old address it carries on
-RESTART_GAP_S = 900.0  # silence while PadSpan was not listening (a restart) is not silence, up to one address
-                       # change (about 15 minutes): past that, the next address heard is no longer its next
+ADDRESS_CHANGE_S = 900.0   # a phone keeps one address about this long
+RESTART_GAP_S = ADDRESS_CHANGE_S   # silence while PadSpan was not listening (a restart) is not silence, up to one
+                       # address change: past that, the next address heard is no longer its next
+SETTLE_S = ADDRESS_CHANGE_S   # after switching on, what is heard this long is the household's: in one address
+                       # change every device there shows itself, a phone heard all along at once, one that
+                       # wakes now and then (a Mac, an iPad, a watch on its charger) when it next wakes
 SETTLED_S = DEAD_S + LINK_S + 2 * SAMPLE_EVERY_S   # a tick's devices can change this long (links, claims)
+JUDGED_S = LINK_S + SAMPLE_EVERY_S   # a new address counts from this old: by then a tick has given it its
+                       # hand-over and its chance to be a device that comes and goes (_come_back)
+DRIFT_S = 3600.0       # the house's own drift: what it adds this long after switching on, the household alone
+# Which quiet devices a device back may be (VisitorLog._come_back): one that has come back more than once (for a
+# new address nothing carried on), or also an address heard on its own or one that has come back once (for a
+# device that has just shown it comes and goes).
+TAKES_BACK, TAKES_LONE_OR_BACK = 0, 1
 HEADCOUNT_NEAR_S = 120.0   # a real count scales the day when a tick was this close to it
 MAX_ADDRS = 20000      # a day by a busy street; the oldest go first
 DEVICES_PER_PERSON_HIGH = 1.0   # the top of the range: every device a person
 DEVICES_PER_PERSON = 1.25       # the estimate: one in four carries a watch as well
 DEVICES_PER_PERSON_LOW = 2.0    # the bottom: everyone carries a watch as well
 SAVE_DELAY_S = 300
-FP_KEEP_S = 3600       # an address that ended this long ago links nothing more: its fingerprints go
+FP_KEEP_S = 3600       # an address that ended this long ago links nothing more: its fingerprints go, but a
+                       # device's last address keeps its last for the day (a device asleep longer wakes to it)
 
 
 def enabled(hass: Any) -> bool:
@@ -241,14 +255,14 @@ class VisitorLog:
         self.started: float | None = None
         self.listen_from: float | None = None   # this run's first tick that heard anything: silence before it
                                                 # is not silence
-        self._mark = False                      # the next tick's addresses and people are the household's
+        self._mark = False                      # what is heard while settling (SETTLE_S) is the household's
         self._save_unsub: Any = None
 
     # ── Keeping ─────────────────────────────────────────────────────────────
 
     def start(self, now: float) -> None:
-        """Counting switched on: an empty log from now, and what the next tick
-        hears is the household's own."""
+        """Counting switched on: an empty log from now, and what is heard while
+        it settles (SETTLE_S) is the household's own."""
         self.known.clear()
         self.addrs.clear()
         self.ticks.clear()
@@ -335,7 +349,8 @@ class VisitorLog:
             # Silence counts from the first tick that hears anything: after a
             # restart the receivers can take minutes to deliver again.
             self.listen_from = now
-        mark, self._mark = self._mark, False
+        mark = self._mark and (not self.ticks or now - float(self.started or now) <= SETTLE_S)
+        self._mark = mark
         for addr in [a for a in claimed if a in self.addrs]:
             self._drop(addr)
         unplaced_now = 0
@@ -376,7 +391,7 @@ class VisitorLog:
         # heard: perhaps a device that comes and goes, awake longer this time.
         since = self.last_tick()
         self._come_back([a for a, r in self.addrs.items()
-                         if r["p"] is None and since - LINK_S < r["f"] <= now - LINK_S], False)
+                         if r["p"] is None and since - LINK_S < r["f"] <= now - LINK_S], TAKES_BACK, now)
         self.ticks.append([now, len(people), 0, unplaced_now])
         self._count_devices(now)
         self._prune(now)
@@ -464,10 +479,13 @@ class VisitorLog:
         for a in ended:
             rec = self.addrs[a]
             if not rec["n"] and now - _end(rec) > LINK_S:
+                # Gone quiet with nothing carrying it on: its device has shown it
+                # comes and goes, whatever ticks fell in its silences (judged at
+                # the ticks alone, the household's Mac waking twice in quick
+                # succession stayed a device of its own for the day).
                 rec["d"] = True
-                if rec["p"] is None:
-                    back.add(a)
-        self._come_back(sorted(back), True)
+                back.add(self._first(a))
+        self._come_back(sorted(back), TAKES_LONE_OR_BACK, now)
 
     def _carry(self, a: str, c: str) -> None:
         """c carries on a's device."""
@@ -494,41 +512,50 @@ class VisitorLog:
         i = bisect.bisect_left(self.ticks, float(nxt["f"]), key=lambda t: float(t[0])) - 1
         return i >= 0 and float(self.ticks[i][0]) - float(prev["l"]) > DEAD_S
 
-    def _came_back(self, a: str) -> bool:
-        """Whether a's device has gone quiet and come back (_went_quiet)."""
+    def _came_back(self, a: str, times: int = 1) -> bool:
+        """Whether a's device has gone quiet and come back (_went_quiet), at
+        least `times` times."""
         seen = {a}
         r = self.addrs[a]
         while r["p"] in self.addrs and r["p"] not in seen:
             seen.add(r["p"])
             prev = self.addrs[r["p"]]
             if self._went_quiet(prev, r):
-                return True
+                times -= 1
+                if times <= 0:
+                    return True
             r = prev
         return False
 
-    def _come_back(self, firsts: list[str], lone: bool) -> None:
+    def _come_back(self, firsts: list[str], takes: int, now: float) -> None:
         """Devices first heard out of silence (each by its first address):
         each is a device that comes and goes, back where it went quiet, if one
         did there (a fingerprint within LINK_DBM, the closest; quiet before it
-        began, and its fingerprint still kept, FP_KEEP_S). Such a device (a
-        Mac, an iPad, a watch on its charger) takes a new address each time it
-        wakes: at the first house this was on, one woke every one to six
-        minutes with two addresses at once, each heard for seconds, sometimes
-        for ten minutes, and each wake more than LINK_S after the last counted
-        as one more device: the day climbed with nobody arriving.
-        A device comes and goes once it has gone quiet and come back
-        (_came_back): a new address nothing carried on in its time to be can
-        be one. `lone`: these have just shown they come and go themselves (one
-        address heard on its own, first heard carrying on nothing and gone
-        quiet with nothing carrying it on, or a device that has just come
-        back), so one heard on its own before can be theirs as well. A guest
-        heard all along is never taken for an earlier one: the next one
-        arriving where a guest left is somebody new, and so is anyone arriving
-        where a stranger passed. A guest who came and went within one address
-        change, or who arrives where a device that comes and goes went quiet
-        in the last hour, can be taken for it."""
+        began). Such a device (a Mac, an iPad, a watch on its charger) takes a
+        new address each time it wakes: at the first house this was on, one
+        woke every one to six minutes with two addresses at once, each heard
+        for seconds, sometimes for ten minutes, and each wake more than LINK_S
+        after the last counted as one more device: the day climbed with nobody
+        arriving.
+        Which quiet devices they may be (`takes`):
+          TAKES_BACK: one that has gone quiet and come back more than once
+            (_came_back), for a new address nothing carried on in its time to
+            be, which may be a guest arriving: once is a guest's phone in a
+            pocket for a minute, or a guest's chain gone quiet when they left
+            and taken for an earlier one, a guest's and not a pattern;
+          TAKES_LONE_OR_BACK: also an address heard on its own (first heard
+            carrying on nothing, gone quiet with nothing carrying it on) or one
+            that came back once, for a device that has just shown it comes and
+            goes: its addresses gone quiet with nothing carrying them on, or
+            one first heard after the one before had gone quiet at a tick.
+        A guest heard all along is not taken for one who left where they
+        arrive, nor for a stranger who passed there. Quiet longer than
+        FP_KEEP_S, only a device heard on its own each time it wakes is waited
+        for (a Mac's power nap). A guest who came and went within one address
+        change, or who arrives where a device that comes and goes went quiet,
+        can be taken for it."""
         from .ws_occupancy import _fp_distance  # noqa: PLC0415
-        heads = [c for c in firsts if not self.addrs[c]["h"] and self.addrs[c]["fp0"]]
+        heads = [c for c in firsts if self.addrs[c]["fp0"]]
         if not heads:
             return
         tails = [a for a, r in self.addrs.items() if r["d"] and not r["n"] and r["fp1"]]
@@ -552,11 +579,25 @@ class VisitorLog:
                 both = len(r["fp1"]) + len(cr["fp0"]) - n
                 if r["l"] >= cr["f"] or (both - n) * apart > LINK_DBM ** 2 * both:
                     continue
+                # The household's own goes back only to the household's: under
+                # another device's first address it would count.
+                if cr["h"] and not self.addrs[self._first(a)]["h"]:
+                    continue
                 d = _fp_distance(r["fp1"], cr["fp0"])
                 if d > LINK_DBM:
                     continue
+                if now - r["l"] > FP_KEEP_S:
+                    # Asleep longer than an hour: only a device heard on its own
+                    # each time it wakes (a Mac's power nap: this address and its
+                    # last each a wake out of silence) is waited for so long; a
+                    # guest's last address came by an ordinary change.
+                    prev = self.addrs.get(r["p"]) if r["p"] else None
+                    if takes == TAKES_LONE_OR_BACK and cr["p"] is None and not cr["n"] \
+                            and (prev is None or self._went_quiet(prev, r)):
+                        dist[(a, c)] = d
+                    continue
                 if a not in ok:
-                    ok[a] = (lone and r["p"] is None) or self._came_back(a)
+                    ok[a] = (r["p"] is None or self._came_back(a)) if takes == TAKES_LONE_OR_BACK else self._came_back(a, 2)
                 if ok[a]:
                     dist[(a, c)] = d
         for a, c in _most_links(tails, heads, dist):
@@ -567,7 +608,8 @@ class VisitorLog:
         within DEAD_S of it (an address and the one carrying it on are one
         device), the household's left out (by the device's first address: one
         found to come and go can join the household's after its later
-        addresses were linked)."""
+        addresses were linked), and a device not yet judged (JUDGED_S) left
+        out until it is."""
         recent = [t for t in self.ticks if float(t[0]) >= now - SETTLED_S]
         if not recent:
             return
@@ -592,7 +634,16 @@ class VisitorLog:
         for t in recent:
             ts = float(t[0])
             t[2] = len({rt for a, r in alive if r["f"] <= ts <= r["l"] + DEAD_S
-                        for rt in [_root(a)] if not self.addrs[rt]["h"]})
+                        for rt in [_root(a)] if self._counts(self.addrs[rt], now)})
+
+    @staticmethod
+    def _counts(first: dict[str, Any], now: float) -> bool:
+        """Whether a device (by its first address) counts now: not the
+        household's, and judged: a new address can still be a known device's
+        next, or a device that comes and goes back, until it is JUDGED_S old.
+        Counted at once, the household's own Mac waking put two on the card a
+        third of the time."""
+        return not first["h"] and now - float(first["f"]) >= JUDGED_S
 
     def _prune(self, now: float) -> None:
         cutoff = now - WINDOW_S
@@ -606,10 +657,15 @@ class VisitorLog:
         for a in gone:
             del self.addrs[a]
         # A day of a party is ~10,000 addresses: what the file keeps of each that
-        # can link nothing more is its times and its link.
+        # can link nothing more is its times and its link, and of a device's
+        # last address (nothing carries it on) its last fingerprint, one a
+        # device: a device that sleeps longer than FP_KEEP_S wakes to it.
         for r in self.addrs.values():
-            if r["d"] and now - float(r["l"]) > FP_KEEP_S and (r["fp0"] or r["fp1"]):
-                r["fp0"], r["fp1"] = {}, {}
+            if r["d"] and now - float(r["l"]) > FP_KEEP_S:
+                if r["fp0"]:
+                    r["fp0"] = {}
+                if r["n"] and r["fp1"]:
+                    r["fp1"] = {}
 
     # ── The answer ──────────────────────────────────────────────────────────
 
@@ -617,7 +673,15 @@ class VisitorLog:
         """Different people over the last 24 hours (or since the log began), or
         None before the first tick. Reads what the ticks decided, never links:
         between ticks the last-heard times are stale. `headcounts`: the real
-        counts the owner recorded, [(unix, people)]."""
+        counts the owner recorded, [(unix, people)].
+
+        The answer to "how many came" is a range. At least: the busiest
+        minute (a count of a minute, with nothing to add up), by the owner's
+        real count when there is one. Up to: the day's count (estimate),
+        which runs high and rises on its own, as some wakes of a sleeping
+        Mac, iPad or watch link to nothing and count as one more device for
+        the day. drift: how much this house added in its first DRIFT_S after
+        switching on, the household alone, so the owner can judge that."""
         now = time.time() if now is None else float(now)
         cutoff = now - WINDOW_S
         ticks = [t for t in self.ticks if float(t[0]) >= cutoff]
@@ -627,7 +691,7 @@ class VisitorLog:
                        key=lambda k: self.known[k]["f"])
         absorbed = sum(1 for k in known if self.known[k]["u"] and not self.known[k]["s"])
         live = {a: r for a, r in self.addrs.items() if float(r["l"]) >= cutoff}
-        heads = [r for r in live.values() if r["p"] is None or r["p"] not in live]
+        heads = [r for r in live.values() if (r["p"] is None or r["p"] not in live) and now - r["f"] >= JUDGED_S]
         household = sum(1 for r in heads if r["h"])
         phones = len(heads) - household
 
@@ -647,8 +711,10 @@ class VisitorLog:
         # The owner's real count at a busy moment takes in what the shares
         # cannot: watches, Android phones, anyone with nothing that announces
         # itself. Of the counts in the window, the one taken when this log's
-        # own figure was highest (the latest of equals), against that figure:
-        # a count of 2 just after switching on doubled the whole evening.
+        # own figure was highest (the latest of equals), against that figure,
+        # scales the busiest minute (a count of 2 just after switching on
+        # doubled the whole evening). Not the day's count: that would scale its
+        # drift as well.
         scaled = None
         for ts, real in sorted((float(ts), int(real)) for ts, real in headcounts
                                if _num(ts) and _num(real) and real > 0):
@@ -657,8 +723,20 @@ class VisitorLog:
             near = min(ticks, key=lambda t: abs(float(t[0]) - ts))
             fig = _at_once(near)
             if abs(float(near[0]) - ts) <= HEADCOUNT_NEAR_S and fig > 0 and (scaled is None or fig >= scaled[3]):
-                scaled = (int(estimate * real / fig + 0.5), real, ts, fig)
+                scaled = (int(peak * real / fig + 0.5), real, ts, fig)
+        at_least = scaled[0] if scaled else peak
+
+        # The house's own drift: devices first heard in its first DRIFT_S after
+        # switching on, when only the household was home (the switch says to
+        # tick it before guests arrive), once that time is over and in the day.
+        drift = None
+        if self.started is not None and cutoff <= self.started <= now - DRIFT_S:
+            drift = _others(sum(1 for r in heads if not r["h"] and r["f"] <= self.started + DRIFT_S),
+                            DEVICES_PER_PERSON, 0)
         return {
+            "at_least": at_least,
+            "up_to": max(estimate, at_least),
+            "drift": drift,
             "estimate": estimate,
             "low": min(estimate, len(known) + others_low),
             "high": max(estimate, len(known) + others_high),
@@ -687,7 +765,7 @@ def get_visitor_log(hass: HomeAssistant) -> VisitorLog | None:
 async def _async_begin(hass: HomeAssistant, fresh: bool) -> None:
     """The log and its sampler (once across reloads). fresh: counting was
     just switched on, so an empty log from now, the household's devices those
-    heard first."""
+    heard while it settles."""
     from homeassistant.helpers.event import async_track_time_interval  # noqa: PLC0415
     from datetime import timedelta  # noqa: PLC0415
 

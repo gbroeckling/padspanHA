@@ -323,7 +323,7 @@ evidence.{persons_home persons_unlocated phone_clusters phone_addresses occupanc
  unaccounted_rooms stuck_sensors}
 evidence.things_seen.{label kind room}
 visitors_24h.{estimate low high known others others_low others_high phones household absorbed peak peak_at since}
-visitors_24h.{full_day scaled scaled_count scaled_at scaled_figure}
+visitors_24h.{full_day scaled scaled_count scaled_at scaled_figure at_least up_to drift}
 accuracy.overall.**
 accuracy.recent.**
 """),
