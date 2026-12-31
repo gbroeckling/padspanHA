@@ -34,8 +34,9 @@
 //                (PadSpan's own count, people in building, through the host's
 //                reader) and how many of them are drawn; each tap flies to
 //                the next one drawn, changing floor as needed, and says who
-//                it is. While Count different people over the day is on, a
-//                second line says how many came today, as the Overview's card
+//                it is. Only while Count different people over the day is on
+//                (else "{n} home" alone, nothing read); a second line then
+//                says how many came today, as the Overview's card
 //   switches     Show people and Show tags & scanners in Views ▾ (View ▾ on a
 //                narrow screen): the same settings as in Settings, saved;
 //                an administrator changes them, anyone else sees them on or off

@@ -4046,10 +4046,13 @@ function createSlot(slotKey){
   }
 
   /** The host's reader of people in building (p.occupancy: {read(), everyMs}, occupancy_estimate) while Show
-   *  people is on, else null: the people chip (live_aboard_panel.js) then says "{n} home" alone. */
+   *  people is on and the house counts different people over the day (visitors_24h_enabled, off by default: a
+   *  new read every 30 s on every wall is not for every house), else null: the people chip
+   *  (live_aboard_panel.js) then says "{n} home" alone, as it always did, and nothing is read. */
   function occReader(){
-    const p = lastP;
-    return p && p.people && typeof p.people === "object" && p.occupancy && typeof p.occupancy.read === "function" ? p.occupancy : null;
+    const p = lastP, s = p && p.settings3d && typeof p.settings3d === "object" ? p.settings3d : null;
+    return p && p.people && typeof p.people === "object" && s && s.visitors_24h_enabled === true
+      && p.occupancy && typeof p.occupancy.read === "function" ? p.occupancy : null;
   }
   /** The people chip's read, on peopleClock's lifecycle: every OCC_MS (the host's everyMs if longer), only while
    *  the view shows on a page in sight with the chip there (not bare: its bars aside, the chip with them). Hidden,

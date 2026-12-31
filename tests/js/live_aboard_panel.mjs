@@ -690,7 +690,7 @@ await tryCase("corner: on a wall, Views ▾ and Walk's Stop walking keep clear o
 // ── the People chip with people in building (the wall's) ────────────────────
 await tryCase("chip: on a wall, people in building beside those drawn, the day's range while counted, read every 30 s only in sight", async () => {
   LA.releaseLiveAboardSlot("panel-home");
-  H.kiosk = true; H.settings = SET(); H.top = null; H.snap = SNAP();
+  H.kiosk = true; H.settings = SET({ visitors_24h_enabled: true }); H.top = null; H.snap = SNAP();
   let reads = 0, answer = { total_estimate: 7, visitors_24h: null };
   H.occ = { read: async () => { reads++; return answer; }, everyMs: 30000 };
   try {
@@ -725,7 +725,7 @@ await tryCase("chip: on a wall, people in building beside those drawn, the day's
   }
 });
 await tryCase("chip: without people in building (none to read, a failed read) it says '{n} home' alone; with Show people off it is hidden and nothing is read", async () => {
-  H.kiosk = true; H.settings = SET(); H.top = null; H.snap = SNAP();
+  H.kiosk = true; H.settings = SET({ visitors_24h_enabled: true }); H.top = null; H.snap = SNAP();
   let reads = 0;
   try {
     H.occ = null;
@@ -740,7 +740,7 @@ await tryCase("chip: without people in building (none to read, a failed read) it
     LA.releaseLiveAboardSlot("panel-occ2");
     reads = 0;
     H.occ = { read: async () => { reads++; return { total_estimate: 7, visitors_24h: { at_least: 6, up_to: 14 } }; }, everyMs: 30000 };
-    H.settings = SET({ atlas_3d_people: false });
+    H.settings = SET({ atlas_3d_people: false, visitors_24h_enabled: true });
     await open("panel-occ2");
     await later(61000, 30);
     const off = S().panel.chip;
@@ -749,6 +749,27 @@ await tryCase("chip: without people in building (none to read, a failed read) it
       { none, failed, failedReads, off, reads });
   } finally {
     LA.releaseLiveAboardSlot("panel-occ2");
+    H.occ = null; H.kiosk = false; H.settings = SET();
+  }
+});
+
+await tryCase("chip: with Count different people over the day off (the default) nothing is read and it says '{n} home' as before", async () => {
+  H.kiosk = true; H.settings = SET(); H.top = null; H.snap = SNAP();
+  let reads = 0;
+  H.occ = { read: async () => { reads++; return { total_estimate: 7, visitors_24h: null }; }, everyMs: 30000 };
+  try {
+    await open("panel-occ3");
+    await later(95000, 30);
+    const off = S().panel.chip.text, offReads = reads;
+    H.settings = SET({ visitors_24h_enabled: true });                // switched on: the next card's settings
+    LA.releaseLiveAboardSlot("panel-occ3");
+    await open("panel-occ3");
+    await later(1000, 20);
+    const on = S().panel.chip.text;
+    check("chip: with Count different people over the day off (the default) nothing is read and it says '{n} home' as before",
+      off === "People:4 home" && offReads === 0 && on === "People:7 in building ·4 home" && reads === 1, { off, offReads, on, reads });
+  } finally {
+    LA.releaseLiveAboardSlot("panel-occ3");
     H.occ = null; H.kiosk = false; H.settings = SET();
   }
 });
