@@ -448,7 +448,8 @@ def test_an_address_claimed_after_it_was_linked_leaves_and_its_predecessor_links
 
 def test_a_real_count_scales_the_busiest_minute_by_this_logs_own_figure_at_that_minute():
     """B5: the owner's count at a busy moment against the log's own people figure at the nearest tick scales
-    the busiest minute, the lower end; the upper end is the day's count, never below it."""
+    the busiest minute, an estimate shown apart. The count itself is a fact: the lower end is never under it,
+    and the upper end is the day's count, never below the lower."""
     log = VL.VisitorLog(None)
     devs = [Device(f"g{i}", own_receivers(i), T0, T0 + 3600) for i in range(10)]
     evening(log, devs, T0, T0 + 3600)
@@ -456,7 +457,9 @@ def test_a_real_count_scales_the_busiest_minute_by_this_logs_own_figure_at_that_
     assert plain["scaled"] is None and plain["estimate"] == 8          # ten devices by one in four with a watch
     s = log.summary(T0 + 3600, [(T0 + 1810, 12)])                      # "12 here" at 30 minutes
     assert (s["scaled"], s["scaled_count"], s["scaled_at"], s["scaled_figure"]) == (12, 12, T0 + 1810, 8)
-    assert (s["at_least"], s["up_to"], plain["at_least"], plain["up_to"]) == (12, 12, 8, 8)
+    # Ten devices at once, two to a person: at least 5; with the count of 12, at least 12.
+    assert (s["at_least"], s["up_to"], plain["at_least"], plain["up_to"]) == (12, 12, 5, 8)
+    assert (s["counted"], s["counted_at"], plain["counted"]) == (12, T0 + 1810, None)
     assert log.summary(T0 + 3600, [(T0 - 7200, 30)])["scaled"] is None   # before the log: not this day's
 
 
@@ -647,7 +650,8 @@ def test_the_day_is_scaled_by_the_count_taken_when_the_log_counted_most():
     counts = [(T0 + 5, 2), (T0 + 1500, 20), (T0 + 1700, 30), (T0 + 2900, 2)]
     s = log.summary(t, counts)
     assert s["scaled_count"] == 30 and s["scaled_at"] == T0 + 1700        # the latest of the busiest
-    assert s["scaled"] == s["at_least"] == int(s["peak"] * 30 / s["scaled_figure"] + 0.5)
+    assert s["scaled"] == int(s["peak"] * 30 / s["scaled_figure"] + 0.5)
+    assert s["at_least"] == s["counted"] == 30                            # the largest count: a fact
     alone = log.summary(t, [(T0 + 5, 2)])
     assert alone["scaled_figure"] == 1 and s["scaled_figure"] > 10       # the early count's figure was 1
 
@@ -745,9 +749,10 @@ def _day_of_wakes(log, wakes, start, end, others=(), people=lambda t: [], seed=1
 
 
 def test_a_device_that_wakes_now_and_then_with_new_addresses_does_not_climb():
-    """Three hours of a device that comes and goes, beside a guest's phone heard all along: three phones (the
-    device's two addresses at once, and the guest's). A wake or an address change not yet judged does not count
-    (B2); only a wake still awake when judged, before the device has come back twice, can show for a minute."""
+    """Three hours of a device that comes and goes, beside a guest's phone heard all along: two phones (the
+    device, its two addresses at once a pair, and the guest's). A wake or an address change not yet judged does
+    not count (B2); only a wake still awake when judged, before the device has come back twice, can show for a
+    minute, its two addresses until both have ended (C3)."""
     log = VL.VisitorLog(None)
     end = T0 + 3 * 3600
     wakes = _wakes(3, T0, end - 600)
@@ -758,8 +763,8 @@ def test_a_device_that_wakes_now_and_then_with_new_addresses_does_not_climb():
         _day_of_wakes(log, wakes, t, t + 60, others=[guest])
         minutes.append(log.summary(t)["phones"])
         t += 60
-    assert log.summary(end)["phones"] == 3
-    assert max(minutes) <= 3 + 2 and sum(p > 3 for p in minutes) <= 2
+    assert log.summary(end)["phones"] == 2
+    assert max(minutes) <= 2 + 2 and sum(p > 2 for p in minutes) <= 2
 
 
 def test_the_households_device_that_wakes_now_and_then_stays_the_households():
@@ -773,7 +778,7 @@ def test_the_households_device_that_wakes_now_and_then_stays_the_households():
         assert log.summary(t)["phones"] == 0, t - T0    # on the card at no minute either (B2)
         t += 60
     s = log.summary(T0 + 4 * 3600)
-    assert s["phones"] == 0 and s["household"] == 2
+    assert s["phones"] == 0 and s["household"] == 1          # its two addresses at once: one device (C3)
     assert s["estimate"] == s["peak"] == 0
     assert max(t[2] for t in log.ticks) == 0     # not at any minute either
 
@@ -844,7 +849,7 @@ def test_a_household_device_asleep_when_counting_began_is_the_households():
     wakes = _wakes(7, T0 + 300, T0 + 3 * 3600 - 600)
     _day_of_wakes(log, wakes, T0, T0 + 3 * 3600)
     s = log.summary(T0 + 3 * 3600)
-    assert s["phones"] == 0 and s["household"] == 2
+    assert s["phones"] == 0 and s["household"] == 1
 
 
 def test_the_houses_own_drift_is_what_it_added_in_its_first_hour():
@@ -860,4 +865,169 @@ def test_the_houses_own_drift_is_what_it_added_in_its_first_hour():
     evening(log, [watch, *drift, guest], T0 + 3500, T0 + 3 * 3600)
     s = log.summary(T0 + 3 * 3600)
     assert s["drift"] == 2 and s["phones"] == 3 and s["household"] == 1
-    assert s["at_least"] == s["peak"] <= s["up_to"] == s["estimate"]
+    # At least: never more than two devices at a minute, the watch the household's: one device, which by two
+    # to a person is nobody for sure. The drift does not reach it.
+    assert s["at_least"] == 0 and s["peak"] <= s["up_to"] == s["estimate"]
+
+
+# ── The lower end: a floor that keeps no identity (review of e7c42c169, A1) ──
+# "At least" was the busiest minute of the log's own chains, and a household
+# device whose chain broke after counting settled counted at every minute it
+# was heard: 15 with 7 in the house. Now: at a minute, the known people plus
+# every device heard then less the household's, two devices to a person.
+
+def _floor_day(seed, guests=(), household_wakes=True, guest_wakes=(), end=T0 + 4 * 3600, people=lambda t: [],
+               check=None):
+    """Counting switched on at T0. The household: a device that comes and goes (two addresses at each wake) and
+    two watches heard all along. guests: [(arrive, leave, devices 1 or 2)], each device a phone or watch heard
+    all along in a room of its own; guest_wakes: [(arrive, leave)], a guest's own device that comes and goes.
+    check(log, t, here): called every ten minutes with the guests in the house then."""
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    rnd = _random.Random(seed)
+    others = [Device(f"hw{i}", own_receivers(40 + i), T0 - 3600, end, phase=rnd.uniform(0, 900)) for i in range(2)]
+    for g, (a, l, n) in enumerate(guests):
+        others += [Device(f"g{g}.{k}", own_receivers(g), a, l, phase=rnd.uniform(0, 900)) for k in range(n)]
+    wakes = _wakes(seed, T0 - 300, end - 600) if household_wakes else []
+    for g, (a, l) in enumerate(guest_wakes):
+        wakes += [(f, la, [f"gw{g}.{x}" for x in ad]) for f, la, ad in _wakes(seed + 100 + g, a, l)]
+    t = T0
+    while t < end:
+        _day_of_wakes(log, wakes, t, t + 60, others=others, people=people, seed=int(t))
+        if check and int(t - T0) % 600 == 0:
+            check(log, t + 60, sum(1 for a, l, _n in guests if a <= t < l) + sum(1 for a, l in guest_wakes if a <= t < l))
+        t += 60
+    return log
+
+
+def test_the_lower_end_never_exceeds_who_was_there():
+    """Household alone, the household's waking device, guests coming and going with a phone or a phone and a
+    watch, a guest's own waking device: at no ten minutes is "at least" above the most guests in at once by
+    then (nobody known is home)."""
+    most = [0]
+
+    def check(log, t, here):
+        most[0] = max(most[0], here)
+        s = log.summary(t)
+        assert s["at_least"] <= most[0], (t - T0, s["at_least"], most[0])
+
+    for seed in range(3):
+        most[0] = 0
+        log = _floor_day(seed, check=check)                            # the household alone
+        assert log.summary(T0 + 4 * 3600)["at_least"] == 0
+        rnd = _random.Random(seed)
+        guests = []
+        for _g in range(16):
+            a = T0 + 1800 + rnd.uniform(0, 5400)
+            guests.append((a, min(T0 + 4 * 3600 - 600, a + rnd.uniform(1800, 7200)), 2 if rnd.random() < 0.3 else 1))
+        most[0] = 0
+        log = _floor_day(seed, guests=guests, guest_wakes=[(T0 + 2400, T0 + 3 * 3600)], check=check)
+        s = log.summary(T0 + 4 * 3600)
+        assert 0 < s["at_least"] <= most[0]                               # a floor, and of use
+
+
+def test_a_household_device_whose_chain_breaks_after_settling_does_not_raise_the_lower_end():
+    """The cause at the first house: the household's phone, its fingerprint drifting at an address change an
+    hour in, became a new device for the rest of the day. It is still one device at a minute, and the household
+    is taken off whole."""
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    t = T0
+    while t < T0 + 3 * 3600:
+        n = int((t - T0) // ROTATE_S)
+        fp = {"s1": -60.0, "s2": -70.0} if t < T0 + 3600 else {"s1": -80.0, "s2": -52.0}   # 28 dB away
+        ask(log, t, {f"phone#{n}": (fp, t - 1), f"watch#{n}": ({"r9": -61.0}, t - 1)})
+        t += 60
+    s = log.summary(t)
+    assert s["phones"] >= 1                                            # the day's count took it as new ...
+    assert s["at_least"] == 0                                          # ... the floor did not
+
+
+def test_a_known_person_arriving_later_with_two_devices_nobody_claims_is_one_person():
+    """Their phone and watch rotate unclaimed: two devices that are theirs, not two guests'."""
+    sam = [Device(f"sam{k}", own_receivers(5), T0 + 1800, T0 + 3 * 3600, phase=100 + 400 * k) for k in range(2)]
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    _day_of_wakes(log, [], T0, T0 + 3 * 3600, others=sam,
+                  people=lambda t: [{"name": "Sam", "room": None}] if t >= T0 + 1800 else [])
+    s = log.summary(T0 + 3 * 3600)
+    assert s["known"] == ["Sam"] and s["at_least"] == 1
+
+
+def test_the_lower_end_is_never_below_the_owners_count():
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    evening(log, [Device(f"g{i}", own_receivers(i), T0 + 1200, T0 + 3600) for i in range(4)], T0, T0 + 3600)
+    assert log.summary(T0 + 3600)["at_least"] == 2                     # four devices, two to a person
+    s = log.summary(T0 + 3600, [(T0 + 2000, 9), (T0 + 2500, 7)])
+    assert (s["at_least"], s["counted"], s["counted_at"], s["floor"]) == (9, 9, T0 + 2000, 2)
+
+
+def test_a_tick_keeps_every_device_heard_and_a_file_of_four_field_ticks_still_loads():
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    evening(log, [Device("a", own_receivers(1), T0, T0 + 1800), Device("b", own_receivers(2), T0 + 900, T0 + 1800)],
+            T0, T0 + 1800)
+    assert all(len(t) == 5 for t in log.ticks)
+    assert log.ticks[3][4] == 1 and log.ticks[-3][4] == 2              # the household's counted too
+    data = log._data()
+    data["ticks"] = [t[:4] for t in data["ticks"][:10]] + [list(t) for t in data["ticks"][10:]] \
+        + [[T0 + 1800, 1, 0, 0, 2, 9]]                                   # six fields: not as written
+
+    class _S:
+        async def async_load(self):
+            return data
+
+    again = VL.VisitorLog(None)
+    again.store = _S()
+    VL.time.time, real = (lambda: T0 + 1800), VL.time.time
+    try:
+        _run(again.async_load())
+    finally:
+        VL.time.time = real
+    assert len(again.ticks) == len(log.ticks) and {len(t) for t in again.ticks} == {4, 5}
+    assert again.summary(T0 + 1800) is not None                        # four-field ticks have no floor, and no error
+    again.note([], {}, {}, T0 + 1860)
+    assert len(again.ticks[-1]) == 5
+
+
+def test_a_pair_is_one_device_in_both_ends_and_most_at_once():
+    """C3: a guest's iPad sends two addresses at each wake, first and last heard together, alike at every
+    receiver: one device in the day's count, in the most at once and in the devices heard at a minute."""
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    fp = {"s1": -64.0, "s2": -70.0}
+    t = T0
+    while t < T0 + 3600:
+        seen = {}
+        for k, (f, l) in enumerate(((T0 + 1200, T0 + 1500), (T0 + 1800, T0 + 1830), (T0 + 2400, T0 + 2700))):
+            if f <= t and t - l <= 120:
+                for i in range(2):
+                    seen[f"ipad{k}.{i}"] = (fp, min(t, l))
+        ask(log, t, seen)
+        t += 60
+    assert sum(1 for r in log.addrs.values() if r.get("w")) == 3
+    s = log.summary(t)
+    assert s["phones"] == 1 and s["peak"] == 1
+    assert max(tk[4] for tk in log.ticks) == 1
+
+
+def test_two_guests_devices_first_heard_in_the_same_second_are_not_a_pair():
+    """Two guests side by side (one fingerprint), their phones first heard at the same tick in the same second:
+    they end apart, so they are two devices. First heard alone took them for one."""
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    fp = {"s1": -64.0, "s2": -70.0}
+    t = T0
+    while t < T0 + 3600:
+        seen = {}
+        if T0 + 1200 <= t <= T0 + 2400 + 120:
+            seen["a#0"] = (fp, min(t - 1, T0 + 2400))
+        if T0 + 1200 <= t <= T0 + 2000 + 120:
+            seen["b#0"] = (fp, min(t - 1, T0 + 2000))
+        ask(log, t, seen)
+        t += 60
+    assert log.addrs["a#0"]["f"] == log.addrs["b#0"]["f"]
+    assert not any(r.get("w") for r in log.addrs.values())
+    s = log.summary(t)
+    assert s["phones"] == 2 and max(tk[4] for tk in log.ticks) == 2
