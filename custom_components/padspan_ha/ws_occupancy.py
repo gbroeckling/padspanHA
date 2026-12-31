@@ -589,6 +589,8 @@ async def compute_occupancy_estimate(hass: HomeAssistant) -> dict[str, Any]:
                     continue
             vlog.note(people, fps, heard, now, claimed_addrs)
             visitors = vlog.summary(now, counts)
+            from .visitor_log import note_building  # noqa: PLC0415
+            note_building(hass, estimate, visitors, now)
     except Exception as err:
         _quiet_error("ws_occupancy:visitor_log")
         _LOGGER.debug("visitor log failed: %s", err)

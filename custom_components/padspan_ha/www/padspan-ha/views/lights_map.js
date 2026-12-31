@@ -5272,8 +5272,6 @@ export function buildLightsMapCard(hostIn){
           // read there (who carries what, the return to the home view), and
           // Show people / Show tags & scanners from inside the view (admins).
           settings3d: h3.settings, admin: h3.admin === true, saveSetting: typeof h3.saveSetting === "function" ? h3.saveSetting : null,
-          // People in building for the people chip ({read(), everyMs}): the host's, where it has one.
-          occupancy: h3.occupancy && typeof h3.occupancy.read === "function" ? h3.occupancy : null,
           // Tell a person (views/tell.js) on a person's card: the host's, only while the house has it on.
           tell: h3.tell || null,
           // The same Zigbee device twice (zigbee_twins.js, handed in: the 3D modules import nothing): Edit's

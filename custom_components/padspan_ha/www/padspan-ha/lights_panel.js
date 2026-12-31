@@ -632,7 +632,7 @@ class PadSpanLightsApp extends HTMLElement {
           vacuum_import_enabled: s.vacuum_import_enabled,
           // The 3D house's rung (editions.js house3dTier).
           free_basics: s.free_basics,
-          // Live Aboard's people chip counts the building only while different people are counted (live_aboard.js occReader).
+          // Live Aboard's people chip counts the building only while different people are counted (live_aboard.js building).
           visitors_24h_enabled: s.visitors_24h_enabled,
           atlas_3d_director: s.atlas_3d_director };
       }
@@ -2059,11 +2059,6 @@ class PadSpanLightsApp extends HTMLElement {
         // Trails: Traceback's own history (padspan_ha/traceback_get), read
         // by the view only while a screen has them on.
         trails: { read: (msg)=>this._hass.callWS(msg) },
-        // People in building (padspan_ha/occupancy_estimate) for Live Aboard's
-        // people chip (live_aboard_panel.js): read only while the chip can show
-        // and the page is in sight and the house counts different people over the
-        // day (visitors_24h_enabled), every 30 s as Overview's card (it does real work).
-        occupancy: { read: ()=>this._hass.callWS({ type:"padspan_ha/occupancy_estimate" }), everyMs: 30000 },
         emergency: this.state._emerg && this.state._emerg.test && this.state._emerg.test.active
           ? (this.state._emerg.members || []).map(m => m && m.entity_id).filter(Boolean) : null,
         // The 3D file (doors and windows drawn in 3D, heights): read when
