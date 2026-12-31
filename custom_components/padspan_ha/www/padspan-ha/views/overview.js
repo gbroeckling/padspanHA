@@ -4723,7 +4723,7 @@ export function renderClassic(ctx, opts){
           const line = (txt) => el("div",{style:"font-size:11px;color:#94a3b8;line-height:1.5"},txt);
           body.appendChild(H(_dayWhen(v)));
           body.appendChild(el("div",{style:"font-weight:800;font-size:20px;color:#5eead4"},_dayBoth(v)));
-          body.appendChild(line(t("At least is a floor from one moment: the known people then, plus the phones and watches heard then beyond the household's, two to a guest, as nobody carries more than two that announce themselves. A device that fails to link adds nothing to it, so it does not rise on its own. It is never below your own count.") + " "
+          body.appendChild(line(t("At least is a floor from one moment: the known people then, plus the phones and watches heard then beyond the household's, two to a guest, as nobody carries more than two that announce themselves. Only devices heard all along for the 15 minutes before count: a Mac or iPad waking up never does. A device that fails to link adds nothing to it, so it does not rise on its own. It is never below your own count.") + " "
             + (Number.isFinite(v.floor_at) ? t("The most heard at one moment: {n} at {time}.", { n: v.floor, time: _when(v.floor_at) })
               : t("It counts from 15 minutes after counting began."))
             + (_byCount(v) ? " " + t("Your count of {count} at {time} is the lower end.", { count: v.counted, time: _when(v.counted_at) })

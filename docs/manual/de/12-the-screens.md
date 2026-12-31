@@ -222,7 +222,9 @@ schlief.
   zuordnen lässt, sie erhöhen: die bekannten Personen, die dann zu Hause waren, dazu die dann
   gehörten Handys und Uhren über die des Haushalts hinaus, **zwei Geräte pro Gast**, da niemand
   mehr als zwei Geräte trägt, die sich bemerkbar machen (ein Handy und eine Uhr; ein Gerät, das zwei
-  Adressen auf einmal sendet, zählt als eines). Eine bekannte Person, die nach den ersten 15 Minuten
+  Adressen auf einmal sendet, zählt als eines). Es zählen nur Geräte, die die 15 Minuten vor diesem
+  Moment durchgehend zu hören waren (ein Adresswechsel), daher nie ein aufwachender Mac oder ein
+  iPad, und ein Gast, der nur Minuten bleibt, fehlt. Eine bekannte Person, die nach den ersten 15 Minuten
   kam, kann zwei eigene Geräte tragen, daher zählen für jede zwei weniger. Die Karte zeigt den
   höchsten Moment nach den ersten 15 Minuten, und **nie weniger als deine eigene Zählung**, wenn du
   **Die echte Zahl festhalten** benutzt hast. Sie ist absichtlich niedrig: Hat jeder ein Handy,
