@@ -451,7 +451,7 @@ await tryCase("switches: Show people and Show tags & scanners in Views ▾, save
 // ── the People chip ─────────────────────────────────────────────────────────
 await tryCase("chip: '4 home' by the Motion chip; each tap the next person, their floor at the top", async () => {
   H.top = "basement"; poll(); await settle();
-  const chip = slot.element.querySelector("[data-la3d-people]"), row = chip && chip.parentNode;
+  const chip = slot.element.querySelector("[data-la3d-people]"), row = chip && chip.parentNode && chip.parentNode.parentNode;   // its line in the row
   const text = S().panel.chip.text;
   // In turn by name, from whoever was gone to last (the idle case went to one).
   const ORDER = ["person.alice", "person.bob", "person.cara", "person.dan"], from = ORDER.indexOf(S().panel.visited);
@@ -701,7 +701,7 @@ await tryCase("chip: on a wall, people in building beside those drawn and the da
     const day = S().panel.chip.text, dayEl = slot.element.querySelector(".la3d-pday");
     // The tap still goes to each one drawn.
     const before = S().panel.visited;
-    click(slot.element.querySelector("[data-la3d-people]").querySelectorAll("button")[0]);
+    click(slot.element.querySelector("[data-la3d-home]"));
     await later(1000, 40);
     const went = S().panel.visited;
     check("chip: on a wall, people in building beside those drawn and the day's range, from the live snapshot, while counted",
@@ -747,6 +747,115 @@ await tryCase("chip: with Count different people over the day off (the default) 
     LA.releaseLiveAboardSlot("panel-occ3");
     H.snap = SNAP(); H.kiosk = false; H.settings = SET();
   }
+});
+
+// ── the card of people in building over the day, from the chip's count ────────
+// The building's timeline as visitor_log.timeline sends it: the last two hours, a gap, the busiest minute, a real count.
+const TLINE = (nowS) => {
+  const step = 300, start = Math.floor((nowS - 7200) / step) * step;
+  const building = Array.from({ length: Math.floor((nowS - start) / step) + 1 }, (_, i) => (i === 5 || i === 6 ? null : 4 + (i === 12 ? 5 : 0)));
+  return { step, start, building, known: building.map(b => (b === null ? null : 3)), peak: 9, peak_at: start + 12 * step + 60,
+           since: start, full_day: false, counts: [{ at: Math.round(start + 13 * step), n: 8 }] };
+};
+const BLDT = () => ({ ...SNAP(), building: { total_estimate: 7, timeline: TLINE(Date.now() / 1000),
+  visitors_24h: { at_least: 6, up_to: 14, drift: 2, since: Date.now() / 1000 - 7200, full_day: false } } });
+const winTap = (path = []) => fire("window", "pointerdown", { composedPath: () => path });
+await tryCase("chip: the count opens the day's card, the Overview's words over a graph; '{n} home' still goes to people; Today is text", async () => {
+  LA.releaseLiveAboardSlot("panel-home");
+  H.kiosk = true; H.settings = SET({ visitors_24h_enabled: true }); H.top = null; H.snap = BLDT();
+  try {
+    await open("panel-tl");
+    await later(100, 20);
+    const chipEl = slot.element.querySelector("[data-la3d-people]");
+    const opens = chipEl.querySelectorAll("[data-la3d-occ]").map(b => b.textContent);
+    const count = chipEl.querySelector(".la3d-pocc"), today = chipEl.querySelector(".la3d-pday");
+    const aria = [count.getAttribute("aria-label"), count.getAttribute("aria-haspopup"), count.getAttribute("aria-expanded")];
+    // The rain line is in the chip row, under the chips, by the row's layout.
+    const row = slot.element.querySelector(".la3d-chiprow"), wetInRow = !!(row && row.querySelector(".la3d-wet"));
+    click(count);
+    await later(50, 10);
+    const expandedNow = chipEl.querySelector(".la3d-pocc").getAttribute("aria-expanded");
+    const card = S().panel.timeline, chipText = S().panel.chip.text;
+    // "{n} home" goes to the next one drawn, as before; the card stays.
+    const before = S().panel.visited;
+    click(slot.element.querySelector("[data-la3d-home]"));
+    await later(1000, 40);
+    const went = S().panel.visited, still = !!S().panel.timeline;
+    const g = card ? card.graph : "";
+    check("chip: the count opens the day's card, the Overview's words over a graph; '{n} home' still goes to people; Today is text",
+      opens.length === 1 && opens[0] === "7 in building" && today && today.localName === "span"
+      && aria[0] === "7 in building: open the last 24 hours" && aria[1] === "dialog" && aria[2] === "false" && expandedNow === "true" && wetInRow
+      && chipText === "People:7 in building ·4 homeToday: at least 6, up to 14"
+      && card && card.text.includes("People in building") && card.text.includes("Different people since ")
+      && card.text.includes("at least 6, up to 14") && card.text.includes("With nobody arriving, this house added 2 in its first hour.")
+      && card.text.includes("In the building since ") && card.text.includes("Known people") && card.text.includes("Highest count: 9 at ")
+      && card.text.includes("In building: the chip's count") && card.text.includes("Your count")
+      // 9 at the highest against at least 6: said as two measures.
+      && card.text.includes("At least counts only people heard all along, two devices to a guest, so it can be below the graph's highest count.")
+      && !card.text.includes("Busiest") && (card.text.match(/Highest count: 9 at /g) || []).length === 1
+      && g.startsWith("<svg") && g.includes("Highest count: 9 at ") && g.includes("Your count: 8 at ") && (g.match(/<circle/g) || []).length === 1
+      && !/NaN|undefined/.test(g + card.text) && went && went !== before && still,
+      { opens, aria, expandedNow, wetInRow, chipText, card, before, went, still });
+  } finally {
+    LA.releaseLiveAboardSlot("panel-tl");
+  }
+});
+await tryCase("chip: the day's card closes by its ✕, Escape, a tap elsewhere, the count again, going home and counting off", async () => {
+  H.kiosk = true; H.settings = SET({ visitors_24h_enabled: true }); H.top = null; H.snap = BLDT();
+  try {
+    await open("panel-tl2");
+    await later(100, 20);
+    const chipEl = () => slot.element.querySelector("[data-la3d-people]");
+    const openIt = async (sel = ".la3d-pocc") => { click(chipEl().querySelector(sel)); await later(20, 6); return !!S().panel.timeline; };
+    const got = {};
+    got.x = [await openIt(), (click(slot.element.querySelector("[data-la3d-timeline]").querySelector(".la3d-cardx")), await later(20, 6), !S().panel.timeline)];
+    got.esc = [await openIt(), (fire("window", "keydown", { key: "Escape" }), await later(20, 6), !S().panel.timeline)];
+    const cardEl = await openIt() && slot.element.querySelector("[data-la3d-timeline]");
+    winTap([cardEl]);                                          // a tap on the card itself keeps it
+    const kept = !!S().panel.timeline;
+    winTap([]);
+    got.away = [kept, !S().panel.timeline];
+    got.again = [await openIt(), (winTap([chipEl().querySelector(".la3d-pocc")]), click(chipEl().querySelector(".la3d-pocc")), await later(20, 6), !S().panel.timeline)];
+    // Untouched for the setting's minute, the view goes home by itself, and the card goes with it.
+    got.home = [await openIt()];
+    touch();
+    await later(61000, 30);
+    got.home.push(!S().panel.timeline, S().panel.returns > 0);
+    await openIt();
+    H.settings = SET();                                        // counting off: the snapshot's building no longer counts
+    poll();
+    await later(100, 20);
+    got.off = [!S().panel.timeline, S().panel.chip.text];
+    // No building on the snapshot (an older server, counting just switched on): the card says when the timeline starts.
+    H.settings = SET({ visitors_24h_enabled: true }); H.snap = { ...SNAP(), building: { total_estimate: 3, visitors_24h: null, timeline: null } };
+    poll();
+    await later(100, 20);
+    await openIt();
+    got.none = S().panel.timeline && S().panel.timeline.text;
+    check("chip: the day's card closes by its ✕, Escape, a tap elsewhere, the count again, going home and counting off",
+      got.x.every(Boolean) && got.esc.every(Boolean) && got.away.every(Boolean) && got.again.every(Boolean) && got.home.every(Boolean)
+      && got.off[0] === true && got.off[1] === "People:4 home"
+      && typeof got.none === "string" && got.none.includes("The timeline starts with the next minute's count.") && !got.none.includes("at least"), got);
+  } finally {
+    LA.releaseLiveAboardSlot("panel-tl2");
+    H.snap = SNAP(); H.kiosk = false; H.settings = SET();
+  }
+});
+await tryCase("chip: the day's graph draws a gap where nothing was counted, flat steps, and no number it was not given", async () => {
+  const nowS = 1767000000 + 7200, tl = TLINE(nowS);
+  const g = PANEL.timelineSvg(tl, nowS);
+  const lines = (g.match(/<path d="([^"]+)" fill="none" stroke="#14a899"/) || [])[1] || "";
+  const young = PANEL.timelineSvg({ ...tl, full_day: true }, nowS);
+  // At a phone's width it is drawn at that width, not scaled down: its 12 px words stay 12 px, fewer time labels.
+  const phone = PANEL.timelineSvg({ ...tl, full_day: true }, nowS, 300), wide = young;
+  const labels = (x) => (x.match(/font-size="12">\d{1,2}:\d{2}/g) || []).length;
+  check("chip: the day's graph draws a gap where nothing was counted, flat steps, and no number it was not given",
+    (lines.match(/M/g) || []).length === 2 && !/NaN|undefined|Infinity/.test(g)
+      && (g.match(/<title>/g) || []).length === tl.building.filter(b => b !== null).length + 2       // each bucket, the count, the highest
+      && g.includes(">10<") && !g.includes(">12<") && young !== g && !/NaN|undefined/.test(young)
+      && phone.startsWith('<svg viewBox="0 0 300 220" width="300" height="220"') && wide.startsWith('<svg viewBox="0 0 544 220" width="544"')
+      && labels(phone) >= 2 && labels(phone) < labels(wide),
+    { lines: lines.slice(0, 200), phone: labels(phone), wide: labels(wide) });
 });
 
 LA.releaseLiveAboardSlot("panel-home");

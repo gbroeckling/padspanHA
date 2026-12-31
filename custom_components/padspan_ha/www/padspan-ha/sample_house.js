@@ -189,6 +189,36 @@ export function snapshotOf(model, walkers, t, { source = "sample", generatedAt =
 }
 
 /**
+ * The sample house's last day, as a house with Count different people over
+ * the day on keeps it (visitor_log.py): its n people home but for half of
+ * them for eight hours until seven hours ago (all home now, as the sample's
+ * walkers are), and three friends who came for the afternoon, three to six
+ * hours ago, two of them counted by hand as they arrived. The building's
+ * timeline (VisitorLog.timeline) and the day's range by the log's own rules:
+ * at least the floor (the known people and the friends' phones, two devices
+ * to a guest) and never below the real count, so below the graph's highest
+ * count, as a real day's can be. For the Overview's card and Live Aboard's
+ * people chip alike. nowS: unix seconds.
+ */
+export function sampleDayOf(n, nowS){
+  const step = 300, start = Math.floor((nowS - 86400) / step) * step + step;
+  const building = [], known = [];
+  for (let ts = start; ts <= nowS; ts += step) {
+    const ago = (nowS - ts) / 3600;
+    const home = n - (ago >= 7 && ago < 15 ? Math.floor(n / 2) : 0);
+    known.push(home);
+    building.push(home + (ago >= 3 && ago <= 6 ? (ago > 5.5 || ago < 3.5 ? 2 : 3) : 0));
+  }
+  let pi = 0;
+  building.forEach((b, i) => { if (b > building[pi]) pi = i; });
+  const peak = building[pi], peakAt = start + pi * step + step / 2;
+  const ci = Math.max(0, Math.min(building.length - 1, Math.round((nowS - 5.75 * 3600 - start) / step)));
+  const count = { at: Math.round(start + ci * step + step / 2), n: building[ci] };
+  return { timeline: { step, start, building, known, peak, peak_at: peakAt, since: start, full_day: true, counts: [count] },
+           at_least: Math.max(n + 1, count.n), up_to: n + 4, drift: 1, floor: n + 1, counted: count };
+}
+
+/**
  * Overview's "People in building" (ws_occupancy.py's answer): the people the
  * snapshot places, the tag seen and not counted, motion where they are.
  */
@@ -205,13 +235,13 @@ export function occupancyOf(list, walkers, states, motionMap){
   for (const r of motion) (rooms[r] = rooms[r] || { room: r, people: [], phones: 0, occupancy: false, motion: false }).motion = true;
   for (const r of Object.values(rooms)) r.agreement = r.people.length && r.motion ? "agree" : r.people.length ? "ble_only" : "sensor_only";
   const n = people.length;
-  // The day's count (visitor_log.py) as a house with counting on answers it: the sample house's people, all day,
-  // and nobody else.
-  const nowS = Date.now() / 1000;
-  const visitors_24h = { estimate: n, low: n, high: n, known: people.map(p => p.name), others: 0, others_low: 0, others_high: 0,
-                         phones: 0, household: 0, absorbed: 0, peak: n, peak_at: nowS, since: nowS - 86400, full_day: true,
+  // The day's count (visitor_log.py) as a house with counting on answers it: the sample day's (sampleDayOf).
+  const day = sampleDayOf(n, Date.now() / 1000), tl = day.timeline;
+  const visitors_24h = { estimate: n + 3, low: n + 2, high: n + 4, known: people.map(p => p.name), others: 3, others_low: 2, others_high: 4,
+                         phones: 4, household: 0, absorbed: 0, peak: tl.peak, peak_at: tl.peak_at, since: tl.since, full_day: true,
                          scaled: null, scaled_count: null, scaled_at: null, scaled_figure: null,
-                         at_least: n, up_to: n, drift: 0, floor: n, floor_at: nowS, counted: null, counted_at: null };
+                         at_least: day.at_least, up_to: day.up_to, drift: day.drift, floor: day.floor, floor_at: tl.peak_at,
+                         counted: day.counted.n, counted_at: day.counted.at };
   return { total_estimate: n, total_low: n, total_high: n, confidence: "high", known: n, unknown: 0, people, visitors_24h,
            rooms: Object.values(rooms).sort((a, b) => a.room.localeCompare(b.room)),
            evidence: { persons_home: people.map(p => p.name), persons_unlocated: [], phone_clusters: mine.length, phone_addresses: mine.length,
@@ -357,7 +387,14 @@ export function createSampleHouse(q = new URLSearchParams(), { now = Date.now } 
     states[w.eid] = S("home", { friendly_name: w.name, source_type: "bluetooth_le" });
     states[w.person] = S("home", { friendly_name: w.name.split("'")[0], device_trackers: [w.eid] });
   }
-  const snapshot = () => snapshotOf(model, fx.WALKERS, (now() - t0) / 1000, { generatedAt: new Date(now()).toISOString() });
+  // With the building's count and its day on it, as a house with Count different people over the day on sends it
+  // (visitor_log.building_now; settingsFor has it on): Live Aboard's people chip and its card.
+  const snapshot = () => {
+    const n = fx.WALKERS.filter(w => w.person).length, day = sampleDayOf(n, now() / 1000);
+    return { ...snapshotOf(model, fx.WALKERS, (now() - t0) / 1000, { generatedAt: new Date(now()).toISOString() }),
+             building: { total_estimate: n, timeline: day.timeline,
+                         visitors_24h: { at_least: day.at_least, up_to: day.up_to, drift: day.drift, since: day.timeline.since, full_day: true } } };
+  };
   // Motion where someone is, as the website demo's house moves it.
   const busy = new Set(snapshot().objects.list.filter(o => o.identified).map(o => o.room));
   for (const [room, eid] of Object.entries(fx.MOTION)) if (states[eid]) states[eid] = { ...states[eid], state: busy.has(room) ? "on" : "off" };
@@ -443,6 +480,6 @@ export function createSampleHouse(q = new URLSearchParams(), { now = Date.now } 
   // The settings as the sample house has them: the real ones (theme, edition, language...), less what
   // belongs to the real house's drawing (its Vacation Mode, receiver offsets, hidden plans). The real
   // flood latches stay: a real alarm shows on a screen left in Sample mode too (panel.js banner).
-  const settingsFor = (s) => ({ ...(s || {}), vacation_mode_enabled: false, scanner_offsets: {}, hidden_map_ids: [] });
+  const settingsFor = (s) => ({ ...(s || {}), vacation_mode_enabled: false, scanner_offsets: {}, hidden_map_ids: [], visitors_24h_enabled: true });
   return { model, maps: plans.maps, imageUrls: plans.imageUrls, states, entities, house3d, calibration, snapshot, route, settingsFor, walkers: fx.WALKERS };
 }

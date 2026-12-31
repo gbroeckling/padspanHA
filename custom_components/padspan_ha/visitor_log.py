@@ -30,12 +30,14 @@ VISITOR_LOG_STORE_KEY):
          household's own (h: heard while counting settled after it was
          switched on, or carried on from one that was), and the other address
          of its pair (w: one device sending two at once, _pair), when it has one.
-  ticks  [[ts, known, devices, unplaced, heard]], one a minute at most: the
-         known people counted, the devices heard then (one per chain, the
-         household's and those not yet judged left out), the known people no
-         device of theirs placed, and the devices heard then that were heard
-         all along for one address change, the household's too (the lower
-         end's). A file from before keeps four; they still load.
+  ticks  [[ts, known, devices, unplaced, heard, building]], one a minute at
+         most: the known people counted, the devices heard then (one per
+         chain, the household's and those not yet judged left out), the known
+         people no device of theirs placed, the devices heard then that were
+         heard all along for one address change, the household's too (the
+         lower end's), and the estimate's own count of the building then
+         (People in building: Live Aboard's timeline, timeline()). A file from
+         before keeps four or five; they still load, and draw no timeline.
   started  when counting was switched on.
 
 A phone changes its address about every 15 minutes, so a day's addresses are
@@ -126,6 +128,7 @@ SETTLED_S = DEAD_S + LINK_S + 2 * SAMPLE_EVERY_S   # a tick's devices can change
 JUDGED_S = LINK_S + SAMPLE_EVERY_S   # a new address counts from this old: by then a tick has given it its
                        # hand-over and its chance to be a device that comes and goes (_come_back)
 DRIFT_S = 3600.0       # the house's own drift: what it adds this long after switching on, the household alone
+TIMELINE_STEP_S = 300  # the day's timeline (timeline()) goes in buckets this long: 289 for a day, each its busiest minute
 # Which quiet devices a device back may be (VisitorLog._come_back): one that has come back more than once (for a
 # new address nothing carried on), or also an address heard on its own or one that has come back once (for a
 # device that has just shown it comes and goes).
@@ -319,8 +322,8 @@ class VisitorLog:
         # A row that is not as written is left out, the rest kept.
         self.known = {str(k): v for k, v in known.items() if _known_ok(v)} if isinstance(known, dict) else {}
         self.addrs = {str(k): v for k, v in addrs.items() if _addr_ok(v)} if isinstance(addrs, dict) else {}
-        # Four fields from before the lower end's (heard) was kept, five since.
-        self.ticks = [t for t in ticks if isinstance(t, list) and len(t) in (4, 5)
+        # Four fields from before the lower end's (heard) was kept, five from before the building's, six since.
+        self.ticks = [t for t in ticks if isinstance(t, list) and len(t) in (4, 5, 6)
                       and all(_num(x) for x in t)] if isinstance(ticks, list) else []
         self.started = float(data["started"]) if _num(data.get("started")) else None
         self._prune(time.time())
@@ -375,14 +378,16 @@ class VisitorLog:
     # ── Noting an estimate ──────────────────────────────────────────────────
 
     def note(self, people: list[dict[str, Any]], prints: dict[str, dict[str, float]],
-             heard: dict[str, float], now: float | None = None, claimed: Any = ()) -> bool:
+             heard: dict[str, float], now: float | None = None, claimed: Any = (), building: Any = None) -> bool:
         """One occupancy estimate: who it counted home, and the rotating addresses
         it weighed ({address: {receiver: dBm}}) with when each was last heard
         (unix; an address missing is taken as heard now). `claimed`: the
         addresses PadSpan has recognised as a known phone's, which are nobody
         else's even when an earlier tick took one as a stranger's (it hears a
-        phone's new address up to a poll before it knows whose it is). False
-        when it came too soon after the last one to be a tick of its own."""
+        phone's new address up to a poll before it knows whose it is).
+        `building`: the estimate's count of the building (its total), kept
+        with the tick for the timeline. False when it came too soon after the
+        last one to be a tick of its own."""
         now = time.time() if now is None else float(now)
         if now - self.last_tick() < MIN_TICK_S:
             return False
@@ -433,7 +438,7 @@ class VisitorLog:
         since = self.last_tick()
         self._come_back([a for a, r in self.addrs.items()
                          if r["p"] is None and since - LINK_S < r["f"] <= now - LINK_S], TAKES_BACK, now)
-        self.ticks.append([now, len(people), 0, unplaced_now, 0])
+        self.ticks.append([now, len(people), 0, unplaced_now, 0] + ([int(building)] if _num(building) else []))
         self._count_devices(now, self._pair(now))
         self._prune(now)
         self._save_later()
@@ -908,32 +913,68 @@ class VisitorLog:
             "scaled_figure": scaled[3] if scaled else None,
         }
 
+    def timeline(self, now: float | None = None, headcounts: Any = ()) -> dict[str, Any] | None:
+        """People in building over the last 24 hours (or since the ticks began
+        keeping it), for Live Aboard's people chip, or None before its first
+        tick. In TIMELINE_STEP_S buckets from the first one's, each its busiest
+        minute: the building's count then and the known people of it (null: no
+        tick, PadSpan was not running); the busiest minute of all; and the real
+        counts the owner recorded for the whole house in that time
+        (`headcounts`: [(unix, people)]). Counts only, never a name."""
+        now = time.time() if now is None else float(now)
+        pts = [t for t in self.ticks if len(t) > 5 and now - WINDOW_S <= float(t[0]) <= now]
+        if not pts:
+            return None
+        step = TIMELINE_STEP_S
+        start = math.floor(float(pts[0][0]) / step) * step
+        building: list[int | None] = [None] * (int((now - start) // step) + 1)
+        known: list[int | None] = list(building)
+        for t in pts:
+            i = int((float(t[0]) - start) // step)
+            if building[i] is None or int(t[5]) > building[i]:
+                # The known people are part of the building's count (ws_occupancy: known plus unknown).
+                building[i], known[i] = int(t[5]), min(int(t[1]), int(t[5]))
+        peak = max(pts, key=lambda t: (int(t[5]), -float(t[0])))
+        since = float(pts[0][0])
+        counts = [{"at": int(ts), "n": int(real)} for ts, real in sorted((float(ts), real) for ts, real in headcounts
+                                                                         if _num(ts) and _num(real) and real > 0)
+                  if start <= ts <= now]
+        return {"step": step, "start": start, "building": building, "known": known,
+                "peak": int(peak[5]), "peak_at": float(peak[0]), "since": since,
+                "full_day": since - (now - WINDOW_S) < 3600, "counts": counts}
+
 
 def get_visitor_log(hass: HomeAssistant) -> VisitorLog | None:
     return hass.data.get(DOMAIN, {}).get(DATA_VISITOR_LOG)
 
 
-def note_building(hass: Any, total: Any, day: dict[str, Any] | None, now: float) -> None:
+def note_building(hass: Any, total: Any, day: dict[str, Any] | None, now: float,
+                  timeline: dict[str, Any] | None = None) -> None:
     """An occupancy estimate made while counting is on (ws_occupancy): its
-    count of the building and the day's range, kept for building_now."""
+    count of the building, the day's range with the words the Overview's
+    details give it (since when, the house's own drift), and the building's
+    timeline (VisitorLog.timeline), kept for building_now."""
     if _num(total):
         hass.data.setdefault(DOMAIN, {})[_DATA_BUILDING] = (float(now), {
             "total_estimate": total,
-            "visitors_24h": {"at_least": day["at_least"], "up_to": day["up_to"]} if day else None,
+            "visitors_24h": {k: day.get(k) for k in ("at_least", "up_to", "drift", "since", "full_day")} if day else None,
+            "timeline": timeline,
         })
 
 
 def building_now(hass: Any, now: float) -> dict[str, Any] | None:
-    """People in building and the day's range for Live Aboard's people chip,
-    carried on the live snapshot it already reads (snapshot_builder): no
-    read or timer of its own. Only while counting is on, from an estimate
-    no older than three of the sampler's minutes (it makes one a minute
-    while counting is on); else None."""
+    """People in building, the day's range and the building's timeline for
+    Live Aboard's people chip and its card, carried on the live snapshot it
+    already reads (snapshot_builder): no read or timer of its own. Only
+    while counting is on, from an estimate no older than three of the
+    sampler's minutes (it makes one a minute while counting is on); else
+    None. A day's timeline is about 1.6 KB, on each read while counting is on."""
     got = (getattr(hass, "data", None) or {}).get(DOMAIN, {}).get(_DATA_BUILDING)
     if not enabled(hass) or not got or now - got[0] > 3 * SAMPLE_EVERY_S:
         return None
     return {"total_estimate": got[1]["total_estimate"],
-            "visitors_24h": dict(got[1]["visitors_24h"]) if got[1]["visitors_24h"] else None}
+            "visitors_24h": dict(got[1]["visitors_24h"]) if got[1]["visitors_24h"] else None,
+            "timeline": dict(got[1]["timeline"]) if got[1].get("timeline") else None}
 
 
 async def _async_begin(hass: HomeAssistant, fresh: bool) -> None:
