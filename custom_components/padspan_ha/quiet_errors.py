@@ -790,6 +790,7 @@ snapshot:view_entities
 snapshot:view_entries
 snapshot:view_states
 snapshot:ws_away
+snapshot:ws_building
 snapshot:ws_calibration_status
 snapshot:ws_followed_carried
 snapshot:ws_guest_overlay

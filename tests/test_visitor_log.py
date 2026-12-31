@@ -1051,3 +1051,45 @@ def test_household_devices_that_slept_through_settling_and_wake_together_do_not_
         t += 60
     s = log.summary(t)
     assert s["household"] == 2 and s["at_least"] == 0
+
+
+# ── Live Aboard's people chip: the building's count on the live snapshot ──
+# The 3D view reads nothing of its own and keeps no timer but its people
+# read's (tests/test_live_aboard.py), so the count rides that read.
+
+def _snapshot_answer(monkeypatch, settings, now):
+    from unittest.mock import MagicMock, patch
+    from custom_components.padspan_ha import snapshot_builder as SB
+    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: SimpleNamespace(data=settings)}})
+    VL.note_building(hass, 7, {"at_least": 4, "up_to": 12, "known": ["Someone"]}, T0)
+    conn = MagicMock(spec=["send_result", "send_error", "user"])
+
+    async def _snap(_h, fresh=False):
+        return {"objects": {"list": []}}
+
+    monkeypatch.setattr(SB.time, "time", lambda: now)
+    with patch.object(SB, "_live_snapshot", _snap), \
+            patch("custom_components.padspan_ha.perf_sampler.note_snapshot_request", lambda h: None):
+        _run(SB.ws_live_snapshot(hass, conn, {"id": 1}))
+    return conn.send_result.call_args[0][1]["snapshot"]
+
+
+def test_the_live_snapshot_carries_the_buildings_count_only_while_counting(monkeypatch):
+    on = _snapshot_answer(monkeypatch, {VL.SETTING: True}, T0 + 60)
+    assert on["building"] == {"total_estimate": 7, "visitors_24h": {"at_least": 4, "up_to": 12}}   # numbers, no names
+    assert "building" not in _snapshot_answer(monkeypatch, {}, T0 + 60)                           # off: nothing
+    assert "building" not in _snapshot_answer(monkeypatch, {VL.SETTING: True}, T0 + 3 * VL.SAMPLE_EVERY_S + 1)
+
+
+def test_an_estimate_while_counting_keeps_the_buildings_count_and_switching_off_drops_it(monkeypatch):
+    from tests.test_occupancy_people import _estimate, _the_house
+    h = _the_house(monkeypatch)
+    h.data[DOMAIN][DATA_SETTINGS].data[VL.SETTING] = True
+    assert VL.building_now(h, _time.time()) is None
+    h.data[DOMAIN][VL.DATA_VISITOR_LOG] = VL.VisitorLog(None)
+    res = _estimate(h)
+    got = VL.building_now(h, _time.time())
+    assert got == {"total_estimate": res["total_estimate"],
+                   "visitors_24h": {"at_least": res["visitors_24h"]["at_least"], "up_to": res["visitors_24h"]["up_to"]}}
+    _run(VL.async_stop_visitor_log(h, clear=True))
+    assert VL.building_now(h, _time.time()) is None

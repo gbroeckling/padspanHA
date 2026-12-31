@@ -31,8 +31,8 @@
 //                move (to their floor too), until the view is touched (never
 //                by going back home)
 //   people chip  beside the Motion chip, how many people are in the building
-//                (PadSpan's own count, people in building, through the host's
-//                reader) and how many of them are drawn; each tap flies to
+//                (PadSpan's own count, people in building, on the live
+//                snapshot the people read brings) and how many are drawn; each tap flies to
 //                the next one drawn, changing floor as needed, and says who
 //                it is. Only while Count different people over the day is on
 //                (else "{n} home" alone, nothing read); a second line then
@@ -187,7 +187,7 @@ const CSS = `
  *   target(), setTarget([x, y, z])   the camera's middle
  *   quality(), toast(text), render()
  *   still()           reduced motion (the OS asks for it): the camera is with them at once, no glide
- *   building()        people in building as the view last read it (occupancy_estimate), or null
+ *   building()        people in building on the last live snapshot (its building), or null
  * }
  */
 export function createPanel(v){
@@ -369,8 +369,8 @@ export function createPanel(v){
   /** Are people shown here (Show people), so the chip can show? */
   const peopleOn = () => { const s = s3(); return !!v.tracked() && (!s || s.atlas_3d_people === true); };
   /** PadSpan's own count of the building (occupancy_estimate's total), and how many came today while that is
-   *  counted (visitors_24h: at least the busiest minute, up to the day's count), from the last answer the view
-   *  read (v.building()), or null: none (Mapping's view, a failed read), and the chip says "{n} home". */
+   *  counted (visitors_24h: at least a floor from one moment, up to the day's count), from the last live snapshot
+   *  (v.building()), or null: none (counting off, Mapping's view), and the chip says "{n} home". */
   const occ = () => (typeof v.building === "function" ? v.building() : null);
   const building = () => { const o = occ(); return o && Number.isFinite(o.total_estimate) ? o.total_estimate : null; };
   const today = () => { const o = occ(), d = o && o.visitors_24h; return d && Number.isFinite(d.at_least) && Number.isFinite(d.up_to) ? d : null; };

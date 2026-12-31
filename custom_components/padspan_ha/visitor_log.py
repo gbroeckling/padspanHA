@@ -98,6 +98,7 @@ _LOGGER = logging.getLogger(__name__)
 SETTING = "visitors_24h_enabled"
 DATA_VISITOR_LOG = "visitor_log"
 _DATA_UNSUB = "_visitor_log_unsub"
+_DATA_BUILDING = "_visitor_log_building"   # the last estimate's count while counting is on (building_now)
 
 WINDOW_S = 24 * 3600
 MIN_TICK_S = 50.0      # estimates closer together than this add no tick (the Overview asks every 30 s)
@@ -912,6 +913,29 @@ def get_visitor_log(hass: HomeAssistant) -> VisitorLog | None:
     return hass.data.get(DOMAIN, {}).get(DATA_VISITOR_LOG)
 
 
+def note_building(hass: Any, total: Any, day: dict[str, Any] | None, now: float) -> None:
+    """An occupancy estimate made while counting is on (ws_occupancy): its
+    count of the building and the day's range, kept for building_now."""
+    if _num(total):
+        hass.data.setdefault(DOMAIN, {})[_DATA_BUILDING] = (float(now), {
+            "total_estimate": total,
+            "visitors_24h": {"at_least": day["at_least"], "up_to": day["up_to"]} if day else None,
+        })
+
+
+def building_now(hass: Any, now: float) -> dict[str, Any] | None:
+    """People in building and the day's range for Live Aboard's people chip,
+    carried on the live snapshot it already reads (snapshot_builder): no
+    read or timer of its own. Only while counting is on, from an estimate
+    no older than three of the sampler's minutes (it makes one a minute
+    while counting is on); else None."""
+    got = (getattr(hass, "data", None) or {}).get(DOMAIN, {}).get(_DATA_BUILDING)
+    if not enabled(hass) or not got or now - got[0] > 3 * SAMPLE_EVERY_S:
+        return None
+    return {"total_estimate": got[1]["total_estimate"],
+            "visitors_24h": dict(got[1]["visitors_24h"]) if got[1]["visitors_24h"] else None}
+
+
 async def _async_begin(hass: HomeAssistant, fresh: bool) -> None:
     """The log and its sampler (once across reloads). fresh: counting was
     just switched on, so an empty log from now, the household's devices those
@@ -975,6 +999,7 @@ async def async_stop_visitor_log(hass: HomeAssistant, clear: bool = False) -> No
     unsub = dom.pop(_DATA_UNSUB, None)
     if unsub is not None:
         unsub()
+    dom.pop(_DATA_BUILDING, None)
     log = dom.pop(DATA_VISITOR_LOG, None) if clear else dom.get(DATA_VISITOR_LOG)
     if clear:
         await (log or VisitorLog(hass)).async_remove()

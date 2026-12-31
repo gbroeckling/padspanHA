@@ -270,6 +270,8 @@ snapshot.room_tag_map_live.*
 snapshot.room_tag_map_missing.*
 snapshot.room_tag_map_saved.*
 snapshot.slim.{objects_kept objects_total}
+snapshot.building.{total_estimate}
+snapshot.building.visitors_24h.{at_least up_to}
 snapshot.raw_counts.*
 snapshot.rooms.{name}
 snapshot.tags.{entity_id name room state}
