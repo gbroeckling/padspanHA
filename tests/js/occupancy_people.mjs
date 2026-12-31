@@ -143,6 +143,7 @@ async function card(answer) {
     && body.includes("~50 others beyond the known (31–63 by watch share)") && body.includes("Android"), body);
   check("modal: the range, each end said", body.includes("at least 23, up to 52")
     && body.includes("At least is a floor from one moment: the known people then, plus the phones and watches heard then beyond the household's, two to a guest")
+    && body.includes("Only devices heard all along for the 15 minutes before count: a Mac or iPad waking up never does.")
     && body.includes("It is never below your own count.") && body.includes("The most heard at one moment: 23 at ")
     && body.includes("Up to: the day's count, ~52. It rises on its own: a sleeping Mac, iPad or watch takes a new address each time it wakes"), body);
   check("modal: says the lower end is never below a real count", body.includes("Record the real count below at a busy moment: the lower end is never below it."), body);

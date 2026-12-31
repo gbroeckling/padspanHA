@@ -225,7 +225,9 @@ iPad asleep when you ticked it too.
 - **At least** is a floor taken from one moment, so nothing that fails to link can add to it: the
   known people home then, plus the phones and watches heard then beyond the household's, **two
   devices to a guest**, as nobody carries more than two that announce themselves (a phone and a
-  watch; a device that sends two addresses at once counts as one). A known person who arrived after
+  watch; a device that sends two addresses at once counts as one). Only devices heard all along for
+  the 15 minutes before that moment count (one address change), so a Mac or iPad waking up never
+  does, and a guest who stays only minutes is left out. A known person who arrived after
   the first 15 minutes may carry two devices of their own, so two fewer count for each. The card
   shows its highest moment after the first 15 minutes, and **never below your own count** when you
   used **Record the real count**. It is meant to be low: with a phone each, the real number is about
