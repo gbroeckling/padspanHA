@@ -222,7 +222,14 @@ house over the day, when no single moment holds everyone. Tick it at least 15 mi
 arrive: everything heard in those 15 minutes is taken as the household's own and left out, a Mac or
 iPad asleep when you ticked it too.
 
-- **At least** is the busiest minute: the most people PadSpan counted at once.
+- **At least** is a floor taken from one moment, so nothing that fails to link can add to it: the
+  known people home then, plus the phones and watches heard then beyond the household's, **two
+  devices to a guest**, as nobody carries more than two that announce themselves (a phone and a
+  watch; a device that sends two addresses at once counts as one). A known person who arrived after
+  the first 15 minutes may carry two devices of their own, so two fewer count for each. The card
+  shows its highest moment after the first 15 minutes, and **never below your own count** when you
+  used **Record the real count**. It is meant to be low: with a phone each, the real number is about
+  twice it.
 - **Up to** is the day's count: the known people, plus the iPhones and watches nobody claims, each
   followed across its address changes (a phone changes its address about every 15 minutes). **It
   rises on its own.** A Mac, an iPad or a watch on its charger takes a new address each time it
@@ -238,8 +245,8 @@ iPad asleep when you ticked it too.
 Only iPhones, Apple Watches and some fitness watches announce themselves. A guest with an Android
 phone, or with nothing that announces itself, counts only when PadSpan knows their phone, so the
 real number can be above both ends. **Record the real count** at a busy moment makes up for that:
-the lower end is then the busiest minute **scaled by your count** (your count divided by what
-PadSpan counted at that minute). A guest out of the receivers' reach long enough for their phone to
+the lower end is then never below your count, which is a fact PadSpan cannot see. A guest out of the
+receivers' reach long enough for their phone to
 change its address counts again when they come back, and a guest leaving as another arrives in the
 same room can count as one. So can a guest who came and went within one address change, or who
 arrives where a waking device went quiet; and a guest whose own phone goes quiet now and then (in a

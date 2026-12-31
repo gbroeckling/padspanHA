@@ -218,7 +218,15 @@ Hak es mindestens 15 Minuten vor der Ankunft der Gäste an: Alles, was in diesen
 ist, gilt als das des Haushalts und wird nicht gezählt, auch ein Mac oder iPad, der beim Anhaken
 schlief.
 
-- **Mindestens** ist die vollste Minute: die meisten Personen, die PadSpan auf einmal gezählt hat.
+- **Mindestens** ist eine Untergrenze aus einem einzigen Moment, daher kann nichts, was sich nicht
+  zuordnen lässt, sie erhöhen: die bekannten Personen, die dann zu Hause waren, dazu die dann
+  gehörten Handys und Uhren über die des Haushalts hinaus, **zwei Geräte pro Gast**, da niemand
+  mehr als zwei Geräte trägt, die sich bemerkbar machen (ein Handy und eine Uhr; ein Gerät, das zwei
+  Adressen auf einmal sendet, zählt als eines). Eine bekannte Person, die nach den ersten 15 Minuten
+  kam, kann zwei eigene Geräte tragen, daher zählen für jede zwei weniger. Die Karte zeigt den
+  höchsten Moment nach den ersten 15 Minuten, und **nie weniger als deine eigene Zählung**, wenn du
+  **Die echte Zahl festhalten** benutzt hast. Sie ist absichtlich niedrig: Hat jeder ein Handy,
+  liegt die echte Zahl etwa beim Doppelten.
 - **Bis zu** ist die Tageszählung: die bekannten Personen und dazu die iPhones und Uhren, die
   niemandem zugeordnet sind, jedes über seine Adresswechsel verfolgt (ein Handy wechselt seine
   Adresse etwa alle 15 Minuten). **Sie steigt von selbst.** Ein Mac, ein iPad oder eine Uhr im
@@ -236,8 +244,8 @@ schlief.
 Nur iPhones, Apple Watches und einige Fitnessuhren machen sich bemerkbar. Ein Gast mit Android-Handy
 oder ohne ein Gerät, das sich bemerkbar macht, zählt nur, wenn PadSpan sein Handy kennt, die echte
 Zahl kann also über beiden Enden liegen. **Die echte Zahl festhalten** zu einem vollen Moment
-gleicht das aus: Das untere Ende ist dann die vollste Minute **hochgerechnet mit deiner Zählung**
-(deine Zahl geteilt durch das, was PadSpan in dieser Minute gezählt hat). Ein Gast, der so lange
+gleicht das aus: Das untere Ende liegt dann nie unter deiner Zählung, einer Tatsache, die PadSpan
+nicht sehen kann. Ein Gast, der so lange
 außer Reichweite der Empfänger ist, dass sein Handy die Adresse wechselt, zählt bei der Rückkehr
 erneut, und ein Gast, der geht, während im selben Raum ein anderer kommt, kann als einer zählen.
 Ebenso ein Gast, der innerhalb eines Adresswechsels kam und ging, oder der dort ankommt, wo ein
