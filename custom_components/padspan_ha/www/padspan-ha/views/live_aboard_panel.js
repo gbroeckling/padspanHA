@@ -37,13 +37,15 @@
 //                it is. Only while Count different people over the day is on
 //                (else "{n} home" alone, nothing read); a second line then
 //                says how many came today, as the Overview's card. The count
-//                and that line open a card: today's range and the house's own
-//                drift in the Overview's details' words, over a graph of
-//                people in building over the last 24 hours (the known people
-//                of them, the busiest moment, the owner's real counts), on
-//                the same snapshot; ✕, Escape, a tap elsewhere, going home or
-//                a wall's idle fade close it. "{n} home" still goes to each
-//                one drawn in turn
+//                (with its ›) opens a card: today's range and the house's own
+//                drift in the Overview's details' words, over a graph of the
+//                chip's own count over the last 24 hours (the known people of
+//                it, its highest, the owner's real counts), on the same
+//                snapshot; ✕, Escape, a tap elsewhere or going home close it
+//                (on a wall it stays through the wall's fade: openTimeline).
+//                "{n} home" still goes to each one drawn in turn. The rain
+//                line (a window open while it rains) sits in the chip row,
+//                under the chips, so a taller chip never covers it
 //   switches     Show people and Show tags & scanners in Views ▾ (View ▾ on a
 //                narrow screen): the same settings as in Settings, saved;
 //                an administrator changes them, anyone else sees them on or off
@@ -148,11 +150,20 @@ export function hostCardOpen(node){
 }
 
 const CSS = `
-.la3d-chiprow{position:absolute;left:50%;top:44px;z-index:2;transform:translateX(-50%);display:flex;align-items:center;gap:6px;
+.la3d-chiprow{position:absolute;left:50%;top:44px;z-index:2;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;
   max-width:calc(100% - 150px);pointer-events:none}
 .la3d-chiprow>*{pointer-events:auto}
+/* The chips' own line in the row: side by side as ever, the Motion chip giving way first; the row's gap, the finger's too. */
+.la3d-chiprow .la3d-chipline{display:flex;align-items:center;gap:inherit;max-width:100%;min-width:0;pointer-events:none}
+.la3d-chipline>*{pointer-events:auto}
 .la3d.la3d-narrow .la3d-chiprow{top:auto;bottom:58px;max-width:calc(100% - 20px)}
 .la3d-chiprow .la3d-mchip{position:static;left:auto;top:auto;bottom:auto;transform:none;max-width:none;min-width:0;flex:0 1 auto}
+/* The rain line (the view's .la3d-wet, at a fixed spot of its own without this panel): its own line under the chips,
+   however tall they are; over them on a narrow screen, where the row stands on the bar. Grown with the row on a wall,
+   not twice. */
+.la3d-chiprow .la3d-wet{position:static;left:auto;top:auto;transform:none;max-width:100%;min-width:0}
+.la3d.la3d-narrow .la3d-chiprow .la3d-wet{order:-1}
+:host([data-wall]) .la3d-chiprow .la3d-wet{zoom:1}
 .la3d-pchip{display:flex;align-items:center;gap:2px;flex:none;padding:3px 4px 3px 12px;border-radius:999px;background:rgba(6,14,9,.86);
   border:1px solid rgba(120,190,155,.26);box-shadow:0 4px 14px rgba(0,0,0,.35);color:rgba(226,240,232,.75);
   font:600 13px/1.2 system-ui,"Segoe UI",Roboto,sans-serif;white-space:nowrap}
@@ -164,12 +175,13 @@ const CSS = `
 .la3d-pchip.la3d-pchip-day{flex-wrap:wrap;row-gap:0;border-radius:14px}
 .la3d-pchip .la3d-pday{flex-basis:100%;padding:0 7px 3px 0;font-weight:600;font-size:12px}
 .la3d-pchip button.la3d-pocc{color:#5eead4}
-.la3d-pchip button.la3d-pday{color:rgba(226,240,232,.75);border-radius:8px;text-align:left}
+.la3d-pchip button.la3d-pocc::after{content:"›";margin-left:5px;font-weight:700;opacity:.85}
 .la3d.la3d-bare .la3d-pchip{opacity:0;visibility:hidden;pointer-events:none}
 .la3d-card.la3d-pcard{width:min(580px,calc(100% - 32px))}
 .la3d-pcard .la3d-pwhen{margin-top:4px;font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:.04em}
 .la3d-pcard .la3d-prange{font-weight:800;font-size:22px;line-height:1.25;color:#5eead4}
 .la3d-pcard .la3d-pdrift{font-size:12px;font-weight:700;color:#94a3b8}
+.la3d-pcard .la3d-pnote{margin-top:2px;font-size:12px;color:#94a3b8}
 .la3d-pcard .la3d-pgraph{margin-top:6px}
 .la3d-pcard .la3d-pkey{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:6px;font-size:12px;color:#94a3b8}
 .la3d-pcard .la3d-pkey i{display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:3px;vertical-align:-1px}
@@ -181,10 +193,11 @@ const CSS = `
 
 // ── people in building over the day (the card the people chip's count opens) ──
 // The graph as the panel's small charts draw theirs (busy_times.js): the field's ground, quiet grid lines, muted
-// labels; people in building in teal, the known people of it in blue (the two told apart with full colour vision
-// and with each kind of colour blindness, on this ground; each also drawn its own way: a line, a filled area), the
-// busiest moment in the palette's amber, a real count in the text colour.
-const TL = { W: 580, H: 230, L: 40, R: 16, T: 16, B: 30 };
+// labels; the chip's "in building" count in teal, the known people of it in blue (the two told apart with full colour
+// vision and with each kind of colour blindness, on this ground; each also drawn its own way: a line, a filled area),
+// its highest in the palette's amber, a real count in the text colour. Drawn at the graph's own width in px, so its
+// words are 12 px on a phone as on a desktop (a fixed drawing scaled down to a phone's card made them 6 px).
+const TL = { W: 544, H: 220, L: 36, R: 14, T: 16, B: 30, LABEL_PX: 76 };
 const TL_COL = { ground: "#071008", grid: "#1b3526", base: "#2d4a38", text: "#94a3b8", ink: "#e2e8f0",
                  building: "#14a899", known: "#6d7ff0", peak: "#f59e0b", count: "#e2e8f0" };
 const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -194,34 +207,35 @@ const whenOf = (ts) => (new Date(ts * 1000).toDateString() === new Date().toDate
   : new Date(ts * 1000).toLocaleDateString([], { month: "short", day: "numeric" }) + " " + hm(ts));
 /** A round step for at most five grid lines over 0..top. */
 const yStepOf = (top) => [1, 2, 5, 10, 20, 50, 100, 200, 500].find(s => top / s <= 5) || 1000;
-/** Seconds between time labels: at most eight over the span. */
-const xStepOf = (span) => [0.25, 0.5, 1, 2, 3, 6].map(h => h * 3600).find(s => span / s <= 8) || 6 * 3600;
+/** Seconds between time labels: at most `most` over the span. */
+const xStepOf = (span, most) => [0.25, 0.5, 1, 2, 3, 6, 12].map(h => h * 3600).find(s => span / s <= most) || 12 * 3600;
 
 /**
  * The graph of people in building (visitor_log.py timeline: {step, start,
  * building[], known[], peak, peak_at, since, full_day, counts[{at, n}]}), as
  * an SVG's markup: the last 24 hours, or from its first bucket when younger
  * (since). Each bucket is its busiest minute, drawn flat across it; a bucket
- * with no count (PadSpan was not running) is a gap. nowS: unix seconds.
+ * with no count (PadSpan was not running) is a gap. nowS: unix seconds;
+ * width: the graph's width in px (its drawing units are px).
  */
-export function timelineSvg(tl, nowS){
+export function timelineSvg(tl, nowS, width = TL.W){
   const step = Number(tl.step) || 300, start = Number(tl.start) || nowS;
   const b = Array.isArray(tl.building) ? tl.building : [], k = Array.isArray(tl.known) ? tl.known : [];
   const x0 = tl.full_day ? nowS - 86400 : start, x1 = Math.max(nowS, x0 + step);
   const counts = (Array.isArray(tl.counts) ? tl.counts : []).filter(c => c && Number.isFinite(c.at) && Number.isFinite(c.n) && c.at >= x0 && c.at <= x1);
   const top0 = Math.max(1, Number.isFinite(tl.peak) ? tl.peak : 0, ...b.filter(Number.isFinite), ...counts.map(c => c.n));
   const ys = yStepOf(top0), top = Math.ceil(top0 / ys) * ys;
-  const { W, H, L, R, T, B } = TL, C = TL_COL, pw = W - L - R, ph = H - T - B;
+  const W = Math.max(200, Math.round(Number(width) || TL.W)), { H, L, R, T, B } = TL, C = TL_COL, pw = W - L - R, ph = H - T - B;
   const X = (ts) => L + Math.max(0, Math.min(1, (ts - x0) / (x1 - x0))) * pw, Y = (n) => T + ph - (n / top) * ph;
   const f1 = (n) => n.toFixed(1);
-  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" xmlns="http://www.w3.org/2000/svg" style="display:block;font-family:system-ui,sans-serif">`;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" style="display:block;font-family:system-ui,sans-serif">`;
   s += `<rect width="${W}" height="${H}" rx="8" fill="${C.ground}"/>`;
   for (let n = 0; n <= top; n += ys) {
     s += `<line x1="${L}" y1="${f1(Y(n))}" x2="${W - R}" y2="${f1(Y(n))}" stroke="${n ? C.grid : C.base}" stroke-width="1"/>`;
     s += `<text x="${L - 7}" y="${f1(Y(n) + 4)}" text-anchor="end" fill="${C.text}" font-size="12">${n}</text>`;
   }
   // Time labels on the local clock's round hours (or half and quarter hours, a short log).
-  const xs = xStepOf(x1 - x0), off = -new Date(x0 * 1000).getTimezoneOffset() * 60;
+  const xs = xStepOf(x1 - x0, Math.max(2, Math.floor(pw / TL.LABEL_PX))), off = -new Date(x0 * 1000).getTimezoneOffset() * 60;
   for (let ts = Math.ceil((x0 + off) / xs) * xs - off; ts <= x1; ts += xs) {
     const x = X(ts), anchor = x < L + 20 ? "start" : x > W - R - 20 ? "end" : "middle";
     s += `<line x1="${f1(x)}" y1="${T + ph}" x2="${f1(x)}" y2="${T + ph + 4}" stroke="${C.base}" stroke-width="1"/>`;
@@ -255,17 +269,17 @@ export function timelineSvg(tl, nowS){
     const [a, z] = edges(i), at = start + i * step;
     s += `<rect x="${f1(a)}" y="${T}" width="${f1(Math.max(1, z - a))}" height="${ph}" fill="transparent"><title>${esc(t("{time}: {n} in building, {k} of them known", { time: hm(at), n: b[i], k: Number.isFinite(k[i]) ? k[i] : 0 }))}</title></rect>`;
   }
-  // The busiest moment, under a count taken then (its amber ring shows round the diamond).
+  // The highest count, under a real count taken then (its amber ring shows round the diamond); its words are the key's.
   if (Number.isFinite(tl.peak) && Number.isFinite(tl.peak_at) && tl.peak_at >= x0) {
-    const x = X(tl.peak_at), y = Y(tl.peak), right = x > L + pw * 0.62;
-    s += `<circle cx="${f1(x)}" cy="${f1(y)}" r="9" fill="${C.peak}" stroke="${C.ground}" stroke-width="2"/>`;
-    s += `<text x="${f1(right ? x - 13 : x + 13)}" y="${f1(Math.max(T + 10, y + 4))}" text-anchor="${right ? "end" : "start"}" fill="${C.ink}" font-size="13" font-weight="700">${esc(t("Busiest: {n} at {time}", { n: tl.peak, time: hm(tl.peak_at) }))}</text>`;
+    s += `<circle cx="${f1(X(tl.peak_at))}" cy="${f1(Y(tl.peak))}" r="9" fill="${C.peak}" stroke="${C.ground}" stroke-width="2"><title>${esc(t("Highest count: {n} at {time}", { n: tl.peak, time: whenOf(tl.peak_at) }))}</title></circle>`;
   }
   // The owner's real counts: a diamond with its number.
   for (const c of counts) {
     const x = X(c.at), y = Y(c.n);
     s += `<path d="M${f1(x)} ${f1(y - 6)}L${f1(x + 6)} ${f1(y)}L${f1(x)} ${f1(y + 6)}L${f1(x - 6)} ${f1(y)}Z" fill="${C.count}" stroke="${C.ground}" stroke-width="2"><title>${esc(t("Your count: {n} at {time}", { n: c.n, time: whenOf(c.at) }))}</title></path>`;
-    s += `<text x="${f1(x)}" y="${f1(Math.max(T + 10, y - 13))}" text-anchor="middle" fill="${C.ink}" font-size="12" font-weight="700">${c.n}</text>`;
+    // Its number beside it (above, it ran into the highest count's dot when taken near it), on the side with room.
+    const left = x > L + pw * 0.8;
+    s += `<text x="${f1(left ? x - 11 : x + 11)}" y="${f1(y + 4)}" text-anchor="${left ? "end" : "start"}" fill="${C.ink}" font-size="12" font-weight="700">${c.n}</text>`;
   }
   return s + "</svg>";
 }
@@ -308,13 +322,19 @@ export function createPanel(v){
   // ── the people chip, in a row with the Motion chip ─────────────────────────
   const row = doc.createElement("div");
   row.className = "la3d-chiprow";
+  const line = doc.createElement("div");
+  line.className = "la3d-chipline";
   const chip = doc.createElement("div");
   chip.className = "la3d-pchip";
   chip.hidden = true;
   chip.setAttribute("data-la3d-people", "");
-  row.appendChild(chip);
+  line.appendChild(chip);
   const motion = v.root.querySelector ? v.root.querySelector("[data-la3d-motion]") : null;
-  if (motion) row.appendChild(motion);
+  if (motion) line.appendChild(motion);
+  row.appendChild(line);
+  // The rain line under the chips, in the row's own layout (CSS above), not at a fixed spot a taller chip covers.
+  const wet = v.root.querySelector ? v.root.querySelector(".la3d-wet") : null;
+  if (wet) row.appendChild(wet);
   v.root.appendChild(row);
   const stop = (e) => { if (e && e.stopPropagation) e.stopPropagation(); };
   for (const ev of ["pointerup", "wheel", "dblclick"]) chip.addEventListener(ev, stop);
@@ -510,7 +530,7 @@ export function createPanel(v){
     if (n !== null) {
       // The building's own count: everyone PadSpan counts, known or not, and a tap opens its day (openTimeline);
       // the button after it, those drawn here.
-      chip.append(occButton(t("{n} in building", { n }), "la3d-pocc"));
+      chip.append(occButton(t("{n} in building", { n }), "la3d-pocc", n));
       if (list.length) chip.append(doc.createTextNode(" ·"));
     }
     if (list.length) {
@@ -525,30 +545,38 @@ export function createPanel(v){
     }
     if (d) {
       // How many came today, as the Overview's card says it: the upper end rises on its own (visitor_log.py).
-      // A tap opens the day as the count does.
-      const day = occButton(t("Today: at least {low}, up to {high}", { low: d.at_least, high: d.up_to }), "la3d-pday");
+      // Text, as the Overview's card's line: the count is the way in (a button here took a finger's 44 px on a touch
+      // screen and a wall, and the chip grew over the rain line and the wall's framing).
+      const day = doc.createElement("span");
+      day.className = "la3d-pday";
+      day.textContent = t("Today: at least {low}, up to {high}", { low: d.at_least, high: d.up_to });
       day.title = t("The upper end rises on its own: sleeping Macs, iPads and watches add to it");
       chip.classList.add("la3d-pchip-day");
       chip.append(day);
     }
   }
-  /** A part of the chip that opens (or closes) the card of people in building over the day. */
-  function occButton(text, cls){
+  /** The chip's count, the one way in to the card of people in building over the day (its › says so). */
+  function occButton(text, cls, n){
     const b = doc.createElement("button");
     b.type = "button"; b.className = cls; b.textContent = text;
     b.title = t("People in building over the last 24 hours");
+    b.setAttribute("aria-label", t("{n} in building: open the last 24 hours", { n }));
+    b.setAttribute("aria-haspopup", "dialog");
+    b.setAttribute("aria-expanded", pcard ? "true" : "false");
     b.setAttribute("data-la3d-occ", "");
     b.addEventListener("click", v.guard((e) => { stop(e); if (pcard) closeTimeline(); else openTimeline(); }));
     return b;
   }
 
   // ── the card of people in building over the day ───────────────────────────
+  const expanded = (on) => { for (const b of chip.querySelectorAll("[data-la3d-occ]")) b.setAttribute("aria-expanded", on ? "true" : "false"); };
   /** The card away, and what listens for it to close. */
   function closeTimeline(){
     if (pcardOff) { const f = pcardOff; pcardOff = null; f(); }
     if (!pcard) return;
     try { pcard.remove(); } catch (_) { /* gone with the view */ }
     pcard = null; pcardKey = "";
+    expanded(false);
   }
   /** The card, in the middle of the view as How it works is (the view's .la3d-card: its look, a wall's size),
    *  with what the last live snapshot carries; it follows each new one while open (peopleChanged). */
@@ -565,17 +593,21 @@ export function createPanel(v){
     pcard = card;
     paintTimeline();
     if (pcard !== card) return;
-    // Closed as every panel here: a tap anywhere else (not the chip's count, which closes it itself), Escape, and a
-    // wall's idle fade (wall_mode.js takes data-wall-active off the page), as How it works.
+    expanded(true);
+    // Closed as every panel here: a tap anywhere else (not the chip's count, which closes it itself), Escape, and going
+    // home. On a wall not at its idle fade (wall_mode.js takes data-wall-active off the page 30 s after the last touch
+    // it sees, and a touch on the card is not one it sees): a graph takes longer to read. It stays until the view goes
+    // back home by itself (Back to home view: 60 s by default after the last touch, the card's own included, as
+    // goHome closes it); with that off (never back home), at the fade, as How it works.
     const win = typeof window !== "undefined" && window.addEventListener ? window : null;
     const away = v.guard((e) => {
       const path = e && e.composedPath ? e.composedPath() : [];
       if (!path.includes(card) && !path.some(n => n && n.hasAttribute && n.hasAttribute("data-la3d-occ"))) closeTimeline();
     });
     const onKey = v.guard((e) => { if (e && e.key === "Escape") closeTimeline(); });
-    const h = (() => { try { const rn = v.root.getRootNode ? v.root.getRootNode() : null; return rn && rn.host ? rn.host : null; } catch (_) { return null; } })();
+    const h = hostEl || (() => { try { const rn = v.root.getRootNode ? v.root.getRootNode() : null; return rn && rn.host ? rn.host : null; } catch (_) { return null; } })();
     const mo = h && h.hasAttribute && h.hasAttribute("data-wall-active") && typeof MutationObserver !== "undefined"
-      ? new MutationObserver(v.guard(() => { if (!h.hasAttribute("data-wall-active")) closeTimeline(); })) : null;
+      ? new MutationObserver(v.guard(() => { if (!h.hasAttribute("data-wall-active") && !(idleMs() && v.sidebar())) closeTimeline(); })) : null;
     if (win) { win.addEventListener("pointerdown", away, true); win.addEventListener("keydown", onKey); }
     if (mo) mo.observe(h, { attributes: true, attributeFilter: ["data-wall-active"] });
     pcardOff = () => { if (win) { win.removeEventListener("pointerdown", away, true); win.removeEventListener("keydown", onKey); } if (mo) mo.disconnect(); };
@@ -589,7 +621,9 @@ export function createPanel(v){
     const d = o.visitors_24h && Number.isFinite(o.visitors_24h.at_least) && Number.isFinite(o.visitors_24h.up_to) ? o.visitors_24h : null;
     const tl = o.timeline && typeof o.timeline === "object" && Array.isArray(o.timeline.building) ? o.timeline : null;
     const nowS = Date.now() / 1000;
-    const key = JSON.stringify([d, tl, Math.floor(nowS / 60)]);
+    // The graph's width in px: the card's, less its padding (18 px a side), at most the card's widest.
+    const gw = Math.max(200, Math.min(TL.W, (pcard.clientWidth || TL.W + 36) - 36));
+    const key = JSON.stringify([d, tl, Math.floor(nowS / 60), gw]);
     if (key === pcardKey) return;
     pcardKey = key;
     while (pcard.firstChild) pcard.removeChild(pcard.firstChild);
@@ -608,10 +642,14 @@ export function createPanel(v){
         ? t("With nobody arriving, this house added {n} in its first hour.", { n: d.drift })
         : t("After an hour of counting, this shows how many the house added on its own in that hour."), "la3d-pdrift"));
     }
+    // The range's lower end against the graph's highest: two measures, said as two (visitor_log.py summary, timeline).
+    if (d && tl && Number.isFinite(tl.peak) && tl.peak > d.at_least) {
+      pcard.appendChild(el("div", t("At least counts only people heard all along, two devices to a guest, so it can be below the graph's highest count."), "la3d-pnote"));
+    }
     if (!tl) { pcard.appendChild(el("div", t("The timeline starts with the next minute's count."), "la3d-pdrift")); return; }
     pcard.appendChild(el("div", tl.full_day ? t("In the building, last 24 h") : t("In the building since {time}", { time: whenOf(tl.since) }), "la3d-pwhen"));
     const graph = el("div", null, "la3d-pgraph");
-    graph.innerHTML = timelineSvg(tl, nowS);
+    graph.innerHTML = timelineSvg(tl, nowS, gw);
     pcard.appendChild(graph);
     const keyRow = el("div", null, "la3d-pkey");
     const item = (col, words, round) => {
@@ -620,9 +658,9 @@ export function createPanel(v){
       sp.append(sw, doc.createTextNode(words));
       keyRow.appendChild(sp);
     };
-    item(TL_COL.building, t("People in building"));
+    item(TL_COL.building, t("In building: the chip's count"));
     item(TL_COL.known, t("Known people"));
-    if (Number.isFinite(tl.peak) && Number.isFinite(tl.peak_at)) item(TL_COL.peak, t("Busiest: {n} at {time}", { n: tl.peak, time: whenOf(tl.peak_at) }), "50%");
+    if (Number.isFinite(tl.peak) && Number.isFinite(tl.peak_at)) item(TL_COL.peak, t("Highest count: {n} at {time}", { n: tl.peak, time: whenOf(tl.peak_at) }), "50%");
     if ((tl.counts || []).length) item(TL_COL.count, t("Your count"), "2px");
     pcard.appendChild(keyRow);
   }
@@ -723,7 +761,7 @@ export function createPanel(v){
       if (unhook) unhook();
       unhook = null; follow = null;
       for (const ev of ["pointerdown", "wheel", "keydown"]) v.root.removeEventListener(ev, onView, true);
-      try { if (motion && motion.parentNode === row) v.root.appendChild(motion); row.remove(); css.remove(); } catch (_) { /* gone with the view */ }
+      try { if (motion && motion.parentNode === line) v.root.appendChild(motion); if (wet && wet.parentNode === row) v.root.appendChild(wet); row.remove(); css.remove(); } catch (_) { /* gone with the view */ }
     },
   };
 }

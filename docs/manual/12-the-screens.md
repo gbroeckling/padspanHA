@@ -256,13 +256,15 @@ bag, out of reach) can count as such a device. Until it has counted for a day, i
 when it started.
 
 On **Live Aboard** (the wall and the Atlas sidebar), the people chip then reads "People: 7 in
-building · 3 home", with "Today: at least 6, up to 14" under it. Tap the count or that line for a
-card with the same range and the house's own first-hour drift, in the details' words, over a graph
-of **people in building over the last 24 hours**: the known people's part of it, the **busiest
-moment** marked, and a diamond for each real count you recorded for the whole house. When counting
-began less than a day ago, the graph starts then and says **since**. ✕, Escape or a tap anywhere
-else closes it, and so does the wall going back to its home view. "3 home" still goes to each person
-drawn in turn. The graph comes with the people the view already reads, as counts only. With counting
+building › · 3 home", with "Today: at least 6, up to 14" under it. Tap the count for a card with
+the same range and the house's own first-hour drift, in the details' words, over a graph of the
+chip's own count of **people in building over the last 24 hours**: the known people's part of it,
+its **highest count** marked, and a diamond for each real count you recorded for the whole house.
+The highest count can be above **at least**: at least counts only people heard all along, two
+devices to a guest, and the card says so. When counting began less than a day ago, the graph starts
+then and says **since**. ✕, Escape or a tap anywhere else closes it, and so does the view going back
+to its home view; on a wall it stays when the wall's controls fade. "3 home" still goes to each
+person drawn in turn. The graph comes with the people the view already reads, as counts only. With counting
 off the chip says "3 home" alone, and nothing is kept or sent.
 
 The day's log is kept in Home Assistant through a restart and saved every five minutes. Unticking

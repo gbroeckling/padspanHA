@@ -549,7 +549,6 @@
 "People in building over the last 24 hours": "Personen im Gebäude in den letzten 24 Stunden",
 "In the building, last 24 h": "Im Gebäude, letzte 24 h",
 "In the building since {time}": "Im Gebäude seit {time}",
-"Busiest: {n} at {time}": "Am vollsten: {n} um {time}",
 "Your count": "Deine Zählung",
 "Your count: {n} at {time}": "Deine Zählung: {n} um {time}",
 "{time}: {n} in building, {k} of them known": "{time}: {n} im Gebäude, davon {k} bekannt",
@@ -560,5 +559,9 @@
 "at least {low}, up to {high}": "mindestens {low}, bis zu {high}",
 "With nobody arriving, this house added {n} in its first hour.": "Ohne dass jemand kam, hat dieses Haus in seiner ersten Stunde {n} dazugezählt.",
 "After an hour of counting, this shows how many the house added on its own in that hour.": "Nach einer Stunde Zählung steht hier, wie viele das Haus in dieser Stunde von selbst dazugezählt hat.",
-"Known people": "Bekannte Personen"
+"Known people": "Bekannte Personen",
+"{n} in building: open the last 24 hours": "{n} im Gebäude: die letzten 24 Stunden öffnen",
+"At least counts only people heard all along, two devices to a guest, so it can be below the graph's highest count.": "Mindestens zählt nur durchgehend gehörte Personen, zwei Geräte pro Gast, und kann daher unter dem höchsten Stand der Grafik liegen.",
+"In building: the chip's count": "Im Gebäude: die Zahl des Chips",
+"Highest count: {n} at {time}": "Höchster Stand: {n} um {time}"
 }
