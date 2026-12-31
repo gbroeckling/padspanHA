@@ -966,10 +966,11 @@ def test_the_lower_end_is_never_below_the_owners_count():
 def test_a_tick_keeps_every_device_heard_and_a_file_of_four_field_ticks_still_loads():
     log = VL.VisitorLog(None)
     log.start(T0)
-    evening(log, [Device("a", own_receivers(1), T0, T0 + 1800), Device("b", own_receivers(2), T0 + 900, T0 + 1800)],
+    evening(log, [Device("a", own_receivers(1), T0, T0 + 1800), Device("b", own_receivers(2), T0 + 600, T0 + 1800)],
             T0, T0 + 1800)
     assert all(len(t) == 5 for t in log.ticks)
-    assert log.ticks[3][4] == 1 and log.ticks[-3][4] == 2              # the household's counted too
+    # Heard all along for one address change by then: the household's a from 15 minutes on, b from 25.
+    assert log.ticks[14][4] == 0 and log.ticks[16][4] == 1 and log.ticks[-3][4] == 2
     data = log._data()
     data["ticks"] = [t[:4] for t in data["ticks"][:10]] + [list(t) for t in data["ticks"][10:]] \
         + [[T0 + 1800, 1, 0, 0, 2, 9]]                                   # six fields: not as written
@@ -998,9 +999,9 @@ def test_a_pair_is_one_device_in_both_ends_and_most_at_once():
     log.start(T0)
     fp = {"s1": -64.0, "s2": -70.0}
     t = T0
-    while t < T0 + 3600:
+    while t < T0 + 3900:
         seen = {}
-        for k, (f, l) in enumerate(((T0 + 1200, T0 + 1500), (T0 + 1800, T0 + 1830), (T0 + 2400, T0 + 2700))):
+        for k, (f, l) in enumerate(((T0 + 1200, T0 + 1500), (T0 + 1800, T0 + 1830), (T0 + 2100, T0 + 3300))):
             if f <= t and t - l <= 120:
                 for i in range(2):
                     seen[f"ipad{k}.{i}"] = (fp, min(t, l))
@@ -1009,7 +1010,7 @@ def test_a_pair_is_one_device_in_both_ends_and_most_at_once():
     assert sum(1 for r in log.addrs.values() if r.get("w")) == 3
     s = log.summary(t)
     assert s["phones"] == 1 and s["peak"] == 1
-    assert max(tk[4] for tk in log.ticks) == 1
+    assert max(tk[4] for tk in log.ticks) == 1                        # awake 20 minutes at its last wake
 
 
 def test_two_guests_devices_first_heard_in_the_same_second_are_not_a_pair():
@@ -1023,11 +1024,30 @@ def test_two_guests_devices_first_heard_in_the_same_second_are_not_a_pair():
         seen = {}
         if T0 + 1200 <= t <= T0 + 2400 + 120:
             seen["a#0"] = (fp, min(t - 1, T0 + 2400))
-        if T0 + 1200 <= t <= T0 + 2000 + 120:
-            seen["b#0"] = (fp, min(t - 1, T0 + 2000))
+        if T0 + 1200 <= t <= T0 + 2200 + 120:
+            seen["b#0"] = (fp, min(t - 1, T0 + 2200))
         ask(log, t, seen)
         t += 60
     assert log.addrs["a#0"]["f"] == log.addrs["b#0"]["f"]
     assert not any(r.get("w") for r in log.addrs.values())
     s = log.summary(t)
     assert s["phones"] == 2 and max(tk[4] for tk in log.ticks) == 2
+
+
+def test_household_devices_that_slept_through_settling_and_wake_together_do_not_raise_the_lower_end():
+    """B6: a Mac on power nap and iPads asleep through the first 15 minutes are not the household's; four of them
+    woke together for ten minutes and the floor read two people more. A wake is never heard all along for an
+    address change, so the floor counts none of it."""
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    t = T0
+    while t < T0 + 3 * 3600:
+        n = int((t - T0) // ROTATE_S)
+        seen = {f"watch{i}#{n}": (own_receivers(i), t - 1) for i in range(2)}
+        for k in range(4):
+            if T0 + 3600 + 7 * k <= t and t - (T0 + 4200 + 11 * k) <= 120:
+                seen[f"ipad{k}"] = (own_receivers(10 + k), min(t - 1, T0 + 4200 + 11 * k))
+        ask(log, t, seen)
+        t += 60
+    s = log.summary(t)
+    assert s["household"] == 2 and s["at_least"] == 0

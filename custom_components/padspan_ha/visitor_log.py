@@ -33,8 +33,9 @@ VISITOR_LOG_STORE_KEY):
   ticks  [[ts, known, devices, unplaced, heard]], one a minute at most: the
          known people counted, the devices heard then (one per chain, the
          household's and those not yet judged left out), the known people no
-         device of theirs placed, and every device heard then, the household's
-         too (the lower end's). A file from before keeps four; they still load.
+         device of theirs placed, and the devices heard then that were heard
+         all along for one address change, the household's too (the lower
+         end's). A file from before keeps four; they still load.
   started  when counting was switched on.
 
 A phone changes its address about every 15 minutes, so a day's addresses are
@@ -65,8 +66,9 @@ the same estimate's share.
 
 The card's range is wider. Up to: that estimate, which rises on its own. At
 least: a floor that keeps no identity, so nothing that fails to link adds to
-it: at a minute, the known people plus every device heard then less the
-household's devices, two devices to a person (GUEST_DEVICES_MAX), at its
+it: at a minute, the known people plus the devices heard then that were
+heard all along for one address change (a sleeping device's wake never is),
+less the household's devices, two devices to a person (GUEST_DEVICES_MAX), at its
 highest after counting settled; never below a real count the owner recorded
 (Record the real count).
 
@@ -715,16 +717,25 @@ class VisitorLog:
         device heard within DEAD_S of it, the household's left out (by the
         device's first address: one found to come and go can join the
         household's after its later addresses were linked), and a device not
-        yet judged (JUDGED_S) left out until it is; t[4], every device heard
-        then, the household's and the not yet judged too (the lower end's).
+        yet judged (JUDGED_S) left out until it is; t[4], the devices heard
+        then that behave like someone's (the lower end's), the household's
+        too: heard all along for at least one address change by then
+        (ADDRESS_CHANGE_S), at every tick. A device that slept and woke (a
+        household Mac or iPad that slept through settling, unmarked) never
+        is, nor a pair's stream that ended apart from its other; a guest here
+        under one address change is left out, which only lowers a floor.
         The two addresses of a pair heard at a tick are one device then."""
         lo = now - SETTLED_S if since is None else min(now - SETTLED_S, since)
         recent = [t for t in self.ticks if float(t[0]) >= lo]
         if not recent:
             return
         lo = float(recent[0][0])
-        alive = [(a, r) for a, r in self.addrs.items() if r["l"] + DEAD_S >= lo]
+        early = lo - ADDRESS_CHANGE_S
+        alive = [(a, r) for a, r in self.addrs.items() if r["l"] + DEAD_S >= early]
         first = self._firsts(self.addrs, now)
+        # The devices heard at each tick back to one address change before the first recounted.
+        heard_at = [(float(t[0]), {first[a] for a, r in alive if r["f"] <= float(t[0]) <= r["l"] + DEAD_S})
+                    for t in self.ticks if float(t[0]) >= early]
         for t in recent:
             ts = float(t[0])
             here = {a for a, r in alive if r["f"] <= ts <= r["l"] + DEAD_S}
@@ -735,9 +746,12 @@ class VisitorLog:
                     _join(up, self.addrs, first[a], first[w])
             heard = {_find(up, first[a]) for a in here}
             t[2] = sum(1 for f in heard if self._counts(self.addrs[f], now))
+            window = [h for x, h in heard_at if ts - ADDRESS_CHANGE_S <= x <= ts]
+            steady = {d for d in (first[a] for a in here)
+                      if float(self.addrs[d]["f"]) <= ts - ADDRESS_CHANGE_S and all(d in h for h in window)}
             if len(t) < 5:
                 t.append(0)
-            t[4] = len(heard)
+            t[4] = len({_find(up, d) for d in steady})
 
     @staticmethod
     def _counts(first: dict[str, Any], now: float) -> bool:
@@ -780,8 +794,9 @@ class VisitorLog:
 
         The answer to "how many came" is a range. At least: a floor from one
         moment, which keeps no identity, so a device that fails to link adds
-        nothing to it: at a minute, the known people counted plus every device
-        heard then (an address and the one carrying it on one, a pair one)
+        nothing to it: at a minute, the known people counted plus the devices
+        heard then that were heard all along for one address change (t[4]: an
+        address and the one carrying it on one, a pair one)
         less the household's devices (heard while counting settled, a pair
         one, all of them whether heard then or not), two devices to a person
         (GUEST_DEVICES_MAX), and two less for each known person who was not
