@@ -306,8 +306,9 @@ run("bright", () => {
   } finally { Date.now = realNow; }
 });
 
-// The licence server's side (tests/fixtures/licence_server_13g.json): at each moment the test names (argv[3], ISO
-// strings), the Buy links the licence card of a home without a key shows, and the prices the panel says then.
+// The licence server's side (tests/fixtures/licence_server_13g.json, its price list tests/fixtures/catalogue.json): at
+// each moment the test names (argv[3], ISO strings), the Buy links the licence card of a home without a key shows, and
+// the prices the panel says then.
 run("contract", () => {
   const moments = process.argv[3] ? JSON.parse(process.argv[3]) : [];
   const realNow = Date.now;
@@ -327,7 +328,8 @@ run("contract", () => {
       }
       out.contract[iso] = { hrefs, year: ED.proPrice(t), lifetimeOpen: ED.proLifetimeOpen(t), pass: ED.PRO_PASS_PRICE,
         passOpen: ED.proPassOpen(t),
-        lifetime: ED.boxingDayOpen(t) ? ED.PRO_LIFETIME_BOXING_PRICE : ED.proLifetimeLaunch(t) ? ED.PRO_LIFETIME_LAUNCH_PRICE : ED.PRO_LIFETIME_FULL_PRICE, addons };
+        lifetime: ED.boxingDayOpen(t) ? ED.PRO_LIFETIME_BOXING_PRICE : ED.proLifetimeStanding(t) ? ED.PRO_LIFETIME_PRICE
+          : ED.proLifetimeLaunch(t) ? ED.PRO_LIFETIME_LAUNCH_PRICE : ED.PRO_LIFETIME_FULL_PRICE, addons };
     }
   } finally { Date.now = realNow; }
 });

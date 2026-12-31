@@ -583,6 +583,10 @@
    "de": "<b>Jede neue Funktion von PadSpan</b>, solange der Schlüssel läuft."
   },
   {
+   "en": "<b>PadSpan for iPhone comes out in January.</b> A native app on your own Home Assistant: the house as it is now, Siri (\"Find Keys with PadSpan\"), LiDAR scans straight into PadSpan, calibration by walking, an AR view, and the robovac on the lock screen. Included with Pro, or <span data-app-store>$18 CAD</span> on its own.",
+   "de": "<b>PadSpan für iPhone erscheint im Januar.</b> Eine eigene App auf deinem eigenen Home Assistant: das Haus, wie es gerade ist, Siri („Find Keys with PadSpan“), LiDAR-Scans direkt in PadSpan, Kalibrieren im Gehen, eine AR-Ansicht und der Saugroboter auf dem Sperrbildschirm. Mit Pro enthalten, oder allein für <span data-app-store>18 CAD</span>."
+  },
+  {
    "en": "<b>Up to 5 homes.</b> One key covers five Home Assistants. With more than two, every home on the key needs the anonymous usage report on.",
    "de": "<b>Bis zu 5 Haushalte.</b> Ein Schlüssel gilt für fünf Home-Assistant-Installationen. Bei mehr als zwei braucht jeder Haushalt auf dem Schlüssel den anonymen Nutzungsbericht eingeschaltet."
   },
@@ -627,20 +631,12 @@
    "de": "49 <small style=\"font-size:14px;font-weight:600\">CAD pro Jahr (etwa 32 € / 34 US$)</small>"
   },
   {
+   "en": "Pro for life is on sale again, at $235 CAD (about €152 / US$163), once.",
+   "de": "PadSpan Pro auf Lebenszeit gibt es wieder, für 235 CAD (etwa 152 € / 163 US$), einmalig."
+  },
+  {
    "en": "One-time PayPal payment · key valid 1 year · emailed automatically on payment",
    "de": "Einmalige Zahlung per PayPal in CAD (PayPal rechnet zu seinem Kurs in deine Währung um) · Schlüssel 1 Jahr gültig · kommt nach der Zahlung automatisch per E-Mail"
-  },
-  {
-   "en": "PadSpan Pro for life · Boxing Day only",
-   "de": "PadSpan Pro auf Lebenszeit · nur am 26. Dezember"
-  },
-  {
-   "en": "$99 <small style=\"font-size:14px;font-weight:600\">CAD (about €64 / US$69), once</small>",
-   "de": "99 <small style=\"font-size:14px;font-weight:600\">CAD (etwa 64 € / 69 US$), einmalig</small>"
-  },
-  {
-   "en": "PadSpan Pro for life, $99 CAD (about €64 / US$69), once, Boxing Day only. Already have a PadSpan key? Pay with the same email and that key becomes lifetime.",
-   "de": "PadSpan Pro auf Lebenszeit, 99 CAD (etwa 64 € / 69 US$), einmalig, nur am 26. Dezember. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang."
   },
   {
    "en": "PadSpan Pro · two years",
@@ -651,12 +647,20 @@
    "de": "85 <small style=\"font-size:14px;font-weight:600\">CAD (etwa 55 € / 59 US$) für zwei Jahre</small>"
   },
   {
-   "en": "Two years of PadSpan Pro, paid once. <span data-life-hide>Lifetime keys are no longer sold, apart from December 26, 2026.</span> Every new PadSpan feature is included while it runs. Already have a PadSpan key? Pay with the same email and the two years are added to it.",
-   "de": "Zwei Jahre PadSpan Pro, einmal bezahlt. <span data-life-hide>Lebenszeit-Schlüssel werden nicht mehr verkauft, außer am 26. Dezember 2026.</span> Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann kommen die zwei Jahre dazu."
+   "en": "Two years of PadSpan Pro, paid once. Every new PadSpan feature is included while it runs. Already have a PadSpan key? Pay with the same email and the two years are added to it.",
+   "de": "Zwei Jahre PadSpan Pro, einmal bezahlt. Jede neue PadSpan-Funktion ist enthalten, solange dein Pro läuft. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann kommen die zwei Jahre dazu."
   },
   {
-   "en": "Pro for life, one day only: December 26, 2026 (Boxing Day), $99 CAD (about €64 / US$69), once.",
-   "de": "PadSpan Pro auf Lebenszeit, nur an einem Tag: am 26. Dezember 2026, 99 CAD (etwa 64 € / 69 US$), einmalig."
+   "en": "PadSpan Pro for life",
+   "de": "PadSpan Pro auf Lebenszeit"
+  },
+  {
+   "en": "$235 <small style=\"font-size:14px;font-weight:600\">CAD (about €152 / US$163), once</small>",
+   "de": "235 <small style=\"font-size:14px;font-weight:600\">CAD (etwa 152 € / 163 US$), einmalig</small>"
+  },
+  {
+   "en": "PadSpan Pro for good, paid once. Every add-on and the iPhone app (out in January) are included, and every new PadSpan feature as it comes. Already have a PadSpan key? Pay with the same email and that key becomes lifetime.",
+   "de": "PadSpan Pro für immer, einmal bezahlt. Jedes Add-on und die iPhone-App (ab Januar) sind enthalten, dazu jede neue PadSpan-Funktion, sobald sie kommt. Du hast schon einen PadSpan-Schlüssel? Bezahl mit derselben E-Mail-Adresse, dann gilt dieser Schlüssel lebenslang."
   },
   {
    "en": "Requires PadSpan HA v0.22.0 or newer. The current stable release is <span data-latest-version></span>. Enter your key under Settings → Features → PadSpan licence.",
@@ -1087,8 +1091,8 @@
    "de": "Power-Teams, die volle WLED-Steuerung, Automorph, Fit room und Leuchtenformen gibt es auch im <a href=\"#addons\">Add-on Erweiterte smarte Beleuchtung</a>."
   },
   {
-   "en": "Placing each light is free. Shapes, WLED and Automorph come with a <a href=\"#pro\">PadSpan Pro</a> key, $49 a year or $85 for two years, in either download. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.",
-   "de": "Jedes Licht zu platzieren ist kostenlos. Formen, WLED und Automorph gibt es mit einem <a href=\"#pro\">PadSpan Pro</a>-Schlüssel, für 49 CAD im Jahr (etwa 32 € / 34 US$) oder 85 CAD (etwa 55 € / 59 US$) für zwei Jahre, in beiden Downloads. Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft: Jedes Licht behält seinen Platz, ein Schlüssel bringt seine Form zurück, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren."
+   "en": "Placing each light is free. Shapes, WLED and Automorph come with a <a href=\"#pro\">PadSpan Pro</a> key, $49 a year, $85 for two years or $235 for life, in either download. Nothing you have drawn is touched when a key ends: each light keeps its place, a key brings its shape back, and a lapsed key still reads and exports everything you built.",
+   "de": "Jedes Licht zu platzieren ist kostenlos. Formen, WLED und Automorph gibt es mit einem <a href=\"#pro\">PadSpan Pro</a>-Schlüssel, für 49 CAD im Jahr (etwa 32 € / 34 US$), 85 CAD (etwa 55 € / 59 US$) für zwei Jahre oder 235 CAD (etwa 152 € / 163 US$) auf Lebenszeit, in beiden Downloads. Was du gezeichnet hast, bleibt unberührt, wenn ein Schlüssel abläuft: Jedes Licht behält seinen Platz, ein Schlüssel bringt seine Form zurück, und auch mit abgelaufenem Schlüssel kannst du alles, was du gebaut hast, ansehen und exportieren."
   },
   {
    "en": "PadSpan Pro for Furnish, fixture shapes and the wall screen's extras, or one add-on for a single feature.",
@@ -1109,6 +1113,10 @@
   {
    "en": "The sample house in Live Aboard, furnished with PadSpan Pro.",
    "de": "Das Beispielhaus in Live Aboard, eingerichtet mit PadSpan Pro."
+  },
+  {
+   "en": "<b>Build rooms from a LiDAR scan.</b> Scan a room with an iPhone 12 Pro or a newer Pro model, or an iPad Pro from 2020 on, and it comes in with its outline, doors, windows, stairs and furniture, as a room to review before anything is saved.",
+   "de": "<b>Räume aus einem LiDAR-Scan bauen.</b> Scanne einen Raum mit einem iPhone 12 Pro oder einem neueren Pro-Modell oder mit einem iPad Pro ab 2020, und er kommt mit seinem Umriss, seinen Türen, Fenstern, Treppen und Möbeln herein, als Raum, den du prüfst, bevor etwas gespeichert wird."
   },
   {
    "en": "<b>Every add-on.</b> Audio, Alarm &amp; security, Climate &amp; air quality, Vacation Mode &amp; presets, Advanced smart lighting, Wi-Fi coverage, Looks pack, Full house activity (listed as Time travel in PadSpan 0.38.300 and 0.38.301) and Presence insights all come with Pro, and so do Advanced map creation and Robot vacuum. <a href=\"/add-ons/\">What each one does</a>",

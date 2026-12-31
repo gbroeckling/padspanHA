@@ -152,6 +152,14 @@ const clock = (ms) => new Date(ms).toLocaleTimeString("en", { hour: "numeric", m
   const AFTER = Date.parse(ED.BOXING_DAY_UNTIL);
   check("after Boxing Day: two years or a year, no lifetime", TE.priceText(AFTER) === "PadSpan Pro is $85 CAD (about €55 / US$59) for two years, or $49 CAD/year (about €32 / US$34)."
     && !/life/.test(TE.priceText(AFTER)), TE.priceText(AFTER));
+  // Pro for life on sale again for good (the owner, 2026-12-31): from editions.js's moment the year, two years and life.
+  const USED_EARLY = { used: { furnish: 23 } };
+  const LIFE = Date.parse(ED.PRO_LIFETIME_FROM);
+  out.price_standing = TE.priceText(LIFE);
+  check("from PRO_LIFETIME_FROM: the year, two years and Pro for life, from editions.js",
+    out.price_standing === `PadSpan Pro is ${ED.withAbout(ED.proPrice(LIFE))}, ${ED.withAbout(ED.PRO_PASS_PRICE)} for two years, or ${ED.withAbout(ED.PRO_LIFETIME_PRICE)} once, for life.`
+    && TE.priceText(LIFE + 90 * 86400e3) === out.price_standing && !/life/.test(TE.priceText(LIFE - 1))
+    && TE.cardTexts(T, USED_EARLY, LIFE).price === out.price_standing, out.price_standing);
 }
 
 // ── The card, run ───────────────────────────────────────────────────────────
@@ -433,6 +441,7 @@ check("a 'forensics' word from the backend names nothing of its own", JSON.strin
   check("German loads", lang === "de", lang);
   const before = TE.priceText(Date.parse("2026-12-10T20:00:00Z")), after = TE.priceText(Date.parse("2026-12-20T20:00:00Z"));
   out.de_price_before = before; out.de_price_after = after;
+  out.de_price_standing = TE.priceText(Date.parse(ED.PRO_LIFETIME_FROM));
   check("German price until December 15: no English year", before === "PadSpan Pro kostet $45 CAD im Jahr (etwa 29 € / 31 US$) oder einmalig $168 CAD (etwa 108 € / 117 US$) für immer (erhältlich bis 15. Dezember).", before);
   check("German price from December 16: no English year", after === "PadSpan Pro kostet $85 CAD (etwa 55 € / 59 US$) für zwei Jahre oder $49 CAD im Jahr (etwa 32 € / 34 US$). Pro auf Lebenszeit gibt es noch einmal für einen Tag: am zweiten Weihnachtsfeiertag (26. Dezember), $99 CAD (etwa 64 € / 69 US$), einmalig.", after);
   const de = [TE.cardTexts(T, USED, at(10, 12)), TE.cardTexts(T, USED, at(13, 12)), TE.cardTexts(T, {}, at(20, 12)), TE.cardTexts(T, USED, at(27, 9))];

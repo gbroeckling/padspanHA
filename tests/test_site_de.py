@@ -86,7 +86,7 @@ def test_both_pages_name_each_other(b, pages) -> None:
 def test_it_sells_exactly_what_the_english_page_sells(b, pages) -> None:
     """The English page's Buy links, each with lang=de and nothing else changed, so the licence server's pages are
     German and PayPal returns the buyer to /de/; no PayPal form on either page. Only the link's text is German.
-    Pro for life's Buy link is the Boxing Day box's since the December 16 tidy."""
+    Pro for life's Buy link is its own box's (#pro-life) since 2026-12-31, as on Boxing Day before."""
     en, de, _ = pages
     assert len(b.buy_links(en)) >= 4 and all("lang=" not in link for link in b.buy_links(en))
     assert b.buy_links(de) == [link + "&amp;lang=de" for link in b.buy_links(en)]
@@ -98,6 +98,19 @@ def test_it_sells_exactly_what_the_english_page_sells(b, pages) -> None:
         assert re.search(r'<a class="btn (?:primary|ghost)" href="https://traks\.ca/license/\?action=buy&amp;[^"]*" [^>]*>'
                          + text + "</a>", de), text
     assert not re.search(r">Buy[^<]*</a>", de), "a Buy link's text left in English"
+
+
+def test_the_german_page_says_pro_for_life_the_lidar_room_build_and_the_iphone_app(pages) -> None:
+    """The owner's 2026-12-31 units in German (site/i18n/de.json), none left in English."""
+    en, de, _ = pages
+    for text in ("PadSpan Pro auf Lebenszeit gibt es wieder, für 235 CAD (etwa 152 € / 163 US$), einmalig.",
+                 "PadSpan Pro für immer, einmal bezahlt.",
+                 "<b>Räume aus einem LiDAR-Scan bauen.</b>", "<b>PadSpan für iPhone erscheint im Januar.</b>",
+                 "85 CAD (etwa 55 € / 59 US$) für zwei Jahre oder 235 CAD (etwa 152 € / 163 US$) auf Lebenszeit"):
+        assert text in de, text
+    for text in ("Pro for life is on sale again", "PadSpan Pro for good, paid once.", "Build rooms from a LiDAR scan.",
+                 "PadSpan for iPhone comes out in January."):
+        assert text in en and text not in de, text
 
 
 def test_the_buy_links_must_be_right_before_the_german_page_goes_live(b, pages) -> None:

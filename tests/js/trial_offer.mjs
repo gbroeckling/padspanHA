@@ -26,6 +26,7 @@ if (!VIEWS || !PANEL) { console.error("usage: trial_offer.mjs <views-dir> <panel
 install(globalThis);
 
 const T = await import(pathToFileURL(join(VIEWS, "trial_offer.js")).href);
+const ED = await import(pathToFileURL(join(VIEWS, "editions.js")).href);
 const LOCATE = await import(pathToFileURL(join(VIEWS, "locate.js")).href);
 const BUSY = await import(pathToFileURL(join(VIEWS, "busy_times.js")).href);
 
@@ -303,7 +304,7 @@ await check("Not now is offered only where the host asks for it", () => {
   assert(hidden === 1, "onDismiss not called");
 });
 
-await check("the started card gives the price and its end: $89 to Nov 30, $168 to Dec 15, then the pass and the year", async () => {
+await check("the started card gives the price and its end: $89 to Nov 30, $168 to Dec 15, then the pass and the year, then all three with $235 for life", async () => {
   const h = makeHost({ answer: { ok: true, days_left: 90, settings: { tier: "pro", pro_has_key: true } } });
   const card = T.trialOfferCard(h.host, "maps");
   type(card, "someone@example.com");
@@ -324,6 +325,26 @@ await check("the started card gives the price and its end: $89 to Nov 30, $168 t
     const after = T.trialOfferCard(h.host, "maps").textContent;
     assert(after.includes("PadSpan Pro is $85 for two years or $49 a year. Whenever you buy, everything you set up stays.")
       && !/for life/.test(after), "the line once lifetime ended: " + after);
+    // Pro for life on sale again for good (the owner, 2026-12-31): the year, two years and life, each with its bracket.
+    Date.now = () => Date.parse(ED.PRO_LIFETIME_FROM);
+    const life = T.trialOfferCard(h.host, "maps").textContent;
+    assert(life.includes("PadSpan Pro is $49 CAD/year (about €32 / US$34), $85 CAD (about €55 / US$59) for two years, or $235 CAD "
+      + "(about €152 / US$163) for life. Whenever you buy, everything you set up stays."), "the line from PRO_LIFETIME_FROM: " + life);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+await check("the paywall's buy line names the year, two years and Pro for life from PRO_LIFETIME_FROM, not before", () => {
+  const realNow = Date.now;
+  const line = () => find(T.trialOfferCard(makeHost({ answer: { ok: true } }).host, "maps"), "buy").textContent;
+  try {
+    Date.now = () => Date.parse(ED.PRO_LIFETIME_FROM) - 1;
+    const before = line();
+    Date.now = () => Date.parse(ED.PRO_LIFETIME_FROM);
+    const from = line();
+    assert(before === "Or buy PadSpan Pro — $49 CAD/year (about €32 / US$34), or $85 CAD (about €55 / US$59) for two years", before);
+    assert(from === before + ", or for life $235 CAD (about €152 / US$163), once", from);
   } finally {
     Date.now = realNow;
   }

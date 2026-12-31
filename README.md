@@ -58,6 +58,8 @@ Each of these works on its own, and they all share one map of your house.
 - **What you tap:** a light to switch it. A wall dimmer or switch and the smart bulbs it feeds can run as one light, a power team: tap its card to switch it and drag to dim. Its brightness and colour follow the time of day, and it can wake you, wind down for bedtime and keep a night light. Making or changing a team, following the day, Sleep and the wake-up need Pro or the Advanced smart lighting add-on; a team already made keeps switching and dimming without it.
 - **Needs:** your lights in Home Assistant, in the areas that match your rooms. [See it in the demo](https://padspan.traks.ca/demo/?page=atlas)
 
+**PadSpan for iPhone comes out in January.** A native app on your own Home Assistant: the house as it is now, Siri ("Find Keys with PadSpan"), LiDAR scans straight into PadSpan, calibration by walking, an AR view, and the robovac on the lock screen. Included with Pro, or $18 CAD on its own.
+
 ---
 
 ## Start without Bluetooth scanners
@@ -88,9 +90,10 @@ With PadSpan Pro you can:
 
 - **Put each light and device exactly where it is.** Drag lights, fans, locks and sensors to their real spot, and give each light its real shape (pot light, pendant, sconce, strip, chandelier), size and angle. WLED strips get live brightness, colour and effects, and **Exact look** brings a WLED light on the same way every time. **Automorph** draws each light's glow into its room, and **Fit room** keeps it inside the walls. Placing them is free, drawn as plain markers; the shapes, WLED, Automorph and Fit room are Pro.
 - **Look into your house in 3D.** Live Aboard builds the house from the map you drew, like looking into a house in The Sims. Lights glow in their real colour, the house darkens with the real sun, lit windows show from outside after dark, and rain and snow fall outside the walls. The **Studio** look puts the house on a stage under a sky that follows the sun. The 3D house itself is free (turn, pan and zoom, floors, rooms, walls and lights), and a new install starts with it on.
+- **Build rooms from a LiDAR scan.** Scan a room with an iPhone 12 Pro or a newer Pro model, or an iPad Pro from 2020 on, and it comes in with its outline, doors, windows, stairs and furniture, as a room to review before anything is saved.
 - **Walk through it.** **Walk** puts you at eye height just inside the front door. Walls and closed doors stop you, a door with a sensor opens when the real one does, and the stairs take you up and down. Walk comes with the free 3D house.
 - **Have the view fly to what just happened.** An administrator picks what to watch in Settings, and on the sidebar and wall screens the 3D view flies to a doorbell that rings, a door that opens or an alarm that goes off, shows its card (with a camera's snapshot if you pick one), and goes back after 20 seconds.
-- **Furnish it.** 33 kinds of furniture with their own sliders, a whole room furnished in one tap, stairs, floors and wall colours. Link a piece to a device and a lamp glows in its light's colour, the TV lights up while it plays and the washer shakes while it runs.
+- **Furnish it.** 33 kinds of furniture with their own sliders, a whole room furnished in one tap, stairs, floors and wall colours. Link a piece to a device and a lamp glows in its light's colour, the TV lights up while it plays and the washer shakes while it runs. Furniture a LiDAR scan found comes in at its measured size.
 - **Put the house on the wall.** Wall mode (`/padspan-lights?kiosk=1`) fits every floor to the screen, sizes the text for the screen and how far away people stand, dims at night and fades its controls 30 seconds after the last touch. With the new Atlas layout, each screen picks what it shows. The plain wall screen is free; dimming at night, the burn-in shift, floors in turn and Fully Kiosk motion wake are Pro.
 - **Make the Atlas your first screen.** Overview shows the Atlas, or the 3D house, in place of the classic map.
 - **See people and tags on the map**, flat or in 3D, each where PadSpan has them.
@@ -102,7 +105,7 @@ One key covers up to five homes; with more than two, each home keeps its usage r
 
 Everything Pro does: [padspan.traks.ca/pro](https://padspan.traks.ca/pro/). Prices and buying: [padspan.traks.ca/#pro](https://padspan.traks.ca/#pro). The trial, keys and homes: [PadSpan Pro](./docs/PADSPAN_PRO.md).
 
-Pro for life, one day only: December 26, 2026 (Boxing Day), $99 CAD, once.
+PadSpan Pro is $49 CAD a year, $85 for two years, or $235 for life, paid once. Every add-on is included, and every new feature while the key runs.
 
 ### Add-ons
 

@@ -119,11 +119,11 @@ def test_the_site_reads_as_it_is_now_for_every_reader(site: str) -> None:
 
 
 def test_after_the_switch_the_page_sells_the_pass_and_the_year_only(site: str) -> None:
-    """What the page holds once the script has run: no lifetime, no Bright Pro,
+    """What the page holds once the script has run: no December lifetime, no Bright Pro,
     no upgrade; the year at $49 and two years at $85 (and the add-ons, sold
-    before and after the switch). Pro for life on Boxing Day (the owner, 2026-12-03) is its own one-day box and the
-    line that tells it ahead, pinned in tests/test_site_claims.py; left out here."""
-    after = _without(_without(_without(site, "data-until-pass"), "data-life-from"), "data-ahead-from")
+    before and after the switch). Pro for life for good (the owner, 2026-12-31) is its own box (#pro-life) and the
+    news line above the boxes (#pro-life-news), pinned in tests/test_site_claims.py; left out here."""
+    after = _without(_without(site, "data-until-pass"), 'id="pro-life')
     skus = sorted(re.findall(r'href="https://traks\.ca/license/\?action=buy&amp;item=([\w-]+)&amp;from=site"', after))
     addons = [s for s in skus if s.startswith("padspan-addon-")]
     # Every add-on (licence.ADDONS: Advanced map creation and Robot vacuum are on sale by then, from December 1), the
@@ -135,6 +135,8 @@ def test_after_the_switch_the_page_sells_the_pass_and_the_year_only(site: str) -
     sales = after[after.index('id="lights"'):after.index('id="donate"')]
     spec = sales.index('<div class="ed" id="specialty"')
     sales = sales[:spec] + sales[sales.index('<div class="ed">', spec):]   # its "for life" is its own, not Pro's
-    assert "Bright Pro" not in sales and "for life" not in sales and "$12" not in sales, \
-        [ln.strip()[:120] for ln in sales.splitlines() if "Bright Pro" in ln or "for life" in ln or "$12" in ln]
+    assert "Bright Pro" not in sales and "$12" not in sales and "$168" not in sales and "$99" not in sales, \
+        [ln.strip()[:120] for ln in sales.splitlines() if "Bright Pro" in ln or "$12" in ln or "$168" in ln or "$99" in ln]
     assert "$49" in sales and "$85" in sales and "a year of PadSpan Pro free" in sales
+    # Where the page names the year and the pass for a key, it names Pro for life beside them.
+    assert "$49 a year, $85 for two years or $235 for life" in sales

@@ -103,14 +103,24 @@ def test_the_licence_card_names_the_lifetime_offer_while_it_lasts() -> None:
     # Each line buys one item: the licence server's Buy link (editions.js buyLink), lifetime while it is sold, then the pass.
     life = "https://traks.ca/license/?action=buy&item=padspan-pro-lifetime&from=app"
     two = "https://traks.ca/license/?action=buy&item=padspan-pro-2year&from=app"
+    # From PRO_LIFETIME_FROM (the owner, 2026-12-31) Pro for life is on sale again for good, a Buy link of its own below
+    # the pass's: the year, two years and life, each one line.
+    standing = {"text": "Or PadSpan Pro for life — $235 CAD (about €152 / US$163), once.", "href": life, "target": "_blank"}
     for kind in ("nokey", "trial", "lapsed"):
         assert cases[f"{kind}_during"]["buy"], kind
         assert cases[f"{kind}_during"]["lifetime"] == {"text": line, "href": life}, (kind, cases[f"{kind}_during"])
         assert cases[f"{kind}_after"]["buy"] and cases[f"{kind}_after"]["lifetime"] == {"text": after, "href": life}, (kind, "from December 1: $168 until December 15")
         assert cases[f"{kind}_pass"]["buy"] and cases[f"{kind}_pass"]["lifetime"] == {"text": passed, "href": two}, (kind, "from December 16: the two-year pass")
+        assert all(cases[f"{kind}_{day}"]["standing"] is None for day in ("during", "after", "pass")), kind
+        assert cases[f"{kind}_standing"]["buy"] and cases[f"{kind}_standing"]["lifetime"] == {"text": passed, "href": two}, (kind, "the pass stays")
+        assert cases[f"{kind}_standing"]["standing"] == standing, (kind, cases[f"{kind}_standing"])
+    # An add-on key is offered Pro as a free install is, lifetime too (paid with its email, the key becomes lifetime).
+    for kind in ("addons", "addons_lapsed"):
+        assert cases[f"{kind}_standing"]["buy"] and cases[f"{kind}_standing"]["standing"] == standing, (kind, cases[f"{kind}_standing"])
+    # A running bought key, lifetime or yearly, has no buy button and none of these lines, lifetime's included.
     for kind in ("annual", "lifetime"):
-        for day in ("during", "after", "pass"):
-            assert cases[f"{kind}_{day}"] == {"buy": False, "lifetime": None}, (kind, day, cases[f"{kind}_{day}"])
+        for day in ("during", "after", "pass", "standing"):
+            assert cases[f"{kind}_{day}"] == {"buy": False, "lifetime": None, "standing": None}, (kind, day, cases[f"{kind}_{day}"])
 
 
 def test_the_lights_gate_offers_a_way_forward() -> None:

@@ -449,9 +449,12 @@ def test_the_panel_builds_no_paypal_link() -> None:
     assert not re.search(r"href:\s*EDITIONS\.BUY_URL\b", (_WWW / "panel.js").read_text(encoding="utf-8"))
 
 
-# The licence server's side, copied from its 13g and 13r files (the Buy link, validate's refusals, report_free, the key
-# reference and the public price list): tests/fixtures/licence_server_13g.json says where from.
+# The licence server's side, copied from its 13g and 13r files (the Buy link, validate's refusals, report_free and the
+# key reference): tests/fixtures/licence_server_13g.json says where from. Its price list is the repo's copy of the live
+# one (tests/fixtures/catalogue.json, scripts/pull_catalogue.py; the deploy holds the live list to it): every window of
+# 13g's copy, and the lifetime windows the server took on after it (Boxing Day, and for good from 2026-12-31).
 _SERVER = json.loads((_ROOT / "tests" / "fixtures" / "licence_server_13g.json").read_text(encoding="utf-8"))
+_LIST = json.loads((_ROOT / "tests" / "fixtures" / "catalogue.json").read_text(encoding="utf-8"))["catalogue"]["items"]
 
 
 def _ts(iso: str) -> float:
@@ -460,7 +463,7 @@ def _ts(iso: str) -> float:
 
 def _moments() -> list[str]:
     """Each edge of the price list's windows, a second before it and at it, a day of the beta and one in March."""
-    edges = {w[k] for it in _SERVER["catalogue"]["items"].values() for w in it["windows"] for k in ("from", "until") if w[k]}
+    edges = {w[k] for it in _LIST.values() for w in it["windows"] for k in ("from", "until") if w[k]}
     out = {"2026-12-10T12:00:00Z", "2027-03-01T12:00:00Z"}
     for e in edges:
         out |= {e, datetime.fromtimestamp(_ts(e) - 1, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
@@ -759,7 +762,7 @@ def test_the_key_refusals_name_pro_on_a_day_of_the_beta(monkeypatch, gate) -> No
 def _price(item: str, t: float, pair: bool = False) -> float | None:
     """What the licence server charges for `item` at moment t (its Buy link's 302), or None: not on sale then (its 410).
     The lowest window holding t, each [from, until); a pair's window only for a key holding the other add-on running."""
-    return min((w["cad"] for w in _SERVER["catalogue"]["items"][item]["windows"]
+    return min((w["cad"] for w in _LIST[item]["windows"]
                 if (pair or w["tag"] != "pair") and (w["from"] is None or _ts(w["from"]) <= t)
                 and (w["until"] is None or t < _ts(w["until"]))), default=None)
 
@@ -774,7 +777,7 @@ def test_every_buy_link_is_one_the_licence_server_sells_then() -> None:
     with only parameters it takes; the price the panel says is the one it charges (the pair's too); what the panel
     offers as on sale is exactly what the list sells; and 13r's stub sends each link to its product page."""
     from urllib.parse import parse_qs, urlsplit
-    buy, cat = _SERVER["buy"], _SERVER["catalogue"]["items"]
+    buy, cat = _SERVER["buy"], _LIST
     ref = re.compile(buy["r"].replace("\\z", "\\Z"))
     pro = ("padspan-pro-annual", "padspan-pro-2year", "padspan-pro-lifetime")
     out = _node()["contract"]
@@ -811,6 +814,15 @@ def test_every_buy_link_is_one_the_licence_server_sells_then() -> None:
                 assert _cad(a["price"]) == sold, (iso, name, a["price"], sold)
                 assert not a["pair"] or _cad(a["pair"]) == _price(item, t, pair=True), (iso, name, a["pair"])
                 assert (item in items) is not a["specialty"], (iso, name)
+
+
+def test_the_price_list_holds_every_window_of_13gs() -> None:
+    """The repo's copy of the live list (the one the Buy links are held to above) has 13g's every item and window, the
+    same; it only adds windows, so the panel is never held to a list that dropped one of 13g's prices."""
+    old = _SERVER["catalogue"]["items"]
+    assert set(old) == set(_LIST)
+    for item, it in old.items():
+        assert all(w in _LIST[item]["windows"] for w in it["windows"]), item
 
 
 def test_the_licence_servers_answers_are_ones_the_app_knows() -> None:

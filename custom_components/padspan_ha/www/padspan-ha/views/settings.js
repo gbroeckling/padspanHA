@@ -16,7 +16,7 @@
  *
  * Uses a "draft" copy of the model so edits don't take effect until Save.
  */
-const { buyUrl, buyLink, PRO_ITEMS, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proLifetimeOpen, PRO_LIFETIME_BOXING_PRICE, boxingDayOpen, boxingDayAhead, withAbout,
+const { buyUrl, buyLink, PRO_ITEMS, proPrice, PRO_PASS_PRICE, PRO_LIFETIME_FULL_PRICE, PRO_LIFETIME_LAUNCH_PRICE, proLifetimeLaunch, proPassOpen, PRO_LIFETIME_BOXING_PRICE, boxingDayOpen, boxingDayAhead, PRO_LIFETIME_PRICE, proLifetimeStanding, withAbout,
         tierAtLeast, currentTier, house3dTier, wallTier, freeBasics, IDEAS_URL, IDEAS_NEW_URL, IDEAS_MAIL, surfacesForEdition,
         ADDONS, ADDONS_URL, addonAllowed, addonKey, addonPrice, addonOfferSeen, addonOnSale, addonPriceFor,
         addonBuyUrl, vacuumAllowed, HOME_STOPS, atlasLayoutOf, atlasLayoutSave, atlasLayoutOffered } =
@@ -4157,13 +4157,15 @@ function _settingsLicence(ctx, el){
   // then $168 until December 15), in the panel's language; from then the
   // two-year pass in its place. On Boxing Day the pass stays and lifetime is
   // there again below it, today only; in the days before it, one more line
-  // says it is coming (editions.js boxingDayOpen, boxingDayAhead).
+  // says it is coming (editions.js boxingDayOpen, boxingDayAhead). From
+  // PRO_LIFETIME_FROM (the owner, 2026-12-31) lifetime is below the pass for
+  // good (proLifetimeStanding): the year, two years and life, each its own Buy link.
   // A lifetime key never has the buy button, so never this either.
   if (canBuy) {
     card.appendChild(el("div", { style: "font-size:12px;margin-top:8px" },
-      el("a", { href: buyLink(s, proLifetimeOpen() && !boxingDayOpen() ? PRO_ITEMS.lifetime : PRO_ITEMS.pass, lang), target: "_blank", rel: "noopener",
+      el("a", { href: buyLink(s, !proPassOpen() ? PRO_ITEMS.lifetime : PRO_ITEMS.pass, lang), target: "_blank", rel: "noopener",
         style: "color:#a7f3d0;text-decoration:underline" },
-        proLifetimeOpen() && !boxingDayOpen() ? (proLifetimeLaunch()
+        !proPassOpen() ? (proLifetimeLaunch()
           ? t("Or PadSpan Pro for life — {price}, once, until November 30 (then {full} until December 15).", { price: PRO_LIFETIME_LAUNCH_PRICE, full: PRO_LIFETIME_FULL_PRICE.replace(/ CAD$/, "") })
           : t("Or PadSpan Pro for life — {price}, once, until December 15.", { price: aboutPrice(PRO_LIFETIME_FULL_PRICE) }))
                           : t("Or two years for {price}.", { price: aboutPrice(PRO_PASS_PRICE) }))));
@@ -4175,6 +4177,11 @@ function _settingsLicence(ctx, el){
     if (boxingDayAhead()) {
       card.appendChild(el("div", { "data-boxing-day": "ahead", style: "font-size:12px;margin-top:4px;color:#cbd5e1" },
         t("Pro for life comes back for one day: Boxing Day (December 26), {price}, once.", { price: aboutPrice(PRO_LIFETIME_BOXING_PRICE) })));
+    }
+    if (proLifetimeStanding()) {
+      card.appendChild(el("div", { "data-pro-life": "standing", style: "font-size:12px;margin-top:4px" },
+        el("a", { href: buyLink(s, PRO_ITEMS.lifetime, lang), target: "_blank", rel: "noopener", style: "color:#a7f3d0;text-decoration:underline" },
+          t("Or PadSpan Pro for life — {price}, once.", { price: aboutPrice(PRO_LIFETIME_PRICE) }))));
     }
   }
   // The add-ons, in one list beside Pro, to an install without Pro: the ones
