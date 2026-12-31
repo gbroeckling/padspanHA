@@ -651,7 +651,6 @@
 "PadSpan tries again every minute.": "PadSpan probeert het elke minuut opnieuw.",
 "Different people, last 24 h": "Verschillende mensen, laatste 24 u",
 "Different people since {time}": "Verschillende mensen sinds {time}",
-"most at once: {n} at {time}": "de meeste tegelijk: {n} om {time}",
 "{n} known people": {
 "one": "{n} bekende persoon",
 "other": "{n} bekende mensen"
@@ -671,14 +670,25 @@
 "The range is by watch share: its top counts every phone and watch as a person, the estimate takes one guest in four wearing a watch as well, the bottom every guest. Only iPhones, Apple Watches and some fitness watches announce themselves: a guest with an Android phone, or with nothing that announces itself, is not in the range, so the real number can be above its top. A real count scales for that. Someone out of the receivers' reach long enough for their phone to change its address counts again when they come back.": "De marge gaat uit van het aandeel horloges: de bovenkant telt elke telefoon en elk horloge als een persoon, de schatting neemt aan dat één op de vier gasten ook een horloge draagt, de onderkant iedere gast. Alleen iPhones, Apple Watches en sommige sporthorloges laten van zich horen: een gast met een Android-telefoon, of met niets dat van zich laat horen, valt buiten de marge, dus het echte aantal kan erboven liggen. Een echte telling corrigeert dat. Wie zo lang buiten bereik van de ontvangers is dat de telefoon van adres wisselt, telt opnieuw bij terugkomst.",
 "Counts iPhones, watches and known people. Android phones stay silent: their owners count only when PadSpan knows them.": "Telt iPhones, horloges en bekende mensen. Android-telefoons blijven stil: hun eigenaars tellen alleen mee als PadSpan ze kent.",
 "{low}–{high} by watch share": "{low}–{high} naar aandeel horloges",
-"~{n} scaled by your count of {count} at {time}": "~{n} geschaald naar je telling van {count} om {time}",
-"Record the real count below at a busy moment, and the day's count is scaled by it.": "Leg hieronder op een druk moment het echte aantal vast, dan wordt de telling van de dag daarmee geschaald.",
-"{n} devices heard when counting began, taken as the household's and left out": {
-"one": "{n} apparaat gehoord toen het tellen begon, gezien als van het huishouden en niet meegeteld",
-"other": "{n} apparaten gehoord toen het tellen begon, gezien als van het huishouden en niet meegeteld"
+"{n} devices heard in counting's first 15 minutes, taken as the household's and left out": {
+"one": "{n} apparaat gehoord in de eerste 15 minuten van het tellen, gezien als van het huishouden en niet meegeteld",
+"other": "{n} apparaten gehoord in de eerste 15 minuten van het tellen, gezien als van het huishouden en niet meegeteld"
 },
 "Counting different people from now": "Verschillende mensen worden vanaf nu geteld",
 "Counting different people stopped, and the day's log removed": "Tellen van verschillende mensen gestopt, het daglogboek verwijderd",
 "Count different people over the day": "Verschillende mensen over de dag tellen",
-"for a party or an open house: the People in building card adds how many different people came in the last 24 hours. Switch it on before guests arrive: the phones and watches heard then are taken as the household's. Off removes the day's log.": "voor een feest of open huis: de kaart Mensen in het gebouw toont ook hoeveel verschillende mensen er de laatste 24 uur kwamen. Zet het aan voordat de gasten komen: de telefoons en horloges die dan te horen zijn, gelden als die van het huishouden. Uit verwijdert het daglogboek."
+"for a party or an open house: the People in building card adds how many different people came in the last 24 hours, as a range. Switch it on at least 15 minutes before guests arrive: what is heard in those 15 minutes is taken as the household's. Off removes the day's log.": "voor een feest of open huis: de kaart Mensen in het gebouw toont ook, als marge, hoeveel verschillende mensen er de laatste 24 uur kwamen. Zet het minstens 15 minuten aan voordat de gasten komen: wat in die 15 minuten te horen is, geldt als van het huishouden. Uit verwijdert het logboek van de dag.",
+"at least {low}, up to {high}": "minstens {low}, tot {high}",
+"up to: the day's count, which rises on its own as sleeping Macs, iPads and watches wake": "tot: de telling van de dag, die vanzelf stijgt als slapende Macs, iPads en horloges wakker worden",
+"Up to: the day's count, ~{n}. It rises on its own: a sleeping Mac, iPad or watch takes a new address each time it wakes, and a wake PadSpan cannot tie to the device before counts as one more for the day.": "Tot: de telling van de dag, ~{n}. Die stijgt vanzelf: een slapende Mac, iPad of horloge neemt bij elk ontwaken een nieuw adres, en een ontwaken dat PadSpan niet aan het apparaat van ervoor kan koppelen, telt voor de dag als een extra.",
+"With nobody arriving, this house added {n} in its first hour.": "Zonder dat er iemand kwam, telde dit huis in zijn eerste uur {n} erbij.",
+"After an hour of counting, this shows how many the house added on its own in that hour.": "Na een uur tellen staat hier hoeveel het huis in dat uur vanzelf erbij telde.",
+"at least: your count of {count} at {time}": "minstens: je telling van {count} om {time}",
+"at least: the most heard at one moment, {time}, two devices to a guest; never below your count": "minstens: de meeste tegelijk gehoord, {time}, twee apparaten per gast; nooit onder je telling",
+"at least: from 15 minutes after counting began, the most heard at one moment": "minstens: vanaf 15 minuten na het begin van het tellen, de meeste tegelijk gehoord",
+"At least is a floor from one moment: the known people then, plus the phones and watches heard then beyond the household's, two to a guest, as nobody carries more than two that announce themselves. A device that fails to link adds nothing to it, so it does not rise on its own. It is never below your own count.": "Minstens is een ondergrens uit één moment: de bekende mensen op dat moment, plus de telefoons en horloges die toen gehoord werden naast die van het huishouden, twee per gast, want niemand draagt meer dan twee apparaten die zich melden. Een apparaat dat niet te koppelen is telt hier niet mee, dus stijgt ze niet vanzelf. Ze ligt nooit onder je eigen telling.",
+"The most heard at one moment: {n} at {time}.": "De meeste tegelijk gehoord: {n} om {time}.",
+"It counts from 15 minutes after counting began.": "Ze telt vanaf 15 minuten na het begin van het tellen.",
+"Your count of {count} at {time} is the lower end.": "Je telling van {count} om {time} is de onderkant.",
+"Record the real count below at a busy moment: the lower end is never below it.": "Leg hieronder op een druk moment het echte aantal vast: de onderkant ligt er nooit onder."
 }

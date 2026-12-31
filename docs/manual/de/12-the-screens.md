@@ -212,23 +212,46 @@ dahinter. **Gezählt** listet jede Person und wie sie gefunden wurde; **Räume m
 Dieselbe Zahl ist die Karte **Personen im Gebäude** in der Übersicht.
 
 Mit dem Häkchen bei **Verschiedene Personen über den Tag zählen** zeigt die Karte außerdem
-**Verschiedene Personen, letzte 24 h**: ungefähr wie viele verschiedene Personen über den Tag im Haus
-waren, wenn kein einzelner Moment alle umfasst. Hak es an, bevor Gäste kommen: Die Handys und Uhren,
-die beim Anhaken zu hören sind, gelten als die des Haushalts und werden nicht gezählt. Es
-zählt die bekannten Personen und dazu die iPhones und Uhren, die niemandem zugeordnet sind, jedes
-über seine Adresswechsel verfolgt (ein Handy wechselt seine Adresse etwa alle 15 Minuten). Die
-Spanne richtet sich **nach dem Uhrenanteil**: von jedem Gerät als Person bis zu jedem Gast, der
-zusätzlich eine Uhr trägt. **Die meisten auf einmal** ist die vollste Minute. Klick auf die Karte, um
-zu sehen, wie die Zahl zustande kommt.
+**Verschiedene Personen, letzte 24 h** als Spanne, **mindestens** so viele und **bis zu** so viele:
+wie viele verschiedene Personen über den Tag im Haus waren, wenn kein einzelner Moment alle umfasst.
+Hak es mindestens 15 Minuten vor der Ankunft der Gäste an: Alles, was in diesen 15 Minuten zu hören
+ist, gilt als das des Haushalts und wird nicht gezählt, auch ein Mac oder iPad, der beim Anhaken
+schlief.
+
+- **Mindestens** ist eine Untergrenze aus einem einzigen Moment, daher kann nichts, was sich nicht
+  zuordnen lässt, sie erhöhen: die bekannten Personen, die dann zu Hause waren, dazu die dann
+  gehörten Handys und Uhren über die des Haushalts hinaus, **zwei Geräte pro Gast**, da niemand
+  mehr als zwei Geräte trägt, die sich bemerkbar machen (ein Handy und eine Uhr; ein Gerät, das zwei
+  Adressen auf einmal sendet, zählt als eines). Eine bekannte Person, die nach den ersten 15 Minuten
+  kam, kann zwei eigene Geräte tragen, daher zählen für jede zwei weniger. Die Karte zeigt den
+  höchsten Moment nach den ersten 15 Minuten, und **nie weniger als deine eigene Zählung**, wenn du
+  **Die echte Zahl festhalten** benutzt hast. Sie ist absichtlich niedrig: Hat jeder ein Handy,
+  liegt die echte Zahl etwa beim Doppelten.
+- **Bis zu** ist die Tageszählung: die bekannten Personen und dazu die iPhones und Uhren, die
+  niemandem zugeordnet sind, jedes über seine Adresswechsel verfolgt (ein Handy wechselt seine
+  Adresse etwa alle 15 Minuten). **Sie steigt von selbst.** Ein Mac, ein iPad oder eine Uhr im
+  Ladegerät nimmt bei jedem Aufwachen eine neue Adresse; ist es dort wieder zu hören, wo es still
+  wurde, ist es dasselbe Gerät, aber ein Aufwachen, das PadSpan nicht dem Gerät von vorher zuordnen
+  kann, zählt für den Tag als eines mehr. Je länger gezählt wird, desto höher kann sie liegen:
+  Schalte es kurz vor den Gästen ein, nicht Stunden vorher.
+- Die Details der Karte zeigen, **wie viele dein Haus von selbst dazugezählt hat**, in der ersten
+  Stunde nach dem Einschalten („Ohne dass jemand kam, hat dieses Haus in seiner ersten Stunde 2
+  dazugezählt“), gemessen, während nur der Haushalt da war, damit du einschätzen kannst, wie hoch
+  das obere Ende liegt. Sie zeigen auch, wie jedes Ende zustande kommt, und die Spanne der
+  Tageszählung **nach dem Uhrenanteil**: von jedem Gerät als Person bis zu jedem Gast, der
+  zusätzlich eine Uhr trägt.
 
 Nur iPhones, Apple Watches und einige Fitnessuhren machen sich bemerkbar. Ein Gast mit Android-Handy
 oder ohne ein Gerät, das sich bemerkbar macht, zählt nur, wenn PadSpan sein Handy kennt, die echte
-Zahl kann also über der Spanne liegen. **Die echte Zahl festhalten** zu einem vollen Moment gleicht
-das aus: Die Karte zeigt dann auch die Tageszählung **hochgerechnet mit deiner Zählung** (deine Zahl
-geteilt durch das, was PadSpan in dieser Minute gezählt hat). Ein Gast, der so lange außer Reichweite
-der Empfänger ist, dass sein Handy die Adresse wechselt, zählt bei der Rückkehr erneut, und ein Gast,
-der geht, während im selben Raum ein anderer kommt, kann als einer zählen. Bis es einen Tag lang
-gezählt hat, steht dort, **seit** wann.
+Zahl kann also über beiden Enden liegen. **Die echte Zahl festhalten** zu einem vollen Moment
+gleicht das aus: Das untere Ende liegt dann nie unter deiner Zählung, einer Tatsache, die PadSpan
+nicht sehen kann. Ein Gast, der so lange
+außer Reichweite der Empfänger ist, dass sein Handy die Adresse wechselt, zählt bei der Rückkehr
+erneut, und ein Gast, der geht, während im selben Raum ein anderer kommt, kann als einer zählen.
+Ebenso ein Gast, der innerhalb eines Adresswechsels kam und ging, oder der dort ankommt, wo ein
+aufwachendes Gerät still wurde; und ein Gast, dessen eigenes Handy ab und zu still wird (in einer
+Tasche, außer Reichweite), kann als ein solches Gerät zählen. Bis es einen Tag lang gezählt hat,
+steht dort, **seit** wann.
 
 Das Tagesprotokoll bleibt in Home Assistant über einen Neustart erhalten und wird alle fünf Minuten
 gespeichert. Häkchen weg entfernt es; wieder angehakt beginnt es neu. Ein Home-Assistant-Backup, das

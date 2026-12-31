@@ -30,9 +30,13 @@
 //                middle, gliding on the capped clock and only while they
 //                move (to their floor too), until the view is touched (never
 //                by going back home)
-//   people chip  beside the Motion chip, how many people are home; each tap
-//                flies to the next one, changing floor as needed, and says
-//                who it is
+//   people chip  beside the Motion chip, how many people are in the building
+//                (PadSpan's own count, people in building, through the host's
+//                reader) and how many of them are drawn; each tap flies to
+//                the next one drawn, changing floor as needed, and says who
+//                it is. Only while Count different people over the day is on
+//                (else "{n} home" alone, nothing read); a second line then
+//                says how many came today, as the Overview's card
 //   switches     Show people and Show tags & scanners in Views ▾ (View ▾ on a
 //                narrow screen): the same settings as in Settings, saved;
 //                an administrator changes them, anyone else sees them on or off
@@ -150,6 +154,8 @@ const CSS = `
 .la3d-pchip button:hover,.la3d-pchip button:focus-visible{background:rgba(255,255,255,.1)}
 .la3d-pchip .la3d-pstop{color:rgba(226,240,232,.75);font-weight:700}
 .la3d.la3d-narrow .la3d-pchip{padding:2px 2px 2px 9px;font-size:12px}
+.la3d-pchip.la3d-pchip-day{flex-wrap:wrap;row-gap:0;border-radius:14px}
+.la3d-pchip .la3d-pday{flex-basis:100%;padding:0 7px 3px 0;font-weight:600;font-size:12px}
 .la3d.la3d-bare .la3d-pchip{opacity:0;visibility:hidden;pointer-events:none}
 .la3d-menu button:disabled{cursor:default;opacity:.6}
 .la3d-tagcard .la3d-cbtns{display:flex;gap:6px;margin-top:7px}
@@ -181,6 +187,7 @@ const CSS = `
  *   target(), setTarget([x, y, z])   the camera's middle
  *   quality(), toast(text), render()
  *   still()           reduced motion (the OS asks for it): the camera is with them at once, no glide
+ *   building()        people in building as the view last read it (occupancy_estimate), or null
  * }
  */
 export function createPanel(v){
@@ -358,14 +365,23 @@ export function createPanel(v){
     return dist(goalOf(w), v.target()) >= NEAR || (w.walking && w.shown) ? FOLLOW_MS[v.quality() === "high" ? "high" : "low"] : 0;
   }
 
-  // ── the people chip: "3 home", each tap the next one ──────────────────────
+  // ── the people chip: "7 in building · 3 home", each tap the next one ──────
+  /** Are people shown here (Show people), so the chip can show? */
+  const peopleOn = () => { const s = s3(); return !!v.tracked() && (!s || s.atlas_3d_people === true); };
+  /** PadSpan's own count of the building (occupancy_estimate's total), and how many came today while that is
+   *  counted (visitors_24h: at least the busiest minute, up to the day's count), from the last answer the view
+   *  read (v.building()), or null: none (Mapping's view, a failed read), and the chip says "{n} home". */
+  const occ = () => (typeof v.building === "function" ? v.building() : null);
+  const building = () => { const o = occ(); return o && Number.isFinite(o.total_estimate) ? o.total_estimate : null; };
+  const today = () => { const o = occ(), d = o && o.visitors_24h; return d && Number.isFinite(d.at_least) && Number.isFinite(d.up_to) ? d : null; };
   function paintChip(){
-    const L = v.tracked(), s = s3(), list = L && (!s || s.atlas_3d_people === true) ? L.people() : [];
-    const key = JSON.stringify([follow ? follow.name : null, list.map(p => p.key)]);
+    const on = peopleOn(), list = on ? v.tracked().people() : [], n = on ? building() : null, d = on && n !== null ? today() : null;
+    const key = JSON.stringify([follow ? follow.name : null, list.map(p => p.key), n, d ? [d.at_least, d.up_to] : null]);
     if (key === chipKey) return;
     chipKey = key;
     while (chip.firstChild) chip.removeChild(chip.firstChild);
-    if (!follow && !list.length) { chip.hidden = true; return; }
+    chip.classList.remove("la3d-pchip-day");
+    if (!follow && !list.length && !n) { chip.hidden = true; return; }
     chip.hidden = false;
     const lbl = doc.createElement("span");
     lbl.style.marginRight = "2px";
@@ -379,13 +395,32 @@ export function createPanel(v){
       return;
     }
     lbl.textContent = t("People:");
-    const b = doc.createElement("button");
-    b.type = "button";
-    b.textContent = t("{n} home", { n: list.length });
-    b.title = t("Go to each person in turn");
-    b.setAttribute("aria-label", tn(list.length, "{n} person home: go to each in turn", "{n} people home: go to each in turn"));
-    b.addEventListener("click", v.guard((e) => { stop(e); nextPerson(); }));
-    chip.append(lbl, b);
+    chip.append(lbl);
+    if (n !== null) {
+      // The building's own count: everyone PadSpan counts, known or not; the button, those drawn here.
+      const c = doc.createElement("span");
+      c.style.marginRight = "2px";
+      c.textContent = t("{n} in building", { n }) + (list.length ? " ·" : "");
+      chip.append(c);
+    }
+    if (list.length) {
+      const b = doc.createElement("button");
+      b.type = "button";
+      b.textContent = t("{n} home", { n: list.length });
+      b.title = t("Go to each person in turn");
+      b.setAttribute("aria-label", tn(list.length, "{n} person home: go to each in turn", "{n} people home: go to each in turn"));
+      b.addEventListener("click", v.guard((e) => { stop(e); nextPerson(); }));
+      chip.append(b);
+    }
+    if (d) {
+      // How many came today, as the Overview's card says it: the upper end rises on its own (visitor_log.py).
+      const day = doc.createElement("span");
+      day.className = "la3d-pday";
+      day.textContent = t("Today: at least {low}, up to {high}", { low: d.at_least, high: d.up_to });
+      day.title = t("The upper end rises on its own: sleeping Macs, iPads and watches add to it");
+      chip.classList.add("la3d-pchip-day");
+      chip.append(day);
+    }
   }
   /** The next person after the one last gone to (by name), their floor at the top. */
   function nextPerson(){

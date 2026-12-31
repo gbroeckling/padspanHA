@@ -195,7 +195,7 @@ async function _loadOccupancy(ctx, el, container) {
     dayRow.appendChild(el("div", {}, [
       el("span", { style: "font-weight:600;font-size:12px;color:#5eead4" }, t("Count different people over the day")),
       el("span", { style: "font-size:11px;color:#94a3b8;margin-left:6px" },
-        "— " + t("for a party or an open house: the People in building card adds how many different people came in the last 24 hours. Switch it on before guests arrive: the phones and watches heard then are taken as the household's. Off removes the day's log.")),
+        "— " + t("for a party or an open house: the People in building card adds how many different people came in the last 24 hours, as a range. Switch it on at least 15 minutes before guests arrive: what is heard in those 15 minutes is taken as the household's. Off removes the day's log.")),
     ]));
     tuneCard.appendChild(dayRow);
 

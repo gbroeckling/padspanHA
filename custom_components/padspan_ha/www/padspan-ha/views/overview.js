@@ -4543,13 +4543,14 @@ export function renderClassic(ctx, opts){
     occCard.appendChild(occWhy);
     // The day (visitor_log.py): different people over the last 24 hours, or since the log began.
     const occDayLabel = el("span",{style:"font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:#94a3b8"},"");
-    const occDayNum = el("span",{style:"font-weight:800;font-size:18px;line-height:1;color:#5eead4"},"");
-    const occDayRest = el("span",{style:"font-size:11px;color:#94a3b8"},"");
-    const occDayScaled = el("div",{style:"font-size:11px;color:#5eead4;display:none"},"");
+    const occDayNum = el("div",{style:"font-weight:800;font-size:15px;line-height:1.2;color:#5eead4"},"");
+    const occDayLow = el("div",{style:"font-size:11px;color:#94a3b8"},"");
+    const occDayHigh = el("div",{style:"font-size:11px;color:#94a3b8"},
+      t("up to: the day's count, which rises on its own as sleeping Macs, iPads and watches wake"));
     const occDayNote = el("div",{style:"font-size:10px;color:#64748b"},
       t("Counts iPhones, watches and known people. Android phones stay silent: their owners count only when PadSpan knows them."));
     const occDay = el("div",{"data-occ-day":"",style:"display:none;margin-top:6px;padding-top:6px;border-top:1px solid #1b3526;line-height:1.4"},
-      [occDayLabel, el("div",{style:"display:flex;align-items:baseline;gap:6px;flex-wrap:wrap"},[occDayNum, occDayRest]), occDayScaled, occDayNote]);
+      [occDayLabel, occDayNum, occDayLow, occDayHigh, occDayNote]);
     occCard.appendChild(occDay);
     section.appendChild(occCard);
     const _hm = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -4557,9 +4558,17 @@ export function renderClassic(ctx, opts){
     const _when = (ts) => new Date(ts * 1000).toDateString() === new Date().toDateString() ? _hm(ts)
       : new Date(ts * 1000).toLocaleDateString([], { month: "short", day: "numeric" }) + " " + _hm(ts);
     const _dayWhen = (v) => v.full_day ? t("Different people, last 24 h") : t("Different people since {time}", { time: _when(v.since) });
-    // The range is the watch share's (visitor_log.py): Android phones are outside it.
+    // The range of the others is the watch share's (visitor_log.py): Android phones are outside it.
     const _dayRange = (low, high) => t("{low}–{high} by watch share", { low, high });
-    const _dayScaled = (v) => t("~{n} scaled by your count of {count} at {time}", { n: v.scaled, count: v.scaled_count, time: _when(v.scaled_at) });
+    // How many came, as a range (visitor_log.summary): at least a floor from one moment (people heard then, two
+    // devices to a guest), never below the owner's own count; up to the day's count, which rises on its own.
+    const _dayBoth = (v) => t("at least {low}, up to {high}", { low: v.at_least, high: v.up_to });
+    const _byCount = (v) => Number.isFinite(v.counted) && v.counted >= (v.floor || 0);
+    const _dayLow = (v) => _byCount(v)
+      ? t("at least: your count of {count} at {time}", { count: v.counted, time: _when(v.counted_at) })
+      : Number.isFinite(v.floor_at)
+        ? t("at least: the most heard at one moment, {time}, two devices to a guest; never below your count", { time: _when(v.floor_at) })
+        : t("at least: from 15 minutes after counting began, the most heard at one moment");
 
     const _fill = (res) => {
       // No estimate in the answer (an older backend, a failed read): a dash, never "undefined".
@@ -4589,13 +4598,10 @@ export function renderClassic(ctx, opts){
       if ((ev.things_seen || []).length) why.push(tn(ev.things_seen.length, "{n} tagged thing seen, not a person", "{n} tagged things seen, not people"));
       occWhy.textContent = why.join(" · ") || (res.hybrid_enabled === false ? t("phones only — hybrid off") : t("no sensors active"));
       const v = res.visitors_24h;
-      if (v && Number.isFinite(v.estimate)) {
+      if (v && Number.isFinite(v.at_least) && Number.isFinite(v.up_to)) {
         occDayLabel.textContent = _dayWhen(v);
-        occDayNum.textContent = "~" + v.estimate;
-        occDayRest.textContent = (v.low !== v.high ? _dayRange(v.low, v.high) + " · " : "")
-          + t("most at once: {n} at {time}", { n: v.peak, time: _when(v.peak_at) });
-        occDayScaled.textContent = Number.isFinite(v.scaled) ? _dayScaled(v) : "";
-        occDayScaled.style.display = Number.isFinite(v.scaled) ? "" : "none";
+        occDayNum.textContent = _dayBoth(v);
+        occDayLow.textContent = _dayLow(v);
         occDay.style.display = "";
       } else {
         occDay.style.display = "none";
@@ -4713,26 +4719,28 @@ export function renderClassic(ctx, opts){
 
         // The day (visitor_log.py).
         const v = res.visitors_24h;
-        if (v && Number.isFinite(v.estimate)) {
+        if (v && Number.isFinite(v.at_least) && Number.isFinite(v.up_to)) {
+          const line = (txt) => el("div",{style:"font-size:11px;color:#94a3b8;line-height:1.5"},txt);
           body.appendChild(H(_dayWhen(v)));
-          body.appendChild(el("div",{style:"display:flex;align-items:baseline;gap:10px"},[
-            el("div",{style:"font-weight:800;font-size:22px;color:#5eead4"},"~" + v.estimate),
-            el("div",{style:"font-size:11px;color:#94a3b8"},
-              (v.low !== v.high ? _dayRange(v.low, v.high) + " · " : "")
-                + t("most at once: {n} at {time}", { n: v.peak, time: _when(v.peak_at) })),
-          ]));
-          body.appendChild(Number.isFinite(v.scaled)
-            ? el("div",{style:"font-size:12px;font-weight:700;color:#5eead4;margin-top:2px"},_dayScaled(v))
-            : el("div",{style:"font-size:11px;color:#94a3b8;margin-top:2px"},
-              t("Record the real count below at a busy moment, and the day's count is scaled by it.")));
+          body.appendChild(el("div",{style:"font-weight:800;font-size:20px;color:#5eead4"},_dayBoth(v)));
+          body.appendChild(line(t("At least is a floor from one moment: the known people then, plus the phones and watches heard then beyond the household's, two to a guest, as nobody carries more than two that announce themselves. A device that fails to link adds nothing to it, so it does not rise on its own. It is never below your own count.") + " "
+            + (Number.isFinite(v.floor_at) ? t("The most heard at one moment: {n} at {time}.", { n: v.floor, time: _when(v.floor_at) })
+              : t("It counts from 15 minutes after counting began."))
+            + (_byCount(v) ? " " + t("Your count of {count} at {time} is the lower end.", { count: v.counted, time: _when(v.counted_at) })
+              : Number.isFinite(v.counted) ? "" : " " + t("Record the real count below at a busy moment: the lower end is never below it."))));
+          body.appendChild(line(t("Up to: the day's count, ~{n}. It rises on its own: a sleeping Mac, iPad or watch takes a new address each time it wakes, and a wake PadSpan cannot tie to the device before counts as one more for the day.", { n: v.estimate })));
+          body.appendChild(el("div",{style:"font-size:11px;font-weight:700;color:#94a3b8;line-height:1.5"},
+            Number.isFinite(v.drift)
+              ? t("With nobody arriving, this house added {n} in its first hour.", { n: v.drift })
+              : t("After an hour of counting, this shows how many the house added on its own in that hour.")));
           const kn = v.known || [];
           const day = [
             tn(kn.length, "{n} known person", "{n} known people") + (kn.length ? ": " + kn.join(", ") : ""),
             tn(v.phones || 0, "{n} phone or watch nobody claims, followed across its address changes",
               "{n} phones and watches nobody claims, followed across their address changes"),
           ];
-          if (v.household) day.push(tn(v.household, "{n} device heard when counting began, taken as the household's and left out",
-            "{n} devices heard when counting began, taken as the household's and left out"));
+          if (v.household) day.push(tn(v.household, "{n} device heard in counting's first 15 minutes, taken as the household's and left out",
+            "{n} devices heard in counting's first 15 minutes, taken as the household's and left out"));
           if (v.absorbed) day.push(tn(v.absorbed, "{n} of them taken as a known person's own phone", "{n} of them taken as known people's own phones"));
           day.push("→ " + tn(v.others, "~{n} other beyond the known", "~{n} others beyond the known")
             + (v.others_low !== v.others_high ? " (" + _dayRange(v.others_low, v.others_high) + ")" : ""));
