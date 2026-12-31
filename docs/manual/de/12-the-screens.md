@@ -255,6 +255,18 @@ aufwachendes Gerät still wurde; und ein Gast, dessen eigenes Handy ab und zu st
 Tasche, außer Reichweite), kann als ein solches Gerät zählen. Bis es einen Tag lang gezählt hat,
 steht dort, **seit** wann.
 
+In **Live Aboard** (an der Wand und in der Atlas-Seitenleiste) zeigt der Personen-Chip dann
+„Personen: 7 im Gebäude · 3 zu Hause“ und darunter „Heute: mindestens 6, bis zu 14“. Tipp auf die
+Zahl oder diese Zeile, und eine Karte zeigt dieselbe Spanne und was das Haus in seiner ersten Stunde
+von selbst dazugezählt hat, in den Worten der Details, über einer Grafik der **Personen im Gebäude in
+den letzten 24 Stunden**: den Anteil der bekannten Personen, den **vollsten Moment** markiert und
+eine Raute für jede echte Zahl, die du für das ganze Haus festgehalten hast. Begann das Zählen vor
+weniger als einem Tag, beginnt die Grafik dann und sagt **seit**. ✕, Escape oder ein Tipp irgendwo
+anders schließt sie, ebenso die Rückkehr der Wand zu ihrer Startansicht. „3 zu Hause“ führt weiter
+der Reihe nach zu jeder gezeichneten Person. Die Grafik kommt mit den Personen, die die Ansicht
+ohnehin liest, nur als Zahlen. Ist das Zählen aus, zeigt der Chip nur „3 zu Hause“, und nichts wird
+gespeichert oder gesendet.
+
 Das Tagesprotokoll bleibt in Home Assistant über einen Neustart erhalten und wird alle fünf Minuten
 gespeichert. Häkchen weg entfernt es; wieder angehakt beginnt es neu. Ein Home-Assistant-Backup, das
 gemacht wird, während es an ist, enthält das Protokoll dieses Tages.

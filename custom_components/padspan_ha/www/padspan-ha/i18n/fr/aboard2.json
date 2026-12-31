@@ -32,5 +32,13 @@
 "Keep editing": "Continuer à modifier",
 "Stay here": "Rester ici",
 "Your changes to this figure are not saved yet.": "Vos modifications de cette figure ne sont pas encore enregistrées.",
-"The safety backup couldn't be made, so no calibration point was removed.": "La sauvegarde de sécurité n’a pas pu être faite : aucun point d’étalonnage n’a été supprimé."
+"The safety backup couldn't be made, so no calibration point was removed.": "La sauvegarde de sécurité n’a pas pu être faite : aucun point d’étalonnage n’a été supprimé.",
+"People in building over the last 24 hours": "Personnes dans le bâtiment sur les dernières 24 heures",
+"In the building, last 24 h": "Dans le bâtiment, dernières 24 h",
+"In the building since {time}": "Dans le bâtiment depuis {time}",
+"Busiest: {n} at {time}": "Pic : {n} à {time}",
+"Your count": "Votre comptage",
+"Your count: {n} at {time}": "Votre comptage : {n} à {time}",
+"{time}: {n} in building, {k} of them known": "{time} : {n} dans le bâtiment, dont {k} connues",
+"The timeline starts with the next minute's count.": "La courbe commence avec le comptage de la minute suivante."
 }

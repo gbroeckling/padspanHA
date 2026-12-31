@@ -973,7 +973,7 @@ def test_a_tick_keeps_every_device_heard_and_a_file_of_four_field_ticks_still_lo
     assert log.ticks[14][4] == 0 and log.ticks[16][4] == 1 and log.ticks[-3][4] == 2
     data = log._data()
     data["ticks"] = [t[:4] for t in data["ticks"][:10]] + [list(t) for t in data["ticks"][10:]] \
-        + [[T0 + 1800, 1, 0, 0, 2, 9]]                                   # six fields: not as written
+        + [[T0 + 1800, 1, 0, 0, 2, 9, 3]]                                # seven fields: not as written
 
     class _S:
         async def async_load(self):
@@ -1076,7 +1076,8 @@ def _snapshot_answer(monkeypatch, settings, now):
 
 def test_the_live_snapshot_carries_the_buildings_count_only_while_counting(monkeypatch):
     on = _snapshot_answer(monkeypatch, {VL.SETTING: True}, T0 + 60)
-    assert on["building"] == {"total_estimate": 7, "visitors_24h": {"at_least": 4, "up_to": 12}}   # numbers, no names
+    assert on["building"] == {"total_estimate": 7, "timeline": None,                              # numbers, no names
+                              "visitors_24h": {"at_least": 4, "up_to": 12, "drift": None, "since": None, "full_day": None}}
     assert "building" not in _snapshot_answer(monkeypatch, {}, T0 + 60)                           # off: nothing
     assert "building" not in _snapshot_answer(monkeypatch, {VL.SETTING: True}, T0 + 3 * VL.SAMPLE_EVERY_S + 1)
 
@@ -1089,7 +1090,92 @@ def test_an_estimate_while_counting_keeps_the_buildings_count_and_switching_off_
     h.data[DOMAIN][VL.DATA_VISITOR_LOG] = VL.VisitorLog(None)
     res = _estimate(h)
     got = VL.building_now(h, _time.time())
+    v = res["visitors_24h"]
     assert got == {"total_estimate": res["total_estimate"],
-                   "visitors_24h": {"at_least": res["visitors_24h"]["at_least"], "up_to": res["visitors_24h"]["up_to"]}}
+                   "visitors_24h": {k: v[k] for k in ("at_least", "up_to", "drift", "since", "full_day")},
+                   "timeline": VL.VisitorLog.timeline(h.data[DOMAIN][VL.DATA_VISITOR_LOG], _time.time())}
+    # The timeline holds the estimate's own count of the building at its tick, and the known people of it.
+    tl = got["timeline"]
+    assert [b for b in tl["building"] if b is not None] == [res["total_estimate"]] and tl["peak"] == res["total_estimate"]
+    assert [k for k in tl["known"] if k is not None] == [min(res["known"], res["total_estimate"])]
     _run(VL.async_stop_visitor_log(h, clear=True))
     assert VL.building_now(h, _time.time()) is None
+
+
+# ── Live Aboard's card of people in building over the day (the timeline) ──
+
+def _building_day(log, minutes, building, known=lambda m: 0, start=T0):
+    """One estimate a minute: the building's count and the known people of it, minute m from start."""
+    for m in minutes:
+        people = [{"name": f"P{i}", "entity_id": f"person.p{i}", "room": "Kitchen"} for i in range(known(m))]
+        log.note(people, {}, {}, start + 60 * m, building=building(m))
+
+
+def test_each_tick_keeps_the_buildings_count_and_the_timeline_takes_each_buckets_busiest_minute():
+    log = VL.VisitorLog(None)
+    start = (T0 // VL.TIMELINE_STEP_S) * VL.TIMELINE_STEP_S            # on a bucket's edge
+    log.start(start)
+    _building_day(log, range(30), lambda m: 3 + (m % 5 == 2) + 6 * (13 <= m < 15), known=lambda m: 2, start=start)
+    assert all(len(t) == 6 for t in log.ticks) and log.ticks[2][5] == 4
+    tl = log.timeline(start + 60 * 29)
+    assert (tl["step"], tl["start"], tl["since"], tl["full_day"]) == (300, start, start, False)
+    assert tl["building"] == [4, 4, 9, 4, 4, 4] and tl["known"] == [2] * 6
+    assert (tl["peak"], tl["peak_at"]) == (9, start + 60 * 13)          # the first of the busiest minutes
+    assert tl["counts"] == []
+    # Counts only: no name anywhere in it.
+    assert "P0" not in repr(tl) and "person." not in repr(tl)
+
+
+def test_a_bucket_with_no_tick_is_a_gap_and_known_people_are_never_more_than_the_building():
+    log = VL.VisitorLog(None)
+    start = (T0 // VL.TIMELINE_STEP_S) * VL.TIMELINE_STEP_S
+    log.start(start)
+    _building_day(log, list(range(5)) + list(range(15, 20)), lambda m: 2, known=lambda m: 3, start=start)
+    tl = log.timeline(start + 60 * 19)
+    assert tl["building"] == [2, None, None, 2] and tl["known"] == [2, None, None, 2]
+
+
+def test_the_timeline_is_the_last_day_with_the_owners_counts_in_it_and_says_when_it_is_whole():
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    _building_day(log, range(0, 26 * 60, 5), lambda m: 1 + (m // 60) % 4)
+    now = T0 + 26 * 3600
+    tl = log.timeline(now, [(T0 + 3600, 6), (now - 7200, 5), (now - 600, 0), (now + 60, 4)])
+    assert tl["full_day"] is True and tl["since"] >= now - VL.WINDOW_S and len(tl["building"]) <= 289
+    assert tl["counts"] == [{"at": int(now - 7200), "n": 5}]            # in the day, real, not in the future
+    assert tl["start"] <= tl["since"] < tl["start"] + VL.TIMELINE_STEP_S
+
+
+def test_ticks_from_before_the_buildings_count_still_load_and_draw_no_timeline():
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    evening(log, [Device("a", own_receivers(1), T0, T0 + 600)], T0, T0 + 600)   # no building: five fields
+    assert {len(t) for t in log.ticks} == {5} and log.timeline(T0 + 600) is None
+    log.note([], {}, {}, T0 + 660, building=2)
+    tl = log.timeline(T0 + 660)
+    assert tl["since"] == T0 + 660 and [b for b in tl["building"] if b is not None] == [2]
+
+
+def test_the_snapshot_carries_the_timeline_only_while_counting(monkeypatch):
+    hass = SimpleNamespace(data={DOMAIN: {DATA_SETTINGS: SimpleNamespace(data={VL.SETTING: True})}})
+    tl = {"step": 300, "start": T0, "building": [3], "known": [2], "peak": 3, "peak_at": T0, "since": T0,
+          "full_day": False, "counts": []}
+    day = {"at_least": 3, "up_to": 5, "drift": 1, "since": T0, "full_day": False, "known": ["Someone"], "phones": 4}
+    VL.note_building(hass, 3, day, T0, tl)
+    got = VL.building_now(hass, T0 + 30)
+    assert got["timeline"] == tl and got["visitors_24h"] == {"at_least": 3, "up_to": 5, "drift": 1, "since": T0, "full_day": False}
+    hass.data[DOMAIN][DATA_SETTINGS].data[VL.SETTING] = False
+    assert VL.building_now(hass, T0 + 30) is None
+
+
+def test_a_member_receives_the_timelines_counts_and_nothing_else():
+    from custom_components.padspan_ha import member_answers as MA
+    from custom_components.padspan_ha import ws_common as WC
+    decl = MA.declaration("padspan_ha/live_snapshot")
+    snap = {"snapshot": {"building": {"total_estimate": 3, "secret": "x",
+            "visitors_24h": {"at_least": 3, "up_to": 5, "drift": 1, "since": T0, "full_day": False, "known": ["Someone"]},
+            "timeline": {"step": 300, "start": T0, "building": [3, None], "known": [2, None], "peak": 3, "peak_at": T0,
+                         "since": T0, "full_day": False, "counts": [{"at": int(T0), "n": 4, "who": "Someone"}], "names": ["Someone"]}}}}
+    out = WC.member_view({}, decl, snap)["snapshot"]["building"]
+    assert out["timeline"]["building"] == [3, None] and out["timeline"]["counts"] == [{"at": int(T0), "n": 4}]
+    assert "Someone" not in repr(out) and "secret" not in out

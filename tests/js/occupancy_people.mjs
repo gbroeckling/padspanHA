@@ -186,9 +186,17 @@ async function card(answer) {
   const house = sample.createSampleHouse();
   const ans = house.route({ type: "padspan_ha/occupancy_estimate" });
   const c = await card(ans);
+  const v = ans.visitors_24h;
   check("sample mode: the day's line shows", c.txt.includes("Different people, last 24 h")
-    && c.txt.includes(`at least ${ans.total_estimate}, up to ${ans.total_estimate}`), c.txt);
+    && c.txt.includes(`at least ${v.at_least}, up to ${v.up_to}`) && v.at_least > ans.total_estimate && v.up_to >= v.at_least, c.txt);
   check("sample mode: prints no undefined", clean(c.txt), c.txt);
+  // Live Aboard's people chip and its card read the same day off the snapshot, with counting on in the sample's settings.
+  const b = house.snapshot().building, tl = b && b.timeline;
+  check("sample mode: the snapshot carries the building's count, the same range and a day's timeline",
+    house.settingsFor({}).visitors_24h_enabled === true && b && b.total_estimate === ans.total_estimate
+    && b.visitors_24h.at_least === v.at_least && b.visitors_24h.up_to === v.up_to
+    && tl && tl.full_day === true && tl.building.length === 288 && tl.building.every((n, i) => n >= tl.known[i])
+    && tl.peak === Math.max(...tl.building) && tl.counts.length === 1, b && { ...b, timeline: tl && { ...tl, building: tl.building.length } });
 }
 
 {

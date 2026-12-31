@@ -545,5 +545,20 @@
 "Who is visiting now, and the room each is in, at the map's lower left": "Wer gerade zu Besuch ist und in welchem Raum, unten links auf der Karte",
 "{n} in building": "{n} im Gebäude",
 "Today: at least {low}, up to {high}": "Heute: mindestens {low}, bis zu {high}",
-"The upper end rises on its own: sleeping Macs, iPads and watches add to it": "Das obere Ende steigt von selbst: Schlafende Macs, iPads und Uhren zählen dazu"
+"The upper end rises on its own: sleeping Macs, iPads and watches add to it": "Das obere Ende steigt von selbst: Schlafende Macs, iPads und Uhren zählen dazu",
+"People in building over the last 24 hours": "Personen im Gebäude in den letzten 24 Stunden",
+"In the building, last 24 h": "Im Gebäude, letzte 24 h",
+"In the building since {time}": "Im Gebäude seit {time}",
+"Busiest: {n} at {time}": "Am vollsten: {n} um {time}",
+"Your count": "Deine Zählung",
+"Your count: {n} at {time}": "Deine Zählung: {n} um {time}",
+"{time}: {n} in building, {k} of them known": "{time}: {n} im Gebäude, davon {k} bekannt",
+"The timeline starts with the next minute's count.": "Der Verlauf beginnt mit der Zählung der nächsten Minute.",
+"People in building": "Personen im Gebäude",
+"Different people, last 24 h": "Verschiedene Personen, letzte 24 h",
+"Different people since {time}": "Verschiedene Personen seit {time}",
+"at least {low}, up to {high}": "mindestens {low}, bis zu {high}",
+"With nobody arriving, this house added {n} in its first hour.": "Ohne dass jemand kam, hat dieses Haus in seiner ersten Stunde {n} dazugezählt.",
+"After an hour of counting, this shows how many the house added on its own in that hour.": "Nach einer Stunde Zählung steht hier, wie viele das Haus in dieser Stunde von selbst dazugezählt hat.",
+"Known people": "Bekannte Personen"
 }

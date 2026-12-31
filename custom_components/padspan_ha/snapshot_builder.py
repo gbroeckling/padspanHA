@@ -5339,8 +5339,9 @@ async def ws_live_snapshot(hass: HomeAssistant, connection, msg) -> None:
         except Exception as err:  # noqa: BLE001 — the full one goes instead
             _quiet_error("snapshot:ws_slim")
             _LOGGER.debug("Slim snapshot not made: %s", err)
-    # People in building for Live Aboard's people chip, while different people are counted (visitor_log.building_now):
-    # the last estimate's, on the read the view already makes, so it needs no read or timer of its own.
+    # People in building for Live Aboard's people chip and its card (the day's range, the building's timeline), while
+    # different people are counted (visitor_log.building_now): the last estimate's, on the read the view already
+    # makes, so it needs no read or timer of its own.
     try:
         from .visitor_log import building_now  # noqa: PLC0415
         _bld = building_now(hass, time.time())

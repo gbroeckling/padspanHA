@@ -69,6 +69,16 @@ const SCAN = q.get("scan") ? Object.fromEntries([["scan_imp_1_imp_1_0", "table",
 // walkers=1 (with people=1): four fictional people with figures who walk from spot to spot, a step every read
 // (walkers_fixture.js). A Save from a figure's card (a hold on one) lands in FILE and is recorded in window.__saved.
 const WALK = q.get("walkers") ? (await import("./walkers_fixture.js")).walkersFixture(q, MODEL, STATES, FILE) : null;
+// day=1 (with people=1): Count different people over the day on, and the live snapshot carries the building's count
+// and its day as visitor_log.building_now sends it, the sample house's day (sample_house.js sampleDayOf): the people
+// chip's "7 in building" and the card its count opens.
+const DAY = q.get("day") ? (await import(W + "sample_house.js")).sampleDayOf : null;
+const withDay = (snap) => {
+  if (!DAY) return snap;
+  const n = Math.max(1, ((snap && snap.objects && snap.objects.list) || []).length), d = DAY(n, Date.now() / 1000);
+  return { ...snap, building: { total_estimate: n, timeline: d.timeline,
+    visitors_24h: { at_least: d.at_least, up_to: d.up_to, drift: d.drift, since: d.timeline.since, full_day: true } } };
+};
 // plans=1 (with edit=1): the Plans tool on, over a fake server and a fictional session (plans_fixture.js).
 const PLANS = q.get("plans") ? (await import("./plans_fixture.js")).plansFixture(MODEL, FILE, q.get("plans") === "lights") : null;
 window.__plans = PLANS;
@@ -83,6 +93,7 @@ host = { el, view, floors: MODEL.floors, model: MODEL, byRoom: {}, hiddenEids: n
   // links recorded in window.__went (no page to go to here); maponly=1: the sidebar's screen.
   house3d: q.get("la") === "0" ? undefined : { slot: "atlas", settings: { atlas_3d_enabled: true, atlas_3d_quality: q.get("quality") || "auto", ...(q.get("look") ? { atlas_3d_look: q.get("look") } : {}), ...(PLANS ? PLANS.settings : {}),
       ...(q.get("people") ? { atlas_3d_people: true } : {}), ...(q.get("tags") ? { atlas_3d_tags: true } : {}),
+      ...(DAY ? { visitors_24h_enabled: true } : {}),
       ...(WALK ? { atlas_3d_carries: WALK.carries } : {}) },
     ...(q.get("admin") ? { admin: true, saveSetting: async () => true } : {}), ...(q.get("maponly") ? { mapOnly: true } : {}),
     ...(q.get("goto") ? { goTo: (t) => { (window.__went ||= []).push(t); } } : {}),
@@ -97,7 +108,7 @@ host = { el, view, floors: MODEL.floors, model: MODEL, byRoom: {}, hiddenEids: n
     edit: q.get("edit") ? (ch) => Promise.resolve({ data: PLANS ? JSON.parse(JSON.stringify(FILE)) : {} }) : undefined,
     // tool=heights|door|window|doorway|strip[&teid=light.x]: the setup wizard's way in (taken once).
     openTool: q.get("tool") ? { take: (() => { let t = { tool: q.get("tool"), eid: q.get("teid") || null }; return () => { const r = t; t = null; return r; }; })() } : undefined,
-    states: STATES, people: { read: () => Promise.resolve(WALK ? WALK.snapshot() : { objects: { list: window.__people || [] } }), everyMs: 5000 }, load: () => Promise.resolve({ data: JSON.parse(JSON.stringify(FILE)), ...(SCAN ? { scan_pieces: JSON.parse(JSON.stringify(SCAN)) } : {}) }) },
+    states: STATES, people: { read: () => Promise.resolve(withDay(WALK ? WALK.snapshot() : { objects: { list: window.__people || [] } })), everyMs: 5000 }, load: () => Promise.resolve({ data: JSON.parse(JSON.stringify(FILE)), ...(SCAN ? { scan_pieces: JSON.parse(JSON.stringify(SCAN)) } : {}) }) },
   classFilter: q.get("cls") || "all", onClassFilter: (c) => { (window.__cls ||= []).push(c); },   // the chips' picks, recorded
   weather: { settings: { atlas_weather_enabled: true }, states: STATES, entities: {} },
   saveView: async () => {}, onHexesBuilt() {}, render, rerender: render, states: STATES };
