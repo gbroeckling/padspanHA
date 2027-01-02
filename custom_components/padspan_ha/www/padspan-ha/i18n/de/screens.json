@@ -655,40 +655,37 @@
 "one": "{n} bekannte Person",
 "other": "{n} bekannte Personen"
 },
-"{n} phones and watches nobody claims, followed across their address changes": {
-"one": "{n} Handy oder Uhr, das niemandem zugeordnet ist, über seine Adresswechsel verfolgt",
-"other": "{n} Handys und Uhren, die niemandem zugeordnet sind, über ihre Adresswechsel verfolgt"
-},
-"{n} of them taken as known people's own phones": {
-"one": "{n} davon als eigenes Handy einer bekannten Person gewertet",
-"other": "{n} davon als eigene Handys bekannter Personen gewertet"
-},
-"~{n} others beyond the known": {
-"one": "~{n} weitere Person neben den Bekannten",
-"other": "~{n} weitere Personen neben den Bekannten"
-},
-"The range is by watch share: its top counts every phone and watch as a person, the estimate takes one guest in four wearing a watch as well, the bottom every guest. Only iPhones, Apple Watches and some fitness watches announce themselves: a guest with an Android phone, or with nothing that announces itself, is not in the range, so the real number can be above its top. A real count scales for that. Someone out of the receivers' reach long enough for their phone to change its address counts again when they come back.": "Die Spanne richtet sich nach dem Uhrenanteil: Das obere Ende zählt jedes Handy und jede Uhr als Person, die Schätzung nimmt an, dass jeder vierte Gast zusätzlich eine Uhr trägt, das untere Ende jeder Gast. Nur iPhones, Apple Watches und einige Fitnessuhren machen sich bemerkbar: Ein Gast mit Android-Handy oder ohne ein Gerät, das sich bemerkbar macht, ist nicht in der Spanne, die echte Zahl kann also über ihrem oberen Ende liegen. Eine echte Zählung gleicht das aus. Wer so lange außer Reichweite der Empfänger ist, dass sein Handy die Adresse wechselt, wird bei der Rückkehr erneut gezählt.",
-"Counts iPhones, watches and known people. Android phones stay silent: their owners count only when PadSpan knows them.": "Zählt iPhones, Uhren und bekannte Personen. Android-Handys bleiben stumm: Wer eines trägt, zählt nur, wenn PadSpan es kennt.",
-"{low}–{high} by watch share": "{low}–{high} nach Uhrenanteil",
-"{n} devices heard in counting's first 15 minutes, taken as the household's and left out": {
-"one": "{n} Gerät, in den ersten 15 Minuten der Zählung gehört, als das des Haushalts gewertet und nicht gezählt",
-"other": "{n} Geräte, in den ersten 15 Minuten der Zählung gehört, als die des Haushalts gewertet und nicht gezählt"
-},
 "Counting different people from now": "Verschiedene Personen werden ab jetzt gezählt",
 "Counting different people stopped, and the day's log removed": "Zählung verschiedener Personen beendet, das Tagesprotokoll entfernt",
 "Count different people over the day": "Verschiedene Personen über den Tag zählen",
-"for a party or an open house: the People in building card adds how many different people came in the last 24 hours, as a range. Switch it on at least 15 minutes before guests arrive: what is heard in those 15 minutes is taken as the household's. Off removes the day's log.": "für eine Feier oder einen Tag der offenen Tür: Die Karte „Personen im Gebäude“ zeigt zusätzlich als Spanne, wie viele verschiedene Personen in den letzten 24 Stunden da waren. Schalte es mindestens 15 Minuten vor der Ankunft der Gäste ein: Was in diesen 15 Minuten zu hören ist, gilt als das des Haushalts. Aus entfernt das Tagesprotokoll.",
 "at least {low}, up to {high}": "mindestens {low}, bis zu {high}",
-"up to: the day's count, which rises on its own as sleeping Macs, iPads and watches wake": "bis zu: die Tageszählung, die von selbst steigt, wenn schlafende Macs, iPads und Uhren aufwachen",
-"Up to: the day's count, ~{n}. It rises on its own: a sleeping Mac, iPad or watch takes a new address each time it wakes, and a wake PadSpan cannot tie to the device before counts as one more for the day.": "Bis zu: die Tageszählung, ~{n}. Sie steigt von selbst: Ein schlafender Mac, ein iPad oder eine Uhr nimmt bei jedem Aufwachen eine neue Adresse, und ein Aufwachen, das PadSpan nicht dem Gerät von vorher zuordnen kann, zählt für den Tag als eines mehr.",
-"With nobody arriving, this house added {n} in its first hour.": "Ohne dass jemand kam, hat dieses Haus in seiner ersten Stunde {n} dazugezählt.",
-"After an hour of counting, this shows how many the house added on its own in that hour.": "Nach einer Stunde Zählung steht hier, wie viele das Haus in dieser Stunde von selbst dazugezählt hat.",
 "at least: your count of {count} at {time}": "mindestens: deine Zählung von {count} um {time}",
-"at least: the most heard at one moment, {time}, two devices to a guest; never below your count": "mindestens: die meisten auf einmal gehört, {time}, zwei Geräte pro Gast; nie unter deiner Zählung",
-"at least: from 15 minutes after counting began, the most heard at one moment": "mindestens: ab 15 Minuten nach Beginn der Zählung die meisten auf einmal gehört",
-"At least is a floor from one moment: the known people then, plus the phones and watches heard then beyond the household's, two to a guest, as nobody carries more than two that announce themselves. Only devices heard all along for the 15 minutes before count: a Mac or iPad waking up never does. A device that fails to link adds nothing to it, so it does not rise on its own. It is never below your own count.": "Mindestens ist eine Untergrenze aus einem Moment: die bekannten Personen zu dieser Zeit, dazu die dann gehörten Handys und Uhren über die des Haushalts hinaus, zwei pro Gast, da niemand mehr als zwei Geräte trägt, die sich bemerkbar machen. Es zählen nur Geräte, die die 15 Minuten davor durchgehend zu hören waren: Ein aufwachender Mac oder ein iPad nie. Ein Gerät, das sich nicht zuordnen lässt, zählt hier nicht mit, daher steigt sie nicht von selbst. Sie liegt nie unter deiner eigenen Zählung.",
-"The most heard at one moment: {n} at {time}.": "Die meisten auf einmal gehört: {n} um {time}.",
-"It counts from 15 minutes after counting began.": "Sie zählt ab 15 Minuten nach Beginn der Zählung.",
 "Your count of {count} at {time} is the lower end.": "Deine Zählung von {count} um {time} ist das untere Ende.",
-"Record the real count below at a busy moment: the lower end is never below it.": "Halte unten zu einem vollen Moment die echte Zahl fest: Das untere Ende liegt nie darunter."
+"came in all": "insgesamt gekommen",
+"at least: from a quarter of an hour after counting began, the most in the building": "mindestens: ab einer Viertelstunde nach Zählbeginn die meisten im Gebäude",
+"Each phone or watch heard beyond the house's own stands for {n} people, by your count of {count} at {time}.": "Jedes Handy und jede Uhr, die über die des Hauses hinaus zu hören ist, steht für {n} Personen, nach deiner Zählung von {count} um {time}.",
+"Each phone or watch heard beyond the house's own stands for about {n} people: most Android phones are not heard, and in a crowd bodies hide the rest. Record how many are here at the busiest moment, and your count takes over.": "Jedes Handy und jede Uhr, die über die des Hauses hinaus zu hören ist, steht für etwa {n} Personen: Die meisten Android-Handys sind nicht zu hören, und in einer Menge verdecken Körper den Rest. Halte fest, wie viele im vollsten Moment da sind, dann gilt deine Zählung.",
+"It counts from a quarter of an hour after counting began.": "Sie zählt ab einer Viertelstunde nach Zählbeginn.",
+"Up to: your count of {count} who came in all, at {time}, and whoever the count says came after it.": "Bis zu: deine Zählung von {count}, die insgesamt gekommen sind, um {time}, und wer laut der Zahl danach noch kam.",
+"The house's own phones and watches nobody claims (about {n} at its quiet times) are taken off first.": "Die eigenen Handys und Uhren des Hauses, die niemandem zugeordnet sind (zu ruhigen Zeiten etwa {n}), werden zuerst abgezogen.",
+"After an event: how many different people came in all. It becomes today's number; only a count of how many are here now scales the count.": "Nach einer Veranstaltung: wie viele verschiedene Personen insgesamt gekommen sind. Das wird die Zahl des Tages; nur eine Zählung, wie viele jetzt da sind, skaliert die Zählung.",
+"Came in all:": "Insgesamt gekommen:",
+"Saved: {n} came in all": "Gespeichert: {n} insgesamt gekommen",
+"up to: your count of how many came, and whoever came after it": "bis zu: deine Zählung, wie viele gekommen sind, und wer danach noch kam",
+"Each phone or watch heard beyond the house's own stands for {n} people, by your count.": "Jedes Handy und jede Uhr, die über die des Hauses hinaus zu hören ist, steht für {n} Personen, nach deiner Zählung.",
+"Each phone or watch heard beyond the house's own stands for about {n} people: most Android phones stay silent.": "Jedes Handy und jede Uhr, die über die des Hauses hinaus zu hören ist, steht für etwa {n} Personen: Die meisten Android-Handys bleiben stumm.",
+"for a party or an open house. While it is on, People in building counts the phones and watches it hears instead of one person a room, less your house's own: what it hears in the first 15 minutes, which it keeps. So switch it on while only your household is home, at least 15 minutes before guests arrive. The card then adds how many different people came in the last 24 hours, as a range. Off removes the day's log.": "für eine Feier oder einen Tag der offenen Tür. Solange es an ist, zählt Personen im Gebäude die Handys und Uhren, die es hört, statt einer Person pro Raum, abzüglich der eigenen deines Hauses: was es in den ersten 15 Minuten hört, und das behält es. Schalte es also ein, solange nur dein Haushalt zu Hause ist, mindestens 15 Minuten bevor die Gäste kommen. Die Karte zeigt dann, wie viele verschiedene Personen in den letzten 24 Stunden gekommen sind, als Spanne. Aus löscht das Protokoll des Tages.",
+"at least: the most held for a quarter of an hour, at the low end, at {time}": "mindestens: die höchste Zahl, die eine Viertelstunde hielt, am unteren Ende, um {time}",
+"Each phone or watch heard beyond the house's own stands for {n} people, by your count at a busy moment on {time}.": "Jedes Handy und jede Uhr, die über die des Hauses hinaus zu hören ist, steht für {n} Personen, nach deiner Zählung zu einem vollen Zeitpunkt am {time}.",
+"+{n} by the phones and watches heard": "+{n} nach den gehörten Handys und Uhren",
+"The most at once, estimated: about {n} at {time}.": "Am meisten gleichzeitig, geschätzt: etwa {n} um {time}.",
+"Use the default again": "Wieder den Standardwert nehmen",
+"Each phone or watch heard stands for the default number of people again.": "Jedes gehörte Handy und jede Uhr steht wieder für die Standardzahl von Personen.",
+"It now scales the count: each phone or watch heard beyond the house's own stands for {n} people.": "Sie skaliert jetzt die Zählung: Jedes Handy und jede Uhr, die über die des Hauses hinaus zu hören ist, steht für {n} Personen.",
+"It does not scale the count: fewer than {n} phones and watches were heard beyond the house's own then.": "Sie skaliert die Zählung nicht: Da waren weniger als {n} Handys und Uhren über die des Hauses hinaus zu hören.",
+"up to: by the count's rises, at the high end": "bis zu: nach den Anstiegen der Zahl, am oberen Ende",
+"At least is the most in the building that held for a quarter of an hour, read at the low end of what each device heard stands for ({n} people), so a device waking for a few minutes never sets it and the real number is usually at or above it (a crowd who all carry an iPhone and an Apple Watch can be fewer). It is never below a count you recorded.": "Mindestens ist die höchste Zahl im Gebäude, die eine Viertelstunde lang hielt, gelesen am unteren Ende dessen, wofür jedes gehörte Gerät steht ({n} Personen): Ein Gerät, das für ein paar Minuten aufwacht, bestimmt sie also nie, und die echte Zahl liegt meist darauf oder darüber (eine Menge, in der alle ein iPhone und eine Apple Watch tragen, kann weniger sein). Sie liegt nie unter einer Zählung, die du festgehalten hast.",
+"Up to: everyone the count's rises show came (each rise after it fell), read at the high end ({n} people a device). People who leave while others arrive keep the count level, so it does not see them: enter how many came in all below, and your count is the day's number.": "Bis zu: alle, die laut den Anstiegen der Zahl gekommen sind (jeder Anstieg nach einem Rückgang), gelesen am oberen Ende ({n} Personen pro Gerät). Wer geht, während andere kommen, hält die Zahl gleich, daher sieht sie diese Leute nicht: Trag unten ein, wie viele insgesamt gekommen sind, dann ist deine Zählung die Zahl des Tages.",
+"It does not scale the count: it is no more than the known people and the house's own already make.": "Sie skaliert die Zählung nicht: Sie ist nicht mehr als das, was die bekannten Personen und die eigenen Geräte des Hauses schon ergeben.",
+"It does not scale the count: PadSpan had no count of its own near that moment.": "Sie skaliert die Zählung nicht: PadSpan hatte um diesen Zeitpunkt keine eigene Zählung."
 }

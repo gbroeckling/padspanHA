@@ -41,7 +41,6 @@
 "{time}: {n} in building, {k} of them known": "{time} : {n} dans le bâtiment, dont {k} connues",
 "The timeline starts with the next minute's count.": "La courbe commence avec le comptage de la minute suivante.",
 "{n} in building: open the last 24 hours": "{n} dans le bâtiment : ouvrir les dernières 24 heures",
-"At least counts only people heard all along, two devices to a guest, so it can be below the graph's highest count.": "Au moins ne compte que les personnes entendues en continu, deux appareils par invité, et peut donc être sous le plus haut compte de la courbe.",
 "In building: the chip's count": "Dans le bâtiment : le compte de la pastille",
 "Highest count: {n} at {time}": "Plus haut compte : {n} à {time}"
 }
