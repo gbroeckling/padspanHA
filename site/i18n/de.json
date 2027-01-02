@@ -607,14 +607,6 @@
    "de": "<b>Teste es.</b> Tester bekommen ein Jahr PadSpan Pro kostenlos, solange der anonyme Nutzungsbericht eingeschaltet bleibt. Anmelden unter Einstellungen → Ortung → Datenschutz, Updates und Feedback → Hilf, PadSpan besser zu machen. Du siehst genau, was gesendet wird, bevor irgendetwas rausgeht. Hörst du innerhalb von 2 Wochen nach der Anmeldung auf, endet der Tester-Schlüssel 2 Wochen danach; innerhalb von 2 Monaten 90 Tage danach; ab 2 Monaten läuft er sein volles Jahr."
   },
   {
-   "en": "<b>Ask for a year.</b> Until December 31, the first 20 people running PadSpan who email <a href=\"mailto:hello@traks.ca\">hello@traks.ca</a> get a year of Pro free. No card, nothing renews.",
-   "de": "<b>Frag nach einem Jahr.</b> Bis zum 31. Dezember bekommen die ersten 20 PadSpan-Nutzer, die an <a href=\"mailto:hello@traks.ca\">hello@traks.ca</a> schreiben, ein Jahr Pro kostenlos. Keine Karte, nichts verlängert sich."
-  },
-  {
-   "en": "<b>Show your setup.</b> Post your house anywhere (the HA forum, Reddit, a blog, a video) with a few screenshots, send the link to hello@traks.ca, and get a year too.",
-   "de": "<b>Zeig dein Setup.</b> Poste dein Haus irgendwo (im HA-Forum, auf Reddit, in einem Blog, in einem Video) mit ein paar Screenshots, schick den Link an hello@traks.ca und bekomm ebenfalls ein Jahr."
-  },
-  {
    "en": "<b>Invites.</b> Now and then an install that sends the usage report gets an invite for a free year, right in the panel.",
    "de": "<b>Einladungen.</b> Ab und zu bekommt eine Installation, die den Nutzungsbericht sendet, direkt im Panel eine Einladung für ein kostenloses Jahr."
   },
@@ -685,6 +677,10 @@
   {
    "en": "$49 <small style=\"font-size:13px;font-weight:600\">CAD / yr (about €32 / US$34)</small>",
    "de": "49 <small style=\"font-size:13px;font-weight:600\">CAD / Jahr (etwa 32 € / 34 US$)</small>"
+  },
+  {
+   "en": "or $85 CAD (about €55 / US$59) for two years, or $235 CAD (about €152 / US$163) for life",
+   "de": "oder 85 CAD (etwa 55 € / 59 US$) für zwei Jahre, oder 235 CAD (etwa 152 € / 163 US$) auf Lebenszeit"
   },
   {
    "en": "Everything in PadSpan HA",

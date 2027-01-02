@@ -854,6 +854,21 @@ def test_the_news_line_says_it_once_above_the_boxes(life_pages: dict) -> None:
         assert page.index(line) < page.index("item=padspan-pro-annual") < page.index('id="pro-life"'), (where, lang)
 
 
+def test_the_editions_card_names_all_three_prices(life_pages: dict) -> None:
+    """The home page's Editions card, where /add-ons/ sends readers to see the prices side by side, names the year,
+    the two-year pass and Pro for life, in both languages; and the free-year offers that ended with December 31 are
+    gone from the page itself, for readers with no script too."""
+    words = {"en": ("$49", "$85 CAD", "for two years", "$235 CAD", "for life"),
+             "de": ("49 <small", "85 CAD", "für zwei Jahre", "235 CAD", "auf Lebenszeit")}
+    for lang, want in words.items():
+        page = life_pages[("home", lang)]
+        i = page.index('id="editions"')
+        card = page[i:page.index("</ul>", i)]
+        for w in want:
+            assert w in card, (lang, w)
+        assert "data-offer-until" not in page, lang
+
+
 def test_boxing_day_is_gone_from_every_page_that_sold_it(life_pages: dict) -> None:
     """F28: its box, the line telling it ahead, its switch, the two-year box's no-lifetime sentence and its $99."""
     for (where, lang), page in life_pages.items():
