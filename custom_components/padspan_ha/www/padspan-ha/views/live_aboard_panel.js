@@ -37,8 +37,8 @@
 //                it is. Only while Count different people over the day is on
 //                (else "{n} home" alone, nothing read); a second line then
 //                says how many came today, as the Overview's card. The count
-//                (with its ›) opens a card: today's range and the house's own
-//                drift in the Overview's details' words, over a graph of the
+//                (with its ›) opens a card: today's range and what each device
+//                heard stands for, in the Overview's details' words, over a graph of the
 //                chip's own count over the last 24 hours (the known people of
 //                it, its highest, the owner's real counts), on the same
 //                snapshot; ✕, Escape, a tap elsewhere or going home close it
@@ -544,13 +544,13 @@ export function createPanel(v){
       chip.append(b);
     }
     if (d) {
-      // How many came today, as the Overview's card says it: the upper end rises on its own (visitor_log.py).
+      // How many came today, as the Overview's card says it (visitor_log.py).
       // Text, as the Overview's card's line: the count is the way in (a button here took a finger's 44 px on a touch
       // screen and a wall, and the chip grew over the rain line and the wall's framing).
       const day = doc.createElement("span");
       day.className = "la3d-pday";
       day.textContent = t("Today: at least {low}, up to {high}", { low: d.at_least, high: d.up_to });
-      day.title = t("The upper end rises on its own: sleeping Macs, iPads and watches add to it");
+      day.title = t("How many came today: at least and up to, at the low and the high end of what each phone or watch heard stands for");
       chip.classList.add("la3d-pchip-day");
       chip.append(day);
     }
@@ -633,18 +633,22 @@ export function createPanel(v){
     x.addEventListener("click", v.guard((e) => { stop(e); closeTimeline(); }));
     head.append(el("b", t("People in building")), x);
     pcard.appendChild(head);
-    // Above the graph, today's range and the house's own drift, in the Overview's details' words (overview.js).
+    // Above the graph, today's range and what each device heard stands for, in the Overview's details' words (overview.js).
     if (d) {
       pcard.appendChild(el("div", d.full_day || !Number.isFinite(d.since) ? t("Different people, last 24 h")
         : t("Different people since {time}", { time: whenOf(d.since) }), "la3d-pwhen"));
       pcard.appendChild(el("div", t("at least {low}, up to {high}", { low: d.at_least, high: d.up_to }), "la3d-prange"));
-      pcard.appendChild(el("div", Number.isFinite(d.drift)
-        ? t("With nobody arriving, this house added {n} in its first hour.", { n: d.drift })
-        : t("After an hour of counting, this shows how many the house added on its own in that hour."), "la3d-pdrift"));
+      pcard.appendChild(el("div", d.scale_by === "count" && Number.isFinite(d.scale_at)
+        ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your count of {count} at {time}.", { n: d.scale, count: d.scale_count, time: whenOf(d.scale_at) })
+        : d.scale_by === "kept" && Number.isFinite(d.scale_at)
+          ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your count at a busy moment on {time}.", { n: d.scale, time: whenOf(d.scale_at) })
+          : d.scale_by === "kept"
+          ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your last count at a busy moment.", { n: d.scale })
+          : t("Each phone or watch heard beyond the house's own stands for about {n} people, until you record how many are here at a busy moment.", { n: d.scale }), "la3d-pdrift"));
     }
     // The range's lower end against the graph's highest: two measures, said as two (visitor_log.py summary, timeline).
     if (d && tl && Number.isFinite(tl.peak) && tl.peak > d.at_least) {
-      pcard.appendChild(el("div", t("At least counts only people heard all along, two devices to a guest, so it can be below the graph's highest count."), "la3d-pnote"));
+      pcard.appendChild(el("div", t("At least is the most that held for a quarter of an hour, so it can be below the graph's highest minute."), "la3d-pnote"));
     }
     if (!tl) { pcard.appendChild(el("div", t("The timeline starts with the next minute's count."), "la3d-pdrift")); return; }
     pcard.appendChild(el("div", tl.full_day ? t("In the building, last 24 h") : t("In the building since {time}", { time: whenOf(tl.since) }), "la3d-pwhen"));

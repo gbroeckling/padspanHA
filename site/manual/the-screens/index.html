@@ -260,51 +260,52 @@ person (a phone and its watch). <b>Save &amp; Refresh</b> applies a new threshol
 card then shows how often PadSpan's estimate and the real count agree.</li>
 </ul>
 <p>The same number is the <b>People in building</b> card on the Overview.</p>
-<p>With <b>Count different people over the day</b> ticked, the card also shows <b>Different people, last
-24 h</b> as a range, <b>at least</b> so many and <b>up to</b> so many: how many different people were in the
-house over the day, when no single moment holds everyone. Tick it at least 15 minutes before guests
-arrive: everything heard in those 15 minutes is taken as the household's own and left out, a Mac or
-iPad asleep when you ticked it too.</p>
+<p>With <b>Count different people over the day</b> ticked, two things change.</p>
+<p><b>People in building counts devices, not rooms.</b> Without it, everyone PadSpan can't name in a room
+counts as one person, so a house full of guests reads about as many as it has rooms. With it,
+PadSpan counts the phones and watches it hears at once, takes off your house's own, and adds the
+known people. Your house's own is what it hears in the first 15 minutes after you tick it, which it
+keeps (through a restart and from day to day); once it has a whole day, the quietest part of the day,
+never more than that first level. So tick it while only your household is home, at least 15 minutes
+before guests arrive. A known person who is home now and wasn't then adds at most their own phone and
+watch to your house's own.</p>
+<p>Only iPhones, Apple Watches and some fitness watches announce themselves. Most Android phones don't,
+and in a crowd bodies hide many iPhones. So beyond your house's own few, each phone or watch heard
+stands for about <b>2 people</b> (between 1.5 and 2.9, from what is known of what guests carry and how
+well a crowd can be heard); the card's badge shows that range. <b>Record the real count</b> at the
+busiest moment, and your count takes over: each device then stands for what
+your count says, held between 1 and 4, and only when at least 10 phones and watches beyond your
+house's own were heard then (after <b>Save</b> the card says whether it did). PadSpan keeps it with the
+count, so the next event reads with it from the start. A newer count replaces it, and <b>Use the
+default again</b> in the card's details goes back to about 2. Anyone who can record a count can
+clear it; with <b>Enhanced security</b> on, only an administrator can do either.</p>
+<p><b>The card adds Different people, last 24 h</b>, as a range, <b>at least</b> so many and <b>up to</b> so
+many:</p>
 <ul>
-<li><b>At least</b> is a floor taken from one moment, so nothing that fails to link can add to it: the
-known people home then, plus the phones and watches heard then beyond the household's, <b>two
-devices to a guest</b>, as nobody carries more than two that announce themselves (a phone and a
-watch; a device that sends two addresses at once counts as one). Only devices heard all along for
-the 15 minutes before that moment count (one address change), so a Mac or iPad waking up never
-does, and a guest who stays only minutes is left out. A known person who arrived after
-the first 15 minutes may carry two devices of their own, so two fewer count for each. The card
-shows its highest moment after the first 15 minutes, and <b>never below your own count</b> when you
-used <b>Record the real count</b>. It is meant to be low: with a phone each, the real number is about
-twice it.</li>
-<li><b>Up to</b> is the day's count: the known people, plus the iPhones and watches nobody claims, each
-followed across its address changes (a phone changes its address about every 15 minutes). <b>It
-rises on its own.</b> A Mac, an iPad or a watch on its charger takes a new address each time it
-wakes; heard again where it went quiet, it is that device back, but a wake PadSpan cannot tie to
-the device before counts as one more for the day. The longer counting is on, the higher it can
-run: switch it on shortly before guests arrive, not hours before.</li>
-<li>The card's details show <b>how many your house added on its own</b> in the first hour after you
-switched counting on ("With nobody arriving, this house added 2 in its first hour"), measured
-while only the household was home, so you can judge how high the upper end runs. They also show
-how each end was reached, and the day's count's range <b>by watch share</b>: from every device being
-a person to every guest also wearing a watch.</li>
+<li><b>At least</b> is the most in the building that held for a quarter of an hour, read at the low end
+of what each device stands for: the model's low end, not a guaranteed floor. A device waking for a
+few minutes never sets it, and the real number is usually at or above it; a crowd in which everyone
+carries an iPhone and an Apple Watch can be fewer. It is never below a count you recorded.</li>
+<li><b>Up to</b> is everyone the count's rises show came (each rise after it had fallen, counted once its
+quarter of an hour is over), read at the high end. <b>People who leave while others arrive keep the
+count level, so up to does not see them</b>: <b>Came in all</b> gives the true number. After an event,
+enter it in the card's details: that count becomes the day's number, and only people the count
+shows arriving after it add to it. It never changes what each device stands for.</li>
+<li>Once a minute is settled it keeps what it gave, so the range doesn't move by itself later in the
+day: it changes only when the building holds more, the count rises again after a fall, you record
+a count, or the minutes leave the last 24 hours.</li>
+<li>The details also show the most at once (an estimate), what each device stands for and by which
+count, and about how many phones and watches are your house's own.</li>
 </ul>
-<p>Only iPhones, Apple Watches and some fitness watches announce themselves. A guest with an Android
-phone, or with nothing that announces itself, counts only when PadSpan knows their phone, so the
-real number can be above both ends. <b>Record the real count</b> at a busy moment makes up for that:
-the lower end is then never below your count, which is a fact PadSpan cannot see. A guest out of the
-receivers' reach long enough for their phone to
-change its address counts again when they come back, and a guest leaving as another arrives in the
-same room can count as one. So can a guest who came and went within one address change, or who
-arrives where a waking device went quiet; and a guest whose own phone goes quiet now and then (in a
-bag, out of reach) can count as such a device. Until it has counted for a day, it says <b>since</b>
-when it started.</p>
+<p>A guest whose phone changes its address while out of the receivers' reach is still one device at
+a time when they come back. Until it has counted for a day, it says <b>since</b> when it started.</p>
 <p>On <b>Live Aboard</b> (the wall and the Atlas sidebar), the people chip then reads "People: 7 in
 building › · 3 home", with "Today: at least 6, up to 14" under it. Tap the count for a card with
-the same range and the house's own first-hour drift, in the details' words, over a graph of the
+the same range and what each phone or watch heard stands for, in the details' words, over a graph of the
 chip's own count of <b>people in building over the last 24 hours</b>: the known people's part of it,
 its <b>highest count</b> marked, and a diamond for each real count you recorded for the whole house.
-The highest count can be above <b>at least</b>: at least counts only people heard all along, two
-devices to a guest, and the card says so. When counting began less than a day ago, the graph starts
+The highest count can be above <b>at least</b>: at least is the most that held for a quarter of an
+hour, at the low end, and the card says so. When counting began less than a day ago, the graph starts
 then and says <b>since</b>. ✕, Escape or a tap anywhere else closes it, and so does the view going back
 to its home view; on a wall it stays when the wall's controls fade. "3 home" still goes to each
 person drawn in turn. The graph comes with the people the view already reads, as counts only. With counting

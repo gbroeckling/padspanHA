@@ -758,7 +758,8 @@ const TLINE = (nowS) => {
            since: start, full_day: false, counts: [{ at: Math.round(start + 13 * step), n: 8 }] };
 };
 const BLDT = () => ({ ...SNAP(), building: { total_estimate: 7, timeline: TLINE(Date.now() / 1000),
-  visitors_24h: { at_least: 6, up_to: 14, drift: 2, since: Date.now() / 1000 - 7200, full_day: false } } });
+  visitors_24h: { at_least: 6, up_to: 14, since: Date.now() / 1000 - 7200, full_day: false, most: 6, most_at: Date.now() / 1000 - 3600,
+    scale: 2, scale_by: null, scale_count: null, scale_at: null, total: null, total_at: null } } });
 const winTap = (path = []) => fire("window", "pointerdown", { composedPath: () => path });
 await tryCase("chip: the count opens the day's card, the Overview's words over a graph; '{n} home' still goes to people; Today is text", async () => {
   LA.releaseLiveAboardSlot("panel-home");
@@ -787,11 +788,12 @@ await tryCase("chip: the count opens the day's card, the Overview's words over a
       && aria[0] === "7 in building: open the last 24 hours" && aria[1] === "dialog" && aria[2] === "false" && expandedNow === "true" && wetInRow
       && chipText === "People:7 in building ·4 homeToday: at least 6, up to 14"
       && card && card.text.includes("People in building") && card.text.includes("Different people since ")
-      && card.text.includes("at least 6, up to 14") && card.text.includes("With nobody arriving, this house added 2 in its first hour.")
+      && card.text.includes("at least 6, up to 14")
+      && card.text.includes("Each phone or watch heard beyond the house's own stands for about 2 people, until you record how many are here at a busy moment.")
       && card.text.includes("In the building since ") && card.text.includes("Known people") && card.text.includes("Highest count: 9 at ")
       && card.text.includes("In building: the chip's count") && card.text.includes("Your count")
       // 9 at the highest against at least 6: said as two measures.
-      && card.text.includes("At least counts only people heard all along, two devices to a guest, so it can be below the graph's highest count.")
+      && card.text.includes("At least is the most that held for a quarter of an hour, so it can be below the graph's highest minute.")
       && !card.text.includes("Busiest") && (card.text.match(/Highest count: 9 at /g) || []).length === 1
       && g.startsWith("<svg") && g.includes("Highest count: 9 at ") && g.includes("Your count: 8 at ") && (g.match(/<circle/g) || []).length === 1
       && !/NaN|undefined/.test(g + card.text) && went && went !== before && still,

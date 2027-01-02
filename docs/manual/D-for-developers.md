@@ -269,7 +269,7 @@ between versions. For automations, use the entities, services and events in
 [chapter 14](14-home-assistant-reference.md). More: [Websocket API](../02_WEBSOCKET_API.md).
 
 <!-- generated:websocket (scripts/build_manual_reference.py) -->
-385 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
+386 commands. Each takes `id` and `type` as well; a field marked (optional) may be left out.
 
 | Command | Fields | Administrator | Module | What it does (its handler's first sentence, or a line written for this table) |
 |---|---|---|---|---|
@@ -464,7 +464,8 @@ between versions. For automations, use the entities, services and events in
 | `padspan_ha/objects_clear_history` | – | with Enhanced security | `ws_objects.py` | Purge untagged/unfollowed objects from the 7-day history cache. |
 | `padspan_ha/objects_held` | – | – | `snapshot_builder.py` | The strangers a big crowd's live update leaves out (held_objects), for the screens that list them, when opened (views/held_objects.js). |
 | `padspan_ha/occupancy_estimate` | – | – | `ws_occupancy.py` | WS wrapper for occupancy estimation. |
-| `padspan_ha/occupancy_train` | `actual_count`, `room` (optional) | with Enhanced security | `ws_occupancy.py` | Record an actual headcount beside what the estimator said at the time. |
+| `padspan_ha/occupancy_scale_clear` | – | with Enhanced security | `ws_occupancy.py` | Each phone or watch heard stands for the default number of people again (visitor_log.SCALE): no count recorded so far scales the count, kep… |
+| `padspan_ha/occupancy_train` | `actual_count`, `room` (optional), `came` (optional) | with Enhanced security | `ws_occupancy.py` | Record an actual headcount beside what the estimator said at the time: how many are here now, or (came, the whole house) how many came in a… |
 | `padspan_ha/parked_things` | – | – | `ws_devices.py` | Parked things outside (positioning_parked_outside): the house's own Bluetooth devices that may be chosen as parked things (parked_things.ho… |
 | `padspan_ha/plan_ai_cancel` | `session` | always | `ws_plan_ai.py` |  |
 | `padspan_ha/plan_ai_commit` | `session`, `rev`, `items` | always | `ws_plan_ai.py` | Keep suggestions: items [{sug_id, v: new\|correction, final (the draft's piece), rail: {side, style} (a railing), target (a stair it was nam… |

@@ -321,7 +321,7 @@ Enhanced security is on (<a href="/manual/users-and-security/">chapter 21</a>). 
 a request inside it. These are the panel's own commands, not a stable public interface: they change
 between versions. For automations, use the entities, services and events in
 <a href="/manual/home-assistant-reference/">chapter 14</a>. More: <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/02_WEBSOCKET_API.md">Websocket API</a>.</p>
-<p>385 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
+<p>386 commands. Each takes <code>id</code> and <code>type</code> as well; a field marked (optional) may be left out.</p>
 <div style="overflow-x:auto">
 <table>
   <tr><th>Command</th><th>Fields</th><th>Administrator</th><th>Module</th><th>What it does (its handler's first sentence, or a line written for this table)</th></tr>
@@ -516,7 +516,8 @@ between versions. For automations, use the entities, services and events in
   <tr><td><code>padspan_ha/objects_clear_history</code></td><td>–</td><td>with Enhanced security</td><td><code>ws_objects.py</code></td><td>Purge untagged/unfollowed objects from the 7-day history cache.</td></tr>
   <tr><td><code>padspan_ha/objects_held</code></td><td>–</td><td>–</td><td><code>snapshot_builder.py</code></td><td>The strangers a big crowd's live update leaves out (held_objects), for the screens that list them, when opened (views/held_objects.js).</td></tr>
   <tr><td><code>padspan_ha/occupancy_estimate</code></td><td>–</td><td>–</td><td><code>ws_occupancy.py</code></td><td>WS wrapper for occupancy estimation.</td></tr>
-  <tr><td><code>padspan_ha/occupancy_train</code></td><td><code>actual_count</code>, <code>room</code> (optional)</td><td>with Enhanced security</td><td><code>ws_occupancy.py</code></td><td>Record an actual headcount beside what the estimator said at the time.</td></tr>
+  <tr><td><code>padspan_ha/occupancy_scale_clear</code></td><td>–</td><td>with Enhanced security</td><td><code>ws_occupancy.py</code></td><td>Each phone or watch heard stands for the default number of people again (visitor_log.SCALE): no count recorded so far scales the count, kep…</td></tr>
+  <tr><td><code>padspan_ha/occupancy_train</code></td><td><code>actual_count</code>, <code>room</code> (optional), <code>came</code> (optional)</td><td>with Enhanced security</td><td><code>ws_occupancy.py</code></td><td>Record an actual headcount beside what the estimator said at the time: how many are here now, or (came, the whole house) how many came in a…</td></tr>
   <tr><td><code>padspan_ha/parked_things</code></td><td>–</td><td>–</td><td><code>ws_devices.py</code></td><td>Parked things outside (positioning_parked_outside): the house's own Bluetooth devices that may be chosen as parked things (parked_things.ho…</td></tr>
   <tr><td><code>padspan_ha/plan_ai_cancel</code></td><td><code>session</code></td><td>always</td><td><code>ws_plan_ai.py</code></td><td></td></tr>
   <tr><td><code>padspan_ha/plan_ai_commit</code></td><td><code>session</code>, <code>rev</code>, <code>items</code></td><td>always</td><td><code>ws_plan_ai.py</code></td><td>Keep suggestions: items [{sug_id, v: new|correction, final (the draft's piece), rail: {side, style} (a railing), target (a stair it was nam…</td></tr>

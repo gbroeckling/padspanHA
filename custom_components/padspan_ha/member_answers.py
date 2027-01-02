@@ -271,7 +271,8 @@ snapshot.room_tag_map_missing.*
 snapshot.room_tag_map_saved.*
 snapshot.slim.{objects_kept objects_total}
 snapshot.building.{total_estimate}
-snapshot.building.visitors_24h.{at_least up_to drift since full_day}
+snapshot.building.visitors_24h.{at_least up_to since full_day most most_at scale scale_low scale_high scale_by scale_count}
+snapshot.building.visitors_24h.{scale_at total total_at}
 snapshot.building.timeline.{step start building known peak peak_at since full_day}
 snapshot.building.timeline.counts.{at n}
 snapshot.raw_counts.*
@@ -326,9 +327,9 @@ rooms.{room people phones occupancy motion agreement}
 evidence.{persons_home persons_unlocated phone_clusters phone_addresses occupancy_rooms motion_rooms
  unaccounted_rooms stuck_sensors}
 evidence.things_seen.{label kind room}
-visitors_24h.{estimate low high known others others_low others_high phones household absorbed peak peak_at since}
-visitors_24h.{full_day scaled scaled_count scaled_at scaled_figure at_least up_to drift}
-visitors_24h.{floor floor_at counted counted_at}
+visitors_24h.{building building_low building_high background noise beyond at_least up_to most most_at}
+visitors_24h.{counted counted_at scale scale_low scale_high scale_by scale_count scale_at total total_at since full_day}
+visitors_24h.{known phones household}
 accuracy.overall.**
 accuracy.recent.**
 """),

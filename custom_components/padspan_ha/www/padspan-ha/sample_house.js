@@ -195,11 +195,19 @@ export function snapshotOf(model, walkers, t, { source = "sample", generatedAt =
  * walkers are), and three friends who came for the afternoon, three to six
  * hours ago, two of them counted by hand as they arrived. The building's
  * timeline (VisitorLog.timeline) and the day's range by the log's own rules:
- * at least the floor (the known people and the friends' phones, two devices
- * to a guest) and never below the real count, so below the graph's highest
- * count, as a real day's can be. For the Overview's card and Live Aboard's
- * people chip alike. nowS: unix seconds.
+ * at least the most in the building for a quarter of an hour (the graph's
+ * highest, held) and never below the real count; up to the people the
+ * count's rises say came; each device heard standing for the count's people
+ * (the real count was taken at a busy moment). For the Overview's card and
+ * Live Aboard's people chip alike. nowS: unix seconds.
  */
+/** What of the day the live snapshot carries (visitor_log.DAY_ON_THE_SNAPSHOT), from sampleDayOf's. */
+export function dayOnTheSnapshot(day){
+  return { at_least: day.at_least, up_to: day.up_to, since: day.timeline.since, full_day: true, most: day.most, most_at: day.most_at,
+           scale: day.scale, scale_low: day.scale_low, scale_high: day.scale_high, scale_by: day.scale_by, scale_count: day.scale_count,
+           scale_at: day.scale_at, total: day.total, total_at: day.total_at };
+}
+
 export function sampleDayOf(n, nowS){
   const step = 300, start = Math.floor((nowS - 86400) / step) * step + step;
   const building = [], known = [];
@@ -215,7 +223,9 @@ export function sampleDayOf(n, nowS){
   const ci = Math.max(0, Math.min(building.length - 1, Math.round((nowS - 5.75 * 3600 - start) / step)));
   const count = { at: Math.round(start + ci * step + step / 2), n: building[ci] };
   return { timeline: { step, start, building, known, peak, peak_at: peakAt, since: start, full_day: true, counts: [count] },
-           at_least: Math.max(n + 1, count.n), up_to: n + 4, drift: 1, floor: n + 1, counted: count };
+           at_least: Math.max(peak, count.n), up_to: n + 4, most: peak, most_at: peakAt, counted: count,
+           scale: 1.2, scale_low: 0.9, scale_high: 1.5, scale_by: "count", scale_count: count.n, scale_at: count.at,
+           total: null, total_at: null };
 }
 
 /**
@@ -237,11 +247,12 @@ export function occupancyOf(list, walkers, states, motionMap){
   const n = people.length;
   // The day's count (visitor_log.py) as a house with counting on answers it: the sample day's (sampleDayOf).
   const day = sampleDayOf(n, Date.now() / 1000), tl = day.timeline;
-  const visitors_24h = { estimate: n + 3, low: n + 2, high: n + 4, known: people.map(p => p.name), others: 3, others_low: 2, others_high: 4,
-                         phones: 4, household: 0, absorbed: 0, peak: tl.peak, peak_at: tl.peak_at, since: tl.since, full_day: true,
-                         scaled: null, scaled_count: null, scaled_at: null, scaled_figure: null,
-                         at_least: day.at_least, up_to: day.up_to, drift: day.drift, floor: day.floor, floor_at: tl.peak_at,
-                         counted: day.counted.n, counted_at: day.counted.at };
+  const visitors_24h = { building: n, building_low: n, building_high: n, background: 4, noise: 3, beyond: 0,
+                         known: people.map(p => p.name), phones: 4, household: 2, since: tl.since, full_day: true,
+                         at_least: day.at_least, up_to: day.up_to, most: day.most, most_at: day.most_at,
+                         counted: day.counted.n, counted_at: day.counted.at, scale: day.scale, scale_low: day.scale_low,
+                         scale_high: day.scale_high, scale_by: day.scale_by,
+                         scale_count: day.scale_count, scale_at: day.scale_at, total: null, total_at: null };
   return { total_estimate: n, total_low: n, total_high: n, confidence: "high", known: n, unknown: 0, people, visitors_24h,
            rooms: Object.values(rooms).sort((a, b) => a.room.localeCompare(b.room)),
            evidence: { persons_home: people.map(p => p.name), persons_unlocated: [], phone_clusters: mine.length, phone_addresses: mine.length,
@@ -393,7 +404,7 @@ export function createSampleHouse(q = new URLSearchParams(), { now = Date.now } 
     const n = fx.WALKERS.filter(w => w.person).length, day = sampleDayOf(n, now() / 1000);
     return { ...snapshotOf(model, fx.WALKERS, (now() - t0) / 1000, { generatedAt: new Date(now()).toISOString() }),
              building: { total_estimate: n, timeline: day.timeline,
-                         visitors_24h: { at_least: day.at_least, up_to: day.up_to, drift: day.drift, since: day.timeline.since, full_day: true } } };
+                         visitors_24h: dayOnTheSnapshot(day) } };
   };
   // Motion where someone is, as the website demo's house moves it.
   const busy = new Set(snapshot().objects.list.filter(o => o.identified).map(o => o.room));
