@@ -84,6 +84,9 @@ def test_every_sentence_of_the_three_cards(run) -> None:
     assert o["texts_last"]["stops"] == f"Pro keeps working until {time} today. Then these stop: {mine}."
     assert o["until_midnight"] == "Pro keeps working until the end of today. Then these stop: X."
     assert key.endswith("December 13") and stop.endswith("December 27")
+    # From editions.js PRO_LIFETIME_FROM (the owner, 2026-12-31): the year, two years and Pro for life.
+    assert o["price_standing"] == ("PadSpan Pro is $49 CAD/year (about €32 / US$34), $85 CAD (about €55 / US$59) for two years, "
+                                   "or $235 CAD (about €152 / US$163) once, for life.")
 
 
 def test_the_german_price_is_said_in_german(run) -> None:
@@ -93,6 +96,8 @@ def test_the_german_price_is_said_in_german(run) -> None:
     assert o["de_price_after"] == ("PadSpan Pro kostet $85 CAD (etwa 55 € / 59 US$) für zwei Jahre oder $49 CAD im Jahr (etwa 32 € / 34 US$). Pro auf "
                                    "Lebenszeit gibt es noch einmal für einen Tag: am zweiten Weihnachtsfeiertag (26. Dezember), "
                                    "$99 CAD (etwa 64 € / 69 US$), einmalig.")
+    assert o["de_price_standing"] == ("PadSpan Pro kostet $49 CAD im Jahr (etwa 32 € / 34 US$), $85 CAD (etwa 55 € / 59 US$) für "
+                                      "zwei Jahre oder einmalig $235 CAD (etwa 152 € / 163 US$) auf Lebenszeit.")
     assert not any("/year" in v for card in o["de"] for v in card.values())
     de = json.loads(_src(_WWW / "i18n" / "de" / "tips.json"))
     assert de["{amount}/year"] == "{amount} im Jahr"

@@ -250,9 +250,10 @@ are in Canadian dollars.
 - **PadSpan Pro for a year:** $49 CAD.
 - **PadSpan Pro for two years:** $85 CAD, one payment. Paying with the email of a key you already have
   adds the two years to it.
+- **PadSpan Pro for life:** $235 CAD, one payment. Every add-on and every new feature included. Paying
+  with the email of a key you already have makes that key lifetime.
 
-Every new PadSpan feature is included while it runs. Lifetime keys are no longer sold, apart from December 26, 2026 (Boxing Day: $99 CAD, once).
-Lifetime keys already sold stay lifetime.
+Every new PadSpan feature is included while it runs. Lifetime keys already sold stay lifetime.
 
 Add-on prices are in [their own sections](#just-want-one-thing-the-add-ons).
 

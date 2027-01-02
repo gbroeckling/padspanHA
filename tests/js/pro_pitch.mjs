@@ -81,7 +81,7 @@ check("lapsed beats tier: a lapsed pro key is not treated as pro",
     lapsedBright: "Your licence has lapsed, so light placement is read-only and the 3D house and the wall screen are off. Everything you set up is still here and comes back as you left it when you renew. ",
   };
   const FROM = {
-    free: "What a licence adds, in case you have never hit it: each light's shape, size and Showcase look (placing it is free); the 3D editor, Furnish and people in the 3D house; the wall screen's night dimming; and Forensics, which answers which Bluetooth devices were near a scanner in any time window. ",
+    free: "What a licence adds, in case you have never hit it: each light's shape, size and Showcase look (placing it is free); the 3D editor, Furnish and people in the 3D house; the wall screen's night dimming; rooms built from a LiDAR scan; and Forensics, which answers which Bluetooth devices were near a scanner in any time window. ",
     bright: "Your key covers the lights' looks. PadSpan Pro adds the 3D editor, Furnish and people in the 3D house, the wall screen's night dimming and burn-in protection, and Forensics — which Bluetooth devices were near a given scanner in any time window, with dwell time and CSV export. ",
     lapsed: "Your licence has lapsed, so fixture shapes, Showcase, the 3D editor, Furnish, people in 3D, the wall's night dimming, Locate and Busy Times are off, and Forensics has stopped recording (what it recorded stays searchable for its retention period). Everything you set up is still here and comes back as you left it when you renew. ",
     lapsedBright: "Your licence has lapsed, so fixture shapes, Showcase, the 3D editor, Furnish and the wall's night dimming are off; lights stay where you placed them. Everything you set up is still here and comes back as you left it when you renew. ",
@@ -117,6 +117,10 @@ for (const st of [{ tier: "free" }, { tier: "bright" }, { tier: "free", pro_has_
   check("lifetime card: due for a free install before the end, in November and December", due(FREE) && due(FREE, dec1 + 86400e3));
   check("lifetime card: due on the last minute of December 15, Pacific", due(FREE, lastMinute) && new Date(lastMinute).toISOString() === "2026-12-16T07:59:00.000Z");
   check("lifetime card: never from the end on, or after", !due(FREE, end) && !due(FREE, end + 86400e3 * 30));
+  // Pro for life on sale again for good (the owner, 2026-12-31) brings back no card that says it ends.
+  const standing = Date.parse(E.PRO_LIFETIME_FROM);
+  check("lifetime card: never again once lifetime is on sale for good", !due(FREE, standing) && !due(FREE, standing + 86400e3 * 60)
+    && !due({ ...FREE, pro_has_key: true, license_is_trial: true, tier: "pro" }, standing));
   check("lifetime card: due for a trial and a lapsed key", due({ ...FREE, pro_has_key: true, license_is_trial: true, tier: "pro" })
     && due({ ...FREE, pro_has_key: true, pro_active: false }));
   check("lifetime card: never for a paid key that is running (Pro, Bright Pro, lifetime)",
@@ -141,6 +145,12 @@ for (const st of [{ tier: "free" }, { tier: "bright" }, { tier: "free", pro_has_
     && E.proLifetimeOpen(lastMinute) && !E.proLifetimeOpen(end) && !E.proPassOpen(lastMinute) && E.proPassOpen(end)
     && E.proPrice(lastMinute) === "$45 CAD/year" && E.proPrice(end) === "$49 CAD/year" && E.PRO_PASS_PRICE === "$85 CAD",
     [E.proLifetimeWords(before), E.proLifetimeWords(dec1), E.proPrice(end)].join(" | "));
+  check("prices by date: lifetime $235 once for good from PRO_LIFETIME_FROM, the year and the pass unchanged",
+    E.proLifetimeWords(standing) === "$235 CAD (about €152 / US$163), once" && E.proLifetimeWords(standing + 86400e3 * 365) === E.proLifetimeWords(standing)
+    && E.proLifetimeWords(standing - 1) === "" && !E.proLifetimeOpen(standing - 1) && E.proLifetimeOpen(standing)
+    && E.proLifetimeStanding(standing) && !E.proLifetimeStanding(standing - 1) && E.PRO_LIFETIME_PRICE === "$235 CAD"
+    && E.proPrice(standing) === "$49 CAD/year" && E.proPassOpen(standing),
+    [E.proLifetimeWords(standing - 1), E.proLifetimeWords(standing)].join(" | "));
   // Bright Pro and its changeover are no longer sold (the owner, 2026-12-05): no sale window or price left for them.
   check("no Bright Pro sale; the tester's two years end at the switch",
     !("brightProOpen" in E) && !("BRIGHT_PRICE" in E) && !("BRIGHT_UPGRADE_PRICE" in E)

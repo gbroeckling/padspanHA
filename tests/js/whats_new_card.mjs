@@ -693,6 +693,20 @@ t("sidebar: administrators only, and gone once the milestone was answered", () =
       }
     }
   });
+  bt("Boxing Day card: once Pro for life is on sale for good (PRO_LIFETIME_FROM), no Overview card about it, the December 15 one neither", () => {
+    const from = Date.parse(ED.PRO_LIFETIME_FROM);
+    for (const at of [from, from + 30 * 86400e3, from + 400 * 86400e3]) {
+      clock = at;
+      assert(ED.proLifetimeOpen(at), "lifetime not on sale at " + new Date(at).toISOString());
+      for (const [kind, s] of Object.entries(KINDS)) {
+        for (const flags of [{}, { lifetime_card_done: false }, { lifetime_card_done: false, boxing_day_card_done: false }]) {
+          const { c, card } = box({ ...s, ...flags });
+          const out = card();
+          assert(out === null && !c._saved.length, `${kind} at ${new Date(at).toISOString()}: ${out ? out.textContent : "saved"}`);
+        }
+      }
+    }
+  });
   bt("Boxing Day card: the December 15 card never comes back on December 26, though its flag is not saved", () => {
     for (const at of [AT.dec26_0000, AT.dec26_2359]) {
       clock = at;

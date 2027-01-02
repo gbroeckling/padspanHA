@@ -66,7 +66,9 @@ def test_one_launch_date_everywhere() -> None:
     assert ed.count("2026-12-16") == 1 and 'PRO_PASS_FROM = "2026-12-16T08:00:00Z"' in ed
     due = ed[ed.index("export function lifetimeCardDue"):]
     due = due[:due.index("\n}\n")]
-    assert "proLifetimeOpen(now)" in due and not re.search(r"20\d\d-|Date\.parse|new Date", due)
+    # Its own window, until PRO_PASS_FROM: lifetime on sale again (Boxing Day, then for good from PRO_LIFETIME_FROM) never
+    # brings back a card that says it ends on December 15.
+    assert "proPassOpen(now)" in due and "proLifetimeOpen" not in due and not re.search(r"20\d\d-|Date\.parse|new Date", due)
     card = _method(_js(_WWW / "panel.js"), "_launchPriceCard")
     assert "EDITIONS.lifetimeCardDue(st)" in card and "EDITIONS.proLifetimeOpen()" in card and "EDITIONS.lifetimeCardText()" in card
     assert not re.search(r"20\d\d|Date\.parse|new Date|November|December|\$\d", card.replace("EDITIONS.LIFETIME_CARD_TITLE", "")), \

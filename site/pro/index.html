@@ -17,8 +17,8 @@
 <meta property="og:image" content="https://padspan.traks.ca/demo/media/estate-3d-three-floors.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" href="/images/icon.png">
-<!-- The two-year pass's price for search engines, the box's on this page (#pro-pass; tests/test_site_seo.py pins it).
-     Pro for life left it with December 15, 2026. -->
+<!-- PadSpan Pro's three prices for search engines, each its box's on this page (#pro-year, #pro-pass and #pro-life;
+     tests/test_catalogue.py holds them to the licence server's list). -->
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -45,6 +45,14 @@
       "price": "85.00",
       "priceCurrency": "CAD",
       "validFrom": "2026-12-16",
+      "url": "https://padspan.traks.ca/pro/"
+    },
+    {
+      "@type": "Offer",
+      "name": "PadSpan Pro, for life",
+      "price": "235.00",
+      "priceCurrency": "CAD",
+      "validFrom": "2026-12-31",
       "url": "https://padspan.traks.ca/pro/"
     }
   ]
@@ -73,6 +81,7 @@ li{margin:6px 0}
 .btn.primary{background:var(--acc);color:#04160c}
 .btn.ghost{border:1px solid var(--line);color:var(--fg)}
 .prices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:0 16px}
+#pro-life{grid-column:1/-1}
 .btn:hover{text-decoration:none;filter:brightness(1.08)}
 .how{color:var(--mut);font-size:15px}
 figure{margin:24px 0}
@@ -102,18 +111,13 @@ footer p{margin:4px 0}
 </div></nav>
 <main>
 <h1>With PadSpan Pro, every light takes its real shape and the whole house is a tap away</h1>
-<p class="lead">The free PadSpan puts your floors and rooms on the Atlas with each light and device where it really is, builds the same house in 3D, and fits it to a screen on the wall. Pro gives each light its real shape, furnishes the 3D house and puts your people in it, and adds what a wall screen needs to run all day. On your phone you have the same house in the palm of your hand.</p>
+<p class="lead">The free PadSpan puts your floors and rooms on the Atlas with each light and device where it really is, builds the same house in 3D, and fits it to a screen on the wall. Pro gives each light its real shape, builds your rooms from an iPhone or iPad Pro LiDAR scan, furnishes the 3D house, and adds what a wall screen needs to run all day. On your phone you have the same house in the palm of your hand.</p>
 <div class="cta">
   <a class="btn primary" href="/#install">Try all of Pro free for 90 days</a>
   <a class="btn ghost" href="https://padspan.traks.ca/#pro">See prices</a>
 </div>
 <p class="how">To start the trial, install PadSpan, then press <b>Start 90-day free trial</b> in <b>Settings → Features → PadSpan licence</b>. You get all of Pro for 90 days, every add-on included, with no card. The <a href="/demo/">demo</a> shows PadSpan Pro on a sample house in your browser, with nothing to install.</p>
-<div id="pro-life-day" data-life-from="2026-12-26T08:00:00Z" data-life-until="2026-12-27T08:00:00Z" style="display:none;margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
-  <div style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro for life · Boxing Day only</div>
-  <div style="font-size:30px;font-weight:900;margin:4px 0">$99 <small style="font-size:14px;font-weight:600">CAD (about €64 / US$69), once</small></div>
-  <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">PadSpan Pro for life, $99 CAD (about €64 / US$69), once, Boxing Day only. Already have a PadSpan key? Pay with the same email and that key becomes lifetime.</p>
-  <a class="btn primary" href="https://traks.ca/license/?action=buy&amp;item=padspan-pro-lifetime&amp;from=site" rel="nofollow" style="line-height:normal;text-align:center">Buy PadSpan Pro for life with PayPal</a>
-</div>
+<p id="pro-life-news" style="color:var(--acc2);font-weight:700">Pro for life is on sale again, at $235 CAD (about €152 / US$163), once.</p>
 <div class="prices">
 <div id="pro-year" style="margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
   <div style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro · one year</div>
@@ -124,11 +128,16 @@ footer p{margin:4px 0}
 <div id="pro-pass" style="margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
   <div style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro · two years</div>
   <div style="font-size:30px;font-weight:900;margin:4px 0">$85 <small style="font-size:14px;font-weight:600">CAD (about €55 / US$59), two years</small></div>
-  <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">Two years of PadSpan Pro, paid once. <span data-life-hide>Lifetime keys are no longer sold, apart from December 26, 2026.</span> Every new PadSpan feature is included while it runs. Already have a PadSpan key? Pay with the same email and the two years are added to it.</p>
+  <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">Two years of PadSpan Pro, paid once. Every new PadSpan feature is included while it runs. Already have a PadSpan key? Pay with the same email and the two years are added to it.</p>
   <a class="btn primary" href="https://traks.ca/license/?action=buy&amp;item=padspan-pro-2year&amp;from=site" rel="nofollow" style="line-height:normal;text-align:center">Buy two years of PadSpan Pro with PayPal</a>
 </div>
+<div id="pro-life" style="margin-top:16px;padding:14px;border:1px solid var(--acc2);border-radius:12px">
+  <div style="font-size:13px;color:var(--acc2);font-weight:800;letter-spacing:.04em;text-transform:uppercase">PadSpan Pro for life</div>
+  <div style="font-size:30px;font-weight:900;margin:4px 0">$235 <small style="font-size:14px;font-weight:600">CAD (about €152 / US$163), once</small></div>
+  <p style="font-size:13px;color:var(--mut,#94a3b8);margin:0 0 12px">PadSpan Pro for good, paid once. Every add-on and the iPhone app (out in January) are included, and every new PadSpan feature as it comes. Already have a PadSpan key? Pay with the same email and that key becomes lifetime.</p>
+  <a class="btn primary" href="https://traks.ca/license/?action=buy&amp;item=padspan-pro-lifetime&amp;from=site" rel="nofollow" style="line-height:normal;text-align:center">Buy PadSpan Pro for life with PayPal</a>
 </div>
-<p id="pro-life-ahead" data-ahead-from="2026-12-16T08:00:00Z" style="color:var(--acc2);font-weight:700">Pro for life, one day only: December 26, 2026 (Boxing Day), $99 CAD (about €64 / US$69), once.</p>
+</div>
 <p>I built PadSpan for my own house, which has three floors, 5,000 sq ft and a 4K screen on the wall. This page goes through what Pro adds to the free version, one feature at a time.</p>
 
 <h2 id="you-can">What PadSpan Pro adds</h2>
@@ -170,6 +179,11 @@ footer p{margin:4px 0}
     <figcaption>Sample house: the main floor after dark, with the lights that are on.</figcaption></figure>
 </div>
 
+<h3 id="lidar">Scan a room with an iPhone Pro, and PadSpan builds it</h3>
+<p>Walk a room with a LiDAR iPhone (12 Pro or a newer Pro) or an iPad Pro from 2020 on. PadSpan turns the scan into the room: its outline on your floor plan, and its doors, windows, stairs and the furniture the scan found in the 3D house. Each room comes in for you to review, and nothing is saved until you say so.</p>
+<p>Today the scan comes from a RoomPlan app that shares USDZ or DXF, such as OpenPlan3D or Polycam. From January, the PadSpan iPhone app scans straight into PadSpan, several rooms in one go, and checks each wall against your plan.</p>
+<p>It comes with Pro, or on its own with the <a href="/add-ons/#maps">Advanced map creation</a> add-on.</p>
+
 <h3 id="wall">Turn a screen on the wall into the control panel for the house</h3>
 <p>Since December 1, 2026, the plain wall screen is free: open the Atlas as <code>/padspan-lights?kiosk=1</code> and the whole house fits the screen, every floor top to bottom, with the text sized for the room in <b>Settings → Atlas → 📺 Wall screens</b>. Pro adds what a screen that runs all day needs: <b>Dim at night</b> between sunset and sunrise, <b>Protect against burn-in</b> for OLED screens, <b>Show each floor</b> to show the floors in turn, and <b>On Fully Kiosk tablets</b>, where someone walking up wakes a sleeping screen.</p>
 <p>The wall runs on the Atlas's new layout. Away from the wall, the new layout stays PadSpan Pro: without Pro, the Atlas page keeps its classic layout. The controls sit in one rail at the side and the map gets the rest of the screen. Each screen's <b>⋯</b> list, <b>Show on this screen</b>, sets what that screen shows, such as people, Audio and whether a tap switches lights, so the kitchen tablet and the hall screen can each show their own. At bedtime one look at the wall shows which lights are still on, and you tap them off where they are.</p>
@@ -189,6 +203,7 @@ footer p{margin:4px 0}
   <li><b>Stairs.</b> Straight, L or U, open or closed, with rails, and a hole cut in the floor above.</li>
   <li><b>Floors and walls.</b> Wood, tile, stone, carpet or concrete under each room, a colour for its walls, one feature wall, and the colour of each floor's outside walls.</li>
   <li><b>Devices that come alive.</b> Link a piece to Home Assistant and a lamp glows in its light's colour, the TV lights up while it plays, fan blades turn, the washer shakes while it runs and the robot vacuum leaves its dock.</li>
+  <li><b>From a scan.</b> The furniture a LiDAR scan found comes in at its measured size, for you to keep or leave out.</li>
   <li><b>People.</b> Each person in Home Assistant as a figure you make with sliders for height, build, hair and colours, carrying the phones and tags you pick.</li>
   <li><b>From elsewhere.</b> A shared furniture library, off until you turn it on, and doors, windows and furniture from a Sweet Home 3D file.</li>
 </ul>
@@ -227,6 +242,18 @@ footer p{margin:4px 0}
 </figure>
 <p>Every setting for these is in the manual: <a href="/manual/the-atlas/">The Atlas</a>, <a href="/manual/live-aboard/">Live Aboard</a>, <a href="/manual/furnish/">Furnish</a> and <a href="/manual/wall-screens-and-kiosks/">Wall screens and kiosks</a>.</p>
 
+<h3 id="iphone">PadSpan for iPhone comes out in January</h3>
+<p>A native app for PadSpan, signed in to your own Home Assistant. It opens on the house as it is now: the tags and phones you follow and the room each one is in, the visitor tags in the house, the robovac, and whether every receiver is well.</p>
+<ul>
+  <li><b>Ask Siri.</b> "Find Keys with PadSpan" or "Clean the Kitchen with PadSpan", and the lights of a room or a whole floor on or off.</li>
+  <li><b>Scan with the LiDAR.</b> Each room goes to PadSpan as you finish it, lined up on the whole floor.</li>
+  <li><b>Calibrate by walking.</b> After a scan, walk the house with the phone, and PadSpan turns what its receivers heard from it into calibration points.</li>
+  <li><b>See it through the camera.</b> The AR view draws PadSpan's markers into the room you're standing in.</li>
+  <li><b>On the lock screen.</b> The robovac's clean in a Live Activity and the Dynamic Island, and the visitors in the house if you switch that on.</li>
+  <li><b>The whole panel.</b> The PadSpan panel and the Atlas full screen, already signed in.</li>
+</ul>
+<p>Included with PadSpan Pro, or <span data-app-store>$18 CAD</span> on its own, bought in the app. Scanning needs a LiDAR iPhone (12 Pro or a newer Pro), and a scan goes into PadSpan with Pro or the <a href="/add-ons/#maps">Advanced map creation</a> add-on.</p>
+
 <h2 id="addons">Every add-on comes with Pro</h2>
 <p>PadSpan also sells add-ons, one feature each, for installs without Pro. Pro includes all of them, so a Pro key never needs one. The <a href="/add-ons/">add-ons page</a> has the details of each.</p>
 <ul>
@@ -251,7 +278,7 @@ footer p{margin:4px 0}
   <li><b>Same install.</b> The key arrives by email when you pay. Enter it in <b>Settings → Features → PadSpan licence</b> and the Pro parts switch on, with nothing to reinstall.</li>
   <li><b>Works without the internet.</b> PadSpan checks the key once a day. When it can't reach the licence server it skips that check and carries on.</li>
 </ul>
-<p>The prices, for one year and for two, are <a href="#pro-year">at the top of this page</a>.</p>
+<p>The prices, for one year, for two and for life, are <a href="#pro-year">at the top of this page</a>.</p>
 
 <h2 id="ends">When a trial or key ends</h2>
 <p>A key keeps working for 14 days past its end date. After that, placed lights keep their places and draw as plain markers, Forensics stops recording (what it recorded stays searchable), and Furnish, the wall screen's extras, Locate, Busy Times and the rest of Pro switch off.</p>
@@ -291,17 +318,6 @@ footer p{margin:4px 0}
   <p>PadSpan HA is built by <a href="https://github.com/gbroeckling">Garry Broeckling</a>. Architecture, testing and releases are human-directed; the implementation is AI-assisted using Claude. <a href="https://github.com/gbroeckling/padspanHA/blob/main/docs/HOW_PADSPAN_IS_BUILT.md">How it's built</a>.</p>
   <p>© 2026 Garry Broeckling · GPL-3.0 · PadSpan is a trademark of Devcon Computer Services Limited · Product names belong to their makers; PadSpan isn't affiliated with them.</p>
 </div></footer>
-<!-- Pro for life for one day, December 26, 2026 Pacific (the owner, 2026-12-03). The box (#pro-life-day) shows from
-     its data-life-from until its data-life-until, by script only. The line telling it ahead (#pro-life-ahead) shows
-     from its data-ahead-from until the box's day; it is in the page without JavaScript, since this goes up after
-     December 15. On the day, the two-year box drops its no-lifetime sentence (data-life-hide). -->
-<script>(function(){var b=document.getElementById("pro-life-day");if(!b)return;var n=Date.now(),
-  f=Date.parse(b.getAttribute("data-life-from")),u=Date.parse(b.getAttribute("data-life-until")),
-  a=document.getElementById("pro-life-ahead");
-  if(a&&(n<Date.parse(a.getAttribute("data-ahead-from"))||n>=f))a.remove();
-  if(n<f||n>=u){b.remove();return;}
-  b.style.display="";
-  document.querySelectorAll("[data-life-hide]").forEach(function(e){e.remove();});})();</script>
 <!-- The key reference: a page opened with ?r= and 20 lowercase hex characters (the links PadSpan and its key mails
      make to this page) hands it to every Buy link on the page (traks.ca/license/?action=buy), so the licence server
      prices the click for that key. Anything else in r is ignored; without JavaScript the links work as they are. -->

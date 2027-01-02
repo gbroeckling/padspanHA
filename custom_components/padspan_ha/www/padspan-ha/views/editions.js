@@ -137,17 +137,27 @@ export function boxingDayOpen(now = Date.now()) {
   return now >= Date.parse(BOXING_DAY_FROM) && now < Date.parse(BOXING_DAY_UNTIL);
 }
 export function boxingDayAhead(now = Date.now()) { return proPassOpen(now) && now < Date.parse(BOXING_DAY_FROM); }
+// Pro for life on sale again, for good (the owner, 2026-12-31): PRO_LIFETIME_PRICE once, from PRO_LIFETIME_FROM with no
+// end, beside the year and the two-year pass, which don't change. The same SKU (PRO_ITEMS.lifetime) as every lifetime
+// sold before: keys already sold stay lifetime, and paying with the email of a key already held makes that key
+// lifetime. PRO_LIFETIME_FROM is the start of the licence server's standing window for it (tests/test_boxing_day.py
+// holds it to tests/fixtures/catalogue.json, the repo's copy of the server's price list).
+export const PRO_LIFETIME_PRICE = "$235 CAD";
+export const PRO_LIFETIME_FROM = "2026-12-31T08:00:00Z";
+export function proLifetimeStanding(now = Date.now()) { return now >= Date.parse(PRO_LIFETIME_FROM); }
 /** What lifetime costs now, said one way everywhere (in English): "$89 CAD,
  *  once, until November 30 (then $168 until December 15)", "$168 CAD (about
  *  €108 / US$117), once, until December 15", "$99 CAD (about €64 / US$69),
- *  once, today only" on Boxing Day, or "" while it's not sold. */
+ *  once, today only" on Boxing Day, "$235 CAD (about €152 / US$163), once" from
+ *  PRO_LIFETIME_FROM, or "" while it's not sold. */
 export function proLifetimeWords(now = Date.now()) {
   if (proLifetimeLaunch(now)) return PRO_LIFETIME_LAUNCH_PRICE + ", once, until November 30 (then $168 until December 15)";
   if (boxingDayOpen(now)) return withAbout(PRO_LIFETIME_BOXING_PRICE) + ", once, today only";
+  if (proLifetimeStanding(now)) return withAbout(PRO_LIFETIME_PRICE) + ", once";
   return proPassOpen(now) ? "" : withAbout(PRO_LIFETIME_FULL_PRICE) + ", once, until December 15";
 }
-// Lifetime is on sale until PRO_PASS_FROM, and again on Boxing Day, then never again.
-export function proLifetimeOpen(now = Date.now()) { return !proPassOpen(now) || boxingDayOpen(now); }
+// Lifetime is on sale until PRO_PASS_FROM, again on Boxing Day, and again from PRO_LIFETIME_FROM on.
+export function proLifetimeOpen(now = Date.now()) { return !proPassOpen(now) || boxingDayOpen(now) || proLifetimeStanding(now); }
 // PadSpan add-ons (the owner, 2026-11-25): one feature each, for an install
 // without Pro: one payment
 // covers ADDON_TERM, no subscription, up to three homes, the key entered in the
@@ -392,10 +402,11 @@ export function launchCardAnnual(settings) {
   return s.pro_has_key === true && s.pro_active === true && !s.license_is_trial && !addonKey(s)
     && typeof s.pro_days_left === "number" && s.pro_days_left < 3650;
 }
-// Its own window, until PRO_PASS_FROM: proLifetimeOpen is true again on Boxing Day, which has its own card.
+// Its own window, until PRO_PASS_FROM: proLifetimeOpen is true again on Boxing Day, which has its own card, and from
+// PRO_LIFETIME_FROM on, which has none (its words would say lifetime ends).
 export function lifetimeCardDue(settings, now = Date.now()) {
   const s = settings || {};
-  if (!proLifetimeOpen(now) || boxingDayOpen(now) || !("lifetime_card_done" in s) || s.lifetime_card_done) return false;
+  if (proPassOpen(now) || !("lifetime_card_done" in s) || s.lifetime_card_done) return false;
   if (typeof s.pro_has_key !== "boolean") return false;            // not loaded yet: no flash
   if (s.pro_has_key && HOME_STOPS.includes(s.license_home_status)) return false;   // the key is valid; only this home was refused
   return !s.pro_has_key || s.pro_active === false || !!s.license_is_trial || launchCardAnnual(s);
@@ -552,7 +563,8 @@ export function proPitch(settings) {
     text: fb
       ? "What a licence adds, in case you have never hit it: each light's shape, size and Showcase look "
         + "(placing it is free); the 3D editor, Furnish and people in the 3D house; the wall screen's night "
-        + "dimming; and Forensics, which answers which Bluetooth devices were near a scanner in any time window. "
+        + "dimming; rooms built from a LiDAR scan; and Forensics, which answers which Bluetooth devices were near "
+        + "a scanner in any time window. "
       : "What a licence adds, in case you have never hit it: light placement, which puts every "
         + "light exactly where it hangs instead of clustered in the middle of its room; the 3D house "
         + "(Live Aboard); the wall screen; and Forensics, which answers which Bluetooth devices were "

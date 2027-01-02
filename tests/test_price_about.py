@@ -28,10 +28,12 @@ _NODE = shutil.which("node")
 # One price in each language, as the licence card, the trial's end card and the paywall say it.
 _SAID = {
     "en": {"$99 CAD": "$99 CAD (about €64 / US$69)", "$85 CAD": "$85 CAD (about €55 / US$59)",
-           "$49 CAD/year": "$49 CAD/year (about €32 / US$34)", "$168 CAD": "$168 CAD (about €108 / US$117)"},
-    "de": {"$99 CAD": "$99 CAD (etwa 64 € / 69 US$)", "$49 CAD im Jahr": "$49 CAD im Jahr (etwa 32 € / 34 US$)"},
-    "fr": {"$99 CAD": "$99 CAD (environ 64 € / 69 $ US)"},
-    "nl": {"$99 CAD": "$99 CAD (ongeveer € 64 / US$ 69)"},
+           "$49 CAD/year": "$49 CAD/year (about €32 / US$34)", "$168 CAD": "$168 CAD (about €108 / US$117)",
+           "$235 CAD": "$235 CAD (about €152 / US$163)"},
+    "de": {"$99 CAD": "$99 CAD (etwa 64 € / 69 US$)", "$49 CAD im Jahr": "$49 CAD im Jahr (etwa 32 € / 34 US$)",
+           "$235 CAD": "$235 CAD (etwa 152 € / 163 US$)"},
+    "fr": {"$99 CAD": "$99 CAD (environ 64 € / 69 $ US)", "$235 CAD": "$235 CAD (environ 152 € / 163 $ US)"},
+    "nl": {"$99 CAD": "$99 CAD (ongeveer € 64 / US$ 69)", "$235 CAD": "$235 CAD (ongeveer € 152 / US$ 163)"},
 }
 
 
@@ -66,6 +68,7 @@ def said() -> dict:
               "out.not_cad = [E.withAbout('$6.45 USD'), E.withAbout(''), E.withAbout('free')];"
               "out.words = E.proLifetimeWords(Date.parse('2026-12-26T20:00:00Z'));"
               "out.card = E.boxingDayCardText();"
+              "out.standing = E.proLifetimeWords(Date.parse(E.PRO_LIFETIME_FROM));"
               "process.stdout.write(JSON.stringify(out));")
     res = subprocess.run([_NODE, "--input-type=module", "-e", script, _ED.as_uri(), json.dumps(_SAID)],
                          capture_output=True, text=True, encoding="utf-8", timeout=60)
@@ -82,7 +85,7 @@ def test_one_price_said_in_each_language(said) -> None:
 
 def test_the_amounts_are_the_rates_rounded_to_whole_units() -> None:
     eur, usd = 0.64487, 0.69349
-    for cad, (e, u) in {45: (29, 31), 49: (32, 34), 85: (55, 59), 99: (64, 69), 168: (108, 117)}.items():
+    for cad, (e, u) in {45: (29, 31), 49: (32, 34), 85: (55, 59), 99: (64, 69), 168: (108, 117), 235: (152, 163)}.items():
         assert (round(cad * eur), round(cad * usd)) == (e, u), cad
 
 
@@ -90,3 +93,8 @@ def test_boxing_days_words_carry_it(said) -> None:
     assert said["words"] == "$99 CAD (about €64 / US$69), once, today only"
     assert said["card"].startswith("Today only: PadSpan Pro for life, $99 CAD (about €64 / US$69), once. ")
     assert re.search(r"\$85 for two years or \$49 a year\.", said["card"]), "the card's later prices are as they were"
+
+
+def test_pro_for_lifes_words_carry_it(said) -> None:
+    """Pro for life for good (the owner, 2026-12-31): $235 CAD once, with its bracket, everywhere proLifetimeWords is said."""
+    assert said["standing"] == "$235 CAD (about €152 / US$163), once"

@@ -24,7 +24,7 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[1]
 _SITE = _ROOT / "site"
 _RATES = re.compile(r"<!-- About what each PadSpan Pro price is in euros and US dollars.*?-->", re.S)
-_PRO = ("45", "49", "85", "99", "168")      # the year (until and from December 16), two years, Boxing Day, Pro for life
+_PRO = ("45", "49", "85", "99", "168", "235")  # the year (until and from December 16), two years, Boxing Day, Pro for life (until December 15, from December 31)
 
 
 def _read(p: Path) -> str:
@@ -62,8 +62,8 @@ def test_the_rates_and_their_date_are_written_once() -> None:
 
 
 def test_one_price_said_in_each_language(pages: dict) -> None:
-    assert "PadSpan Pro for life, $99 CAD (about €64 / US$69), once, Boxing Day only." in pages[("home", "en")]
-    assert "PadSpan Pro auf Lebenszeit, 99 CAD (etwa 64 € / 69 US$), einmalig, nur am 26. Dezember." in pages[("home", "de")]
+    assert "Pro for life is on sale again, at $235 CAD (about €152 / US$163), once." in pages[("home", "en")]
+    assert "PadSpan Pro auf Lebenszeit gibt es wieder, für 235 CAD (etwa 152 € / 163 US$), einmalig." in pages[("home", "de")]
 
 
 def test_every_pro_price_carries_the_bracket_at_the_rates(pages: dict) -> None:
