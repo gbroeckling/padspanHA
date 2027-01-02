@@ -262,6 +262,41 @@ def test_the_median_looks_back_one_poll() -> None:
     assert BL.median_window_s({"presence_poll_interval_s": "x"}) == 5.0
 
 
+def test_snapshot_shares_the_sample_window_and_later_adverts_cannot_change_it(scanner_stack, monkeypatch) -> None:
+    s = scanner_stack
+    for rssi in range(-90, -56):
+        s.bl._on_adv(SimpleNamespace(address=s.addr, source="sa", rssi=rssi))
+    samples = s.bl._rssi_samples[s.addr]["sa"]
+    assert [r for _, r in samples] == list(range(-88, -56))  # last 32
+
+    # A worker may still be waiting to run when the next callback arrives.
+    finish = s.bl.take_snapshot()
+    s.bl._on_adv(SimpleNamespace(address=s.addr, source="sa", rssi=-50))
+    build = BL._snapshot_from
+
+    def check_samples(taken):
+        assert taken["readings"][0][-1] is samples
+        return build(taken)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(BL, "_snapshot_from", check_samples)
+        assert finish()["advertisements"][0]["rssi"] == -72.5
+    assert s.bl.get_snapshot()["advertisements"][0]["rssi"] == -71.5
+
+
+def test_median_includes_the_poll_boundary_and_needs_three_fresh_samples_per_receiver(scanner_stack) -> None:
+    s = scanner_stack
+    for t, source, rssi in [(0, "sa", -95), (1, "sa", -60), (1, "sb", -45),
+                            (4, "sa", -70), (5, "sa", -55), (6, "sb", -80)]:
+        s.clock.t = t
+        s.bl._on_adv(SimpleNamespace(address=s.addr, source=source, rssi=rssi))
+    ads = s.bl.get_snapshot()["advertisements"]
+    assert {a["source"]: a["rssi"] for a in ads} == {"sa": -60, "sb": -80}
+    s.clock.t += 0.001
+    ads = s.bl.get_snapshot()["advertisements"]
+    assert {a["source"]: a["rssi"] for a in ads} == {"sa": -55, "sb": -80}
+
+
 # ── Installs on the old defaults ─────────────────────────────────────────────
 
 class _Store:
