@@ -4564,13 +4564,13 @@ export function renderClassic(ctx, opts){
     const _dayLow = (v) => _byCount(v)
       ? t("at least: your count of {count} at {time}", { count: v.counted, time: _when(v.counted_at) })
       : Number.isFinite(v.most_at)
-        ? t("at least: the most in the building for a quarter of an hour, at {time}", { time: _when(v.most_at) })
+        ? t("at least: the most held for a quarter of an hour, at the low end, at {time}", { time: _when(v.most_at) })
         : t("at least: from a quarter of an hour after counting began, the most in the building");
     // What each phone or watch heard beyond the house's own stands for (visitor_log.SCALE, or the owner's count).
     const _dayScale = (v) => v.scale_by === "count"
       ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your count of {count} at {time}.", { n: v.scale, count: v.scale_count, time: _when(v.scale_at) })
       : v.scale_by === "kept"
-        ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your last count at a busy moment.", { n: v.scale })
+        ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your count at a busy moment on {time}.", { n: v.scale, time: _when(v.scale_at) })
         : t("Each phone or watch heard beyond the house's own stands for about {n} people: most Android phones are not heard, and in a crowd bodies hide the rest. Record how many are here at the busiest moment, and your count takes over.", { n: v.scale });
 
     const _fill = (res) => {
@@ -4588,9 +4588,12 @@ export function renderClassic(ctx, opts){
         occBadge.style.display = "none";
       }
       // Who: every counted person, with a room when something places them.
-      const who = (res.people || []).map(p => p.kind === "known"
+      // While different people are counted (visitor_log.py) the others are the devices' count, not one a room.
+      const byDevices = !!res.visitors_24h;
+      const who = (res.people || []).filter(p => !byDevices || p.kind === "known").map(p => p.kind === "known"
         ? p.name + (p.room ? ` · ${p.room}${p.assumed ? " " + t("(assumed)") : ""}` : "")
         : "+1 " + (p.name === "Someone" ? t("someone") : t("unknown phone")) + (p.room ? ` · ${p.room}` : ""));
+      if (byDevices && Number.isFinite(res.unknown) && res.unknown > 0) who.push(t("+{n} by the phones and watches heard", { n: res.unknown }));
       occWho.textContent = who.length ? who.join("  •  ") : t("Nobody home");
       // Why: the evidence that was weighed — not addends.
       const why = [];
@@ -4606,7 +4609,7 @@ export function renderClassic(ctx, opts){
         occDayNum.textContent = _dayBoth(v);
         occDayLow.textContent = _dayLow(v);
         occDayHigh.textContent = Number.isFinite(v.total) ? t("up to: your count of how many came, and whoever came after it")
-          : t("up to: with those who came after others had left, by the count's rises");
+          : t("up to: everyone who came, at the high end");
         occDayNote.textContent = v.scale_by ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your count.", { n: v.scale })
           : t("Each phone or watch heard beyond the house's own stands for about {n} people: most Android phones stay silent.", { n: v.scale });
         occDay.style.display = "";
@@ -4730,14 +4733,32 @@ export function renderClassic(ctx, opts){
           const line = (txt) => el("div",{style:"font-size:11px;color:#94a3b8;line-height:1.5"},txt);
           body.appendChild(H(_dayWhen(v)));
           body.appendChild(el("div",{style:"font-weight:800;font-size:20px;color:#5eead4"},_dayBoth(v)));
-          body.appendChild(line(t("At least is the most in the building that held for a quarter of an hour, so a device waking for a few minutes never sets it. It is never below the count now or a count you recorded.") + " "
-            + (Number.isFinite(v.most_at) ? t("The most: {n} at {time}.", { n: v.most, time: _when(v.most_at) })
+          body.appendChild(line(t("At least is the most in the building that held for a quarter of an hour, read at the low end of what each device heard stands for ({n} people), so a device waking for a few minutes never sets it and the real number is at or above it. It is never below a count you recorded.", { n: v.scale_low }) + " "
+            + (Number.isFinite(v.most_at) ? t("The most at once, estimated: about {n} at {time}.", { n: v.most, time: _when(v.most_at) })
               : t("It counts from a quarter of an hour after counting began."))
             + (_byCount(v) ? " " + t("Your count of {count} at {time} is the lower end.", { count: v.counted, time: _when(v.counted_at) }) : "")));
           body.appendChild(line(Number.isFinite(v.total)
             ? t("Up to: your count of {count} who came in all, at {time}, and whoever the count says came after it.", { count: v.total, time: _when(v.total_at) })
-            : t("Up to: everyone the count's rises say came, each rise after it had fallen (people who came after others had left). People leaving while others arrive in the same quarter of an hour are not seen, so the real number can be above it: record how many came in all below.")));
-          body.appendChild(line(_dayScale(v) + (Number.isFinite(v.background) ? " " + t("The house's own phones and watches nobody claims (about {n} at its quiet times) are taken off first.", { n: Math.round(v.background) }) : "")));
+            : t("Up to: everyone who came, read at the high end ({n} people a device): by the count's rises after it fell, or by the phones first heard while the count was up, whichever is more. Record how many came in all below, and your count is the day's number.", { n: v.scale_high })));
+          const scaleLine = line(_dayScale(v) + (Number.isFinite(v.background) ? " " + t("The house's own phones and watches nobody claims (about {n} at its quiet times) are taken off first.", { n: Math.round(v.background) }) : ""));
+          body.appendChild(scaleLine);
+          // A count's scale, seen and undone in one place; only an administrator's count sets it, and only one clears it.
+          if (v.scale_by && ctx.hass?.user?.is_admin === true) {
+            const undo = el("button",{class:"btn",style:"width:auto;padding:3px 12px;font-size:11px;margin:4px 0"});
+            undo.textContent = t("Use the default again");
+            undo.addEventListener("click", async () => {
+              undo.disabled = true;
+              try {
+                await ctx.actions.callWS({type:"padspan_ha/occupancy_scale_clear"});
+                ctx.toast(t("Each phone or watch heard stands for the default number of people again."));
+                undo.remove();
+              } catch(e) {
+                ctx.toast(t("Failed: {why}", { why: ctx.helpers.errorText(e) }));
+                undo.disabled = false;
+              }
+            });
+            body.appendChild(undo);
+          }
           const kn = v.known || [];
           body.appendChild(el("div",{style:"font-size:11px;color:#94a3b8;line-height:1.5"},
             tn(kn.length, "{n} known person", "{n} known people") + (kn.length ? ": " + kn.join(", ") : "")));
@@ -4752,7 +4773,9 @@ export function renderClassic(ctx, opts){
         body.appendChild(el("div",{style:"margin-top:12px;font-size:10px;color:#64748b"},
           t("Training: {n} obs · Hybrid: {state}", { n: res.training_count, state: res.hybrid_enabled === false ? t("off") : t("on") })));
 
-        // Training input
+        // Training input. Refused to a non-admin while Enhanced security is on (ws_occupancy_train): not offered then.
+        const canRecord = !(ctx.state.settings?.enhanced_security === true && ctx.hass?.user?.is_admin === false);
+        if (canRecord) {
         body.appendChild(el("div",{style:"margin-top:12px;padding-top:12px;border-top:1px solid #1b3526"}));
         body.appendChild(el("div",{style:"font-weight:700;font-size:12px;color:#5eead4;margin-bottom:6px"},"🎯 " + t("Record the real count")));
         body.appendChild(el("div",{style:"font-size:11px;color:#94a3b8;margin-bottom:8px"},
@@ -4773,6 +4796,12 @@ export function renderClassic(ctx, opts){
           try {
             const tr = await ctx.actions.callWS({type:"padspan_ha/occupancy_train",actual_count:v});
             ctx.toast(t("Saved: actual {actual}, estimate said {est} ({n} observations)", { actual: v, est: tr.observation.estimated, n: tr.total_observations }));
+            // While different people are counted, whether the count now scales it (ws_occupancy_train's scale_note).
+            const note = tr.scale_note === "scales"
+              ? t("It now scales the count: each phone or watch heard beyond the house's own stands for {n} people.", { n: tr.observation.scale })
+              : tr.scale_note === "few" ? t("It does not scale the count: fewer than {n} phones and watches were heard beyond the house's own then.", { n: tr.scale_min_devices })
+              : tr.scale_note === "admin" ? t("Only an administrator's count scales the count.") : null;
+            if (note) ctx.toast(note);
             trainBtn.textContent = "✔ " + t("Saved");
           } catch(e) {
             ctx.toast(t("Save failed: {why}", { why: ctx.helpers.errorText(e) }));
@@ -4810,6 +4839,7 @@ export function renderClassic(ctx, opts){
           });
           cameRow.appendChild(cameBtn);
           body.appendChild(cameRow);
+        }
         }
 
         ctx.actions.openModal(t("People in building"), body, res.hybrid_enabled === false ? t("Phones only — hybrid counting is off") : t("People, not devices"));

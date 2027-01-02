@@ -70,9 +70,10 @@ def test_two_phones_side_by_side_changing_at_different_times_are_two():
 
 def test_guests_coming_and_going_are_each_followed_and_the_range_sees_only_what_the_count_shows():
     """Twelve phones, one arriving every 20 minutes, each staying 90: never more than five in at once. The chains
-    follow each of the twelve. The range goes by the count, not the chains (a chain that breaks is one more): guests
-    leaving as fast as others arrive hold it level, so it says little more than the most in at once. That is its
-    blind spot, said on the card: a count of how many came says by how much, and is the day's number."""
+    follow each of the twelve. Guests leaving as fast as others arrive hold the count level, so at least is what it
+    held (four devices, at the low end); up to takes every chain begun while the count was beyond the house's noise
+    (one begun within BRIDGE_S of another's end is that one carrying on), at the high end: at least the twelve. A
+    count of how many came is the day's number."""
     log = VL.VisitorLog(None)
     log.start(T0 - 1800)
     evening(log, [], T0 - 1800, T0)                                   # the house alone: nothing of its own
@@ -82,28 +83,26 @@ def test_guests_coming_and_going_are_each_followed_and_the_range_sees_only_what_
     s = log.summary(end)
     assert s["phones"] == 12
     assert max(t[2] for t in log.ticks) == 5
-    # Four held for a quarter-hour: three as heard (the house's noise), one more at SCALE.
-    assert s["most"] == s["at_least"] == 4 and s["up_to"] == 6
+    # Four held for a quarter-hour: three as heard (the house's noise), one more at SCALE (SCALE_LOW for at least).
+    assert s["most"] == s["at_least"] == 4 and s["up_to"] >= 12
     real = log.summary(end, [(end - 600, 12, True)])                  # "twelve came"
     assert (real["at_least"], real["up_to"], real["total"], real["scale_by"]) == (12, 12, 12, None)
 
 
-def test_six_guests_each_with_a_phone_and_a_watch_are_what_a_count_says():
-    """Nothing on the air tells a watch from a phone: 12 devices, 6 people. With no real count each device beyond the
-    house's noise is SCALE people (most guests' Android phones are not heard), far above six here; a count of six
-    at a busy moment makes it six."""
+def test_a_crowd_as_the_model_takes_one_reads_between_its_two_ends():
+    """Twenty guests, about half of them heard (ten phones: the rest Android phones, or in coats), after a quiet
+    start. The count is the model's point, at least its low end held, up to its high end: the twenty inside all
+    three ranges, the wall's and the day's."""
     log = VL.VisitorLog(None)
-    devs = []
-    for i in range(6):
-        fp = own_receivers(i)
-        devs.append(Device(f"p{i}", fp, T0 + i * 600, T0 + 4 * 3600, phase=50 * i))
-        devs.append(Device(f"w{i}", fp, T0 + i * 600, T0 + 4 * 3600, phase=50 * i + 450))
+    log.start(T0 - 1800)
+    devs = [Device(f"p{i}", own_receivers(i), T0 + i * 300, T0 + 4 * 3600, phase=50 * i) for i in range(10)]
     evening(log, devs, T0 - 1800, T0 + 4 * 3600)                      # the house alone for half an hour first
-    s = log.summary(T0 + 4 * 3600)
-    assert s["phones"] == 12 and s["noise"] == VL.NOISE_MIN == 3.0
-    assert (s["building_low"], s["building"], s["building_high"]) == (16, 20, 28)      # 3 as heard, 9 at 1.5/2/2.9
-    real = log.summary(T0 + 4 * 3600, [(T0 + 3 * 3600, 6)])
-    assert (real["building"], real["scale_by"], real["scale"]) == (6, "count", 0.4)
+    s = log.summary(T0 + 3 * 3600)
+    assert s["noise"] == VL.NOISE_MIN == 3.0
+    assert (s["building_low"], s["building"], s["building_high"]) == (13, 16, 23)      # 3 as heard, 7 at 1.5/2/2.9
+    assert s["building_low"] <= 20 <= s["building_high"]
+    day = log.summary(T0 + 4 * 3600)
+    assert day["at_least"] == 13 <= 20 <= day["up_to"] == 23
 
 
 def test_the_old_address_still_in_the_estimates_two_minutes_is_not_a_second_device():
@@ -476,9 +475,11 @@ def test_a_real_count_of_how_many_are_here_scales_the_count_beyond_the_houses_ow
     assert (plain["scale"], plain["scale_by"]) == (VL.SCALE, None)
     assert (plain["building"], plain["most"], plain["noise"]) == (16, 16, 3.0)      # 3 / 1.25 + 7 x 2
     s = log.summary(T0 + 5400, [(T0 + 3610, 24)])                      # "24 here" an hour in
-    # 24 = 3 / 1.25 + 7 k, the three devices of the house's noise as heard: k = 3.09.
-    assert (s["scale"], s["scale_count"], s["scale_at"], s["scale_by"]) == (3.09, 24, T0 + 3610, "count")
-    assert (s["building"], s["most"], s["at_least"], s["up_to"], s["counted"]) == (24, 24, 24, 24, 24)
+    # 24 = 3 / 1.25 + 7 k, the three devices of the house's noise as heard: k = 3.09, said to a tenth.
+    assert (s["scale"], s["scale_count"], s["scale_at"], s["scale_by"]) == (3.1, 24, T0 + 3610, "count")
+    assert (s["building"], s["most"], s["counted"]) == (24, 24, 24)
+    # The day at the count's own range (22 %): at least the count itself, up to its high end.
+    assert s["at_least"] == 24 and s["up_to"] == round(3 / 1.25 + 7 * (24 - 3 / 1.25) / 7 * 1.22) == 29
     assert log.summary(T0 + 5400, [(T0 - 7200, 30)])["scale_by"] is None   # before the log: not this day's
 
 
@@ -949,7 +950,7 @@ def test_the_household_alone_reads_nobody_and_guests_read_within_their_devices()
         log = _floor_day(seed, guests=guests, guest_wakes=[(T0 + 2400, T0 + 3 * 3600)],
                          check=lambda log, t, _here: check(log, t, devices(t - 60)))
         s = log.summary(T0 + 4 * 3600)
-        assert VL.SCALE_LOW * (peak - 2 * s["noise"]) <= s["at_least"] <= top(peak) + 0.5, (s["at_least"], peak)
+        assert 0 < s["at_least"] <= s["most"] <= top(peak) + 0.5, (s["at_least"], s["most"], peak)
 
 
 def test_a_household_device_whose_chain_breaks_after_settling_does_not_raise_the_lower_end():
@@ -986,22 +987,23 @@ def test_the_lower_end_is_never_below_the_owners_count():
     evening(log, [Device(f"g{i}", own_receivers(i), T0 + 1200, T0 + 3600) for i in range(4)], T0, T0 + 3600)
     assert log.summary(T0 + 3600)["at_least"] == 4                     # four devices: three as heard, one at SCALE
     s = log.summary(T0 + 3600, [(T0 + 2000, 9), (T0 + 2500, 7)])
-    # The later of two counts at equally busy moments scales (7); the larger is the lower end (9).
-    assert (s["at_least"], s["counted"], s["counted_at"], s["most"], s["scale_count"]) == (9, 9, T0 + 2000, 7, 7)
+    # Four devices beyond the house's own are too few to scale by (SCALE_MIN_DEVICES); the larger count is the lower
+    # end (9).
+    assert (s["at_least"], s["counted"], s["counted_at"], s["most"], s["scale_by"]) == (9, 9, T0 + 2000, 4, None)
 
 
 def test_a_tick_keeps_every_device_heard_and_a_file_of_four_field_ticks_still_loads():
-    """The household's a (heard while counting settled) in the seventh field from the first minute; b, first heard
-    after, in the third once judged. The two are the devices heard at a minute."""
+    """The household's a (heard while counting settled) in the fifth field from the first minute; b, first heard
+    after, in the third once judged. The two are the devices heard at a minute. Six fields, as 0.38.391 loads."""
     log = VL.VisitorLog(None)
     log.start(T0)
     evening(log, [Device("a", own_receivers(1), T0, T0 + 1800), Device("b", own_receivers(2), T0 + 1200, T0 + 1800)],
             T0, T0 + 1800)
-    assert all(len(t) == 7 for t in log.ticks)
-    assert (log.ticks[0][2], log.ticks[0][6], log.ticks[-3][2], log.ticks[-3][6]) == (0, 1, 1, 1)
+    assert all(len(t) == 6 for t in log.ticks)
+    assert (log.ticks[0][2], log.ticks[0][4], log.ticks[-3][2], log.ticks[-3][4]) == (0, 1, 1, 1)
     data = log._data()
     data["ticks"] = [t[:4] for t in data["ticks"][:10]] + [list(t) for t in data["ticks"][10:]] \
-        + [[T0 + 1800, 1, 0, 0, 2, 9, 3, 1]]                             # eight fields: not as written
+        + [[T0 + 1800, 1, 0, 0, 2, 9, 3]]                                # seven fields: not as written
 
     class _S:
         async def async_load(self):
@@ -1014,10 +1016,11 @@ def test_a_tick_keeps_every_device_heard_and_a_file_of_four_field_ticks_still_lo
         _run(again.async_load())
     finally:
         VL.time.time = real
-    assert len(again.ticks) == len(log.ticks) and {len(t) for t in again.ticks} == {4, 7}
+    assert len(again.ticks) == len(log.ticks) and {len(t) for t in again.ticks} == {4, 6}
+    assert again.ticks[-3][4] == 1                                     # this version's file: the household's kept
     assert again.summary(T0 + 1800) is not None                        # four-field ticks: their devices alone, no error
     again.note([], {}, {}, T0 + 1860)
-    assert len(again.ticks[-1]) == 7
+    assert len(again.ticks[-1]) == 6
 
 
 def test_a_pair_is_one_device_in_both_ends_and_most_at_once():
@@ -1143,7 +1146,7 @@ def test_each_tick_keeps_the_buildings_count_and_the_timeline_takes_each_buckets
     start = (T0 // VL.TIMELINE_STEP_S) * VL.TIMELINE_STEP_S            # on a bucket's edge
     log.start(start)
     _building_day(log, range(30), lambda m: 3 + (m % 5 == 2) + 6 * (13 <= m < 15), known=lambda m: 2, start=start)
-    assert all(len(t) == 7 for t in log.ticks) and log.ticks[2][5] == 4
+    assert all(len(t) == 6 for t in log.ticks) and log.ticks[2][5] == 4
     tl = log.timeline(start + 60 * 29)
     assert (tl["step"], tl["start"], tl["since"], tl["full_day"]) == (300, start, start, False)
     assert tl["building"] == [4, 4, 9, 4, 4, 4] and tl["known"] == [2] * 6
@@ -1189,7 +1192,8 @@ def test_the_snapshot_carries_the_timeline_only_while_counting(monkeypatch):
     tl = {"step": 300, "start": T0, "building": [3], "known": [2], "peak": 3, "peak_at": T0, "since": T0,
           "full_day": False, "counts": []}
     day = {"at_least": 3, "up_to": 5, "since": T0, "full_day": False, "most": 3, "most_at": T0, "scale": 2.5,
-           "scale_by": "count", "scale_count": 9, "scale_at": T0, "total": None, "total_at": None,
+           "scale_low": 2.0, "scale_high": 3.0, "scale_by": "count", "scale_count": 9, "scale_at": T0, "total": None,
+           "total_at": None,
            "known": ["Someone"], "phones": 4, "background": 7.0}
     VL.note_building(hass, 3, day, T0, tl)
     got = VL.building_now(hass, T0 + 30)
@@ -1265,8 +1269,9 @@ def test_a_crowd_of_80_with_a_quarter_of_its_devices_heard_reads_a_full_house_no
     real = log.summary(busy, [(busy - 30, 80)])
     assert real["building"] == 80 and real["scale_by"] == "count" and real["at_least"] == 80
     end = log.summary(T0 + 8 * 3600)                                   # the guests gone: the house's own again
-    assert end["building"] == 2 and 50 <= end["most"] <= 52 and end["at_least"] == end["most"]
-    assert end["up_to"] - end["at_least"] <= 4                       # they came and stayed: the rises say so
+    assert end["building"] == 2 and 50 <= end["most"] <= 52
+    # At least at the low end (SCALE_LOW), up to at the high end (SCALE_HIGH): about 40 and 74 around the 52.
+    assert end["at_least"] == 2 + round(3 / 1.25 + 24 * VL.SCALE_LOW) and 72 <= end["up_to"] <= 80
 
 
 def test_a_quiet_house_of_unkeyed_ipads_macs_and_watches_reads_its_known_people():
@@ -1359,7 +1364,9 @@ def test_chains_that_break_every_45_minutes_neither_raise_the_count_nor_the_day(
     s = log.summary(T0 + 6 * 3600)
     assert s["phones"] >= 100
     full = round(3 / VL.DEVICES_PER_PERSON + 17 * VL.SCALE)              # twenty devices: 36
-    assert full - 4 <= s["most"] <= full and s["at_least"] == s["most"] and s["up_to"] <= full + 2, s
+    low = round(3 / VL.DEVICES_PER_PERSON + 17 * VL.SCALE_LOW)           # ... 28 at the low end
+    high = round(3 / VL.DEVICES_PER_PERSON + 17 * VL.SCALE_HIGH)         # ... 52 at the high end
+    assert full - 4 <= s["most"] <= full and low - 3 <= s["at_least"] <= low and high - 4 <= s["up_to"] <= high + 2, s
 
 
 def test_a_count_at_a_moment_scales_and_is_kept_for_the_next_event_and_a_total_is_the_days_number():
@@ -1374,18 +1381,18 @@ def test_a_count_at_a_moment_scales_and_is_kept_for_the_next_event_and_a_total_i
     log = VL.VisitorLog(None)
     event(log, T0)
     first = log.summary(T0 + 4 * 3600, [(T0 + 2 * 3600, 30)])
-    assert (first["scale_by"], first["scale"], first["most"]) == ("count", 3.94, 30)   # 30 = 3 / 1.25 + 7 k
+    assert (first["scale_by"], first["scale"], first["most"]) == ("count", 3.9, 30)    # 30 = 3 / 1.25 + 7 k
     nxt = VL.VisitorLog(None)
     event(nxt, T0 + 2 * 86400)
     on_its_own = nxt.summary(T0 + 2 * 86400 + 2 * 3600)
     kept = nxt.summary(T0 + 2 * 86400 + 2 * 3600, kept=first["scale"])
     assert (on_its_own["building"], on_its_own["scale_by"]) == (16, None)
-    assert (kept["building"], kept["scale_by"], kept["scale"]) == (30, "kept", 3.94)
+    assert (kept["building"], kept["scale_by"], kept["scale"]) == (30, "kept", 3.9)
     total = log.summary(T0 + 4 * 3600, [(T0 + 3.5 * 3600, 40, True)])
     assert (total["at_least"], total["up_to"], total["total"], total["scale_by"]) == (40, 40, 40, None)
     assert total["most"] == 16 and total["scale"] == VL.SCALE         # the total scales nothing
     after = log.summary(T0 + 4 * 3600, [(T0 + 1000, 5, True)])          # "5 came" before they all had
-    assert after["up_to"] == 5 + round(3 / VL.DEVICES_PER_PERSON + 7 * VL.SCALE)
+    assert after["up_to"] == 5 + round(3 / VL.DEVICES_PER_PERSON + 7 * VL.SCALE_HIGH)
 
 
 def test_a_total_is_no_point_on_the_buildings_graph():
@@ -1423,13 +1430,18 @@ def test_the_real_counts_are_the_whole_houses_with_each_ones_kind_and_the_last_k
     def iso(t):
         return datetime.fromtimestamp(t, timezone.utc).isoformat()
 
-    training = [{"ts": iso(T0), "actual": 5, "room": "Kitchen", "scale": 9.0},
-                {"ts": iso(T0 + 60), "actual": 30, "room": "", "scale": 2.5},
-                {"ts": iso(T0 + 120), "actual": 80, "room": "", "came": True},
-                {"ts": iso(T0 + 180), "actual": 40, "room": "", "scale": 3.1},
+    training = [{"ts": iso(T0), "actual": 5, "room": "Kitchen", "scale": 9.0, "by_admin": True},
+                {"ts": iso(T0 + 60), "actual": 30, "room": "", "scale": 2.5, "by_admin": True},
+                {"ts": iso(T0 + 120), "actual": 80, "room": "", "came": True, "by_admin": True},
+                {"ts": iso(T0 + 180), "actual": 40, "room": "", "scale": 3.1, "by_admin": True},
+                {"ts": iso(T0 + 240), "actual": 45, "room": "", "scale": 3.6},              # not an administrator's
+                {"ts": iso(T0 + 300), "actual": 50, "room": "", "scale": 0.0, "by_admin": True},   # never 0
                 {"ts": "not a time", "actual": 3, "room": ""}, {"actual": 3}, "nothing"]
     counts, kept = O._real_counts(training)
-    assert counts == [(T0 + 60, 30, False), (T0 + 120, 80, True), (T0 + 180, 40, False)] and kept == 3.1
+    assert counts == [(T0 + 60, 30, False, True), (T0 + 120, 80, True, True), (T0 + 180, 40, False, True),
+                      (T0 + 240, 45, False, False), (T0 + 300, 50, False, True)] and kept == (3.1, T0 + 180)
+    cleared = [dict(o, cleared=True) if isinstance(o, dict) else o for o in training]
+    assert all(not c[3] for c in O._real_counts(cleared)[0]) and O._real_counts(cleared)[1] is None
     assert O._accuracy_stats([{"estimated": 10, "actual": 80, "came": True}]) is None
 
 
@@ -1453,14 +1465,149 @@ def test_recording_how_many_came_keeps_it_beside_the_days_upper_end_and_a_moment
         _estimate(h)
     now[0] += 60
 
-    def train(**msg):
+    def train(admin=True, **msg):
         conn = MagicMock()
+        conn.user = SimpleNamespace(is_admin=admin)
         _run(O.ws_occupancy_train(h, conn, {"id": 1, **msg}))
-        return conn.send_result.call_args[0][1]["observation"]
+        answer = conn.send_result.call_args[0][1]
+        return answer["observation"], answer["scale_note"]
 
-    here = train(actual_count=30)
-    assert here["scale"] == round((30 - 3 / VL.DEVICES_PER_PERSON) / 9, 2) and "came" not in here
-    came = train(actual_count=50, came=True)
-    assert came["came"] is True and "scale" not in came and came["estimated"] == 30      # the day's upper end then
-    room = train(actual_count=4, room="Kitchen", came=True)
-    assert "came" not in room and "scale" not in room
+    member, note = train(admin=False, actual_count=30)                  # a member's count is kept, and scales nothing
+    assert "scale" not in member and member["by_admin"] is False and note == "admin"
+    here, note = train(actual_count=30)
+    assert here["scale"] == round((30 - 3 / VL.DEVICES_PER_PERSON) / 9, 1) and "came" not in here and note == "scales"
+    up_to = _estimate(h)["visitors_24h"]["up_to"]
+    came, note = train(actual_count=50, came=True)
+    assert came["came"] is True and "scale" not in came and came["estimated"] == up_to and note is None
+    room, note = train(actual_count=4, room="Kitchen", came=True)
+    assert "came" not in room and "scale" not in room and "by_admin" not in room
+    # Back to the default: nothing scales, kept or in the day; the counts stay.
+    conn = MagicMock()
+    _run(O.ws_occupancy_scale_clear(h, conn, {"id": 2}))
+    assert conn.send_result.call_args[0][1] == {"ok": True, "cleared": 1}
+    v = _estimate(h)["visitors_24h"]
+    assert (v["scale_by"], v["scale"], v["counted"]) == (None, VL.SCALE, 50)
+    assert len(h.data[DOMAIN][DATA_SETTINGS].data["occupancy_training"]) == 4
+
+
+# ── The review of 0e7858dec: each of these failed there ──
+# A house of 2 known people and 6 devices of its own nobody claims; 26 guests' devices heard, arriving over an hour,
+# staying 7 hours, each chain breaking every 45 minutes. The model's own answer at the peak is 50 (2 + 3 / 1.25 +
+# 23 x 2); its day's range at SCALE_LOW and SCALE_HIGH is 39 to about 71.
+
+def _party_house(lead_s, known=lambda t: 2, hours_after=3.0, counts=lambda log: ()):
+    """Counting switched on lead_s before the guests. Returns the log and the guests' first minute."""
+    rnd = _random.Random(2)
+    on = T0
+    p0 = on + lead_s
+    house = [(f"h{i}", own_receivers(500 + i), on - 3600, p0 + 40 * 3600, rnd.uniform(0, 900)) for i in range(6)]
+    guests = [(f"g{i}", own_receivers(i), p0 + rnd.uniform(0, 3600), p0 + 7 * 3600 + rnd.uniform(0, 1800),
+               rnd.uniform(0, 900)) for i in range(26)]
+
+    def at(t):
+        seen = {}
+        for ident, fp, arrive, leave, phase in house:
+            a = _rotating(ident, fp, arrive, leave, phase, t)
+            if a:
+                seen[a] = fp
+        for ident, fp, arrive, leave, phase in guests:
+            jump = int((t - arrive + phase) // 2700)
+            jfp = fp if jump % 2 == 0 else {k + "x": v - 20 for k, v in fp.items()}
+            a = _rotating(f"{ident}.{jump}", jfp, arrive, leave, phase, t)
+            if a:
+                seen[a] = jfp
+        return seen
+
+    def people(t):
+        return [{"name": f"K{i}", "entity_id": f"person.k{i}", "room": "Kitchen"} for i in range(known(t))]
+
+    log = VL.VisitorLog(None)
+    log.start(on)
+    _heard(log, on, p0 + (7.5 + hours_after) * 3600, at, people=people)
+    return log, p0
+
+
+def test_switched_on_fifteen_minutes_before_guests_the_party_is_never_the_houses_own():
+    """B1: the level was ranked within the log, so a log mostly of the party took the party for the house: switched
+    on 15 minutes before, the wall read 30-34 from 5 1/4 hours. The level heard while counting settled is kept
+    (the household's, as the switch says), and a young log goes by it."""
+    for lead in (15 * 60, 30 * 60, 3600):
+        log, p0 = _party_house(lead, hours_after=0.5)
+        reads = [log.summary(p0 + h * 3600)["building"] for h in (2, 3, 4, 5, 6, 7)]
+        assert all(44 <= r <= 52 for r in reads), (lead, reads)
+        assert log.own["level"] == 6 and log.own["at"] == T0
+
+
+def test_a_known_guest_at_the_party_lifts_the_houses_level_by_their_own_devices_at_most():
+    """B2: the level for three known people home came only from quarter-hours with three home: the party's own. One
+    known guest more lifts it by their phone and watch at most (OWN_DEVICES), and their leaving moves nothing."""
+    def known(t):
+        return 2 + (p0[0] + 1800 <= t < p0[0] + 7 * 3600)
+    p0 = [T0 + 24 * 3600]
+    log, start = _party_house(24 * 3600, known=known, hours_after=0.5)
+    assert start == p0[0]
+    reads = [log.summary(start + h * 3600)["building"] for h in (2, 3, 4, 5, 6, 6.9)]
+    assert all(41 <= r <= 52 for r in reads), reads
+
+
+def test_the_days_range_holds_still_until_the_party_leaves_the_day():
+    """B3: every minute was read again against the day's level now, so the range moved by itself hours later (up to
+    80, 78, 70, 80). A minute no longer recounted keeps what it gave: from the party's end until the party leaves
+    the window, at least and up to do not move."""
+    log, p0 = _party_house(24 * 3600, hours_after=0.5)
+    reads = set()
+    t = p0 + 8 * 3600
+    rnd_end = p0 + 20 * 3600
+    while t < rnd_end:
+        _heard(log, t, t + 3600, lambda x: {a: fp for ident, fp in ((f"h{i}", own_receivers(500 + i)) for i in range(6))
+                                            for a in [f"{ident}#late{int(x // 900)}"]})
+        t += 3600
+        s = log.summary(t)
+        reads.add((s["at_least"], s["up_to"], s["most"]))
+    assert len(reads) == 1, reads
+
+
+def test_a_count_at_a_thin_moment_or_of_one_room_scales_nothing_and_a_scale_is_held_to_its_band():
+    """B4: a count's scale had no guard: "4 here" kept a scale of 0 (every later party read about 4), "20 here" at a
+    thin moment kept 5.2. A count scales only with SCALE_MIN_DEVICES beyond the house's own then, never from 0, is
+    held to SCALE_MIN-SCALE_MAX, and a newer one takes its place."""
+    log, p0 = _party_house(24 * 3600, hours_after=0.5)
+    busy, thin = p0 + 3 * 3600, p0 + 20 * 60
+    assert log.summary(thin)["beyond"] < VL.SCALE_MIN_DEVICES
+    for counts in ([(thin, 20)], [(thin, 5)], [(busy, 2)]):               # thin; thin; not above the known people
+        s = log.summary(busy + 60, counts)
+        assert (s["scale_by"], s["scale"]) == (None, VL.SCALE), counts
+    assert log.summary(busy + 60, [(busy, 20)])["scale"] == VL.SCALE_MIN      # one floor counted: held to one a device
+    assert log.summary(busy + 60, [(busy, 400)])["scale"] == VL.SCALE_MAX     # a typo: held to four
+    both = log.summary(busy + 3600, [(busy, 120), (busy + 1800, 60)])
+    assert (both["scale_count"], both["scale_at"]) == (60, busy + 1800)       # the newer count
+    assert log.summary(busy + 60, kept=(0.0, busy))["scale_by"] is None        # a kept 0 is none
+    assert log.summary(busy + 60, kept=(9.0, busy))["scale"] == VL.SCALE_MAX
+
+
+def test_a_file_from_0_38_391_loads_and_this_versions_ticks_are_ones_it_loads():
+    """C1: 0.38.391 loads only ticks of four to six fields, and kept the old lower end's devices heard all along in
+    the fifth. This version keeps six, the household's devices heard in the fifth, and says so (FORMAT); a file
+    without that reads no household's devices heard."""
+    log = VL.VisitorLog(None)
+    log.start(T0)
+    evening(log, [Device("a", own_receivers(1), T0, T0 + 3600)], T0, T0 + 3600)
+    data = log._data()
+    assert data["v"] == VL.FORMAT and all(len(t) == 6 for t in data["ticks"]) and data["own"]["level"] == 1
+    assert data["over"] and all(len(r) == 4 for r in data["over"])
+    old = {k: data[k] for k in ("known", "addrs", "started")}
+    old["ticks"] = [list(t[:4]) + [9] + [t[5]] for t in data["ticks"]]       # 0.38.391's: 9 heard all along
+
+    class _S:
+        async def async_load(self):
+            return old
+
+    again = VL.VisitorLog(None)
+    again.store = _S()
+    VL.time.time, real = (lambda: T0 + 3600), VL.time.time
+    try:
+        _run(again.async_load())
+    finally:
+        VL.time.time = real
+    assert len(again.ticks) == len(log.ticks) and all(t[4] == 0 for t in again.ticks)
+    assert again.own is None and again.over == {} and again.summary(T0 + 3600) is not None

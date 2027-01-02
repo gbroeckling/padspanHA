@@ -428,25 +428,28 @@ def _training_accuracy(training: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _real_counts(training: Any) -> tuple[list[tuple[float, int, bool]], float | None]:
+def _real_counts(training: Any) -> tuple[list[tuple[float, int, bool, bool]], tuple[float, float] | None]:
     """The real counts the owner recorded for the whole house (Record the real
     count; one for a room is not a headcount of the house) as the day's count
-    takes them (visitor_log.summary): [(unix, people, came)], came for how
-    many came in all; and the scale kept with the latest count that gave one."""
-    counts: list[tuple[float, int, bool]] = []
-    kept = kept_at = None
+    takes them (visitor_log.summary): [(unix, people, came, scales)], came for
+    how many came in all, scales for a count of how many are here that may
+    scale the count (an administrator's, not cleared since: ws_occupancy_scale_clear);
+    and the scale kept with the latest such count that gave one, (scale, unix)."""
+    counts: list[tuple[float, int, bool, bool]] = []
+    kept = None
     for obs in training if isinstance(training, list) else []:
         try:
             if not isinstance(obs, dict) or obs.get("room"):
                 continue
             ts = datetime.fromisoformat(str(obs["ts"])).timestamp()
-            counts.append((ts, int(obs["actual"]), bool(obs.get("came"))))
+            scales = obs.get("by_admin") is True and not obs.get("cleared")
+            counts.append((ts, int(obs["actual"]), bool(obs.get("came")), scales))
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
         sc = obs.get("scale")
-        if isinstance(sc, (int, float)) and not isinstance(sc, bool) and math.isfinite(sc) and sc >= 0 \
-                and (kept_at is None or ts >= kept_at):
-            kept, kept_at = float(sc), ts
+        if scales and isinstance(sc, (int, float)) and not isinstance(sc, bool) and math.isfinite(sc) and sc > 0 \
+                and (kept is None or ts >= kept[1]):
+            kept = (float(sc), ts)
     return counts, kept
 
 
@@ -610,7 +613,7 @@ async def compute_occupancy_estimate(hass: HomeAssistant) -> dict[str, Any]:
                 if addr in fps and isinstance(age, (int, float)):
                     heard[addr] = max(heard.get(addr, 0.0), now - float(age))
             counts, kept = _real_counts(training)
-            vlog.note(people, fps, heard, now, claimed_addrs, headcounts=counts, kept=kept)
+            vlog.note(people, fps, heard, now, claimed_addrs, headcounts=counts, kept=kept, own_count=False)
             visitors = vlog.summary(now, counts, kept)
             if visitors is not None:
                 # A sensed room nobody is placed in is still somebody (the floor).
@@ -748,9 +751,12 @@ async def ws_occupancy_train(hass: HomeAssistant, connection, msg) -> None:
     """Record an actual headcount beside what the estimator said at the time:
     how many are here now, or (came, the whole house) how many came in all,
     beside the day's upper end. While Count different people over the day is
-    on, the scale a count of how many are here gives the day's count is kept
-    with it: it scales the next event once this one has left the day (a count
-    of how many came never scales: visitor_log.py)."""
+    on, the scale an administrator's count of how many are here gives the
+    day's count is kept with it: it scales the next event once this one has
+    left the day, until a newer one does or it is cleared (a count of how many
+    came never scales, nor anyone else's: visitor_log.py). The answer says
+    whether it scales (scale_note: "scales", "few" with too few heard beyond
+    the house's own then, "admin", "off" with counting off)."""
     _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if not _st:
         connection.send_error(msg["id"], "no_settings", NOT_LOADED_MESSAGE)
@@ -771,16 +777,22 @@ async def ws_occupancy_train(hass: HomeAssistant, connection, msg) -> None:
     }
     if came:
         observation["came"] = True
+    admin = getattr(getattr(connection, "user", None), "is_admin", False) is True
+    if not room:
+        observation["by_admin"] = admin
     training = list(_st.data.get("occupancy_training") or [])
+    note = None
     if not room and not came:
+        from .visitor_log import get_visitor_log  # noqa: PLC0415
+        vlog = get_visitor_log(hass)
+        note = "off" if vlog is None else "admin" if not admin else "few"
         try:
-            from .visitor_log import get_visitor_log  # noqa: PLC0415
-            vlog = get_visitor_log(hass)
             counts, kept = _real_counts(training + [observation])
-            day = vlog.summary(time.time(), counts, kept) if vlog is not None else None
+            day = vlog.summary(time.time(), counts, kept) if vlog is not None and admin else None
             at = datetime.fromisoformat(observation["ts"]).timestamp()
-            if day and day["scale_at"] is not None and abs(day["scale_at"] - at) < 1.0:
+            if day and day["scale_by"] == "count" and day["scale_at"] is not None and abs(day["scale_at"] - at) < 1.0:
                 observation["scale"] = day["scale"]
+                note = "scales"
         except Exception as err:
             _quiet_error("ws_occupancy:train_scale")
             _LOGGER.debug("count's scale not kept: %s", err)
@@ -790,4 +802,30 @@ async def ws_occupancy_train(hass: HomeAssistant, connection, msg) -> None:
     _st.data["occupancy_training"] = training
     await _st.store.async_save(_st.data)
 
-    connection.send_result(msg["id"], {"ok": True, "observation": observation, "total_observations": len(training)})
+    from .visitor_log import SCALE_MIN_DEVICES  # noqa: PLC0415
+    connection.send_result(msg["id"], {"ok": True, "observation": observation, "total_observations": len(training),
+                                       "scale_note": note, "scale_min_devices": SCALE_MIN_DEVICES})
+
+
+@websocket_api.websocket_command({"type": "padspan_ha/occupancy_scale_clear"})
+@websocket_api.async_response
+@websocket_api.require_admin
+async def ws_occupancy_scale_clear(hass: HomeAssistant, connection, msg) -> None:
+    """Each phone or watch heard stands for the default number of people again
+    (visitor_log.SCALE): no count recorded so far scales the count, kept or in
+    the day. An administrator's, as only theirs sets it. The counts stay, for
+    the accuracy card and the day's lower end."""
+    _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
+    if not _st:
+        connection.send_error(msg["id"], "no_settings", NOT_LOADED_MESSAGE)
+        return
+    training = [dict(o) if isinstance(o, dict) else o for o in (_st.data.get("occupancy_training") or [])]
+    cleared = 0
+    for obs in training:
+        if isinstance(obs, dict) and not obs.get("room") and not obs.get("cleared"):
+            cleared += "scale" in obs
+            obs.pop("scale", None)
+            obs["cleared"] = True
+    _st.data["occupancy_training"] = training
+    await _st.store.async_save(_st.data)
+    connection.send_result(msg["id"], {"ok": True, "cleared": cleared})

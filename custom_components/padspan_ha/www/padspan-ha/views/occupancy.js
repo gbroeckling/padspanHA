@@ -179,7 +179,8 @@ async function _loadOccupancy(ctx, el, container) {
     tuneCard.appendChild(hybridRow);
 
     // Different people over the day (visitor_log.py), off by default: on for an
-    // event, it keeps a day of the phones it hears; off, nothing is kept.
+    // event, it keeps a day of the phones it hears and People in building counts
+    // by them; off, nothing is kept and the count goes by rooms.
     const dayRow = el("div", { style: "display:flex;align-items:center;gap:8px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #1b3526" });
     const dayCb = document.createElement("input");
     dayCb.type = "checkbox"; dayCb.checked = ctx.state.settings?.visitors_24h_enabled === true;
@@ -195,7 +196,7 @@ async function _loadOccupancy(ctx, el, container) {
     dayRow.appendChild(el("div", {}, [
       el("span", { style: "font-weight:600;font-size:12px;color:#5eead4" }, t("Count different people over the day")),
       el("span", { style: "font-size:11px;color:#94a3b8;margin-left:6px" },
-        "— " + t("for a party or an open house: the People in building card adds how many different people came in the last 24 hours, as a range. Switch it on at least 15 minutes before guests arrive: what is heard in those 15 minutes is taken as the household's. Off removes the day's log.")),
+        "— " + t("for a party or an open house. While it is on, People in building counts the phones and watches it hears instead of one person a room, less your house's own: what it hears in the first 15 minutes, which it keeps. So switch it on while only your household is home, at least 15 minutes before guests arrive. The card then adds how many different people came in the last 24 hours, as a range. Off removes the day's log.")),
     ]));
     tuneCard.appendChild(dayRow);
 

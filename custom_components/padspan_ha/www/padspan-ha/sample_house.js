@@ -204,7 +204,8 @@ export function snapshotOf(model, walkers, t, { source = "sample", generatedAt =
 /** What of the day the live snapshot carries (visitor_log.DAY_ON_THE_SNAPSHOT), from sampleDayOf's. */
 export function dayOnTheSnapshot(day){
   return { at_least: day.at_least, up_to: day.up_to, since: day.timeline.since, full_day: true, most: day.most, most_at: day.most_at,
-           scale: day.scale, scale_by: day.scale_by, scale_count: day.scale_count, scale_at: day.scale_at, total: day.total, total_at: day.total_at };
+           scale: day.scale, scale_low: day.scale_low, scale_high: day.scale_high, scale_by: day.scale_by, scale_count: day.scale_count,
+           scale_at: day.scale_at, total: day.total, total_at: day.total_at };
 }
 
 export function sampleDayOf(n, nowS){
@@ -223,7 +224,8 @@ export function sampleDayOf(n, nowS){
   const count = { at: Math.round(start + ci * step + step / 2), n: building[ci] };
   return { timeline: { step, start, building, known, peak, peak_at: peakAt, since: start, full_day: true, counts: [count] },
            at_least: Math.max(peak, count.n), up_to: n + 4, most: peak, most_at: peakAt, counted: count,
-           scale: 1.2, scale_by: "count", scale_count: count.n, scale_at: count.at, total: null, total_at: null };
+           scale: 1.2, scale_low: 0.9, scale_high: 1.5, scale_by: "count", scale_count: count.n, scale_at: count.at,
+           total: null, total_at: null };
 }
 
 /**
@@ -248,7 +250,8 @@ export function occupancyOf(list, walkers, states, motionMap){
   const visitors_24h = { building: n, building_low: n, building_high: n, background: 4, noise: 3, beyond: 0,
                          known: people.map(p => p.name), phones: 4, household: 2, since: tl.since, full_day: true,
                          at_least: day.at_least, up_to: day.up_to, most: day.most, most_at: day.most_at,
-                         counted: day.counted.n, counted_at: day.counted.at, scale: day.scale, scale_by: day.scale_by,
+                         counted: day.counted.n, counted_at: day.counted.at, scale: day.scale, scale_low: day.scale_low,
+                         scale_high: day.scale_high, scale_by: day.scale_by,
                          scale_count: day.scale_count, scale_at: day.scale_at, total: null, total_at: null };
   return { total_estimate: n, total_low: n, total_high: n, confidence: "high", known: n, unknown: 0, people, visitors_24h,
            rooms: Object.values(rooms).sort((a, b) => a.room.localeCompare(b.room)),

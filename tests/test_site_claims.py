@@ -869,6 +869,15 @@ def test_the_editions_card_names_all_three_prices(life_pages: dict) -> None:
         assert "data-offer-until" not in page, lang
 
 
+def test_no_page_keeps_an_offer_that_ended():
+    """/creators/ kept the two free-year offers that ended with December 31, hidden only by a script, so a reader
+    with no script still saw them (as the home page did until 90ddb0239). No page keeps an offer with an end date."""
+    pages = sorted(pathlib.Path(__file__).resolve().parents[1].joinpath("site").rglob("*.html"))
+    assert len(pages) > 20
+    for page in pages:
+        assert "data-offer-until" not in page.read_text(encoding="utf-8"), page
+
+
 def test_boxing_day_is_gone_from_every_page_that_sold_it(life_pages: dict) -> None:
     """F28: its box, the line telling it ahead, its switch, the two-year box's no-lifetime sentence and its $99."""
     for (where, lang), page in life_pages.items():

@@ -550,7 +550,7 @@ export function createPanel(v){
       const day = doc.createElement("span");
       day.className = "la3d-pday";
       day.textContent = t("Today: at least {low}, up to {high}", { low: d.at_least, high: d.up_to });
-      day.title = t("At least: the most in the building at one time. Up to: with those who came after others had left, or your count of how many came");
+      day.title = t("How many came today: at least and up to, at the low and the high end of what each phone or watch heard stands for");
       chip.classList.add("la3d-pchip-day");
       chip.append(day);
     }

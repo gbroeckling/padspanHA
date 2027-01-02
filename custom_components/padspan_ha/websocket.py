@@ -303,6 +303,7 @@ from .ws_fabric import (  # noqa: F401  (re-exported: registration, tests, calle
 from .ws_occupancy import (  # noqa: F401  (re-exported: registration, tests, callers)
     compute_occupancy_estimate,
     ws_occupancy_estimate,
+    ws_occupancy_scale_clear,
     ws_occupancy_train,
 )
 from .ws_devices import (  # noqa: F401  (re-exported: registration, tests, callers)
@@ -652,6 +653,7 @@ def async_register_websockets(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_fabric_map_reanchor)
     websocket_api.async_register_command(hass, ws_occupancy_estimate)
     websocket_api.async_register_command(hass, ws_occupancy_train)
+    websocket_api.async_register_command(hass, ws_occupancy_scale_clear)
     websocket_api.async_register_command(hass, ws_fabric_health)
     websocket_api.async_register_command(hass, ws_fabric_resync)
     websocket_api.async_register_command(hass, ws_radio_audit)

@@ -123,12 +123,16 @@ async function card(answer) {
   const nowS = Date.now() / 1000;
   const day = { ...LIVE, visitors_24h: { building: 20, building_low: 16, building_high: 28, background: 7.4, noise: 3, beyond: 12,
     known: ["Alex", "Jordan"], phones: 65, household: 2, since: nowS - 86400, full_day: true, at_least: 23, up_to: 52,
-    most: 23, most_at: nowS - 600, counted: null, counted_at: null, scale: 2, scale_by: null, scale_count: null, scale_at: null,
-    total: null, total_at: null } };
+    most: 29, most_at: nowS - 600, counted: null, counted_at: null, scale: 2, scale_low: 1.5, scale_high: 2.9, scale_by: null,
+    scale_count: null, scale_at: null, total: null, total_at: null } };
   const c = await card(day);
   check("card: how many came, as a range", c.txt.includes("Different people, last 24 h") && c.txt.includes("at least 23, up to 52")
-    && c.txt.includes("at least: the most in the building for a quarter of an hour, at "), c.txt);
-  check("card: says what the upper end is", c.txt.includes("up to: with those who came after others had left, by the count's rises"), c.txt);
+    && c.txt.includes("at least: the most held for a quarter of an hour, at the low end, at "), c.txt);
+  check("card: says what the upper end is", c.txt.includes("up to: everyone who came, at the high end"), c.txt);
+  // While different people are counted, the others are the devices' count, not one a room ("+1 unknown phone · room").
+  const crowdCard = await card({ ...day, unknown: 48, people: [...(LIVE.people || []), { name: "Unknown phone", kind: "unknown", room: "Den" }] });
+  check("card: who is the devices' count, not one a room", crowdCard.txt.includes("+48 by the phones and watches heard")
+    && !crowdCard.txt.includes("unknown phone · Den"), crowdCard.txt);
   check("card: no range of the count here (the details')", !c.txt.includes("possibly"), c.txt);
   check("card: says what each device stands for, Android on the card",
     c.txt.includes("Each phone or watch heard beyond the house's own stands for about 2 people: most Android phones stay silent."), c.txt);
@@ -141,9 +145,10 @@ async function card(answer) {
     && body.includes("The house's own phones and watches nobody claims (about 7 at its quiet times) are taken off first.")
     && !body.includes("65 phones"), body);
   check("modal: the range, each end said", body.includes("at least 23, up to 52")
-    && body.includes("At least is the most in the building that held for a quarter of an hour, so a device waking for a few minutes never sets it.")
-    && body.includes("It is never below the count now or a count you recorded.") && body.includes("The most: 23 at ")
-    && body.includes("Up to: everyone the count's rises say came, each rise after it had fallen"), body);
+    && body.includes("At least is the most in the building that held for a quarter of an hour, read at the low end of what each device heard stands for (1.5 people)")
+    && body.includes("It is never below a count you recorded.") && body.includes("The most at once, estimated: about 29 at ")
+    && body.includes("Up to: everyone who came, read at the high end (2.9 people a device)"), body);
+  check("modal: no undo without a count's scale", !body.includes("Use the default again"), body);
   check("modal: each device's people, until a count", body.includes("stands for about 2 people: most Android phones are not heard")
     && body.includes("Record how many are here at the busiest moment, and your count takes over."), body);
   check("modal: the total's entry, while the day is counted", body.includes("After an event: how many different people came in all.")
@@ -153,7 +158,8 @@ async function card(answer) {
   // A count of how many were here at a busy moment scales the count and is the lower end; one of how many came in
   // all is the upper end.
   const counted = { ...day, visitors_24h: { ...day.visitors_24h, at_least: 40, up_to: 80, counted: 80, counted_at: nowS - 300,
-    scale: 3.1, scale_by: "count", scale_count: 40, scale_at: nowS - 7200, total: 80, total_at: nowS - 300 } };
+    scale: 3.1, scale_low: 2.4, scale_high: 3.8, scale_by: "count", scale_count: 40, scale_at: nowS - 7200, total: 80,
+    total_at: nowS - 300 } };
   const cs = await card(counted);
   check("card: the lower end by the real count, labelled", cs.txt.includes("at least 40, up to 80")
     && cs.txt.includes("at least: your count of 80 at ") && cs.txt.includes("up to: your count of how many came, and whoever came after it")
@@ -164,11 +170,11 @@ async function card(answer) {
   check("modal: the counts said", bs.includes("Your count of 80 at ") && bs.includes(" is the lower end.")
     && bs.includes("Up to: your count of 80 who came in all, at ") && bs.includes("stands for 3.1 people, by your count of 40 at "), bs);
   check("modal: the counted day prints no undefined", clean(bs), bs);
-  const kept = await card({ ...day, visitors_24h: { ...day.visitors_24h, scale: 2.6, scale_by: "kept" } });
+  const kept = await card({ ...day, visitors_24h: { ...day.visitors_24h, scale: 2.6, scale_by: "kept", scale_at: nowS - 5 * 86400 } });
   kept.node.click();
   await settle();
   const bk = kept.modals[0] ? text(kept.modals[0].body) : "";
-  check("modal: a kept scale says so", bk.includes("stands for 2.6 people, by your last count at a busy moment."), bk);
+  check("modal: a kept scale says so, and when", bk.includes("stands for 2.6 people, by your count at a busy moment on "), bk);
   // In counting's first quarter of an hour there is no held count yet.
   const early = await card({ ...day, visitors_24h: { ...day.visitors_24h, at_least: 0, most: null, most_at: null } });
   check("card: nothing held in counting's first quarter of an hour, said", early.txt.includes("at least 0, up to 52")
@@ -253,7 +259,8 @@ for (const on of [false, true]) {
   const root = tab.render(ctx);
   await settle();
   check(`tab: the day's switch is there (${on ? "on" : "off"})`, text(root).includes("Count different people over the day")
-    && text(root).includes("Switch it on at least 15 minutes before guests arrive"), text(root));
+    && text(root).includes("counts the phones and watches it hears instead of one person a room")
+    && text(root).includes("switch it on while only your household is home, at least 15 minutes before guests arrive"), text(root));
   const all = [];
   (function walk(n) { all.push(n); for (const c of n.children || []) walk(c); })(root);
   const row = all.find(n => n.tagName === "DIV" && (n.children || []).some(k => k.tagName === "INPUT" && k.type === "checkbox")
