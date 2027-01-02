@@ -190,6 +190,21 @@ const q = (path, k) => path && path.querySelector(`[data-capture="${k}"]`);
     && q(path, "status").textContent === "Getting the key reader ready…", q(path, "status") && q(path, "status").textContent);
   await IP.leaveAddPhone(s.ctx);
 }
+{
+  // A board whose last use PadSpan couldn't put back (problem "restore": it was away then): offered as usual, with
+  // words that Start, and being done, puts its settings back (the server carries the put-back into that arming).
+  const words = /PadSpan couldn't put its settings back after its last use\. Use it and press Start: they go back when you're done\./;
+  const srv = server({ board: { ...BOARD, problem: "restore" } });
+  const s = await opened(srv);
+  const { path } = s.draw();
+  const reader = way(path, "reader");
+  check("choice: a board PadSpan couldn't put back says so, offered with Use it", !!reader && !!q(reader, "use-reader")
+    && words.test(reader.textContent) && !/restarting/.test(reader.textContent)
+    && !!reader.querySelector('[data-capture="recommended"]'), reader && reader.textContent);
+  const plain = await opened(server());
+  const other = way(plain.draw().path, "reader");
+  check("choice: a board with nothing owed says nothing of it", !!other && !words.test(other.textContent), other && other.textContent);
+}
 for (const [label, srv] of [["no board", server({ board: null })],
                             ["an older PadSpan", Object.assign(server(), { answers: { "padspan_ha/key_reader_state": () => { throw err("unknown_command", "Unknown command."); } } })]]) {
   const s = await opened(srv);
