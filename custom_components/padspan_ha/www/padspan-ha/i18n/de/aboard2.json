@@ -545,7 +545,6 @@
 "Who is visiting now, and the room each is in, at the map's lower left": "Wer gerade zu Besuch ist und in welchem Raum, unten links auf der Karte",
 "{n} in building": "{n} im Gebäude",
 "Today: at least {low}, up to {high}": "Heute: mindestens {low}, bis zu {high}",
-"The upper end rises on its own: sleeping Macs, iPads and watches add to it": "Das obere Ende steigt von selbst: Schlafende Macs, iPads und Uhren zählen dazu",
 "People in building over the last 24 hours": "Personen im Gebäude in den letzten 24 Stunden",
 "In the building, last 24 h": "Im Gebäude, letzte 24 h",
 "In the building since {time}": "Im Gebäude seit {time}",
@@ -557,11 +556,13 @@
 "Different people, last 24 h": "Verschiedene Personen, letzte 24 h",
 "Different people since {time}": "Verschiedene Personen seit {time}",
 "at least {low}, up to {high}": "mindestens {low}, bis zu {high}",
-"With nobody arriving, this house added {n} in its first hour.": "Ohne dass jemand kam, hat dieses Haus in seiner ersten Stunde {n} dazugezählt.",
-"After an hour of counting, this shows how many the house added on its own in that hour.": "Nach einer Stunde Zählung steht hier, wie viele das Haus in dieser Stunde von selbst dazugezählt hat.",
 "Known people": "Bekannte Personen",
 "{n} in building: open the last 24 hours": "{n} im Gebäude: die letzten 24 Stunden öffnen",
-"At least counts only people heard all along, two devices to a guest, so it can be below the graph's highest count.": "Mindestens zählt nur durchgehend gehörte Personen, zwei Geräte pro Gast, und kann daher unter dem höchsten Stand der Grafik liegen.",
 "In building: the chip's count": "Im Gebäude: die Zahl des Chips",
-"Highest count: {n} at {time}": "Höchster Stand: {n} um {time}"
+"Highest count: {n} at {time}": "Höchster Stand: {n} um {time}",
+"At least: the most in the building at one time. Up to: with those who came after others had left, or your count of how many came": "Mindestens: die meisten gleichzeitig im Gebäude. Bis zu: mit denen, die kamen, nachdem andere gegangen waren, oder deine Zählung, wie viele gekommen sind",
+"Each phone or watch heard beyond the house's own stands for {n} people, by your count of {count} at {time}.": "Jedes Handy und jede Uhr, die über die des Hauses hinaus zu hören ist, steht für {n} Personen, nach deiner Zählung von {count} um {time}.",
+"Each phone or watch heard beyond the house's own stands for {n} people, by your last count at a busy moment.": "Jedes Handy und jede Uhr, die über die des Hauses hinaus zu hören ist, steht für {n} Personen, nach deiner letzten Zählung zu einem vollen Zeitpunkt.",
+"Each phone or watch heard beyond the house's own stands for about {n} people, until you record how many are here at a busy moment.": "Jedes Handy und jede Uhr, die über die des Hauses hinaus zu hören ist, steht für etwa {n} Personen, bis du festhältst, wie viele zu einem vollen Zeitpunkt da sind.",
+"At least is the most that held for a quarter of an hour, so it can be below the graph's highest minute.": "Mindestens ist die höchste Zahl, die eine Viertelstunde lang hielt, und kann daher unter der höchsten Minute der Grafik liegen."
 }

@@ -4545,10 +4545,8 @@ export function renderClassic(ctx, opts){
     const occDayLabel = el("span",{style:"font-size:10px;text-transform:uppercase;letter-spacing:.04em;color:#94a3b8"},"");
     const occDayNum = el("div",{style:"font-weight:800;font-size:15px;line-height:1.2;color:#5eead4"},"");
     const occDayLow = el("div",{style:"font-size:11px;color:#94a3b8"},"");
-    const occDayHigh = el("div",{style:"font-size:11px;color:#94a3b8"},
-      t("up to: the day's count, which rises on its own as sleeping Macs, iPads and watches wake"));
-    const occDayNote = el("div",{style:"font-size:10px;color:#64748b"},
-      t("Counts iPhones, watches and known people. Android phones stay silent: their owners count only when PadSpan knows them."));
+    const occDayHigh = el("div",{style:"font-size:11px;color:#94a3b8"},"");
+    const occDayNote = el("div",{style:"font-size:10px;color:#64748b"},"");
     const occDay = el("div",{"data-occ-day":"",style:"display:none;margin-top:6px;padding-top:6px;border-top:1px solid #1b3526;line-height:1.4"},
       [occDayLabel, occDayNum, occDayLow, occDayHigh, occDayNote]);
     occCard.appendChild(occDay);
@@ -4558,17 +4556,22 @@ export function renderClassic(ctx, opts){
     const _when = (ts) => new Date(ts * 1000).toDateString() === new Date().toDateString() ? _hm(ts)
       : new Date(ts * 1000).toLocaleDateString([], { month: "short", day: "numeric" }) + " " + _hm(ts);
     const _dayWhen = (v) => v.full_day ? t("Different people, last 24 h") : t("Different people since {time}", { time: _when(v.since) });
-    // The range of the others is the watch share's (visitor_log.py): Android phones are outside it.
-    const _dayRange = (low, high) => t("{low}–{high} by watch share", { low, high });
-    // How many came, as a range (visitor_log.summary): at least a floor from one moment (people heard then, two
-    // devices to a guest), never below the owner's own count; up to the day's count, which rises on its own.
+    // How many came, as a range (visitor_log.summary): at least the most in the building that held a quarter of an
+    // hour, never below the owner's own count; up to the people the count's rises say came, or the owner's count of
+    // how many came and whoever came after it.
     const _dayBoth = (v) => t("at least {low}, up to {high}", { low: v.at_least, high: v.up_to });
-    const _byCount = (v) => Number.isFinite(v.counted) && v.counted >= (v.floor || 0);
+    const _byCount = (v) => Number.isFinite(v.counted) && v.counted >= (v.most || 0);
     const _dayLow = (v) => _byCount(v)
       ? t("at least: your count of {count} at {time}", { count: v.counted, time: _when(v.counted_at) })
-      : Number.isFinite(v.floor_at)
-        ? t("at least: the most heard at one moment, {time}, two devices to a guest; never below your count", { time: _when(v.floor_at) })
-        : t("at least: from 15 minutes after counting began, the most heard at one moment");
+      : Number.isFinite(v.most_at)
+        ? t("at least: the most in the building for a quarter of an hour, at {time}", { time: _when(v.most_at) })
+        : t("at least: from a quarter of an hour after counting began, the most in the building");
+    // What each phone or watch heard beyond the house's own stands for (visitor_log.SCALE, or the owner's count).
+    const _dayScale = (v) => v.scale_by === "count"
+      ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your count of {count} at {time}.", { n: v.scale, count: v.scale_count, time: _when(v.scale_at) })
+      : v.scale_by === "kept"
+        ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your last count at a busy moment.", { n: v.scale })
+        : t("Each phone or watch heard beyond the house's own stands for about {n} people: most Android phones are not heard, and in a crowd bodies hide the rest. Record how many are here at the busiest moment, and your count takes over.", { n: v.scale });
 
     const _fill = (res) => {
       // No estimate in the answer (an older backend, a failed read): a dash, never "undefined".
@@ -4602,6 +4605,10 @@ export function renderClassic(ctx, opts){
         occDayLabel.textContent = _dayWhen(v);
         occDayNum.textContent = _dayBoth(v);
         occDayLow.textContent = _dayLow(v);
+        occDayHigh.textContent = Number.isFinite(v.total) ? t("up to: your count of how many came, and whoever came after it")
+          : t("up to: with those who came after others had left, by the count's rises");
+        occDayNote.textContent = v.scale_by ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your count.", { n: v.scale })
+          : t("Each phone or watch heard beyond the house's own stands for about {n} people: most Android phones stay silent.", { n: v.scale });
         occDay.style.display = "";
       } else {
         occDay.style.display = "none";
@@ -4723,30 +4730,17 @@ export function renderClassic(ctx, opts){
           const line = (txt) => el("div",{style:"font-size:11px;color:#94a3b8;line-height:1.5"},txt);
           body.appendChild(H(_dayWhen(v)));
           body.appendChild(el("div",{style:"font-weight:800;font-size:20px;color:#5eead4"},_dayBoth(v)));
-          body.appendChild(line(t("At least is a floor from one moment: the known people then, plus the phones and watches heard then beyond the household's, two to a guest, as nobody carries more than two that announce themselves. Only devices heard all along for the 15 minutes before count: a Mac or iPad waking up never does. A device that fails to link adds nothing to it, so it does not rise on its own. It is never below your own count.") + " "
-            + (Number.isFinite(v.floor_at) ? t("The most heard at one moment: {n} at {time}.", { n: v.floor, time: _when(v.floor_at) })
-              : t("It counts from 15 minutes after counting began."))
-            + (_byCount(v) ? " " + t("Your count of {count} at {time} is the lower end.", { count: v.counted, time: _when(v.counted_at) })
-              : Number.isFinite(v.counted) ? "" : " " + t("Record the real count below at a busy moment: the lower end is never below it."))));
-          body.appendChild(line(t("Up to: the day's count, ~{n}. It rises on its own: a sleeping Mac, iPad or watch takes a new address each time it wakes, and a wake PadSpan cannot tie to the device before counts as one more for the day.", { n: v.estimate })));
-          body.appendChild(el("div",{style:"font-size:11px;font-weight:700;color:#94a3b8;line-height:1.5"},
-            Number.isFinite(v.drift)
-              ? t("With nobody arriving, this house added {n} in its first hour.", { n: v.drift })
-              : t("After an hour of counting, this shows how many the house added on its own in that hour.")));
+          body.appendChild(line(t("At least is the most in the building that held for a quarter of an hour, so a device waking for a few minutes never sets it. It is never below the count now or a count you recorded.") + " "
+            + (Number.isFinite(v.most_at) ? t("The most: {n} at {time}.", { n: v.most, time: _when(v.most_at) })
+              : t("It counts from a quarter of an hour after counting began."))
+            + (_byCount(v) ? " " + t("Your count of {count} at {time} is the lower end.", { count: v.counted, time: _when(v.counted_at) }) : "")));
+          body.appendChild(line(Number.isFinite(v.total)
+            ? t("Up to: your count of {count} who came in all, at {time}, and whoever the count says came after it.", { count: v.total, time: _when(v.total_at) })
+            : t("Up to: everyone the count's rises say came, each rise after it had fallen (people who came after others had left). People leaving while others arrive in the same quarter of an hour are not seen, so the real number can be above it: record how many came in all below.")));
+          body.appendChild(line(_dayScale(v) + (Number.isFinite(v.background) ? " " + t("The house's own phones and watches nobody claims (about {n} at its quiet times) are taken off first.", { n: Math.round(v.background) }) : "")));
           const kn = v.known || [];
-          const day = [
-            tn(kn.length, "{n} known person", "{n} known people") + (kn.length ? ": " + kn.join(", ") : ""),
-            tn(v.phones || 0, "{n} phone or watch nobody claims, followed across its address changes",
-              "{n} phones and watches nobody claims, followed across their address changes"),
-          ];
-          if (v.household) day.push(tn(v.household, "{n} device heard in counting's first 15 minutes, taken as the household's and left out",
-            "{n} devices heard in counting's first 15 minutes, taken as the household's and left out"));
-          if (v.absorbed) day.push(tn(v.absorbed, "{n} of them taken as a known person's own phone", "{n} of them taken as known people's own phones"));
-          day.push("→ " + tn(v.others, "~{n} other beyond the known", "~{n} others beyond the known")
-            + (v.others_low !== v.others_high ? " (" + _dayRange(v.others_low, v.others_high) + ")" : ""));
-          for (const line of day) body.appendChild(el("div",{style:"font-size:11px;color:#94a3b8;line-height:1.5"},line));
-          body.appendChild(el("div",{style:"font-size:10px;color:#64748b;line-height:1.5;margin-top:4px"},
-            t("The range is by watch share: its top counts every phone and watch as a person, the estimate takes one guest in four wearing a watch as well, the bottom every guest. Only iPhones, Apple Watches and some fitness watches announce themselves: a guest with an Android phone, or with nothing that announces itself, is not in the range, so the real number can be above its top. A real count scales for that. Someone out of the receivers' reach long enough for their phone to change its address counts again when they come back.")));
+          body.appendChild(el("div",{style:"font-size:11px;color:#94a3b8;line-height:1.5"},
+            tn(kn.length, "{n} known person", "{n} known people") + (kn.length ? ": " + kn.join(", ") : "")));
         }
 
         if ((ev.things_seen || []).length) {
@@ -4787,6 +4781,36 @@ export function renderClassic(ctx, opts){
         });
         trainRow.appendChild(trainBtn);
         body.appendChild(trainRow);
+        // How many came in all (visitor_log.py), while different people are counted: the day's own number, never a
+        // scale (only a count of how many are here now scales the count).
+        if (res.visitors_24h) {
+          body.appendChild(el("div",{style:"font-size:11px;color:#94a3b8;margin:10px 0 8px"},
+            t("After an event: how many different people came in all. It becomes today's number; only a count of how many are here now scales the count.")));
+          const cameRow = el("div",{style:"display:flex;align-items:center;gap:8px"});
+          const cameInput = document.createElement("input");
+          cameInput.type="number";cameInput.min="0";cameInput.max="1000";cameInput.step="1";
+          cameInput.placeholder=t("people");
+          cameInput.style.cssText=trainInput.style.cssText;
+          cameRow.appendChild(el("span",{style:"font-size:11px;color:#94a3b8"},t("Came in all:")));
+          cameRow.appendChild(cameInput);
+          const cameBtn = el("button",{class:"btn",style:"width:auto;padding:4px 14px;font-size:11px"});
+          cameBtn.textContent = "💾 " + t("Save");
+          cameBtn.addEventListener("click", async () => {
+            const v = parseInt(cameInput.value);
+            if (isNaN(v) || v < 0) { ctx.toast(t("Enter a valid count")); return; }
+            cameBtn.disabled = true; cameBtn.textContent = t("Saving…");
+            try {
+              await ctx.actions.callWS({type:"padspan_ha/occupancy_train",actual_count:v,came:true});
+              ctx.toast(t("Saved: {n} came in all", { n: v }));
+              cameBtn.textContent = "✔ " + t("Saved");
+            } catch(e) {
+              ctx.toast(t("Save failed: {why}", { why: ctx.helpers.errorText(e) }));
+              cameBtn.disabled=false; cameBtn.textContent=t("Save");
+            }
+          });
+          cameRow.appendChild(cameBtn);
+          body.appendChild(cameRow);
+        }
 
         ctx.actions.openModal(t("People in building"), body, res.hybrid_enabled === false ? t("Phones only — hybrid counting is off") : t("People, not devices"));
       } catch(e) {

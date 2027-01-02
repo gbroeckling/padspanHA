@@ -121,55 +121,58 @@ async function card(answer) {
   const c0 = await card(LIVE);
   check("card: no day line while counting is off (no day's count)", LIVE.visitors_24h === null && !c0.txt.includes("Different people"), c0.txt);
   const nowS = Date.now() / 1000;
-  const day = { ...LIVE, visitors_24h: { estimate: 52, low: 33, high: 65, known: ["Alex", "Jordan"], others: 50,
-    others_low: 31, others_high: 63, phones: 65, household: 0, absorbed: 2, peak: 47, peak_at: nowS - 600, since: nowS - 86400,
-    full_day: true, scaled: null, scaled_count: null, scaled_at: null, scaled_figure: null, at_least: 23, up_to: 52, drift: null,
-    floor: 23, floor_at: nowS - 600, counted: null, counted_at: null } };
+  const day = { ...LIVE, visitors_24h: { building: 20, building_low: 16, building_high: 28, background: 7.4, noise: 3, beyond: 12,
+    known: ["Alex", "Jordan"], phones: 65, household: 2, since: nowS - 86400, full_day: true, at_least: 23, up_to: 52,
+    most: 23, most_at: nowS - 600, counted: null, counted_at: null, scale: 2, scale_by: null, scale_count: null, scale_at: null,
+    total: null, total_at: null } };
   const c = await card(day);
   check("card: how many came, as a range", c.txt.includes("Different people, last 24 h") && c.txt.includes("at least 23, up to 52")
-    && c.txt.includes("at least: the most heard at one moment, ") && c.txt.includes(", two devices to a guest; never below your count"), c.txt);
-  check("card: says the upper end rises on its own", c.txt.includes("up to: the day's count, which rises on its own as sleeping Macs, iPads and watches wake"), c.txt);
-  check("card: the watch share's range is the details' (not the card's)", !c.txt.includes("by watch share") && !c.txt.includes("possibly"), c.txt);
-  check("card: says what is counted, Android on the card", c.txt.includes("Counts iPhones, watches and known people")
-    && c.txt.includes("Android phones stay silent"), c.txt);
-  check("card: no scaled figure without a real count", !c.txt.includes("scaled by"), c.txt);
+    && c.txt.includes("at least: the most in the building for a quarter of an hour, at "), c.txt);
+  check("card: says what the upper end is", c.txt.includes("up to: with those who came after others had left, by the count's rises"), c.txt);
+  check("card: no range of the count here (the details')", !c.txt.includes("possibly"), c.txt);
+  check("card: says what each device stands for, Android on the card",
+    c.txt.includes("Each phone or watch heard beyond the house's own stands for about 2 people: most Android phones stay silent."), c.txt);
+  check("card: no count named without a real count", !c.txt.includes("by your count"), c.txt);
   check("card: the day prints no undefined", clean(c.txt), c.txt);
   c.node.click();
   await settle();
   const body = c.modals[0] ? text(c.modals[0].body) : "";
-  check("modal: the day's section", body.includes("2 known people: Alex, Jordan")
-    && body.includes("65 phones and watches nobody claims, followed across their address changes")
-    && body.includes("2 of them taken as known people's own phones")
-    && body.includes("~50 others beyond the known (31–63 by watch share)") && body.includes("Android"), body);
+  check("modal: the day's section", body.includes("2 known people: Alex, Jordan") && body.includes("Android")
+    && body.includes("The house's own phones and watches nobody claims (about 7 at its quiet times) are taken off first.")
+    && !body.includes("65 phones"), body);
   check("modal: the range, each end said", body.includes("at least 23, up to 52")
-    && body.includes("At least is a floor from one moment: the known people then, plus the phones and watches heard then beyond the household's, two to a guest")
-    && body.includes("Only devices heard all along for the 15 minutes before count: a Mac or iPad waking up never does.")
-    && body.includes("It is never below your own count.") && body.includes("The most heard at one moment: 23 at ")
-    && body.includes("Up to: the day's count, ~52. It rises on its own: a sleeping Mac, iPad or watch takes a new address each time it wakes"), body);
-  check("modal: says the lower end is never below a real count", body.includes("Record the real count below at a busy moment: the lower end is never below it."), body);
-  check("modal: the house's drift, once it has had an hour", body.includes("After an hour of counting, this shows how many the house added on its own in that hour.")
-    && !body.includes("With nobody arriving"), body);
-  check("modal: no household line when none was left out", !body.includes("taken as the household's"), body);
+    && body.includes("At least is the most in the building that held for a quarter of an hour, so a device waking for a few minutes never sets it.")
+    && body.includes("It is never below the count now or a count you recorded.") && body.includes("The most: 23 at ")
+    && body.includes("Up to: everyone the count's rises say came, each rise after it had fallen"), body);
+  check("modal: each device's people, until a count", body.includes("stands for about 2 people: most Android phones are not heard")
+    && body.includes("Record how many are here at the busiest moment, and your count takes over."), body);
+  check("modal: the total's entry, while the day is counted", body.includes("After an event: how many different people came in all.")
+    && body.includes("Came in all:"), body);
   check("modal: the day prints no undefined", clean(body), body);
 
-  // A real count recorded at a busy moment, above the floor: the lower end is the count, never scaled.
-  const counted = { ...day, visitors_24h: { ...day.visitors_24h, household: 3, scaled: 55, scaled_count: 40, scaled_at: nowS - 300,
-    scaled_figure: 34, at_least: 40, up_to: 52, drift: 4, counted: 40, counted_at: nowS - 300 } };
+  // A count of how many were here at a busy moment scales the count and is the lower end; one of how many came in
+  // all is the upper end.
+  const counted = { ...day, visitors_24h: { ...day.visitors_24h, at_least: 40, up_to: 80, counted: 80, counted_at: nowS - 300,
+    scale: 3.1, scale_by: "count", scale_count: 40, scale_at: nowS - 7200, total: 80, total_at: nowS - 300 } };
   const cs = await card(counted);
-  check("card: the lower end by the real count, labelled", cs.txt.includes("at least 40, up to 52")
-    && cs.txt.includes("at least: your count of 40 at ") && !cs.txt.includes("scaled") && !cs.txt.includes("55"), cs.txt);
+  check("card: the lower end by the real count, labelled", cs.txt.includes("at least 40, up to 80")
+    && cs.txt.includes("at least: your count of 80 at ") && cs.txt.includes("up to: your count of how many came, and whoever came after it")
+    && cs.txt.includes("stands for 3.1 people, by your count."), cs.txt);
   cs.node.click();
   await settle();
   const bs = cs.modals[0] ? text(cs.modals[0].body) : "";
-  check("modal: the real count is the lower end", bs.includes("Your count of 40 at ") && bs.includes(" is the lower end.")
-    && !bs.includes("Record the real count below") && !bs.includes("scales it"), bs);
-  // Before counting has settled (its first 15 minutes) there is no floor yet.
-  const early = await card({ ...day, visitors_24h: { ...day.visitors_24h, at_least: 0, floor: 0, floor_at: null } });
-  check("card: no floor in counting's first 15 minutes, said", early.txt.includes("at least 0, up to 52")
-    && early.txt.includes("at least: from 15 minutes after counting began, the most heard at one moment"), early.txt);
-  check("modal: the household's devices left out", bs.includes("3 devices heard in counting's first 15 minutes, taken as the household's and left out"), bs);
-  check("modal: the house's own drift", bs.includes("With nobody arriving, this house added 4 in its first hour."), bs);
+  check("modal: the counts said", bs.includes("Your count of 80 at ") && bs.includes(" is the lower end.")
+    && bs.includes("Up to: your count of 80 who came in all, at ") && bs.includes("stands for 3.1 people, by your count of 40 at "), bs);
   check("modal: the counted day prints no undefined", clean(bs), bs);
+  const kept = await card({ ...day, visitors_24h: { ...day.visitors_24h, scale: 2.6, scale_by: "kept" } });
+  kept.node.click();
+  await settle();
+  const bk = kept.modals[0] ? text(kept.modals[0].body) : "";
+  check("modal: a kept scale says so", bk.includes("stands for 2.6 people, by your last count at a busy moment."), bk);
+  // In counting's first quarter of an hour there is no held count yet.
+  const early = await card({ ...day, visitors_24h: { ...day.visitors_24h, at_least: 0, most: null, most_at: null } });
+  check("card: nothing held in counting's first quarter of an hour, said", early.txt.includes("at least 0, up to 52")
+    && early.txt.includes("at least: from a quarter of an hour after counting began, the most in the building"), early.txt);
 
   const young = await card({ ...day, visitors_24h: { ...day.visitors_24h, full_day: false, since: nowS - 1200 } });
   check("card: a young log says since when", young.txt.includes("Different people since "), young.txt);
@@ -188,7 +191,7 @@ async function card(answer) {
   const c = await card(ans);
   const v = ans.visitors_24h;
   check("sample mode: the day's line shows", c.txt.includes("Different people, last 24 h")
-    && c.txt.includes(`at least ${v.at_least}, up to ${v.up_to}`) && v.at_least > ans.total_estimate && v.up_to >= v.at_least, c.txt);
+    && c.txt.includes(`at least ${v.at_least}, up to ${v.up_to}`) && v.at_least >= ans.total_estimate && v.up_to >= v.at_least, c.txt);
   check("sample mode: prints no undefined", clean(c.txt), c.txt);
   // Live Aboard's people chip and its card read the same day off the snapshot, with counting on in the sample's settings.
   const b = house.snapshot().building, tl = b && b.timeline;

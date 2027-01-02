@@ -292,7 +292,8 @@ async function _loadOccupancy(ctx, el, container) {
       }
       for (const obs of [...training].reverse().slice(0, 20)) {
         const d = obs.ts ? new Date(obs.ts).toLocaleString() : "?";
-        histGrid.appendChild(el("div", { style: "color:#94a3b8" }, d));
+        // A count of how many came in all (the People in building card) stands beside the day's upper end then.
+        histGrid.appendChild(el("div", { style: "color:#94a3b8" }, obs.came ? d + " · " + t("came in all") : d));
         histGrid.appendChild(el("div", { style: "color:#52b788;font-weight:600;text-align:right" }, String(obs.actual ?? "?")));
         histGrid.appendChild(el("div", { style: `color:${obs.estimated === obs.actual ? "#52b788" : "#f59e0b"};text-align:right` }, String(obs.estimated ?? "?")));
         histGrid.appendChild(el("div", { style: "color:#94a3b8;text-align:right" },

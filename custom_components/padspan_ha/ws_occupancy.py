@@ -34,6 +34,7 @@ Split out of websocket.py; registration stays there.
 from __future__ import annotations
 
 import logging
+import math
 import time
 from datetime import datetime, timezone
 from typing import Any
@@ -395,10 +396,11 @@ def _sensor_rooms(hass: HomeAssistant, room_names: dict[str, str], room_floor: d
 
 def _accuracy_stats(observations: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Summarize estimate-vs-actual error over a set of training observations."""
+    # A count of how many came in all (visitor_log.py) is not a moment's headcount: the estimate then was another number.
     errors = [
         o["estimated"] - o["actual"]
         for o in observations
-        if o.get("estimated") is not None and o.get("actual") is not None
+        if o.get("estimated") is not None and o.get("actual") is not None and not o.get("came")
     ]
     n = len(errors)
     if not n:
@@ -424,6 +426,28 @@ def _training_accuracy(training: list[dict[str, Any]]) -> dict[str, Any]:
         "overall": _accuracy_stats(training),
         "recent": _accuracy_stats(training[-20:]) if len(training) > 20 else None,
     }
+
+
+def _real_counts(training: Any) -> tuple[list[tuple[float, int, bool]], float | None]:
+    """The real counts the owner recorded for the whole house (Record the real
+    count; one for a room is not a headcount of the house) as the day's count
+    takes them (visitor_log.summary): [(unix, people, came)], came for how
+    many came in all; and the scale kept with the latest count that gave one."""
+    counts: list[tuple[float, int, bool]] = []
+    kept = kept_at = None
+    for obs in training if isinstance(training, list) else []:
+        try:
+            if not isinstance(obs, dict) or obs.get("room"):
+                continue
+            ts = datetime.fromisoformat(str(obs["ts"])).timestamp()
+            counts.append((ts, int(obs["actual"]), bool(obs.get("came"))))
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        sc = obs.get("scale")
+        if isinstance(sc, (int, float)) and not isinstance(sc, bool) and math.isfinite(sc) and sc >= 0 \
+                and (kept_at is None or ts >= kept_at):
+            kept, kept_at = float(sc), ts
+    return counts, kept
 
 
 # ── The estimate ────────────────────────────────────────────────────────────
@@ -466,7 +490,7 @@ def _fuse(clusters: list[dict[str, Any]], people: list[dict[str, Any]], sensed: 
     firm = known + len(unknown_phones)
     floor = len(sensed["occupancy_rooms"]) or (1 if sensed["motion_rooms"] else 0)
     return {"bodies": bodies, "unknown_phones": unknown_phones, "unaccounted": unaccounted,
-            "placed_rooms": placed_rooms, "firm": firm, "estimate": max(firm, floor)}
+            "placed_rooms": placed_rooms, "firm": firm, "floor": floor, "estimate": max(firm, floor)}
 
 
 async def compute_occupancy_estimate(hass: HomeAssistant) -> dict[str, Any]:
@@ -555,17 +579,24 @@ async def compute_occupancy_estimate(hass: HomeAssistant) -> dict[str, Any]:
     #    are the people already counted, wherever a weak beacon put them —
     #    the first deploy added a person for every occupied room and said 4
     #    with 2 home. Motion attributes, and floors an otherwise empty count.
+    #    While Count different people over the day is on (visitor_log.py),
+    #    the count is its own instead: the devices heard at once less the
+    #    house's own level, each beyond its noise standing for the scale's
+    #    people (what is known of phones at a party, or a real count).
+    #    A room's bodies merged a crowd into one person a room. Without its
+    #    day of history there is no house's own level to take off, and a
+    #    count of devices would add the household's own iPads, Macs and
+    #    watches to every quiet house, so with it off the rooms stay.
     known = len(people)
     _fused = _fuse(clusters, people, sensed)
     bodies, unknown_phones, unaccounted = _fused["bodies"], _fused["unknown_phones"], _fused["unaccounted"]
     placed_rooms, firm, estimate = _fused["placed_rooms"], _fused["firm"], _fused["estimate"]
     low = firm
     high = firm + len(unaccounted)
-    unknown = estimate - known
 
     # The day's count (visitor_log.py): who this estimate counted and the
     # rotating addresses it weighed, each with when it was last heard. Its own
-    # failure never costs the count now.
+    # failure never costs the count now: the rooms' one stays.
     visitors = None
     try:
         from .visitor_log import get_visitor_log  # noqa: PLC0415
@@ -578,26 +609,26 @@ async def compute_occupancy_estimate(hass: HomeAssistant) -> dict[str, Any]:
                 age = ad.get("age_s")
                 if addr in fps and isinstance(age, (int, float)):
                     heard[addr] = max(heard.get(addr, 0.0), now - float(age))
-            # The real counts the owner recorded for the whole house (Record
-            # the real count; one for a room is not a headcount of the house).
-            counts = []
-            for obs in training if isinstance(training, list) else []:
-                try:
-                    if isinstance(obs, dict) and not obs.get("room"):
-                        counts.append((datetime.fromisoformat(str(obs["ts"])).timestamp(), int(obs["actual"])))
-                except (KeyError, TypeError, ValueError, OverflowError):
-                    continue
-            vlog.note(people, fps, heard, now, claimed_addrs, building=estimate)
-            visitors = vlog.summary(now, counts)
+            counts, kept = _real_counts(training)
+            vlog.note(people, fps, heard, now, claimed_addrs, headcounts=counts, kept=kept)
+            visitors = vlog.summary(now, counts, kept)
+            if visitors is not None:
+                # A sensed room nobody is placed in is still somebody (the floor).
+                estimate = max(visitors["building"], _fused["floor"])
+                low = min(estimate, visitors["building_low"])
+                high = max(estimate, visitors["building_high"]) + len(unaccounted)
+                vlog.keep_building(now, estimate)
             from .visitor_log import note_building  # noqa: PLC0415
             note_building(hass, estimate, visitors, now, vlog.timeline(now, counts))
     except Exception as err:
         _quiet_error("ws_occupancy:visitor_log")
         _LOGGER.debug("visitor log failed: %s", err)
+    unknown = estimate - known
+    crowd = bool(visitors) and estimate > known
 
     if not hybrid or known == 0:
         confidence = "low"
-    elif not unknown_phones and not unaccounted and all(p["room"] and not p.get("assumed") for p in people):
+    elif not unknown_phones and not unaccounted and not crowd and all(p["room"] and not p.get("assumed") for p in people):
         confidence = "high"
     else:
         confidence = "medium"
@@ -609,7 +640,8 @@ async def compute_occupancy_estimate(hass: HomeAssistant) -> dict[str, Any]:
     for b in unknown_phones:
         counted.append({"name": "Unknown phone", "kind": "unknown", "room": b["room"],
                         "via": f"{len(b['addresses'])} rotating address{'es' if len(b['addresses']) != 1 else ''}"})
-    slots = estimate - firm
+    # The rooms' own sensed people: the day's count (while on) is no room's.
+    slots = _fused["estimate"] - firm
     for r in unaccounted + [m for m in sensed["motion_rooms"] if m not in placed_rooms and m not in unaccounted]:
         if slots <= 0:
             break
@@ -707,28 +739,51 @@ async def ws_occupancy_estimate(hass: HomeAssistant, connection, msg) -> None:
     # be kept in the settings, which could then never be saved again.
     vol.Required("actual_count"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1000)),
     vol.Optional("room"): vol.All(name_text, vol.Length(max=120)),
+    # How many came in all, for the day's count (visitor_log.py), not how many are here now.
+    vol.Optional("came"): bool,
 })
 @websocket_api.async_response
 @admin_if_enhanced_security
 async def ws_occupancy_train(hass: HomeAssistant, connection, msg) -> None:
-    """Record an actual headcount beside what the estimator said at the time."""
+    """Record an actual headcount beside what the estimator said at the time:
+    how many are here now, or (came, the whole house) how many came in all,
+    beside the day's upper end. While Count different people over the day is
+    on, the scale a count of how many are here gives the day's count is kept
+    with it: it scales the next event once this one has left the day (a count
+    of how many came never scales: visitor_log.py)."""
     _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if not _st:
         connection.send_error(msg["id"], "no_settings", NOT_LOADED_MESSAGE)
         return
 
     est = await compute_occupancy_estimate(hass)
+    room = (msg.get("room") or "").strip()
+    came = bool(msg.get("came")) and not room
     observation = {
         "ts": datetime.now(timezone.utc).isoformat(),
         "actual": int(msg["actual_count"]),
-        "room": (msg.get("room") or "").strip(),
-        "estimated": est["total_estimate"],
+        "room": room,
+        "estimated": (est.get("visitors_24h") or {}).get("up_to") if came else est["total_estimate"],
         "low": est["total_low"],
         "high": est["total_high"],
         "known": est["known"],
         "unknown": est["unknown"],
     }
+    if came:
+        observation["came"] = True
     training = list(_st.data.get("occupancy_training") or [])
+    if not room and not came:
+        try:
+            from .visitor_log import get_visitor_log  # noqa: PLC0415
+            vlog = get_visitor_log(hass)
+            counts, kept = _real_counts(training + [observation])
+            day = vlog.summary(time.time(), counts, kept) if vlog is not None else None
+            at = datetime.fromisoformat(observation["ts"]).timestamp()
+            if day and day["scale_at"] is not None and abs(day["scale_at"] - at) < 1.0:
+                observation["scale"] = day["scale"]
+        except Exception as err:
+            _quiet_error("ws_occupancy:train_scale")
+            _LOGGER.debug("count's scale not kept: %s", err)
     training.append(observation)
     if len(training) > 100:
         training = training[-100:]

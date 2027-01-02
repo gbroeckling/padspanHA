@@ -655,40 +655,30 @@
 "one": "{n} personne connue",
 "other": "{n} personnes connues"
 },
-"{n} phones and watches nobody claims, followed across their address changes": {
-"one": "{n} téléphone ou montre que personne ne revendique, suivi à travers ses changements d’adresse",
-"other": "{n} téléphones et montres que personne ne revendique, suivis à travers leurs changements d’adresse"
-},
-"{n} of them taken as known people's own phones": {
-"one": "{n} d’entre eux compté comme le téléphone d’une personne connue",
-"other": "{n} d’entre eux comptés comme les téléphones de personnes connues"
-},
-"~{n} others beyond the known": {
-"one": "~{n} autre personne en plus des personnes connues",
-"other": "~{n} autres personnes en plus des personnes connues"
-},
-"The range is by watch share: its top counts every phone and watch as a person, the estimate takes one guest in four wearing a watch as well, the bottom every guest. Only iPhones, Apple Watches and some fitness watches announce themselves: a guest with an Android phone, or with nothing that announces itself, is not in the range, so the real number can be above its top. A real count scales for that. Someone out of the receivers' reach long enough for their phone to change its address counts again when they come back.": "La fourchette dépend de la part de montres : son haut compte chaque téléphone et chaque montre comme une personne, l’estimation suppose qu’un invité sur quatre porte aussi une montre, le bas que tous en portent une. Seuls les iPhone, les Apple Watch et certaines montres de sport se signalent : un invité avec un téléphone Android, ou sans rien qui se signale, n’est pas dans la fourchette, donc le vrai nombre peut dépasser son haut. Un vrai comptage corrige cela. Une personne hors de portée des récepteurs assez longtemps pour que son téléphone change d’adresse est comptée à nouveau à son retour.",
-"Counts iPhones, watches and known people. Android phones stay silent: their owners count only when PadSpan knows them.": "Compte les iPhone, les montres et les personnes connues. Les téléphones Android restent muets : leurs propriétaires ne comptent que si PadSpan les connaît.",
-"{low}–{high} by watch share": "{low}–{high} selon la part de montres",
-"{n} devices heard in counting's first 15 minutes, taken as the household's and left out": {
-"one": "{n} appareil entendu dans les 15 premières minutes du comptage, considéré comme celui du foyer et laissé de côté",
-"other": "{n} appareils entendus dans les 15 premières minutes du comptage, considérés comme ceux du foyer et laissés de côté"
-},
 "Counting different people from now": "Comptage des personnes différentes à partir de maintenant",
 "Counting different people stopped, and the day's log removed": "Comptage des personnes différentes arrêté, journal de la journée supprimé",
 "Count different people over the day": "Compter les personnes différentes sur la journée",
 "for a party or an open house: the People in building card adds how many different people came in the last 24 hours, as a range. Switch it on at least 15 minutes before guests arrive: what is heard in those 15 minutes is taken as the household's. Off removes the day's log.": "pour une fête ou des portes ouvertes : la carte Personnes dans le bâtiment ajoute, en fourchette, combien de personnes différentes sont venues ces dernières 24 heures. Activez-le au moins 15 minutes avant l’arrivée des invités : ce qui est entendu pendant ces 15 minutes est considéré comme appartenant au foyer. Le désactiver supprime le journal de la journée.",
 "at least {low}, up to {high}": "au moins {low}, jusqu’à {high}",
-"up to: the day's count, which rises on its own as sleeping Macs, iPads and watches wake": "jusqu’à : le compte du jour, qui monte de lui-même quand des Mac, iPad et montres en veille se réveillent",
-"Up to: the day's count, ~{n}. It rises on its own: a sleeping Mac, iPad or watch takes a new address each time it wakes, and a wake PadSpan cannot tie to the device before counts as one more for the day.": "Jusqu’à : le compte du jour, ~{n}. Il monte de lui-même : un Mac, un iPad ou une montre en veille prend une nouvelle adresse à chaque réveil, et un réveil que PadSpan ne peut pas rattacher à l’appareil d’avant compte comme un de plus pour la journée.",
-"With nobody arriving, this house added {n} in its first hour.": "Sans que personne n’arrive, cette maison en a ajouté {n} pendant sa première heure.",
-"After an hour of counting, this shows how many the house added on its own in that hour.": "Après une heure de comptage, ceci indique combien la maison en a ajouté d’elle-même pendant cette heure.",
 "at least: your count of {count} at {time}": "au moins : votre comptage de {count} à {time}",
-"at least: the most heard at one moment, {time}, two devices to a guest; never below your count": "au moins : le plus entendu à un même moment, {time}, deux appareils par invité ; jamais sous votre comptage",
-"at least: from 15 minutes after counting began, the most heard at one moment": "au moins : dès 15 minutes après le début du comptage, le plus entendu à un même moment",
-"At least is a floor from one moment: the known people then, plus the phones and watches heard then beyond the household's, two to a guest, as nobody carries more than two that announce themselves. Only devices heard all along for the 15 minutes before count: a Mac or iPad waking up never does. A device that fails to link adds nothing to it, so it does not rise on its own. It is never below your own count.": "Au moins est un plancher tiré d’un seul moment : les personnes connues à ce moment-là, plus les téléphones et montres entendus alors au-delà de ceux du foyer, deux par invité, car personne ne porte plus de deux appareils qui se signalent. Seuls comptent les appareils entendus sans interruption pendant les 15 minutes d’avant : un Mac ou un iPad qui se réveille, jamais. Un appareil qui ne peut pas être rattaché n’y ajoute rien, il ne monte donc pas de lui-même. Il n’est jamais sous votre propre comptage.",
-"The most heard at one moment: {n} at {time}.": "Le plus entendu à un même moment : {n} à {time}.",
-"It counts from 15 minutes after counting began.": "Il compte dès 15 minutes après le début du comptage.",
 "Your count of {count} at {time} is the lower end.": "Votre comptage de {count} à {time} est le bas de la fourchette.",
-"Record the real count below at a busy moment: the lower end is never below it.": "Notez le vrai nombre ci-dessous à un moment chargé : le bas de la fourchette n’est jamais en dessous."
+"came in all": "venus en tout",
+"at least: the most in the building for a quarter of an hour, at {time}": "au moins : le plus de monde dans le bâtiment pendant un quart d’heure, à {time}",
+"at least: from a quarter of an hour after counting began, the most in the building": "au moins : à partir d’un quart d’heure après le début du comptage, le plus de monde dans le bâtiment",
+"Each phone or watch heard beyond the house's own stands for {n} people, by your count of {count} at {time}.": "Chaque téléphone ou montre entendu au-delà de ceux de la maison compte pour {n} personnes, d’après votre comptage de {count} à {time}.",
+"Each phone or watch heard beyond the house's own stands for {n} people, by your last count at a busy moment.": "Chaque téléphone ou montre entendu au-delà de ceux de la maison compte pour {n} personnes, d’après votre dernier comptage à un moment chargé.",
+"Each phone or watch heard beyond the house's own stands for about {n} people: most Android phones are not heard, and in a crowd bodies hide the rest. Record how many are here at the busiest moment, and your count takes over.": "Chaque téléphone ou montre entendu au-delà de ceux de la maison compte pour environ {n} personnes : la plupart des téléphones Android ne s’entendent pas, et dans une foule les corps masquent le reste. Notez combien de personnes sont là au moment le plus chargé, et votre comptage prend le relais.",
+"At least is the most in the building that held for a quarter of an hour, so a device waking for a few minutes never sets it. It is never below the count now or a count you recorded.": "Au moins est le plus grand nombre dans le bâtiment qui a tenu un quart d’heure : un appareil qui se réveille quelques minutes ne le fixe donc jamais. Il n’est jamais sous le nombre actuel ni sous un comptage que vous avez noté.",
+"The most: {n} at {time}.": "Le plus : {n} à {time}.",
+"It counts from a quarter of an hour after counting began.": "Il compte à partir d’un quart d’heure après le début du comptage.",
+"Up to: your count of {count} who came in all, at {time}, and whoever the count says came after it.": "Jusqu’à : votre comptage de {count} personnes venues en tout, à {time}, et celles que le nombre indique arrivées ensuite.",
+"Up to: everyone the count's rises say came, each rise after it had fallen (people who came after others had left). People leaving while others arrive in the same quarter of an hour are not seen, so the real number can be above it: record how many came in all below.": "Jusqu’à : toutes les personnes que les hausses du nombre indiquent arrivées, chaque hausse après une baisse (des gens venus après le départ d’autres). Les départs et arrivées dans le même quart d’heure ne se voient pas, le vrai nombre peut donc être au-dessus : notez ci-dessous combien sont venus en tout.",
+"The house's own phones and watches nobody claims (about {n} at its quiet times) are taken off first.": "Les téléphones et montres de la maison que personne ne réclame (environ {n} aux heures calmes) sont retirés d’abord.",
+"After an event: how many different people came in all. It becomes today's number; only a count of how many are here now scales the count.": "Après un événement : combien de personnes différentes sont venues en tout. Cela devient le nombre du jour ; seul un comptage des personnes présentes maintenant ajuste le comptage.",
+"Came in all:": "Venus en tout :",
+"Saved: {n} came in all": "Enregistré : {n} venus en tout",
+"up to: your count of how many came, and whoever came after it": "jusqu’à : votre comptage des personnes venues, et celles arrivées ensuite",
+"up to: with those who came after others had left, by the count's rises": "jusqu’à : avec celles venues après le départ d’autres, d’après les hausses du nombre",
+"Each phone or watch heard beyond the house's own stands for {n} people, by your count.": "Chaque téléphone ou montre entendu au-delà de ceux de la maison compte pour {n} personnes, d’après votre comptage.",
+"Each phone or watch heard beyond the house's own stands for about {n} people: most Android phones stay silent.": "Chaque téléphone ou montre entendu au-delà de ceux de la maison compte pour environ {n} personnes : la plupart des téléphones Android restent muets."
 }
