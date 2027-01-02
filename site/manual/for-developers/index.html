@@ -291,11 +291,19 @@ presses Refresh BLE Identity after each phone (and turns advertising on again if
 (10 seconds at most). Each offer, in <code>key_reader_state</code> and in the event, says its <code>source</code>
 (<code>irk_capture</code>, <code>pasted</code> or <code>iphone_reader</code>) and, for a board's capture, its <code>board_id</code>. Disarm, the minutes running out, PadSpan unloading or Home Assistant stopping
 put back what it changed, once the board is there again: its profile (one more restart, listed as
-<code>restarting</code> and online as above), then its advertising. A call to an unavailable entity is not taken as
+<code>restarting</code> and online as above), then its advertising. The profile is put back only while the board
+still shows Heart Sensor: a board on any other profile has its own, put back already or chosen since by
+the owner, and is left as it is. A call to an unavailable entity is not taken as
 done. Arming the board while its put-back is still running takes the put-back over: never refused as
 offline, it waits for a restart the put-back started, and carries over what the board had before
-PadSpan's first change, so its own end puts that back. At Home Assistant's stop, a put-back already
-running is waited for and every put-back gets 40 seconds at most. A put-back that fails is kept in memory
+PadSpan's first change, so its own end puts that back, unless the board shows another profile than
+Heart Sensor by then: that one is put back. Home Assistant's stop waits for the put-backs in its first
+stage, its shutdown jobs, before <code>homeassistant_stop</code>: the armed board is put back as its arming ends, a
+put-back already running is waited for, and each gets 15 seconds at most (Home Assistant gives that stage
+20). Only then does ESPHome still mark a board that restarts unavailable, so the put-back sees it come
+back and turns its advertising off after the profile; from <code>homeassistant_stop</code> on it marks nothing
+unavailable, and closes its connections only at the close. Arming a board while Home Assistant stops is
+refused with <code>stopping</code>. A put-back that fails is kept in memory
 for that board until it is done: <code>key_reader_state</code> shows it as the board's <code>problem</code> <code>restore</code>, and it is
 tried again at that board's next arming or at a disarm while the board is there (a restart of Home
 Assistant forgets it). A board that is offline is refused with <code>board_offline</code>; a board with no Status
@@ -466,7 +474,7 @@ between versions. For automations, use the entities, services and events in
   <tr><td><code>padspan_ha/irk_offer_text</code></td><td><code>text</code></td><td>always</td><td><code>ws_key_reader.py</code></td><td>Offers a pasted key, no waiting needed: 32 hex characters as written, base64 byte-reversed as Home Assistant reads it, or everything from the password box of the Mac's Keychain entry (its Remote IRK). Answers as irk_offer does: {offer_id, matched_count, verified, already_saved_as?}, or <code>invalid</code> / <code>not_an_irk</code>; never the key.</td></tr>
   <tr><td><code>padspan_ha/irk_remove</code></td><td><code>irk_hex</code></td><td>always</td><td><code>ws_irk.py</code></td><td>Remove a PadSpan-managed IRK and reload the resolver.</td></tr>
   <tr><td><code>padspan_ha/irk_validate</code></td><td><code>irk_hex</code></td><td>always</td><td><code>ws_irk.py</code></td><td>Test an IRK against all currently-visible BLE RPAs.</td></tr>
-  <tr><td><code>padspan_ha/key_reader_arm</code></td><td><code>minutes</code> (optional), <code>board_id</code> (optional)</td><td>always</td><td><code>ws_key_reader.py</code></td><td><b>Add a phone</b>: PadSpan waits 1 to 30 minutes (10) for a phone to pair with the key reader, and fires <code>padspan_key_reader</code>. With <code>board_id</code> (an irk-capture ESP32 from key_reader_state's boards), PadSpan readies that board in the background (BLE Profile to Heart Sensor, advertising on, a new identity), offers each key it captures, and on disarm puts back what it changed; refused with <code>board_offline</code> or <code>not_found</code>. Answers {armed_until, board?}.</td></tr>
+  <tr><td><code>padspan_ha/key_reader_arm</code></td><td><code>minutes</code> (optional), <code>board_id</code> (optional)</td><td>always</td><td><code>ws_key_reader.py</code></td><td><b>Add a phone</b>: PadSpan waits 1 to 30 minutes (10) for a phone to pair with the key reader, and fires <code>padspan_key_reader</code>. With <code>board_id</code> (an irk-capture ESP32 from key_reader_state's boards), PadSpan readies that board in the background (BLE Profile to Heart Sensor, advertising on, a new identity), offers each key it captures, and on disarm puts back what it changed; refused with <code>board_offline</code>, <code>not_found</code> or, while Home Assistant stops, <code>stopping</code>. Answers {armed_until, board?}.</td></tr>
   <tr><td><code>padspan_ha/key_reader_disarm</code></td><td>–</td><td>always</td><td><code>ws_key_reader.py</code></td><td>Stop waiting for a phone.</td></tr>
   <tr><td><code>padspan_ha/key_reader_hello</code></td><td><code>reader_name</code>, <code>version</code>, <code>profile_ok</code>, <code>profile_expires</code> (optional)</td><td>always</td><td><code>ws_key_reader.py</code></td><td>A key reader says it is there (its Mac's service, every minute), with whether its iPhone's Bluetooth logging profile is on and when it ends.</td></tr>
   <tr><td><code>padspan_ha/key_reader_state</code></td><td>–</td><td>always</td><td><code>ws_key_reader.py</code></td><td>Whether PadSpan waits for a phone, the key readers heard from in the last 3 minutes, the irk-capture boards in Home Assistant ({board_id, name, ble_name, online, status, profile, advertising, preparing, offline_since, problem, result}; preparing until the board shows its new name after each new identity; result, for the board armed, what came of the last phone: {kind: captured, no_irk, failed or reconnected, at, ble_name: the name the phone saw}, kept until the next phone connects, the next arming or disarm), and the offered keys by offer_id, each with its source (irk_capture, pasted, iphone_reader) and board_id (never a key).</td></tr>
