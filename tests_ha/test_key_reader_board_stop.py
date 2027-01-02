@@ -3,16 +3,20 @@
 # Licensed under the GNU General Public License v3.0
 """The key reader's board put back while Home Assistant stops, in a real Home Assistant (ws_key_reader.py).
 
-Home Assistant's stop (core.async_stop) cancels background tasks, sets aside the tasks running when it begins (they
-are cancelled after its final writes) and waits, up to 100 s, only for tasks made after it began. The main suite
-stands in for that stop (tests/test_key_reader_boards.py _Board.stop); here it is Home Assistant's own: a put-back
-already running when the stop begins (the owner left Add a phone a moment before, the board restarting into its own
-profile) still gets the board's advertising back off, during the stop, and the stop is not held past BOARD_STOP_S by
-a board that does not come back.
+Home Assistant's stop (core.async_stop) first runs its shutdown jobs and waits for them, up to 20 s, while every
+integration still runs; only then does it fire homeassistant_stop. PadSpan's put-back is one of those jobs. From
+homeassistant_stop on, ESPHome marks nothing unavailable (checked in Home Assistant 2024.8.0, 2025.6.0 and 2026.12.3:
+esphome/manager.py on_disconnect, "if not hass.is_stopping"), so a board that restarts then is never seen to go and
+come back. The main suite stands in for that stop (tests/test_key_reader_boards.py _Board.stop); here it is Home
+Assistant's own: a board armed when the stop begins is put back in the stop's first stage, its profile and then its
+advertising; a put-back already running when the stop begins (the owner left Add a phone a moment before, the board
+restarting into its own profile) still gets the board's advertising back off; and the stop is not held past
+BOARD_STOP_S by a board that does not come back.
 
 The board is a made-up irk-capture ESP32: its entities in Home Assistant's registries under irk-capture's names, its
 states set here, and its select, switch and button answered by services this test registers (a profile change
-restarts it: every entity unavailable, then back with advertising on, as its start_on_boot does).
+restarts it: every entity unavailable, then back with advertising on, as its start_on_boot does; while Home
+Assistant stops, its states kept as they are, as ESPHome keeps them then).
 """
 
 from __future__ import annotations
@@ -85,7 +89,8 @@ class _Board:
         for role, *_rest in ROLES:
             if self.state(role) != "unavailable":
                 self.saved[role] = self.state(role)
-            self.put(role, "unavailable")
+            if not self.hass.is_stopping:         # as ESPHome: nothing marked unavailable while Home Assistant stops
+                self.put(role, "unavailable")
         if self.comes_back:
             self.hass.loop.call_later(0.05, self.back)
 
@@ -130,17 +135,38 @@ async def _armed_then_left(hass, admin) -> _Board:
     return board
 
 
+async def test_a_board_armed_as_home_assistant_stops_is_put_back_in_its_first_stage(hass, padspan, admin, monkeypatch):
+    monkeypatch.setattr(KR, "BOARD_STOP_S", 5)
+    board = _Board(hass)
+    armed = await call(admin, {"type": f"{DOMAIN}/key_reader_arm", "board_id": board.board_id, "minutes": 5})
+    assert armed["success"], armed
+    await _until(lambda: board.did()[-1:] == [("button", "press")])
+    await admin.close()
+    await asyncio.sleep(0.05)
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    async with asyncio.timeout(30):
+        await hass.async_stop()
+    assert loop.time() - started < 4, "the put-back waited for a restart it could not see"
+    assert board.did()[2:] == [("select", "select_option"), ("switch", "turn_off")]
+    assert board.calls[2][2]["option"] == "Keyboard"
+    # Both before homeassistant_stop: Home Assistant is still running then, in its stop's first stage.
+    assert [when for *_rest, when in board.calls[2:]] == [CoreState.running, CoreState.running]
+    assert board.state("profile") == "Keyboard" and board.state("advertising") == "off"
+
+
 async def test_home_assistants_stop_waits_for_a_put_back_already_running(hass, padspan, admin):
     board = await _armed_then_left(hass, admin)
     stopping = asyncio.ensure_future(hass.async_stop())         # not a task Home Assistant keeps
-    await _until(lambda: hass.state is CoreState.stopping)
-    await asyncio.sleep(0.2)
+    await asyncio.sleep(0.3)
+    # Held in its first stage, its shutdown jobs, before homeassistant_stop.
     assert not stopping.done(), "Home Assistant's stop did not wait for the put-back"
+    assert hass.state is CoreState.running
     board.back()                                                    # back in Keyboard, advertising on
     async with asyncio.timeout(30):
         await stopping
     assert board.did()[3:] == [("switch", "turn_off")]
-    assert board.calls[3][3] is CoreState.stopping                  # during the stop, waited for
+    assert board.calls[3][3] is CoreState.running                   # in the stop's first stage, waited for
     assert board.state("profile") == "Keyboard" and board.state("advertising") == "off"
 
 

@@ -2881,14 +2881,17 @@ OVERVIEW_TURN_EVENTS: frozenset[str] = frozenset(f"overview_turn:{w}" for w in O
 # turned on, a new identity given (board_profile_set, board_advertising_on, board_identity_refreshed, each a call that
 # went through); a key it captured offered, not heard now or heard (board_offer, board_offer_verified); a phone that
 # paired without sharing its key (board_no_irk); a call to the board that failed (board_problem); what PadSpan changed
-# put back at the end (board_restored). A key pasted (irk_offer_text): offered, from the Mac's Keychain text among
-# them, or refused (pasted_offer, pasted_offer_keychain, pasted_refused).
+# put back at the end (board_restored); a put-back running as Home Assistant stops, waited on in its first stage, and
+# one cut short by the seconds it gets there (board_stop_put_back, board_stop_cut: saved at once, save_counters_now).
+# A key pasted (irk_offer_text): offered, from the Mac's Keychain text among them, or refused (pasted_offer,
+# pasted_offer_keychain, pasted_refused).
 KEY_READER_WORDS: tuple[str, ...] = ("armed", "offer", "offer_verified", "offer_refused_not_armed", "offer_refused_invalid",
                                      "offer_refused_not_an_irk", "saved", "saved_again", "save_backup_failed",
                                      "save_refused", "person_new", "tracker_now", "tracker_later", "tracker_none",
                                      "tracker_given", "board_armed", "board_refused_offline", "board_profile_set",
                                      "board_advertising_on", "board_identity_refreshed", "board_offer",
                                      "board_offer_verified", "board_no_irk", "board_problem", "board_restored",
+                                     "board_stop_put_back", "board_stop_cut",
                                      "pasted_offer", "pasted_offer_keychain", "pasted_refused")
 KEY_READER_EVENTS: frozenset[str] = frozenset(f"key_reader:{w}" for w in KEY_READER_WORDS)
 # The PadSpan iPhone app's side in Home Assistant. Its page opened (app_page:opened, lights_panel.js _screenReport, once
@@ -3723,6 +3726,13 @@ def _persist_counters(hass: HomeAssistant, now: bool = False) -> None:
     except Exception as err:  # noqa: BLE001 — counting must never fail anything
         _quiet_error("telemetry:persist_counters")
         _LOGGER.debug("Telemetry counters not saved: %s", err)
+
+
+def save_counters_now(hass: HomeAssistant) -> None:
+    """The window saved now, while counting is on: for what is counted as Home Assistant stops (the key reader's
+    put-back, ws_key_reader._stopping), which the save within COUNTERS_SAVE_DELAY_S of a count never reaches."""
+    if enabled(hass):
+        _persist_counters(hass, now=True)
 
 
 def merge_saved_counters(counters: dict[str, int], saved: Any) -> dict[str, int]:

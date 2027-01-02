@@ -1094,6 +1094,7 @@ Object.assign(W_EVENT, {
   "key_reader:board_offer": "Key reader board: a key offered, not heard on the air now", "key_reader:board_offer_verified": "Key reader board: a key offered, heard on the air now",
   "key_reader:board_no_irk": "Key reader board: a phone paired without sharing its key", "key_reader:board_problem": "Key reader board: a call to the board failed",
   "key_reader:board_restored": "Key reader board: what PadSpan changed put back",
+  "key_reader:board_stop_put_back": "Key reader board: a put-back as Home Assistant stopped", "key_reader:board_stop_cut": "Key reader board: a put-back cut short as Home Assistant stopped",
   "key_reader:pasted_offer": "Pasted key: offered", "key_reader:pasted_offer_keychain": "Pasted key: offered from the Mac's Keychain text",
   "key_reader:pasted_refused": "Pasted key: refused",
   "app_page:opened": "iPhone app: its page opened",

@@ -47,7 +47,7 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HassJob, HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 
 from .const import (
@@ -88,7 +88,8 @@ BOARD_PROFILE = "Heart Sensor"
 BOARD_RESTART_S = 90
 BOARD_CALL_S = 15
 BOARD_NAME_S = 10            # after Refresh BLE Identity: the wait for the board's new name to show in Home Assistant
-BOARD_STOP_S = 40            # Home Assistant stopping: a put-back gets this long at most (its stop waits 100 s for all)
+BOARD_STOP_S = 15            # Home Assistant stopping: a put-back gets this long at most, within the 20 s it gives its
+                             # shutdown jobs (core.STOPPING_STAGE_SHUTDOWN_TIMEOUT), which the put-back is one of
 TEXT_MAX = 8000              # irk_offer_text: the Mac's Keychain text is about 1 kB
 
 
@@ -102,6 +103,13 @@ def _count(hass: HomeAssistant, word: str) -> None:
     bump(hass, "key_reader:" + word)
 
 
+def _save_counts(hass: HomeAssistant) -> None:
+    """The opt-in report's counts saved now (telemetry.save_counters_now): what was counted as Home Assistant stops,
+    which the usual save, a while after a count, never reaches."""
+    from .telemetry import save_counters_now  # noqa: PLC0415
+    save_counters_now(hass)
+
+
 def _iso(ts: float) -> str:
     from homeassistant.util import dt as dt_util  # noqa: PLC0415
     return dt_util.utc_from_timestamp(ts).replace(microsecond=0).isoformat()
@@ -110,8 +118,9 @@ def _iso(ts: float) -> str:
 def _kr(hass: HomeAssistant) -> dict[str, Any]:
     """This start's key reader state, in memory only: a restart forgets the readers, the offers and being armed.
     `board` is the board armed now (_Board), or None; `put_back`: {board_id: the _Board of an arming that ended with
-    something still to put back} (_put_back), one a board; `stop_unsub`: Home Assistant's stop listened for while a
-    board is armed or being put back (_watch_stop); `stopping`: Home Assistant is stopping."""
+    something still to put back} (_put_back), one a board; `stop_unsub`: takes off the shutdown job that waits on
+    Home Assistant's stop while a board is armed or being put back (_watch_stop); `stopping`: Home Assistant is
+    stopping."""
     return hass.data.setdefault(DOMAIN, {}).setdefault(
         DATA_KEY_READER, {"armed_until": 0.0, "readers": {}, "offers": {}, "timer": None, "board": None,
                           "put_back": {}, "stop_unsub": None, "stopping": False})
@@ -181,16 +190,17 @@ def _arm_state(kr: dict[str, Any]) -> dict[str, Any]:
 
 class _Board:
     """The board armed now, for this arming only (kr["board"]), then, while anything is left to put back, its put-back
-    (kr["put_back"]): what PadSpan changed on it, to put back at the end. `profile_was`: the profile it had before
-    PadSpan's first change, when PadSpan chose Heart Sensor; `advertising_was_off`: its advertising was off before
-    PadSpan's first change (PadSpan's switch, or the reboot of a profile change, turns it on: start_on_boot); each taken
-    off once it is put back, so what is left is what is still owed. `reboot`: a restart PadSpan caused, watched until
-    the board is seen back (_reboot); `task`: its put-back while it runs, with its time limit `limit`; `taken`: the key last
-    offered from it, so one capture is one offer; `busy`: its steps running now (_prepare, each _refresh and each
-    _after_phone), while which it is `preparing`: not ready for a phone, nor its name current; `result`: what came of
-    the last phone, {kind, at, ble_name}, kept until the next phone connects, so a short Status ("no_irk" before the
-    new identity's "advertising") is not missed between two polls; `tasks`: its steps in the background, cancelled when
-    its arming ends, so nothing is pressed after it or while it is put back (_end_board)."""
+    (kr["put_back"]): what PadSpan changed on it, to put back at the end. `profile_was`: the board's own profile, the
+    one it showed when PadSpan chose Heart Sensor, owed back only while the board still shows Heart Sensor (any other
+    profile it shows is its own again: put back, or chosen since by the owner); `advertising_was_off`: its advertising
+    was off before PadSpan's first change (PadSpan's switch, or the reboot of a profile change, turns it on:
+    start_on_boot); each taken off once it is put back, so what is left is what is still owed. `reboot`: a restart
+    PadSpan caused, watched until the board is seen back (_reboot); `task`: its put-back while it runs, with its time
+    limit `limit`; `taken`: the key last offered from it, so one capture is one offer; `busy`: its steps running now
+    (_prepare, each _refresh and each _after_phone), while which it is `preparing`: not ready for a phone, nor its name
+    current; `result`: what came of the last phone, {kind, at, ble_name}, kept until the next phone connects, so a short
+    Status ("no_irk" before the new identity's "advertising") is not missed between two polls; `tasks`: its steps in the
+    background, cancelled when its arming ends, so nothing is pressed after it or while it is put back (_end_board)."""
 
     def __init__(self, board: dict[str, Any]) -> None:
         self.board_id: str = board["board_id"]
@@ -439,7 +449,8 @@ async def _prepare(hass: HomeAssistant, kr: dict[str, Any], sess: _Board) -> Non
     """The board readied for a phone, in order: Heart Sensor chosen (it reboots; waited for), advertising on, a new
     identity. A step the board has no entity for is skipped (older firmware). A board whose put-back this arming took
     over (_Board.take_over) is waited for first: through the restart that put-back started ("restarting"), else until it
-    is there; what it had before PadSpan's first change stays what this arming's end puts back."""
+    is there; what it had before PadSpan's first change stays what this arming's end puts back, unless the board now
+    shows a profile other than Heart Sensor: that one is its own (the owner's choice since, say), and is put back."""
     try:
         if sess.reboot is not None:
             if not await _came_back(hass, sess):
@@ -451,11 +462,11 @@ async def _prepare(hass: HomeAssistant, kr: dict[str, Any], sess: _Board) -> Non
         sess.advertising_was_off = sess.advertising_was_off or _state(hass, sess.ents.get("advertising")) == "off"
         profile = _state(hass, sess.ents.get("profile"))
         if sess.ents.get("profile") and profile not in (None, "unknown", "unavailable", BOARD_PROFILE):
-            was = sess.profile_was
-            sess.profile_was = was or profile    # before the call: an arming ended during it still puts it back
+            # Before the call: an arming ended during it still puts it back. Kept if the call fails too: the board's
+            # own all the same, put back only if the board shows Heart Sensor at the end after all (_restore).
+            sess.profile_was = profile
             _reboot(hass, sess)
             if not await _call(hass, sess, "select", "select_option", "profile", "profile", option=BOARD_PROFILE):
-                sess.profile_was = was
                 _reboot_over(sess)
             else:
                 _count(hass, "board_profile_set")
@@ -488,8 +499,10 @@ async def _restore(hass: HomeAssistant, sess: _Board) -> None:
     """What PadSpan changed on the board put back, once its steps have stopped and the board is there (after the
     restart PadSpan started, while one is under way): its profile (one more reboot, nobody pairing then), then, with its
     profile back, its advertising off again if it was off before PadSpan's first change. Each is taken off what is
-    owed once it is done, so what is left is what still needs putting back (_put_back). A board not there is not put
-    back: said (problem) and counted by _call, never taken as done."""
+    owed once it is done, so what is left is what still needs putting back (_put_back). The profile is owed only
+    while the board shows Heart Sensor: a board that shows any other is on its own, put back already or chosen since
+    by the owner, and is never changed. A board not there is not put back: said (problem) and counted by _call, never
+    taken as done."""
     if sess.tasks:
         await asyncio.wait(set(sess.tasks))
     if sess.reboot is not None:
@@ -497,8 +510,9 @@ async def _restore(hass: HomeAssistant, sess: _Board) -> None:
     else:
         await _there(hass, sess)
     did = False
-    if sess.profile_was is not None and _state(hass, sess.ents.get("profile")) == sess.profile_was:
-        sess.profile_was = None                   # back already: a put-back's restart that came back late
+    if sess.profile_was is not None and _state(hass, sess.ents.get("profile")) not in (
+            None, "unknown", "unavailable", BOARD_PROFILE):
+        sess.profile_was = None                   # its own: a put-back's restart that came back late, or the owner's
     if sess.profile_was is not None:
         _reboot(hass, sess)
         if not await _call(hass, sess, "select", "select_option", "profile", "profile", option=sess.profile_was):
@@ -603,7 +617,7 @@ def _end_board(hass: HomeAssistant, kr: dict[str, Any]) -> None:
 
 
 def _put_back(hass: HomeAssistant, kr: dict[str, Any], sess: _Board) -> None:
-    """What PadSpan changed on the board put back (_restore), as a task Home Assistant waits for at its stop
+    """What PadSpan changed on the board put back (_restore), as a task of its own, which Home Assistant's stop waits on
     (_stopping), never a background one, which its stop cancels. Kept by board in kr["put_back"] until everything is
     put back: the board's next arming takes it over (_start_board), and one that fails stays there, shown as the
     problem "restore" (_board_row), and is tried again at the board's next arming (carried over) or a disarm
@@ -626,7 +640,8 @@ def _put_back(hass: HomeAssistant, kr: dict[str, Any], sess: _Board) -> None:
                 if kr.get("stopping"):
                     _cut_short(sess)
                 await _restore(hass, sess)
-        except TimeoutError:
+        except TimeoutError:                      # only a stop sets a limit (_cut_short)
+            _count(hass, "board_stop_cut")
             _LOGGER.warning("Key reader: Home Assistant stopped before the board %s was put back", sess.name)
         finally:
             sess.limit = None
@@ -650,14 +665,17 @@ def _put_back(hass: HomeAssistant, kr: dict[str, Any], sess: _Board) -> None:
 
 
 def _retry_put_backs(hass: HomeAssistant, kr: dict[str, Any]) -> None:
-    """A put-back that failed tried again, at a disarm (the panel's leave sends one), for a board that is there now."""
+    """A put-back that failed tried again, at a disarm (the panel's leave sends one), for a board that is there now.
+    Not once Home Assistant is stopping: its stop waits on the put-backs running when it began, on no later one."""
+    if kr.get("stopping"):
+        return
     for sess in list(_put_backs(kr).values()):
         if sess.task is None and _online(hass, sess.ents):
             _put_back(hass, kr, sess)
 
 
 def _cut_short(sess: _Board) -> None:
-    """A put-back given BOARD_STOP_S at most from now (Home Assistant stopping), well within its stop's 100 s."""
+    """A put-back given BOARD_STOP_S at most from now (Home Assistant stopping), within its shutdown jobs' 20 s."""
     limit = sess.limit
     if limit is not None:
         by = asyncio.get_running_loop().time() + BOARD_STOP_S
@@ -666,30 +684,34 @@ def _cut_short(sess: _Board) -> None:
 
 
 def _watch_stop(hass: HomeAssistant, kr: dict[str, Any]) -> None:
-    """Home Assistant's stop listened for, once, while a board is armed or being put back (_stopping)."""
+    """Home Assistant's stop waited on, once, while a board is armed or being put back: a shutdown job
+    (hass.async_add_shutdown_job), which Home Assistant runs and waits for before it fires homeassistant_stop, while
+    every integration still runs (_stopping). The job never takes itself off Home Assistant's list of them: it runs
+    from inside Home Assistant's loop over that list, and taking it off there would skip the job after it."""
     if kr.get("stop_unsub") is not None or kr.get("stopping"):
         return
 
-    @callback
-    def _heard(_event: Any) -> None:
-        kr["stop_unsub"] = None                   # listened to once: gone with this call
-        _stopping(hass, kr)
-    kr["stop_unsub"] = hass.bus.async_listen_once("homeassistant_stop", _heard)
+    async def _job() -> None:
+        kr["stop_unsub"] = None                   # run once, and left on the list
+        await _stopping(hass, kr)
+    kr["stop_unsub"] = hass.async_add_shutdown_job(HassJob(_job, "padspan_ha key reader put-back at stop"))
 
 
 def _unwatch_stop(kr: dict[str, Any]) -> None:
-    """The stop listened for no more once no board is armed and no put-back runs."""
+    """The stop waited on no more, its shutdown job taken off, once no board is armed and no put-back runs."""
     if kr.get("board") is None and not any(s.task is not None for s in _put_backs(kr).values()):
         unsub, kr["stop_unsub"] = kr.get("stop_unsub"), None
         if unsub is not None:
             unsub()
 
 
-def _stopping(hass: HomeAssistant, kr: dict[str, Any]) -> None:
-    """Home Assistant stopping: the board armed now is put back as its arming ends, and every put-back running, a
-    put-back started a moment before too, gets BOARD_STOP_S at most and is waited for by a task made now. Home
-    Assistant's stop (core.async_stop) cancels background tasks and sets aside the tasks running when it began (it
-    cancels them after its final writes); it waits, up to 100 s, only for tasks made after it began."""
+async def _stopping(hass: HomeAssistant, kr: dict[str, Any]) -> None:
+    """Home Assistant stopping, in its first stage (its shutdown jobs: _watch_stop), while every integration still runs:
+    the board armed now is put back as its arming ends, and every put-back running, one started a moment before too,
+    gets BOARD_STOP_S at most and is waited for here, then what was counted is saved. In that stage ESPHome still says
+    a board that restarts is unavailable and then back, so a put-back sees the board come back from its profile change
+    and turns its advertising off after it. From homeassistant_stop on, ESPHome marks nothing unavailable (it closes its
+    connections only at the close, core's last stage), so a put-back made then would never see the restart end."""
     kr["stopping"] = True
     if kr.get("board") is not None:
         _cancel_timer(kr)
@@ -701,7 +723,10 @@ def _stopping(hass: HomeAssistant, kr: dict[str, Any]) -> None:
             _cut_short(sess)
             running.append(sess.task)
     if running:
-        hass.async_create_task(asyncio.wait(running), "padspan_ha key reader put-backs at stop")
+        for _task in running:
+            _count(hass, "board_stop_put_back")
+        await asyncio.wait(running)
+        _save_counts(hass)
 
 
 @websocket_api.websocket_command({
@@ -744,6 +769,11 @@ async def ws_key_reader_arm(hass: HomeAssistant, connection, msg) -> None:
     board_id = str(msg.get("board_id") or "")
     board = None
     if board_id:
+        if kr.get("stopping"):
+            # Its stop waits on the board's put-back (_stopping): an arming now would take it over and leave the board
+            # readied, as its steps are cancelled with the stop.
+            connection.send_error(msg["id"], "stopping", "Home Assistant is stopping: try again once it's back.")
+            return
         board = next((b for b in _irk_capture_devices(hass) if b["board_id"] == board_id), None)
         if board is None:
             connection.send_error(msg["id"], "not_found", "That key reader is not in Home Assistant.")

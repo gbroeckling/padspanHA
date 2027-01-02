@@ -80,14 +80,17 @@ class _Board:
     back, advertising on as start_on_boot turns it on). As Home Assistant does, a call to an entity that is unavailable
     or not there is dropped without a word (`dropped`). `hold`: an Event a Refresh BLE Identity press waits for; a press
     cancelled while it waits is noted in `cancelled`. Tasks are kept as Home Assistant keeps them (`tracked`: its
-    async_create_task; `background`: its async_create_background_task), and stop() runs its stop as core.async_stop does."""
+    async_create_task; `background`: its async_create_background_task), its shutdown jobs too (`jobs`: its
+    async_add_shutdown_job), and stop() runs its stop as core.async_stop does. While Home Assistant stops (`stopping`:
+    from homeassistant_stop on), a board that restarts is marked unavailable no more and its states come back unchanged,
+    as ESPHome does then (`when`: whether Home Assistant was stopping at each call)."""
 
     def __init__(self, rig, monkeypatch, *, profile="Keyboard", advertising="off", status="advertising",
                  irk="unknown", missing=(), comes_back=True, renames=True) -> None:
         self.rig, self.calls, self.listeners, self.fail = rig, [], [], set()
         self.comes_back, self.renames, self.names = comes_back, renames, 0
         self.missing, self.saved, self.dropped, self.stop_listeners, self.hold = set(missing), {}, [], [], None
-        self.cancelled, self.tracked, self.background = [], set(), set()
+        self.cancelled, self.tracked, self.background, self.jobs, self.stopping, self.when = [], set(), set(), [], False, []
         rig.reg.entities = {}
         for role, (eid, original) in _ENTS.items():
             if role in missing:
@@ -127,6 +130,13 @@ class _Board:
             self.stop_listeners.append(entry)
             return lambda: self.stop_listeners.remove(entry)
         rig.hass.bus.async_listen_once = _listen_once
+        monkeypatch.setattr(KR, "HassJob", lambda target, name=None: SimpleNamespace(target=target, name=name), raising=False)
+
+        def _add_job(job, *args):
+            entry = (job, args)
+            self.jobs.append(entry)
+            return lambda: self.jobs.remove(entry)        # as Home Assistant's: taken off twice, it raises
+        rig.hass.async_add_shutdown_job = _add_job
 
         async def _service(domain, service, data, blocking=False, **kw):
             assert blocking is True
@@ -135,6 +145,7 @@ class _Board:
                 self.dropped.append((domain, service, data["entity_id"]))
                 return
             self.calls.append((domain, service, data["entity_id"], {k: v for k, v in data.items() if k != "entity_id"}))
+            self.when.append(self.stopping)
             if (domain, service) == ("button", "press") and self.hold is not None:
                 try:
                     await self.hold.wait()
@@ -172,26 +183,44 @@ class _Board:
         for role in self._roles():
             if self.rig.states[_eid(role)].state != "unavailable":
                 self.saved[role] = self.rig.states[_eid(role)].state
-            self.put(_eid(role), "unavailable")
+            if not self.stopping:                 # ESPHome marks nothing unavailable while Home Assistant stops
+                self.put(_eid(role), "unavailable")
         if self.comes_back:
             asyncio.get_running_loop().call_soon(self.back)
 
     def back(self) -> None:
         for role in self._roles():                # the Status last: what PadSpan waits on
-            self.put(_eid(role), {"advertising": "on", "status": "advertising"}.get(role) or self.saved.get(role, "unknown"))
+            state = {"advertising": "on", "status": "advertising"}.get(role) or self.saved.get(role, "unknown")
+            if not (self.stopping and self.rig.states[_eid(role)].state == state):   # a state unchanged: no event
+                self.put(_eid(role), state)
 
     def did(self) -> list[tuple[str, str]]:
         return [(d, s) for d, s, _e, _x in self.calls]
 
-    async def stop(self, budget: float = 100) -> bool:
-        """Home Assistant stopping, as core.async_stop runs it (checked in Home Assistant 2026.10): the tasks running
-        now are set aside, not waited for; background tasks are cancelled; homeassistant_stop is fired (its once
-        listeners then gone); every task made since is waited for (async_block_till_done), up to `budget` (its
-        STOP_STAGE_SHUTDOWN_TIMEOUT, 100 s); after the final writes, what was set aside and still runs is cancelled.
-        Whether the waiting ended within the budget."""
+    async def stop(self, budget: float = 100, first: float = 20) -> bool:
+        """Home Assistant stopping, as core.async_stop runs it (checked in Home Assistant 2024.8.0 and 2026.12.3): its
+        shutdown jobs are run one after another from its own list, each a coroutine started at once (create_eager_task),
+        and waited for together, up to `first` (STOPPING_STAGE_SHUTDOWN_TIMEOUT, 20 s); then the tasks running are set
+        aside, not waited for; background tasks are cancelled; it is stopping (ESPHome then marks nothing unavailable)
+        and homeassistant_stop is fired (its once listeners then gone); every task made since is waited for
+        (async_block_till_done), up to `budget` (STOP_STAGE_SHUTDOWN_TIMEOUT, 100 s); after the final writes, what was
+        set aside and still runs is cancelled. Whether both waits ended within their time."""
+        loop, jobs = asyncio.get_running_loop(), []
+        for job, args in self.jobs:               # Home Assistant's own list, as it is as each job runs
+            result = job.target(*args)
+            if asyncio.iscoroutine(result):
+                jobs.append(asyncio.Task(result, loop=loop, eager_start=True))
+        within = True
+        try:
+            async with asyncio.timeout(first):
+                if jobs:
+                    await asyncio.gather(*jobs, return_exceptions=True)
+        except TimeoutError:
+            within = False
         aside, self.tracked = self.tracked, set()
         for task in list(self.background):
             task.cancel()
+        self.stopping = True
         heard, self.stop_listeners[:] = [cb for e, cb in self.stop_listeners if e == "homeassistant_stop"], []
         for cb in heard:
             cb(SimpleNamespace(data={}))
@@ -199,7 +228,6 @@ class _Board:
             async with asyncio.timeout(budget):
                 while self.tracked:
                     await asyncio.wait(set(self.tracked))
-            within = True
         except TimeoutError:
             within = False
         for task in list(aside):
@@ -925,7 +953,7 @@ async def test_a_put_back_that_fails_is_carried_into_the_boards_next_arming(rig,
 async def test_home_assistant_stopping_puts_the_board_back(rig, monkeypatch):
     b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
     await _arm(rig, board_id=_DEV)
-    assert [e for e, _cb in b.stop_listeners] == ["homeassistant_stop"]
+    assert len(b.jobs) == 1 and b.stop_listeners == []              # a shutdown job, no homeassistant_stop listener
     b.calls.clear()
     assert await b.stop() is True
     assert b.did() == [("select", "select_option"), ("switch", "turn_off")]
@@ -974,19 +1002,150 @@ async def test_at_home_assistants_stop_a_put_back_gets_its_seconds_at_most(rig, 
     assert "Home Assistant stopped before the board Hall key reader was put back" in caplog.text
 
 
-async def test_a_disarm_removes_the_stop_listener(rig, monkeypatch):
+async def test_a_disarm_takes_the_shutdown_job_off(rig, monkeypatch):
     b = _Board(rig, monkeypatch, profile="Heart Sensor", advertising="on")
     await _arm(rig, board_id=_DEV)
+    assert len(b.jobs) == 1
     await _disarm_by("disarm")(rig)
-    assert b.stop_listeners == []
+    assert b.jobs == []
 
 
-async def test_the_stop_listener_goes_once_the_put_back_is_done(rig, monkeypatch):
+async def test_the_shutdown_job_goes_once_the_put_back_is_done(rig, monkeypatch):
     b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
     await _arm(rig, board_id=_DEV)
     await _disarm_by("disarm")(rig)
     assert b.did()[-2:] == [("select", "select_option"), ("switch", "turn_off")]
-    assert b.stop_listeners == [] and _owed(rig) == {} and not b.tracked
+    assert b.jobs == [] and _owed(rig) == {} and not b.tracked
+
+
+async def test_an_armed_board_is_put_back_before_homeassistant_stop_while_esphome_still_says_it_restarts(
+        rig, monkeypatch):
+    """Home Assistant stopping while a board is armed: its put-back runs in the stop's first stage, a shutdown job,
+    while ESPHome still marks a board that restarts unavailable, so the put-back sees it come back from its profile
+    change and turns its advertising off: both calls before homeassistant_stop. From homeassistant_stop on ESPHome
+    marks nothing unavailable, and a put-back made then waited for a restart it never saw, the advertising left on. The
+    job never takes itself off Home Assistant's list while it runs from it: the job after it still runs. The put-back
+    is counted and the counts saved at once."""
+    _on(rig)
+    saved = []
+    monkeypatch.setattr(T, "save_counters_now", lambda h: saved.append(dict(_counted(rig))))
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
+    # As on a real board, the wait for a restart (90 s) is longer than what a put-back gets at the stop (15 s).
+    monkeypatch.setattr(KR, "BOARD_RESTART_S", 5)
+    monkeypatch.setattr(KR, "BOARD_STOP_S", 1)
+    await _arm(rig, board_id=_DEV)
+    after = []
+    b.jobs.append((SimpleNamespace(target=lambda: after.append("ran")), ()))   # another integration's job, after ours
+    b.calls.clear()
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    assert await b.stop() is True
+    assert loop.time() - started < 0.5
+    assert b.calls == [("select", "select_option", _eid("profile"), {"option": "Keyboard"}),
+                       ("switch", "turn_off", _eid("advertising"), {})]
+    assert b.when[-2:] == [False, False] and after == ["ran"]
+    assert rig.states[_eid("profile")].state == "Keyboard" and rig.states[_eid("advertising")].state == "off"
+    assert _owed(rig) == {} and (await _state(rig))["armed"] is False
+    words = _counted(rig)
+    assert words["key_reader:board_stop_put_back"] == 1 and "key_reader:board_stop_cut" not in words
+    assert words["key_reader:board_restored"] == 1 and saved[-1]["key_reader:board_stop_put_back"] == 1
+
+
+async def test_a_put_back_cut_short_at_the_stop_is_counted_saved_and_still_owed(rig, monkeypatch, caplog):
+    _on(rig)
+    saved = []
+    monkeypatch.setattr(T, "save_counters_now", lambda h: saved.append(dict(_counted(rig))))
+    monkeypatch.setattr(KR, "BOARD_STOP_S", 0.2)
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
+    await _arm(rig, board_id=_DEV)
+    b.comes_back = False                                            # its put-back's restart does not end in time
+    b.calls.clear()
+    assert await b.stop() is True
+    assert b.did() == [("select", "select_option")] and (await _row(rig))["problem"] == "restore"
+    assert "Home Assistant stopped before the board Hall key reader was put back" in caplog.text
+    words = _counted(rig)
+    assert words["key_reader:board_stop_put_back"] == 1 and words["key_reader:board_stop_cut"] == 1
+    assert saved[-1]["key_reader:board_stop_cut"] == 1
+
+
+async def test_once_home_assistant_is_stopping_no_board_is_armed_or_put_back_again(rig, monkeypatch):
+    """Its stop waits on the put-backs there when it began. A Start with a board after that would take the put-back
+    over and leave the board readied as the stop cancels its steps: refused, and a disarm (the panel leaving) starts no
+    put-back the stop would not wait for. An arming with no board touches no board and goes on as before."""
+    monkeypatch.setattr(KR, "BOARD_STOP_S", 0.2)
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
+    await _arm(rig, board_id=_DEV)
+    b.comes_back = False
+    assert await b.stop() is True
+    assert (await _row(rig))["problem"] == "restore"                # cut short: still owed
+    b.comes_back = True
+    b.back()                                                        # there again, in Keyboard
+    b.calls.clear()
+    c = await _arm(rig, board_id=_DEV)
+    assert c.error[0] == "stopping" and b.calls == [] and not b.listeners
+    assert (await _arm(rig)).error is None
+    await _ws(KR.ws_key_reader_disarm, rig.hass)
+    await _settle(20)
+    assert b.calls == [] and not b.tracked and (await _row(rig))["problem"] == "restore"
+
+
+@pytest.mark.parametrize("then", ["disarm", "arming"])
+async def test_a_profile_the_owner_chose_while_a_put_back_was_owed_stays(rig, monkeypatch, then):
+    """The board unplugged during its put-back, so its profile stays owed; plugged in again (still Heart Sensor), the
+    owner picks Mouse for it in Home Assistant. Neither the retry at a disarm nor the board's next arming puts Keyboard
+    back over it: a profile other than Heart Sensor is the board's own, and the one an arming's end puts back."""
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="off")
+    await _arm(rig, board_id=_DEV)
+    b.calls.clear()
+    b.comes_back = False
+    b.reboot()                                                      # unplugged
+    await _ws(KR.ws_key_reader_disarm, rig.hass)
+    await asyncio.sleep(0.3)
+    await _settle()
+    assert b.calls == [] and (await _row(rig))["problem"] == "restore"
+    b.comes_back = True
+    b.back()                                                        # plugged in again: Heart Sensor, advertising on
+    b.put(_eid("profile"), "Mouse")                                 # the owner's own choice, in Home Assistant
+    b.calls.clear()
+    if then == "disarm":
+        await _ws(KR.ws_key_reader_disarm, rig.hass)
+        await _settle(60)
+        assert b.calls == [("switch", "turn_off", _eid("advertising"), {})]      # its advertising, still owed
+    else:
+        await _arm(rig, board_id=_DEV)
+        assert b.calls[0] == ("select", "select_option", _eid("profile"), {"option": "Heart Sensor"})
+        b.calls.clear()
+        await _disarm_by("disarm")(rig)
+        assert b.calls == [("select", "select_option", _eid("profile"), {"option": "Mouse"}),
+                           ("switch", "turn_off", _eid("advertising"), {})]
+    assert rig.states[_eid("profile")].state == "Mouse" and _owed(rig) == {}
+
+
+@pytest.mark.parametrize("landed", [False, True])
+async def test_a_profile_call_that_failed_keeps_the_boards_own_profile_to_put_back(rig, monkeypatch, landed):
+    """Heart Sensor refused by the board: nothing is changed back at the end while the board still shows its own
+    profile; should it show Heart Sensor by then after all (the call went through unseen), its own profile goes back."""
+    b = _Board(rig, monkeypatch, profile="Keyboard", advertising="on")
+    b.fail.add(("select", "select_option"))
+    await _arm(rig, board_id=_DEV)
+    assert b.did() == [("select", "select_option"), ("button", "press")]
+    b.fail.clear()
+    if landed:
+        b.put(_eid("profile"), "Heart Sensor")
+    b.calls.clear()
+    await _disarm_by("disarm")(rig)
+    assert b.calls == ([("select", "select_option", _eid("profile"), {"option": "Keyboard"})] if landed else [])
+    assert rig.states[_eid("profile")].state == "Keyboard" and _owed(rig) == {}
+
+
+def test_the_counts_are_saved_at_once_only_while_counting_is_on(rig, monkeypatch):
+    calls = []
+    monkeypatch.setattr(T, "_persist_counters", lambda h, now=False: calls.append(now))
+    T.save_counters_now(rig.hass)
+    assert calls == []
+    _on(rig)
+    T.save_counters_now(rig.hass)
+    assert calls == [True]
 
 
 # ── a key pasted from anywhere (irk_offer_text) ─────────────────────────────
@@ -1057,7 +1216,7 @@ def test_every_key_reader_offers_by_the_one_offer_function():
 def test_each_new_word_is_counted_where_it_happens_and_declared():
     src = (_CC / "ws_key_reader.py").read_text(encoding="utf-8")
     new = [w for w in T.KEY_READER_WORDS if w.startswith(("board_", "pasted_"))]
-    assert len(new) == 13
+    assert len(new) == 15
     for w in new:
         assert f'"{w}"' in src, w
         assert T.event_allowed(f"key_reader:{w}"), w
