@@ -474,6 +474,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     except Exception as err:  # defensive: a command reads it itself when it is missing
         _LOGGER.exception("Reading PadSpan's own secret failed: %s", err)
 
+    # Home Assistant's stop puts a key reader board back (ws_key_reader.async_setup_key_reader): one shutdown job, added
+    # before the key reader's commands can arm a board, a no-op while none is armed or being put back.
+    try:
+        from .ws_key_reader import async_setup_key_reader  # noqa: PLC0415
+        async_setup_key_reader(hass)
+    except Exception as err:  # defensive: do not break HA startup
+        _LOGGER.warning("Key reader stop job not added (non-fatal): %s", err)
+
     # Websockets for the panel (must be registered even if entry isn't created yet)
     try:
         async_register_websockets(hass)
@@ -534,15 +542,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             await async_load_pending(hass)
         except Exception as err:
             _LOGGER.warning("Key reader asks move failed (non-fatal): %s", err)
-
-        # Home Assistant's stop puts a key reader board back (ws_key_reader.async_setup_key_reader): one shutdown job,
-        # added once, a no-op while no board is armed or being put back.
-        try:
-            from .ws_key_reader import async_setup_key_reader
-
-            async_setup_key_reader(hass)
-        except Exception as err:
-            _LOGGER.warning("Key reader stop job not added (non-fatal): %s", err)
 
         # Live Aboard's heights join the placement records (house3d_heights.py):
         # a no-op once done, and nothing at all while Live Aboard is off.

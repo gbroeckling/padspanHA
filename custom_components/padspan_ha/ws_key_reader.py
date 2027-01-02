@@ -170,12 +170,12 @@ def _disarm(hass: HomeAssistant, kr: dict[str, Any]) -> None:
 
 
 def async_setup_key_reader(hass: HomeAssistant) -> None:
-    """PadSpan set up (__init__.async_setup_entry): Home Assistant's stop waited on by one shutdown job
-    (hass.async_add_shutdown_job), which Home Assistant runs and waits for before it fires homeassistant_stop, while
-    every integration still runs (_stopping). Added once: the key reader's state outlives a reload of PadSpan, and the
-    job is never taken off. It runs from inside Home Assistant's loop over its list of jobs, where taking one off would
-    skip the next. With no board armed and no put-back running, it only marks the stop, so a board armed later in the
-    stop is refused."""
+    """PadSpan set up (__init__.async_setup, before its commands can arm a board): Home Assistant's stop waited on by
+    one shutdown job (hass.async_add_shutdown_job), which Home Assistant runs and waits for before it fires
+    homeassistant_stop, while every integration still runs (_stopping). Added once: the key reader's state outlives a
+    reload of PadSpan, and the job is never taken off. It runs from inside Home Assistant's loop over its list of jobs,
+    where taking one off would skip the next. With no board armed and no put-back running, it only marks the stop, so a
+    board armed later in the stop is refused."""
     kr = _kr(hass)
     if kr.get("stop_job"):
         return

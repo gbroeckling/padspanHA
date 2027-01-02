@@ -1020,6 +1020,15 @@ async def test_one_shutdown_job_added_at_the_start_and_never_taken_off(rig, monk
     assert len(b.jobs) == 1 and _owed(rig) == {} and not b.tracked
 
 
+def test_the_stop_job_is_added_before_the_key_readers_commands_can_arm_a_board():
+    """In PadSpan's own setup (once a Home Assistant process), before its commands are registered: a board armed in
+    Home Assistant's first seconds is covered too, whatever the slower start-up steps after it do."""
+    src = (_CC / "__init__.py").read_text(encoding="utf-8")
+    setup = src[src.index("async def async_setup(hass"):src.index("async def _background_init")]
+    assert setup.index("async_setup_key_reader(hass)") < setup.index("async_register_websockets(hass)")
+    assert src.count("async_setup_key_reader(hass)") == 1
+
+
 @pytest.mark.parametrize("armed", [False, True])
 async def test_a_stop_with_nothing_to_put_back_only_marks_the_stop(rig, monkeypatch, armed):
     """Nothing armed, or a board armed that PadSpan left as it was (Heart Sensor, advertising on): the job returns at
