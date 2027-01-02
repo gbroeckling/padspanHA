@@ -63,7 +63,7 @@ GATED = {
     # 2026-12-28), as its save is refused to them.
     "ws_notify": "notify_test",
     "ws_objects": "object_label_set object_label_delete findmy_unlink label_link_answer label_link_undo label_link_hint_off objects_clear_history",
-    "ws_occupancy": "occupancy_train",
+    "ws_occupancy": "occupancy_train occupancy_scale_clear",
     "ws_radios": "scanner_offset_set radio_lost_set radio_disabled_set",
     # One Whole house preset or look saved or deleted by name (the preset bars): as settings_set gates those keys.
     "ws_settings": "preset_save preset_delete",

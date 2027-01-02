@@ -227,13 +227,14 @@ Nur iPhones, Apple Watches und einige Fitnessuhren machen sich bemerkbar. Die me
 nicht, und in einer Menge verdecken Körper viele iPhones. Über die wenigen eigenen deines Hauses
 hinaus steht daher jedes gehörte Handy und jede Uhr für etwa **2 Personen** (zwischen 1,5 und 2,9,
 nach dem, was über die Geräte von Gästen bekannt ist und wie gut eine Menge zu hören ist); die
-Plakette der Karte zeigt diese Spanne. **Die echte Zahl festhalten** im vollsten Moment, als
-Administrator, und deine Zählung gilt: Jedes Gerät steht dann für das, was deine Zählung sagt,
+Plakette der Karte zeigt diese Spanne. **Die echte Zahl festhalten** im vollsten Moment, und
+deine Zählung gilt: Jedes Gerät steht dann für das, was deine Zählung sagt,
 gehalten zwischen 1 und 4, und nur, wenn da mindestens 10 Handys und Uhren über die eigenen deines
 Hauses hinaus zu hören waren (nach **Speichern** sagt die Karte, ob sie gilt). PadSpan behält sie mit
 der Zählung, die nächste Veranstaltung liest also von Anfang an mit ihr. Eine neuere Zählung ersetzt
-sie, und **Wieder den Standardwert nehmen** in den Details der Karte geht zurück zu etwa 2. Nur die
-Zählung eines Administrators setzt sie, und nur ein Administrator kann sie löschen.
+sie, und **Wieder den Standardwert nehmen** in den Details der Karte geht zurück zu etwa 2. Wer eine
+Zählung festhalten kann, kann sie auch löschen; mit eingeschalteter **erweiterter Sicherheit** kann
+beides nur ein Administrator.
 
 **Die Karte zeigt außerdem Verschiedene Personen, letzte 24 h**, als Spanne, **mindestens** so
 viele und **bis zu** so viele:

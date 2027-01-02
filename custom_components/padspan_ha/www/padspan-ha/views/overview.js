@@ -4590,7 +4590,9 @@ export function renderClassic(ctx, opts){
       // Who: every counted person, with a room when something places them.
       // While different people are counted (visitor_log.py) the others are the devices' count, not one a room.
       const byDevices = !!res.visitors_24h;
-      const who = (res.people || []).filter(p => !byDevices || p.kind === "known" || p.name === "Someone").map(p => p.kind === "known"
+      // A sensed room's "someone" only as far as it raised the number past the devices' count (never more than the total).
+      let sensed = byDevices ? Math.max(0, (res.total_estimate ?? 0) - (res.visitors_24h.building ?? 0)) : 0;
+      const who = (res.people || []).filter(p => !byDevices || p.kind === "known" || (p.name === "Someone" && sensed-- > 0)).map(p => p.kind === "known"
         ? p.name + (p.room ? ` · ${p.room}${p.assumed ? " " + t("(assumed)") : ""}` : "")
         : "+1 " + (p.name === "Someone" ? t("someone") : t("unknown phone")) + (p.room ? ` · ${p.room}` : ""));
       // The devices' own share of it (a sensed room nobody is placed in can raise the number past it: its "someone" stays).
@@ -4729,6 +4731,9 @@ export function renderClassic(ctx, opts){
         if ((ev.stuck_sensors || []).length) how.push(t("ignored, held on for over an hour: {list}", { list: ev.stuck_sensors.join(", ") }));
         for (const line of how) body.appendChild(el("div",{style:"font-size:11px;color:#94a3b8;line-height:1.5"},line));
 
+        // Whoever may record a count (and clear its scale): everyone, or only an administrator while Enhanced security
+        // is on (ws_occupancy_train, ws_occupancy_scale_clear).
+        const canRecord = !(ctx.state.settings?.enhanced_security === true && ctx.hass?.user?.is_admin === false);
         // The day (visitor_log.py).
         const v = res.visitors_24h;
         if (v && Number.isFinite(v.at_least) && Number.isFinite(v.up_to)) {
@@ -4744,8 +4749,8 @@ export function renderClassic(ctx, opts){
             : t("Up to: everyone the count's rises show came (each rise after it fell), read at the high end ({n} people a device). People who leave while others arrive keep the count level, so it does not see them: enter how many came in all below, and your count is the day's number.", { n: v.scale_high })));
           const scaleLine = line(_dayScale(v) + (Number.isFinite(v.background) ? " " + t("The house's own phones and watches nobody claims (about {n} at its quiet times) are taken off first.", { n: Math.round(v.background) }) : ""));
           body.appendChild(scaleLine);
-          // A count's scale, seen and undone in one place; only an administrator's count sets it, and only one clears it.
-          if (v.scale_by && ctx.hass?.user?.is_admin === true) {
+          // A count's scale, seen and undone in one place, by whoever may record a count.
+          if (v.scale_by && canRecord) {
             const undo = el("button",{class:"btn",style:"width:auto;padding:3px 12px;font-size:11px;margin:4px 0"});
             undo.textContent = t("Use the default again");
             undo.addEventListener("click", async () => {
@@ -4776,7 +4781,6 @@ export function renderClassic(ctx, opts){
           t("Training: {n} obs · Hybrid: {state}", { n: res.training_count, state: res.hybrid_enabled === false ? t("off") : t("on") })));
 
         // Training input. Refused to a non-admin while Enhanced security is on (ws_occupancy_train): not offered then.
-        const canRecord = !(ctx.state.settings?.enhanced_security === true && ctx.hass?.user?.is_admin === false);
         if (canRecord) {
         body.appendChild(el("div",{style:"margin-top:12px;padding-top:12px;border-top:1px solid #1b3526"}));
         body.appendChild(el("div",{style:"font-weight:700;font-size:12px;color:#5eead4;margin-bottom:6px"},"🎯 " + t("Record the real count")));
@@ -4803,8 +4807,7 @@ export function renderClassic(ctx, opts){
               ? t("It now scales the count: each phone or watch heard beyond the house's own stands for {n} people.", { n: tr.observation.scale })
               : tr.scale_note === "few" ? t("It does not scale the count: fewer than {n} phones and watches were heard beyond the house's own then.", { n: tr.scale_min_devices })
               : tr.scale_note === "low" ? t("It does not scale the count: it is no more than the known people and the house's own already make.")
-              : tr.scale_note === "none" ? t("It does not scale the count: PadSpan had no count of its own near that moment.")
-              : tr.scale_note === "admin" ? t("Only an administrator's count scales the count.") : null;
+              : tr.scale_note === "none" ? t("It does not scale the count: PadSpan had no count of its own near that moment.") : null;
             if (note) ctx.toast(note);
             trainBtn.textContent = "✔ " + t("Saved");
           } catch(e) {

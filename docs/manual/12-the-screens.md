@@ -231,12 +231,12 @@ Only iPhones, Apple Watches and some fitness watches announce themselves. Most A
 and in a crowd bodies hide many iPhones. So beyond your house's own few, each phone or watch heard
 stands for about **2 people** (between 1.5 and 2.9, from what is known of what guests carry and how
 well a crowd can be heard); the card's badge shows that range. **Record the real count** at the
-busiest moment, as an administrator, and your count takes over: each device then stands for what
+busiest moment, and your count takes over: each device then stands for what
 your count says, held between 1 and 4, and only when at least 10 phones and watches beyond your
 house's own were heard then (after **Save** the card says whether it did). PadSpan keeps it with the
 count, so the next event reads with it from the start. A newer count replaces it, and **Use the
-default again** in the card's details goes back to about 2. Only an administrator's count sets it,
-and only an administrator can clear it.
+default again** in the card's details goes back to about 2. Anyone who can record a count can
+clear it; with **Enhanced security** on, only an administrator can do either.
 
 **The card adds Different people, last 24 h**, as a range, **at least** so many and **up to** so
 many:

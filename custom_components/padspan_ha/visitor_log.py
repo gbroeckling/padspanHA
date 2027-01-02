@@ -1004,12 +1004,16 @@ class VisitorLog:
         listen = self.listen_from
 
         def beyond_at(i: int) -> float:
-            """The devices beyond the house's own at minute i, at its level: the median of its last LEVEL_S (the
-            minutes after a restart while its devices are still being judged again, SETTLED_S, left out if there
-            are others: two minutes left a dip in the third)."""
+            """The devices beyond the house's own at minute i, at its level: the median of its last LEVEL_S. The
+            minutes after a restart while its devices are still being judged again (SETTLED_S) are left out; with
+            none other in those five minutes, the last minute before the restart stands for them (going back to
+            the thin ones dipped the third minute to a third)."""
             j = bisect.bisect_right(ts, ts[i] - LEVEL_S)
-            span = [x for x in range(j, i + 1)
-                    if listen is None or not listen <= ts[x] < listen + SETTLED_S] or list(range(j, i + 1))
+            span = [x for x in range(j, i + 1) if listen is None or not listen <= ts[x] < listen + SETTLED_S]
+            if not span:
+                before = bisect.bisect_left(ts, listen) - 1 if listen is not None else -1
+                span = [before] if before >= 0 and ts[i] - ts[before] <= RESTART_GAP_S + SETTLED_S \
+                    else list(range(j, i + 1))
             t = ticks[i]
             k = int(t[1])
             # Two over-counts, the smaller taken: everyone's beyond the house's own level (the household's devices
@@ -1062,8 +1066,7 @@ class VisitorLog:
         longer recounted reads what it kept (_freeze). `headcounts`: the real
         counts the owner recorded, (unix, people[, came[, scales]]); came: how
         many came in all, not how many were here then; scales: whether a count
-        of how many are here may scale the count (an administrator's, not
-        cleared). `kept`: the scale kept with the last count that gave one,
+        of how many are here may scale the count (not cleared). `kept`: the scale kept with the last count that gave one,
         (scale, unix) or a scale, used when no count in the day gives one."""
         lv = lv if lv is not None else self._levels(now)
         if lv is None:
@@ -1152,21 +1155,26 @@ class VisitorLog:
         low_most, _low_at = held(at_low)
         # The rises: each quarter-hour's devices beyond the house's own and its noise (its median: within the noise
         # band the count is the house's own coming and going, and counted as arrivals a quiet day after a party
-        # climbed by itself), and the swing it kept.
+        # climbed by itself), and the swing and the noise it kept.
         rises = []
         for idx in lv["whole"]:
             rises.append((int(ts[idx[0]] // QUARTER_S) * QUARTER_S,
                           statistics.median([max(0.0, minute[i][0] - minute[i][1]) for i in idx]),
-                          statistics.median([minute[i][2] for i in idx])))
+                          statistics.median([minute[i][2] for i in idx]),
+                          statistics.median([minute[i][1] for i in idx])))
         noise_now = minute[-1][1]
 
-        def came(until: float) -> float:
+        def came(until: float) -> tuple[float, float]:
             """The devices that came, up to `until`, by the count's rises beyond the house's noise, with the
-            house's noise's worth before: each quarter-hour once it is over and its minutes kept what they gave
-            (a quarter-hour still filling moved the day for a few minutes)."""
-            by_rises = _rises([(e, sw) for start, e, sw in rises
-                               if start <= until and start + QUARTER_S <= now - SETTLED_S])
-            return noise_now + by_rises if by_rises else 0.0
+            house's noise's worth before, and that noise: each quarter-hour once it is over and its minutes kept
+            what they gave (a quarter-hour still filling moved the day for a few minutes), and the noise the
+            quarter-hour of the top kept (the latest minute's, measured again at every read, moved it)."""
+            done = [r for r in rises if r[0] <= until and r[0] + QUARTER_S <= now - SETTLED_S]
+            by_rises = _rises([(e, sw) for _start, e, sw, _noise in done])
+            if not by_rises:
+                return 0.0, noise_now
+            top = max(done, key=lambda r: (r[1], r[0]))
+            return top[3] + by_rises, top[3]
 
         # A count the owner took is a fact: at least that many came. The largest (the latest of equals).
         counted = max(((real, c_ts) for c_ts, real, _c, _s in counts), default=None)
@@ -1177,9 +1185,9 @@ class VisitorLog:
         at_least = max(int(low_most + 0.5) if low_most is not None else 0, counted[0] if counted else 0)
         total = max(((c_ts, real) for c_ts, real, c_came, _s in counts if c_came), default=None)
         if total is None:
-            up_to = people(known_by(now), came(now), noise_now, high)
+            up_to = people(known_by(now), *came(now), high)
         else:
-            up_to = total[1] + max(0.0, people(0, came(now), noise_now, high) - people(0, came(total[0]), noise_now, high))
+            up_to = total[1] + max(0.0, people(0, *came(now), high) - people(0, *came(total[0]), high))
         return {
             "building": building,
             "building_low": int(people(ticks[-1][1], *minute[-1][:2], low) + 0.5),

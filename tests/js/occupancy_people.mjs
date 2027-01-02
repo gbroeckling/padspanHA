@@ -130,12 +130,21 @@ async function card(answer) {
     && c.txt.includes("at least: the most held for a quarter of an hour, at the low end, at "), c.txt);
   check("card: says what the upper end is", c.txt.includes("up to: by the count's rises, at the high end"), c.txt);
   // While different people are counted, the others are the devices' count, not one a room ("+1 unknown phone · room").
-  // Only the devices' own share: a sensed room nobody is placed in keeps its "someone".
-  const crowdCard = await card({ ...day, unknown: 49, visitors_24h: { ...day.visitors_24h, building: (LIVE.known || 0) + 48 },
+  // Only the devices' own share, and a sensed room's "someone" only as far as it raised the total past it: the line
+  // never adds up to more than the number.
+  const crowdCard = await card({ ...day, unknown: 49, total_estimate: (LIVE.known || 0) + 49,
+    visitors_24h: { ...day.visitors_24h, building: (LIVE.known || 0) + 48 },
     people: [...(LIVE.people || []), { name: "Unknown phone", kind: "unknown", room: "Den" },
-             { name: "Someone", kind: "unknown", room: "Pantry", via: "occupancy sensor" }] });
+             { name: "Someone", kind: "unknown", room: "Pantry", via: "occupancy sensor" },
+             { name: "Someone", kind: "unknown", room: "Office", via: "occupancy sensor" }] });
   check("card: who is the devices' count, not one a room", crowdCard.txt.includes("+48 by the phones and watches heard")
-    && !crowdCard.txt.includes("unknown phone · Den") && crowdCard.txt.includes("someone · Pantry"), crowdCard.txt);
+    && !crowdCard.txt.includes("unknown phone · Den") && crowdCard.txt.includes("someone · Pantry")
+    && !crowdCard.txt.includes("someone · Office"), crowdCard.txt);
+  const noSensed = await card({ ...day, unknown: 48, total_estimate: (LIVE.known || 0) + 48,
+    visitors_24h: { ...day.visitors_24h, building: (LIVE.known || 0) + 48 },
+    people: [...(LIVE.people || []), { name: "Someone", kind: "unknown", room: "Pantry", via: "occupancy sensor" }] });
+  check("card: no sensed room beyond the total", noSensed.txt.includes("+48 by the phones and watches heard")
+    && !noSensed.txt.includes("someone · Pantry"), noSensed.txt);
   check("card: no range of the count here (the details')", !c.txt.includes("possibly"), c.txt);
   check("card: says what each device stands for, Android on the card",
     c.txt.includes("Each phone or watch heard beyond the house's own stands for about 2 people: most Android phones stay silent."), c.txt);

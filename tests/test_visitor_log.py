@@ -1432,17 +1432,17 @@ def test_the_real_counts_are_the_whole_houses_with_each_ones_kind_and_the_last_k
     def iso(t):
         return datetime.fromtimestamp(t, timezone.utc).isoformat()
 
-    training = [{"ts": iso(T0), "actual": 5, "room": "Kitchen", "scale": 9.0, "by_admin": True},
-                {"ts": iso(T0 + 60), "actual": 30, "room": "", "scale": 2.5, "by_admin": True},
-                {"ts": iso(T0 + 120), "actual": 80, "room": "", "came": True, "by_admin": True},
-                {"ts": iso(T0 + 180), "actual": 40, "room": "", "scale": 3.1, "by_admin": True},
-                {"ts": iso(T0 + 240), "actual": 45, "room": "", "scale": 3.6},              # from before by_admin
-                {"ts": iso(T0 + 270), "actual": 500, "room": "", "by_admin": False},         # a member's: not the day's
-                {"ts": iso(T0 + 300), "actual": 50, "room": "", "scale": 0.0, "by_admin": True},   # never 0
+    # Anyone's count is the house's: recording is an administrator's only while Enhanced security is on.
+    training = [{"ts": iso(T0), "actual": 5, "room": "Kitchen", "scale": 9.0},
+                {"ts": iso(T0 + 60), "actual": 30, "room": "", "scale": 2.5},
+                {"ts": iso(T0 + 120), "actual": 80, "room": "", "came": True},
+                {"ts": iso(T0 + 180), "actual": 40, "room": "", "scale": 3.1},
+                {"ts": iso(T0 + 240), "actual": 45, "room": "", "scale": 3.6, "by_admin": False},   # a member's too
+                {"ts": iso(T0 + 300), "actual": 50, "room": "", "scale": 0.0},                    # never 0
                 {"ts": "not a time", "actual": 3, "room": ""}, {"actual": 3}, "nothing"]
     counts, kept = O._real_counts(training)
     assert counts == [(T0 + 60, 30, False, True), (T0 + 120, 80, True, True), (T0 + 180, 40, False, True),
-                      (T0 + 240, 45, False, False), (T0 + 300, 50, False, True)] and kept == (3.1, T0 + 180)
+                      (T0 + 240, 45, False, True), (T0 + 300, 50, False, True)] and kept == (3.6, T0 + 240)
     cleared = [dict(o, cleared=True) if isinstance(o, dict) else o for o in training]
     assert all(not c[3] for c in O._real_counts(cleared)[0]) and O._real_counts(cleared)[1] is None
     assert O._accuracy_stats([{"estimated": 10, "actual": 80, "came": True}]) is None
@@ -1475,22 +1475,25 @@ def test_recording_how_many_came_keeps_it_beside_the_days_upper_end_and_a_moment
         answer = conn.send_result.call_args[0][1]
         return answer["observation"], answer["scale_note"]
 
-    member, note = train(admin=False, actual_count=30)                  # a member's count is kept, and scales nothing
-    assert "scale" not in member and member["by_admin"] is False and note == "admin"
-    here, note = train(actual_count=30)
+    # With Enhanced security off (the default) a member's count is the house's, as an administrator's.
+    here, note = train(admin=False, actual_count=30)
     assert here["scale"] == round((30 - 3 / VL.DEVICES_PER_PERSON) / 9, 1) and "came" not in here and note == "scales"
+    assert "by_admin" not in here
     up_to = _estimate(h)["visitors_24h"]["up_to"]
-    came, note = train(actual_count=50, came=True)
+    came, note = train(admin=False, actual_count=50, came=True)
     assert came["came"] is True and "scale" not in came and came["estimated"] == up_to and note is None
+    assert _estimate(h)["visitors_24h"]["total"] == 50                 # their Came in all is the day's number
     room, note = train(actual_count=4, room="Kitchen", came=True)
-    assert "came" not in room and "scale" not in room and "by_admin" not in room
-    # Back to the default: nothing scales, kept or in the day; the counts stay.
+    assert "came" not in room and "scale" not in room
+    # Back to the default, by whoever may record (a member too, with Enhanced security off): nothing scales, kept or
+    # in the day; the counts stay.
     conn = MagicMock()
+    conn.user = SimpleNamespace(is_admin=False)
     _run(O.ws_occupancy_scale_clear(h, conn, {"id": 2}))
     assert conn.send_result.call_args[0][1] == {"ok": True, "cleared": 1}
     v = _estimate(h)["visitors_24h"]
     assert (v["scale_by"], v["scale"], v["counted"]) == (None, VL.SCALE, 50)
-    assert len(h.data[DOMAIN][DATA_SETTINGS].data["occupancy_training"]) == 4
+    assert len(h.data[DOMAIN][DATA_SETTINGS].data["occupancy_training"]) == 3
 
 
 # ── The review of 0e7858dec: each of these failed there ──
@@ -1498,14 +1501,17 @@ def test_recording_how_many_came_keeps_it_beside_the_days_upper_end_and_a_moment
 # staying 7 hours, each chain breaking every 45 minutes. The model's own answer at the peak is 50 (2 + 3 / 1.25 +
 # 23 x 2); its day's range at SCALE_LOW and SCALE_HIGH is 39 to about 71.
 
-def _party_house(lead_s, known=lambda t: 2, hours_after=3.0, counts=lambda log: ()):
-    """Counting switched on lead_s before the guests. Returns the log and the guests' first minute."""
+def _party_parts(lead_s, known=lambda t: 2, stay=0, until_h=11.0, quiet_s=0):
+    """The party house, counting switched on lead_s before the guests (not yet run): the log, the guests' first
+    minute, what is heard at a minute and who is known then. `stay` of the guests stay on to until_h, each unheard
+    for quiet_s at every break of its chain (in a pocket, behind a crowd) once the party is over."""
     rnd = _random.Random(2)
     on = T0
     p0 = on + lead_s
     house = [(f"h{i}", own_receivers(500 + i), on - 3600, p0 + 40 * 3600, rnd.uniform(0, 900)) for i in range(6)]
     guests = [(f"g{i}", own_receivers(i), p0 + rnd.uniform(0, 3600), p0 + 7 * 3600 + rnd.uniform(0, 1800),
                rnd.uniform(0, 900)) for i in range(26)]
+    guests = [(g[0], g[1], g[2], p0 + until_h * 3600 if i < stay else g[3], g[4]) for i, g in enumerate(guests)]
 
     def at(t):
         seen = {}
@@ -1513,8 +1519,10 @@ def _party_house(lead_s, known=lambda t: 2, hours_after=3.0, counts=lambda log: 
             a = _rotating(ident, fp, arrive, leave, phase, t)
             if a:
                 seen[a] = fp
-        for ident, fp, arrive, leave, phase in guests:
+        for n, (ident, fp, arrive, leave, phase) in enumerate(guests):
             jump = int((t - arrive + phase) // 2700)
+            if n < stay and t >= p0 + 7.5 * 3600 and (t - arrive + phase) % 2700 < quiet_s:
+                continue
             jfp = fp if jump % 2 == 0 else {k + "x": v - 20 for k, v in fp.items()}
             a = _rotating(f"{ident}.{jump}", jfp, arrive, leave, phase, t)
             if a:
@@ -1526,7 +1534,13 @@ def _party_house(lead_s, known=lambda t: 2, hours_after=3.0, counts=lambda log: 
 
     log = VL.VisitorLog(None)
     log.start(on)
-    _heard(log, on, p0 + (7.5 + hours_after) * 3600, at, people=people)
+    return log, p0, at, people
+
+
+def _party_house(lead_s, known=lambda t: 2, hours_after=3.0):
+    """The party house, run to hours_after the party's end (7.5 h). Returns the log and the guests' first minute."""
+    log, p0, at, people = _party_parts(lead_s, known)
+    _heard(log, T0, p0 + (7.5 + hours_after) * 3600, at, people=people)
     return log, p0
 
 
@@ -1619,15 +1633,17 @@ def test_a_file_from_0_38_391_loads_and_this_versions_ticks_are_ones_it_loads():
 
 def test_the_range_read_every_five_minutes_for_twelve_hours_after_a_party_does_not_move():
     """B9 of the second review: up to still moved by itself, through chains counted again at every read (113 to 130
-    over the real night's quiet day, 80 to 95 after "80 came"). It reads only the rises the minutes kept, a
-    quarter-hour once it is over: from the party's end, with household devices waking now and then on the quiet day,
-    at least and up to hold still, a recorded total with them."""
-    log, p0 = _party_house(24 * 3600, hours_after=0.5)
+    over the real night's quiet day, 80 to 95 after "80 came"). Four of the guests stay on to 11 h, their chains
+    breaking every 45 minutes while the count is still up, each unheard for 8 minutes at a break (the real night's
+    tail: chains begun after a silence longer than the old path bridged), and household devices wake now and then
+    on the quiet day: from the party's last quarter-hour on, at least and up to hold still, a recorded total with
+    them. On 53285657a's chain path it fails."""
+    log, p0, at, people = _party_parts(24 * 3600, stay=4, until_h=11.0, quiet_s=480)
+    _heard(log, T0, p0 + 8 * 3600, at, people=people)
     wakes = _wakes(21, p0 + 8 * 3600, p0 + 20 * 3600)
-    house = [(f"h{i}", own_receivers(500 + i)) for i in range(6)]
 
-    def quiet(t):
-        seen = {f"{ident}#q{int(t // 900)}": fp for ident, fp in house}
+    def later(t):
+        seen = at(t)
         for first, last, addrs in wakes:
             if first <= t and t - last <= 120:
                 seen.update({a: WAKER for a in addrs})
@@ -1637,9 +1653,43 @@ def test_the_range_read_every_five_minutes_for_twelve_hours_after_a_party_does_n
     reads, with_total = set(), set()
     t = p0 + 8 * 3600
     while t < p0 + 20 * 3600:
-        _heard(log, t, t + 300, quiet)
+        _heard(log, t, t + 300, later, people=people)
         t += 300
-        s, c = log.summary(t), log.summary(t, total)
-        reads.add((s["at_least"], s["up_to"]))
-        with_total.add((c["at_least"], c["up_to"]))
-    assert len(reads) == 1 and len(with_total) == 1 and with_total == {(80, 80)}, (reads, with_total)
+        if t >= p0 + 8.5 * 3600:                 # the party's last quarter-hour over and settled
+            s, c = log.summary(t), log.summary(t, total)
+            reads.add((s["at_least"], s["up_to"]))
+            with_total.add((c["at_least"], c["up_to"]))
+    assert len(reads) == 1 and with_total == {(80, 80)}, (sorted(reads), sorted(with_total))
+
+
+def test_up_to_keeps_the_noise_its_rises_were_read_with():
+    """C17 of the third review: up to took the house's noise from the latest minute, measured again at every read,
+    so in a house whose own devices swung the day before a party (noise about 6) and were steady after it (3), up
+    to went 63 to 60 hours later with nobody coming or going. It keeps the noise of the quarter-hour of its top.
+    The minutes are written as the estimate would, the log learning and freezing every 5 minutes as note() does."""
+    rnd = _random.Random(5)
+    start = T0 - 300
+    p0 = start + 26 * 3600
+    log = VL.VisitorLog(None)
+    log.start(start)
+    log.listen_from = None
+    reads, noises = set(), set()
+    t = start
+    while t < p0 + 23 * 3600:
+        if t < p0:
+            others = rnd.randint(2, 10)                 # the house's own, unsteady
+        elif t < p0 + 3 * 3600:
+            others = 6 + 24 + rnd.randint(-1, 1)        # a party: 24 devices beyond
+        else:
+            others = rnd.randint(4, 6)                  # the house's own, steady
+        log.ticks.append([t, 3, others, 0, 0, 3])
+        if int(t - start) % 300 == 0:
+            lv = log._levels(t)
+            log._learn(lv, t)
+            log._freeze(log._levels(t), t)
+            if t >= p0 + 4 * 3600:
+                s = log.summary(t)
+                reads.add((s["at_least"], s["up_to"]))
+                noises.add(s["noise"])
+        t += 60
+    assert len(noises) > 1 and len(reads) == 1, (noises, reads)
