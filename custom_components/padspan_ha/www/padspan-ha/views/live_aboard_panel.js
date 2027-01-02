@@ -640,7 +640,9 @@ export function createPanel(v){
       pcard.appendChild(el("div", t("at least {low}, up to {high}", { low: d.at_least, high: d.up_to }), "la3d-prange"));
       pcard.appendChild(el("div", d.scale_by === "count" && Number.isFinite(d.scale_at)
         ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your count of {count} at {time}.", { n: d.scale, count: d.scale_count, time: whenOf(d.scale_at) })
-        : d.scale_by === "kept"
+        : d.scale_by === "kept" && Number.isFinite(d.scale_at)
+          ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your count at a busy moment on {time}.", { n: d.scale, time: whenOf(d.scale_at) })
+          : d.scale_by === "kept"
           ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your last count at a busy moment.", { n: d.scale })
           : t("Each phone or watch heard beyond the house's own stands for about {n} people, until you record how many are here at a busy moment.", { n: d.scale }), "la3d-pdrift"));
     }

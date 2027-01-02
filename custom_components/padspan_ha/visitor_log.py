@@ -107,25 +107,25 @@ The day's range: how many came. At least: the most in the building that held
 for HELD_S (a device that wakes for ten minutes never holds), never below the
 count now or a real count the owner recorded. Up to: the people who came by
 the count's rises, each rise after it had fallen (people who came after others
-had left) and none under the house's own noise, at least the lower end; or,
-once the owner has recorded how many came in all, that count and whoever the
-rises say came after it. A count of how many came never scales: no way of
+had left) and none under the house's own noise, counted once its quarter-hour
+is over, at least the lower end; or, once the owner has recorded how many came
+in all, that count and whoever the rises say came after it. Both read only what
+the minutes kept (_freeze), so neither moves by itself: the chains are no part
+of it (a chain breaks, or is joined to another an hour later, and each break
+is one more). People leaving while others arrive keep the count level, so up
+to does not see them: a count of how many came does. A count of how many came never scales: no way of
 counting a night's total from rotating addresses is proven, and the rises'
 guess at who left and came back (at a dance, bodies and a crowd stepping out
 at midnight dip the count too) would go into every minute's count.
-Neither counts a chain of addresses, so a phone whose chain breaks every 45
-minutes is still one device at each minute, and a house that adds a few
-devices an hour on its own (wakes that link to nothing) does not rise. People
-leaving while others arrive, in the same quarter of an hour, are not seen: the
-real number can be above the top, and a count of how many came says by how
-much.
+So a phone whose chain breaks every 45 minutes is still one device at each
+minute, and a house that adds a few devices an hour on its own (wakes that link
+to nothing) does not rise.
 """
 
 from __future__ import annotations
 
 import bisect
 import hashlib
-import heapq
 import logging
 import math
 import statistics
@@ -192,9 +192,6 @@ NOISE_MIN = 3.0        # ... and never under this many devices: a person carries
                        # and going, and a visitor's few, stay as heard)
 HELD_S = ADDRESS_CHANGE_S   # the day's lower end: the most the count held for this long (a wake of ten minutes never does)
 FULL_DAY_Q = 0.9       # a day of quarter-hours this whole is a full day: its level can be the house's own (_learn)
-BRIDGE_S = 300.0       # a chain begun this soon after another's end is that device carrying on, not somebody arriving
-                       # (the day's upper end): the linker's own window is under two minutes, and in a crowd a phone
-                       # can go unheard for a few; a guest leaving as another arrives within it counts once
 FORMAT = 2             # the file's shape: the fifth field of a tick is the household's devices heard
 # Which quiet devices a device back may be (VisitorLog._come_back): one that has come back more than once (for a
 # new address nothing carried on), or also an address heard on its own or one that has come back once (for a
@@ -1008,10 +1005,11 @@ class VisitorLog:
 
         def beyond_at(i: int) -> float:
             """The devices beyond the house's own at minute i, at its level: the median of its last LEVEL_S (the
-            first minutes after a restart, while the receivers deliver again, left out if there are others)."""
+            minutes after a restart while its devices are still being judged again, SETTLED_S, left out if there
+            are others: two minutes left a dip in the third)."""
             j = bisect.bisect_right(ts, ts[i] - LEVEL_S)
             span = [x for x in range(j, i + 1)
-                    if listen is None or not listen <= ts[x] < listen + 2 * SAMPLE_EVERY_S] or list(range(j, i + 1))
+                    if listen is None or not listen <= ts[x] < listen + SETTLED_S] or list(range(j, i + 1))
             t = ticks[i]
             k = int(t[1])
             # Two over-counts, the smaller taken: everyone's beyond the house's own level (the household's devices
@@ -1057,7 +1055,7 @@ class VisitorLog:
             if ts not in self.over:
                 self.over[ts] = [round(lv["beyond_at"](i), 2), lv["noise"], lv["swing"]]
 
-    def _crowd(self, now: float, headcounts: Any = (), kept: Any = None, chains: Any = None,
+    def _crowd(self, now: float, headcounts: Any = (), kept: Any = None,
                lv: dict[str, Any] | None = None) -> dict[str, Any] | None:
         """People in building now and how many came, from the ticks alone (the
         module's words say why), or None before the first tick. A minute no
@@ -1066,8 +1064,7 @@ class VisitorLog:
         many came in all, not how many were here then; scales: whether a count
         of how many are here may scale the count (an administrator's, not
         cleared). `kept`: the scale kept with the last count that gave one,
-        (scale, unix) or a scale, used when no count in the day gives one.
-        `chains`: the day's chains, (first heard, last heard), for who arrived."""
+        (scale, unix) or a scale, used when no count in the day gives one."""
         lv = lv if lv is not None else self._levels(now)
         if lv is None:
             return None
@@ -1099,18 +1096,25 @@ class VisitorLog:
         # moment scales (one headcount near the busiest time does most of the work: crowd_counting_methods.md 3,
         # 7); a count of how many came is the day's own number, and as a scale it would carry the rises' guess at
         # who left and came back into every minute's count.
-        best = None
+        best = latest = None
         for c_ts, real, c_came, scales in counts:
             if c_came or not scales:
                 continue
             i = min(bisect.bisect_left(ts, c_ts), n - 1)
             if i > 0 and abs(ts[i - 1] - c_ts) <= abs(ts[i] - c_ts):
                 i -= 1
+            s = None
             if abs(ts[i] - c_ts) > HEADCOUNT_NEAR_S:
-                continue
-            s = scale_of(real, float(ticks[i][1]), minute[i][0], minute[i][1])
+                why = "none"              # no minute of this log near it
+            elif minute[i][0] < SCALE_MIN_DEVICES or minute[i][0] <= minute[i][1]:
+                why = "few"               # too few heard beyond the house's own then
+            else:
+                s = scale_of(real, float(ticks[i][1]), minute[i][0], minute[i][1])
+                why = None if s is not None else "low"   # no more than the known people and the house's noise
             if s is not None and (best is None or c_ts >= best[3]):
                 best = (minute[i][0], s, real, c_ts)
+            if latest is None or c_ts >= latest[0]:
+                latest = (c_ts, why)
         kept_scale, kept_at = (kept if isinstance(kept, (list, tuple)) else (kept, None)) if kept is not None else (None, None)
         kept_ok = _num(kept_scale) and kept_scale > 0
         if best:
@@ -1157,33 +1161,19 @@ class VisitorLog:
         noise_now = minute[-1][1]
 
         def came(until: float) -> float:
-            """The devices that came, up to `until`: by the count's rises beyond the house's noise, or by the
-            chains begun while the count was beyond it that lasted HELD_S (a guest stays that long, a Mac's wake or
-            a passer-by does not; a chain begun within BRIDGE_S of another's end is that device carrying on, not
-            somebody new), whichever is more, with the house's noise's worth before."""
-            by_rises = _rises([(e, sw) for start, e, sw in rises if start <= until])
-            arrivals = 0
-            ends: list[float] = []
-            for first, last in sorted(chains or ()):
-                if first > until:
-                    break
-                while ends and ends[0] < first - BRIDGE_S:
-                    heapq.heappop(ends)
-                if ends and ends[0] <= first + LINK_EARLY_S:
-                    heapq.heappop(ends)
-                else:
-                    i = bisect.bisect_right(ts, first) - 1
-                    arrivals += i >= 0 and minute[i][0] > minute[i][1] and last - first >= HELD_S
-                heapq.heappush(ends, last)
-            most = max(by_rises, float(arrivals))
-            return noise_now + most if most else 0.0
+            """The devices that came, up to `until`, by the count's rises beyond the house's noise, with the
+            house's noise's worth before: each quarter-hour once it is over and its minutes kept what they gave
+            (a quarter-hour still filling moved the day for a few minutes)."""
+            by_rises = _rises([(e, sw) for start, e, sw in rises
+                               if start <= until and start + QUARTER_S <= now - SETTLED_S])
+            return noise_now + by_rises if by_rises else 0.0
 
         # A count the owner took is a fact: at least that many came. The largest (the latest of equals).
         counted = max(((real, c_ts) for c_ts, real, _c, _s in counts), default=None)
-        # The day's range, each end at its end of the scale (SCALE_LOW and SCALE_HIGH, or a count's own range), so
-        # the model's own range holds the truth between them: at least, the most that held for a quarter of an
-        # hour at the low end; up to, everyone who came at the high end, or the owner's own count of how many came
-        # and whoever came after it.
+        # The day's range, each end at its end of the scale (SCALE_LOW and SCALE_HIGH, or a count's own range): the
+        # model's own range, not hard bounds (a table of guests who all carry an iPhone and a Watch reads above
+        # its low end). At least, the most that held for a quarter of an hour at the low end; up to, everyone the
+        # rises show came at the high end, or the owner's own count of how many came and whoever came after it.
         at_least = max(int(low_most + 0.5) if low_most is not None else 0, counted[0] if counted else 0)
         total = max(((c_ts, real) for c_ts, real, c_came, _s in counts if c_came), default=None)
         if total is None:
@@ -1210,6 +1200,7 @@ class VisitorLog:
             "scale_by": by,
             "scale_count": best[2] if best else None,
             "scale_at": best[3] if best else kept_at if by == "kept" else None,
+            "scale_refused": latest[1] if latest else None,
             "total": total[1] if total else None,
             "total_at": total[0] if total else None,
             "since": max(cutoff, ts[0]),
@@ -1224,8 +1215,7 @@ class VisitorLog:
         claims, followed across their address changes, once judged, the
         household's apart. The chains are what the log followed, not how many
         came: a chain that breaks is one more, and a house adds a few an hour
-        on its own (the range takes from them only who arrived while the count
-        was beyond the house's noise)."""
+        on its own, so the range takes nothing from them."""
         now = time.time() if now is None else float(now)
         cutoff = now - WINDOW_S
         live = {a: r for a, r in self.addrs.items() if float(r["l"]) >= cutoff}
@@ -1233,16 +1223,15 @@ class VisitorLog:
         for a, f in self._firsts(live, now).items():
             members.setdefault(f, []).append(a)
         # One per device (its first address in the window), once judged.
-        heads = [f for f in members if now - live[f]["f"] >= JUDGED_S]
-        chains = [(float(live[f]["f"]), max(float(live[a]["l"]) for a in members[f])) for f in heads if not live[f]["h"]]
-        crowd = self._crowd(now, headcounts, kept, chains)
+        heads = [live[f] for f in members if now - live[f]["f"] >= JUDGED_S]
+        crowd = self._crowd(now, headcounts, kept)
         if crowd is None:
             return None
         known = sorted((k for k, v in self.known.items() if float(v["l"]) >= cutoff),
                        key=lambda k: self.known[k]["f"])
-        household = len(heads) - len(chains)
+        household = sum(1 for r in heads if r["h"])
         return {**crowd, "known": [self.known[k]["n"] or k for k in known],
-                "phones": len(chains), "household": household}
+                "phones": len(heads) - household, "household": household}
 
     def keep_building(self, now: float, total: Any) -> None:
         """The count of the building the estimate answered at `now`, kept with

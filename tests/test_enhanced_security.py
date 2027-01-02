@@ -148,6 +148,24 @@ def test_exactly_the_shared_setup_commands_carry_the_switch():
             assert c in _gated(), f"{c} carries the switch but is not listed as gated"
 
 
+def test_require_admin_sits_above_async_response_on_every_command():
+    """Home Assistant's require_admin calls the handler without awaiting it: under async_response it got a
+    coroutine back and async_response awaited None, so every administrator had an error and the body never ran
+    (occupancy_scale_clear, 53285657a). The suite stubs both decorators, so the source is the only guard here."""
+    both, wrong = 0, []
+    for f in sorted(_CC.glob("*.py")):
+        for node in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if not isinstance(node, (ast.AsyncFunctionDef, ast.FunctionDef)):
+                continue
+            decs = [ast.unparse(d) for d in node.decorator_list]
+            if "websocket_api.require_admin" in decs and "websocket_api.async_response" in decs:
+                both += 1
+                if decs.index("websocket_api.require_admin") > decs.index("websocket_api.async_response"):
+                    wrong.append(f"{f.stem}.{node.name}")
+    assert both > 200, "the scan found too few admin commands to mean anything"
+    assert not wrong, f"require_admin under async_response: {wrong}"
+
+
 def test_the_radio_area_assign_stays_open_with_the_switch_on():
     assert _commands()["radio_area_set"][1:] == (False, False)
 

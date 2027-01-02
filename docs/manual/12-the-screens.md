@@ -242,21 +242,22 @@ and only an administrator can clear it.
 many:
 
 - **At least** is the most in the building that held for a quarter of an hour, read at the low end
-  of what each device stands for. A device waking for a few minutes never sets it, and the real
-  number is at or above it. It is never below a count you recorded.
-- **Up to** is everyone who came, read at the high end: by the count's rises after it fell, or by
-  the phones first heard while the count was up (one first heard within five minutes of another
-  going quiet is that one carrying on), whichever is more. After an event, enter **Came in all** in
-  the card's details: that count becomes the day's number, and only people the count shows arriving
-  after it add to it. It never changes what each device stands for.
+  of what each device stands for: the model's low end, not a guaranteed floor. A device waking for a
+  few minutes never sets it, and the real number is usually at or above it; a crowd in which everyone
+  carries an iPhone and an Apple Watch can be fewer. It is never below a count you recorded.
+- **Up to** is everyone the count's rises show came (each rise after it had fallen, counted once its
+  quarter of an hour is over), read at the high end. **People who leave while others arrive keep the
+  count level, so up to does not see them**: **Came in all** gives the true number. After an event,
+  enter it in the card's details: that count becomes the day's number, and only people the count
+  shows arriving after it add to it. It never changes what each device stands for.
 - Once a minute is settled it keeps what it gave, so the range doesn't move by itself later in the
-  day; it changes when something new is heard, or when the minutes leave the last 24 hours.
+  day: it changes only when the building holds more, the count rises again after a fall, you record
+  a count, or the minutes leave the last 24 hours.
 - The details also show the most at once (an estimate), what each device stands for and by which
   count, and about how many phones and watches are your house's own.
 
 A guest whose phone changes its address while out of the receivers' reach is still one device at
-a time when they come back. People who leave while others arrive within a few minutes can be missed
-in the upper end. Until it has counted for a day, it says **since** when it started.
+a time when they come back. Until it has counted for a day, it says **since** when it started.
 
 On **Live Aboard** (the wall and the Atlas sidebar), the people chip then reads "People: 7 in
 building › · 3 home", with "Today: at least 6, up to 14" under it. Tap the count for a card with

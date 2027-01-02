@@ -4590,10 +4590,12 @@ export function renderClassic(ctx, opts){
       // Who: every counted person, with a room when something places them.
       // While different people are counted (visitor_log.py) the others are the devices' count, not one a room.
       const byDevices = !!res.visitors_24h;
-      const who = (res.people || []).filter(p => !byDevices || p.kind === "known").map(p => p.kind === "known"
+      const who = (res.people || []).filter(p => !byDevices || p.kind === "known" || p.name === "Someone").map(p => p.kind === "known"
         ? p.name + (p.room ? ` · ${p.room}${p.assumed ? " " + t("(assumed)") : ""}` : "")
         : "+1 " + (p.name === "Someone" ? t("someone") : t("unknown phone")) + (p.room ? ` · ${p.room}` : ""));
-      if (byDevices && Number.isFinite(res.unknown) && res.unknown > 0) who.push(t("+{n} by the phones and watches heard", { n: res.unknown }));
+      // The devices' own share of it (a sensed room nobody is placed in can raise the number past it: its "someone" stays).
+      const byHeard = byDevices ? Math.max(0, (res.visitors_24h.building ?? 0) - (res.known ?? 0)) : 0;
+      if (byHeard > 0) who.push(t("+{n} by the phones and watches heard", { n: byHeard }));
       occWho.textContent = who.length ? who.join("  •  ") : t("Nobody home");
       // Why: the evidence that was weighed — not addends.
       const why = [];
@@ -4609,7 +4611,7 @@ export function renderClassic(ctx, opts){
         occDayNum.textContent = _dayBoth(v);
         occDayLow.textContent = _dayLow(v);
         occDayHigh.textContent = Number.isFinite(v.total) ? t("up to: your count of how many came, and whoever came after it")
-          : t("up to: everyone who came, at the high end");
+          : t("up to: by the count's rises, at the high end");
         occDayNote.textContent = v.scale_by ? t("Each phone or watch heard beyond the house's own stands for {n} people, by your count.", { n: v.scale })
           : t("Each phone or watch heard beyond the house's own stands for about {n} people: most Android phones stay silent.", { n: v.scale });
         occDay.style.display = "";
@@ -4733,13 +4735,13 @@ export function renderClassic(ctx, opts){
           const line = (txt) => el("div",{style:"font-size:11px;color:#94a3b8;line-height:1.5"},txt);
           body.appendChild(H(_dayWhen(v)));
           body.appendChild(el("div",{style:"font-weight:800;font-size:20px;color:#5eead4"},_dayBoth(v)));
-          body.appendChild(line(t("At least is the most in the building that held for a quarter of an hour, read at the low end of what each device heard stands for ({n} people), so a device waking for a few minutes never sets it and the real number is at or above it. It is never below a count you recorded.", { n: v.scale_low }) + " "
+          body.appendChild(line(t("At least is the most in the building that held for a quarter of an hour, read at the low end of what each device heard stands for ({n} people), so a device waking for a few minutes never sets it and the real number is usually at or above it (a crowd who all carry an iPhone and an Apple Watch can be fewer). It is never below a count you recorded.", { n: v.scale_low }) + " "
             + (Number.isFinite(v.most_at) ? t("The most at once, estimated: about {n} at {time}.", { n: v.most, time: _when(v.most_at) })
               : t("It counts from a quarter of an hour after counting began."))
             + (_byCount(v) ? " " + t("Your count of {count} at {time} is the lower end.", { count: v.counted, time: _when(v.counted_at) }) : "")));
           body.appendChild(line(Number.isFinite(v.total)
             ? t("Up to: your count of {count} who came in all, at {time}, and whoever the count says came after it.", { count: v.total, time: _when(v.total_at) })
-            : t("Up to: everyone who came, read at the high end ({n} people a device): by the count's rises after it fell, or by the phones first heard while the count was up, whichever is more. Record how many came in all below, and your count is the day's number.", { n: v.scale_high })));
+            : t("Up to: everyone the count's rises show came (each rise after it fell), read at the high end ({n} people a device). People who leave while others arrive keep the count level, so it does not see them: enter how many came in all below, and your count is the day's number.", { n: v.scale_high })));
           const scaleLine = line(_dayScale(v) + (Number.isFinite(v.background) ? " " + t("The house's own phones and watches nobody claims (about {n} at its quiet times) are taken off first.", { n: Math.round(v.background) }) : ""));
           body.appendChild(scaleLine);
           // A count's scale, seen and undone in one place; only an administrator's count sets it, and only one clears it.
@@ -4800,6 +4802,8 @@ export function renderClassic(ctx, opts){
             const note = tr.scale_note === "scales"
               ? t("It now scales the count: each phone or watch heard beyond the house's own stands for {n} people.", { n: tr.observation.scale })
               : tr.scale_note === "few" ? t("It does not scale the count: fewer than {n} phones and watches were heard beyond the house's own then.", { n: tr.scale_min_devices })
+              : tr.scale_note === "low" ? t("It does not scale the count: it is no more than the known people and the house's own already make.")
+              : tr.scale_note === "none" ? t("It does not scale the count: PadSpan had no count of its own near that moment.")
               : tr.scale_note === "admin" ? t("Only an administrator's count scales the count.") : null;
             if (note) ctx.toast(note);
             trainBtn.textContent = "✔ " + t("Saved");

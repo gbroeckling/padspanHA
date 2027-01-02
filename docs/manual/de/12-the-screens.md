@@ -239,24 +239,24 @@ Zählung eines Administrators setzt sie, und nur ein Administrator kann sie lös
 viele und **bis zu** so viele:
 
 - **Mindestens** ist die höchste Zahl im Gebäude, die eine Viertelstunde lang hielt, gelesen am
-  unteren Ende dessen, wofür jedes Gerät steht. Ein Gerät, das für ein paar Minuten aufwacht,
-  bestimmt sie nie, und die echte Zahl liegt darauf oder darüber. Sie liegt nie unter einer Zählung,
-  die du festgehalten hast.
-- **Bis zu** sind alle, die gekommen sind, gelesen am oberen Ende: nach den Anstiegen der Zahl nach
-  einem Rückgang oder nach den Handys, die zuerst zu hören waren, während die Zahl hoch war (eines,
-  das innerhalb von fünf Minuten nach dem Verstummen eines anderen zuerst zu hören ist, ist dieses
-  andere, das weitermacht), je nachdem, was mehr ist. Nach einer Veranstaltung trag in den Details der
-  Karte **Insgesamt gekommen** ein: Diese Zählung wird die Zahl des Tages, und nur wer laut der Zahl
-  danach kam, kommt dazu. Sie ändert nie, wofür jedes Gerät steht.
+  unteren Ende dessen, wofür jedes Gerät steht: das untere Ende des Modells, keine sichere
+  Untergrenze. Ein Gerät, das für ein paar Minuten aufwacht, bestimmt sie nie, und die echte Zahl
+  liegt meist darauf oder darüber; eine Menge, in der alle ein iPhone und eine Apple Watch tragen,
+  kann weniger sein. Sie liegt nie unter einer Zählung, die du festgehalten hast.
+- **Bis zu** sind alle, die laut den Anstiegen der Zahl gekommen sind (jeder Anstieg nach einem
+  Rückgang, gezählt, sobald seine Viertelstunde vorbei ist), gelesen am oberen Ende. **Wer geht,
+  während andere kommen, hält die Zahl gleich, daher sieht Bis zu diese Leute nicht**: **Insgesamt
+  gekommen** gibt die echte Zahl. Trag sie nach einer Veranstaltung in den Details der Karte ein:
+  Diese Zählung wird die Zahl des Tages, und nur wer laut der Zahl danach kam, kommt dazu. Sie ändert
+  nie, wofür jedes Gerät steht.
 - Sobald eine Minute feststeht, behält sie, was sie ergab, die Spanne bewegt sich also später am Tag
-  nicht von selbst; sie ändert sich, wenn Neues zu hören ist oder die Minuten aus den letzten 24
-  Stunden fallen.
+  nicht von selbst: Sie ändert sich nur, wenn mehr im Gebäude sind, die Zahl nach einem Rückgang
+  wieder steigt, du eine Zählung festhältst oder die Minuten aus den letzten 24 Stunden fallen.
 - Die Details zeigen auch die meisten gleichzeitig (eine Schätzung), wofür jedes Gerät steht und nach
   welcher Zählung, und etwa wie viele Handys und Uhren die eigenen deines Hauses sind.
 
 Ein Gast, dessen Handy außer Reichweite der Empfänger die Adresse wechselt, ist bei der Rückkehr
-weiterhin ein Gerät zur gleichen Zeit. Wer geht, während andere innerhalb weniger Minuten kommen,
-kann im oberen Ende fehlen. Bis es einen Tag lang gezählt hat, steht dort, **seit** wann.
+weiterhin ein Gerät zur gleichen Zeit. Bis es einen Tag lang gezählt hat, steht dort, **seit** wann.
 
 In **Live Aboard** (an der Wand und in der Atlas-Seitenleiste) zeigt der Personen-Chip dann
 „Personen: 7 im Gebäude › · 3 zu Hause“ und darunter „Heute: mindestens 6, bis zu 14“. Tipp auf die

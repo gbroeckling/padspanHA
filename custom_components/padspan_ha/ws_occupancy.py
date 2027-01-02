@@ -439,7 +439,9 @@ def _real_counts(training: Any) -> tuple[list[tuple[float, int, bool, bool]], tu
     kept = None
     for obs in training if isinstance(training, list) else []:
         try:
-            if not isinstance(obs, dict) or obs.get("room"):
+            # One for a room is no headcount of the house; a member's is kept for the accuracy card only (anyone
+            # may record one while Enhanced security is off, and "500 here" floored the day for 24 hours).
+            if not isinstance(obs, dict) or obs.get("room") or obs.get("by_admin") is False:
                 continue
             ts = datetime.fromisoformat(str(obs["ts"])).timestamp()
             scales = obs.get("by_admin") is True and not obs.get("cleared")
@@ -755,8 +757,10 @@ async def ws_occupancy_train(hass: HomeAssistant, connection, msg) -> None:
     day's count is kept with it: it scales the next event once this one has
     left the day, until a newer one does or it is cleared (a count of how many
     came never scales, nor anyone else's: visitor_log.py). The answer says
-    whether it scales (scale_note: "scales", "few" with too few heard beyond
-    the house's own then, "admin", "off" with counting off)."""
+    whether it scales (scale_note: "scales"; "few", too few heard beyond the
+    house's own then; "low", no more than the known people and the house's
+    noise already make; "none", no minute of the log near it; "admin"; "off",
+    counting off)."""
     _st = hass.data.get(DOMAIN, {}).get(DATA_SETTINGS)
     if not _st:
         connection.send_error(msg["id"], "no_settings", NOT_LOADED_MESSAGE)
@@ -785,7 +789,7 @@ async def ws_occupancy_train(hass: HomeAssistant, connection, msg) -> None:
     if not room and not came:
         from .visitor_log import get_visitor_log  # noqa: PLC0415
         vlog = get_visitor_log(hass)
-        note = "off" if vlog is None else "admin" if not admin else "few"
+        note = "off" if vlog is None else "admin" if not admin else "none"
         try:
             counts, kept = _real_counts(training + [observation])
             day = vlog.summary(time.time(), counts, kept) if vlog is not None and admin else None
@@ -793,6 +797,8 @@ async def ws_occupancy_train(hass: HomeAssistant, connection, msg) -> None:
             if day and day["scale_by"] == "count" and day["scale_at"] is not None and abs(day["scale_at"] - at) < 1.0:
                 observation["scale"] = day["scale"]
                 note = "scales"
+            elif day and day.get("scale_refused"):
+                note = day["scale_refused"]
         except Exception as err:
             _quiet_error("ws_occupancy:train_scale")
             _LOGGER.debug("count's scale not kept: %s", err)
@@ -808,8 +814,8 @@ async def ws_occupancy_train(hass: HomeAssistant, connection, msg) -> None:
 
 
 @websocket_api.websocket_command({"type": "padspan_ha/occupancy_scale_clear"})
-@websocket_api.async_response
 @websocket_api.require_admin
+@websocket_api.async_response
 async def ws_occupancy_scale_clear(hass: HomeAssistant, connection, msg) -> None:
     """Each phone or watch heard stands for the default number of people again
     (visitor_log.SCALE): no count recorded so far scales the count, kept or in

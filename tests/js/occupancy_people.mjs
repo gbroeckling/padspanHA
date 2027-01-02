@@ -128,11 +128,14 @@ async function card(answer) {
   const c = await card(day);
   check("card: how many came, as a range", c.txt.includes("Different people, last 24 h") && c.txt.includes("at least 23, up to 52")
     && c.txt.includes("at least: the most held for a quarter of an hour, at the low end, at "), c.txt);
-  check("card: says what the upper end is", c.txt.includes("up to: everyone who came, at the high end"), c.txt);
+  check("card: says what the upper end is", c.txt.includes("up to: by the count's rises, at the high end"), c.txt);
   // While different people are counted, the others are the devices' count, not one a room ("+1 unknown phone · room").
-  const crowdCard = await card({ ...day, unknown: 48, people: [...(LIVE.people || []), { name: "Unknown phone", kind: "unknown", room: "Den" }] });
+  // Only the devices' own share: a sensed room nobody is placed in keeps its "someone".
+  const crowdCard = await card({ ...day, unknown: 49, visitors_24h: { ...day.visitors_24h, building: (LIVE.known || 0) + 48 },
+    people: [...(LIVE.people || []), { name: "Unknown phone", kind: "unknown", room: "Den" },
+             { name: "Someone", kind: "unknown", room: "Pantry", via: "occupancy sensor" }] });
   check("card: who is the devices' count, not one a room", crowdCard.txt.includes("+48 by the phones and watches heard")
-    && !crowdCard.txt.includes("unknown phone · Den"), crowdCard.txt);
+    && !crowdCard.txt.includes("unknown phone · Den") && crowdCard.txt.includes("someone · Pantry"), crowdCard.txt);
   check("card: no range of the count here (the details')", !c.txt.includes("possibly"), c.txt);
   check("card: says what each device stands for, Android on the card",
     c.txt.includes("Each phone or watch heard beyond the house's own stands for about 2 people: most Android phones stay silent."), c.txt);
@@ -146,8 +149,10 @@ async function card(answer) {
     && !body.includes("65 phones"), body);
   check("modal: the range, each end said", body.includes("at least 23, up to 52")
     && body.includes("At least is the most in the building that held for a quarter of an hour, read at the low end of what each device heard stands for (1.5 people)")
+    && body.includes("the real number is usually at or above it")
     && body.includes("It is never below a count you recorded.") && body.includes("The most at once, estimated: about 29 at ")
-    && body.includes("Up to: everyone who came, read at the high end (2.9 people a device)"), body);
+    && body.includes("Up to: everyone the count's rises show came (each rise after it fell), read at the high end (2.9 people a device)")
+    && body.includes("People who leave while others arrive keep the count level, so it does not see them"), body);
   check("modal: no undo without a count's scale", !body.includes("Use the default again"), body);
   check("modal: each device's people, until a count", body.includes("stands for about 2 people: most Android phones are not heard")
     && body.includes("Record how many are here at the busiest moment, and your count takes over."), body);

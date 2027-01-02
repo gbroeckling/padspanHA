@@ -68,12 +68,13 @@ def test_two_phones_side_by_side_changing_at_different_times_are_two():
     assert s["phones"] == 2 and max(t[2] for t in log.ticks) == 2
 
 
-def test_guests_coming_and_going_are_each_followed_and_the_range_sees_only_what_the_count_shows():
+def test_guests_coming_and_going_as_fast_as_each_other_are_not_seen_by_up_to_and_came_in_all_says_it():
     """Twelve phones, one arriving every 20 minutes, each staying 90: never more than five in at once. The chains
-    follow each of the twelve. Guests leaving as fast as others arrive hold the count level, so at least is what it
-    held (four devices, at the low end); up to takes every chain begun while the count was beyond the house's noise
-    (one begun within BRIDGE_S of another's end is that one carrying on), at the high end: at least the twelve. A
-    count of how many came is the day's number."""
+    follow each of the twelve, but the range takes nothing from chains (a chain breaks, or is joined to another an
+    hour later, so a count from them moved by itself and saw a phantom at every break). Guests leaving as fast as
+    others arrive hold the count level: at least is what it held (four devices, at the low end) and up to what its
+    rises show, at the high end, well under the twelve. That is the design's limit, said on the card: a count of
+    how many came is the day's number."""
     log = VL.VisitorLog(None)
     log.start(T0 - 1800)
     evening(log, [], T0 - 1800, T0)                                   # the house alone: nothing of its own
@@ -83,8 +84,9 @@ def test_guests_coming_and_going_are_each_followed_and_the_range_sees_only_what_
     s = log.summary(end)
     assert s["phones"] == 12
     assert max(t[2] for t in log.ticks) == 5
-    # Four held for a quarter-hour: three as heard (the house's noise), one more at SCALE (SCALE_LOW for at least).
-    assert s["most"] == s["at_least"] == 4 and s["up_to"] >= 12
+    # Four held for a quarter-hour: three as heard (the house's noise), one more at SCALE (SCALE_LOW for at least);
+    # up to, the five at most beyond the noise at SCALE_HIGH.
+    assert s["most"] == s["at_least"] == 4 and s["up_to"] == round(3 / VL.DEVICES_PER_PERSON + 2 * VL.SCALE_HIGH) == 8
     real = log.summary(end, [(end - 600, 12, True)])                  # "twelve came"
     assert (real["at_least"], real["up_to"], real["total"], real["scale_by"]) == (12, 12, 12, None)
 
@@ -1434,7 +1436,8 @@ def test_the_real_counts_are_the_whole_houses_with_each_ones_kind_and_the_last_k
                 {"ts": iso(T0 + 60), "actual": 30, "room": "", "scale": 2.5, "by_admin": True},
                 {"ts": iso(T0 + 120), "actual": 80, "room": "", "came": True, "by_admin": True},
                 {"ts": iso(T0 + 180), "actual": 40, "room": "", "scale": 3.1, "by_admin": True},
-                {"ts": iso(T0 + 240), "actual": 45, "room": "", "scale": 3.6},              # not an administrator's
+                {"ts": iso(T0 + 240), "actual": 45, "room": "", "scale": 3.6},              # from before by_admin
+                {"ts": iso(T0 + 270), "actual": 500, "room": "", "by_admin": False},         # a member's: not the day's
                 {"ts": iso(T0 + 300), "actual": 50, "room": "", "scale": 0.0, "by_admin": True},   # never 0
                 {"ts": "not a time", "actual": 3, "room": ""}, {"actual": 3}, "nothing"]
     counts, kept = O._real_counts(training)
@@ -1574,9 +1577,10 @@ def test_a_count_at_a_thin_moment_or_of_one_room_scales_nothing_and_a_scale_is_h
     log, p0 = _party_house(24 * 3600, hours_after=0.5)
     busy, thin = p0 + 3 * 3600, p0 + 20 * 60
     assert log.summary(thin)["beyond"] < VL.SCALE_MIN_DEVICES
-    for counts in ([(thin, 20)], [(thin, 5)], [(busy, 2)]):               # thin; thin; not above the known people
+    for counts, why in (([(thin, 20)], "few"), ([(thin, 5)], "few"), ([(busy, 2)], "low")):   # thin; thin; not above
+                                                                                            # the known people
         s = log.summary(busy + 60, counts)
-        assert (s["scale_by"], s["scale"]) == (None, VL.SCALE), counts
+        assert (s["scale_by"], s["scale"], s["scale_refused"]) == (None, VL.SCALE, why), counts
     assert log.summary(busy + 60, [(busy, 20)])["scale"] == VL.SCALE_MIN      # one floor counted: held to one a device
     assert log.summary(busy + 60, [(busy, 400)])["scale"] == VL.SCALE_MAX     # a typo: held to four
     both = log.summary(busy + 3600, [(busy, 120), (busy + 1800, 60)])
@@ -1611,3 +1615,31 @@ def test_a_file_from_0_38_391_loads_and_this_versions_ticks_are_ones_it_loads():
         VL.time.time = real
     assert len(again.ticks) == len(log.ticks) and all(t[4] == 0 for t in again.ticks)
     assert again.own is None and again.over == {} and again.summary(T0 + 3600) is not None
+
+
+def test_the_range_read_every_five_minutes_for_twelve_hours_after_a_party_does_not_move():
+    """B9 of the second review: up to still moved by itself, through chains counted again at every read (113 to 130
+    over the real night's quiet day, 80 to 95 after "80 came"). It reads only the rises the minutes kept, a
+    quarter-hour once it is over: from the party's end, with household devices waking now and then on the quiet day,
+    at least and up to hold still, a recorded total with them."""
+    log, p0 = _party_house(24 * 3600, hours_after=0.5)
+    wakes = _wakes(21, p0 + 8 * 3600, p0 + 20 * 3600)
+    house = [(f"h{i}", own_receivers(500 + i)) for i in range(6)]
+
+    def quiet(t):
+        seen = {f"{ident}#q{int(t // 900)}": fp for ident, fp in house}
+        for first, last, addrs in wakes:
+            if first <= t and t - last <= 120:
+                seen.update({a: WAKER for a in addrs})
+        return seen
+
+    total = [(p0 + 7.5 * 3600, 80, True)]
+    reads, with_total = set(), set()
+    t = p0 + 8 * 3600
+    while t < p0 + 20 * 3600:
+        _heard(log, t, t + 300, quiet)
+        t += 300
+        s, c = log.summary(t), log.summary(t, total)
+        reads.add((s["at_least"], s["up_to"]))
+        with_total.add((c["at_least"], c["up_to"]))
+    assert len(reads) == 1 and len(with_total) == 1 and with_total == {(80, 80)}, (reads, with_total)
