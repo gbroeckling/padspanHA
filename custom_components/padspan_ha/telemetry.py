@@ -2882,7 +2882,7 @@ OVERVIEW_TURN_EVENTS: frozenset[str] = frozenset(f"overview_turn:{w}" for w in O
 # went through); a key it captured offered, not heard now or heard (board_offer, board_offer_verified); a phone that
 # paired without sharing its key (board_no_irk); a call to the board that failed (board_problem); what PadSpan changed
 # put back at the end (board_restored); a put-back running as Home Assistant stops, waited on in its first stage, and
-# one cut short by the seconds it gets there (board_stop_put_back, board_stop_cut: saved at once, save_counters_now).
+# one cut short by the seconds it gets there (board_stop_put_back, board_stop_cut: written at once, async_save_counters_now).
 # A key pasted (irk_offer_text): offered, from the Mac's Keychain text among them, or refused (pasted_offer,
 # pasted_offer_keychain, pasted_refused).
 KEY_READER_WORDS: tuple[str, ...] = ("armed", "offer", "offer_verified", "offer_refused_not_armed", "offer_refused_invalid",
@@ -3679,6 +3679,22 @@ def _counters_store(hass: HomeAssistant) -> Any:
 _DATA_COUNTERS_SAVE_DUE = "_telemetry_counters_save_due"
 
 
+def _counters_snapshot(hass: HomeAssistant) -> dict:
+    """What the counters file holds: the window's counts, each screen's minutes, when the window began, and how each
+    phone is followed and how well (phone_report.py), only once it has counted."""
+    dom = hass.data.setdefault(DOMAIN, {})
+    out: dict[str, Any] = {"counters": dict(dom.get(_DATA_COUNTERS) or {})}
+    if dom.get(_DATA_SCREEN_MIN):
+        out["screen_min"] = {k: list(v) for k, v in dom[_DATA_SCREEN_MIN].items()}
+    if isinstance(dom.get(_DATA_WINDOW_START), (int, float)):
+        out["window_start"] = dom[_DATA_WINDOW_START]
+    from . import phone_report as _phones  # noqa: PLC0415
+    _ph = _phones.saved(hass)
+    if _ph:
+        out["phones"] = _ph
+    return out
+
+
 def _persist_counters(hass: HomeAssistant, now: bool = False) -> None:
     """Save the window now, or once within COUNTERS_SAVE_DELAY_S of a count.
     Not Store.async_delay_save: that restarts its wait on every call, and on
@@ -3695,21 +3711,8 @@ def _persist_counters(hass: HomeAssistant, now: bool = False) -> None:
             return
         dom = hass.data.setdefault(DOMAIN, {})
         st = _counters_store(hass)
-
-        def _snap() -> dict:
-            out: dict[str, Any] = {"counters": dict(dom.get(_DATA_COUNTERS) or {})}
-            if dom.get(_DATA_SCREEN_MIN):
-                out["screen_min"] = {k: list(v) for k, v in dom[_DATA_SCREEN_MIN].items()}
-            if isinstance(dom.get(_DATA_WINDOW_START), (int, float)):
-                out["window_start"] = dom[_DATA_WINDOW_START]
-            # How each phone is followed and how well (phone_report.py), only once it has counted.
-            from . import phone_report as _phones  # noqa: PLC0415
-            _ph = _phones.saved(hass)
-            if _ph:
-                out["phones"] = _ph
-            return out
         if now:
-            hass.async_create_task(st.async_save(_snap()))
+            hass.async_create_task(st.async_save(_counters_snapshot(hass)))
             return
         if dom.get(_DATA_COUNTERS_SAVE_DUE):
             return
@@ -3720,7 +3723,7 @@ def _persist_counters(hass: HomeAssistant, now: bool = False) -> None:
         @callback
         def _due(_now: Any = None) -> None:
             dom[_DATA_COUNTERS_SAVE_DUE] = False
-            hass.async_create_task(st.async_save(_snap()))
+            hass.async_create_task(st.async_save(_counters_snapshot(hass)))
         dom[_DATA_COUNTERS_SAVE_DUE] = True
         async_call_later(hass, COUNTERS_SAVE_DELAY_S, _due)
     except Exception as err:  # noqa: BLE001 — counting must never fail anything
@@ -3728,11 +3731,17 @@ def _persist_counters(hass: HomeAssistant, now: bool = False) -> None:
         _LOGGER.debug("Telemetry counters not saved: %s", err)
 
 
-def save_counters_now(hass: HomeAssistant) -> None:
-    """The window saved now, while counting is on: for what is counted as Home Assistant stops (the key reader's
-    put-back, ws_key_reader._stopping), which the save within COUNTERS_SAVE_DELAY_S of a count never reaches."""
-    if enabled(hass):
-        _persist_counters(hass, now=True)
+async def async_save_counters_now(hass: HomeAssistant) -> None:
+    """The window written now and waited for, while counting is on: for what is counted as Home Assistant stops (the key
+    reader's put-back, ws_key_reader._stopping), which the save within COUNTERS_SAVE_DELAY_S of a count never reaches.
+    Waited for, not left running: a write still under way when Home Assistant's stop reaches its second stage is
+    cancelled with its background tasks, and the counts are lost. Never raises."""
+    try:
+        if enabled(hass):
+            await _counters_store(hass).async_save(_counters_snapshot(hass))
+    except Exception as err:  # noqa: BLE001 — counting must never fail anything
+        _quiet_error("telemetry:save_counters_now")
+        _LOGGER.debug("Telemetry counters not saved at the stop: %s", err)
 
 
 def merge_saved_counters(counters: dict[str, int], saved: Any) -> dict[str, int]:

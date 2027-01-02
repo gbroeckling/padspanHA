@@ -236,18 +236,18 @@ presses Refresh BLE Identity after each phone (and turns advertising on again if
 put back what it changed, once the board is there again: its profile (one more restart, listed as
 `restarting` and online as above), then its advertising. The profile is put back only while the board
 still shows Heart Sensor: a board on any other profile has its own, put back already or chosen since by
-the owner, and is left as it is. A call to an unavailable entity is not taken as
+the owner, and keeps it; advertising that PadSpan turned on still goes off. A call to an unavailable entity is not taken as
 done. Arming the board while its put-back is still running takes the put-back over: never refused as
 offline, it waits for a restart the put-back started, and carries over what the board had before
 PadSpan's first change, so its own end puts that back, unless the board shows another profile than
 Heart Sensor by then: that one is put back. Home Assistant's stop waits for the put-backs in its first
-stage, its shutdown jobs, before `homeassistant_stop`: the armed board is put back as its arming ends, a
+stage, its shutdown jobs (PadSpan adds one when it starts), before `homeassistant_stop`: the armed board is put back as its arming ends, a
 put-back already running is waited for, and each gets 15 seconds at most (Home Assistant gives that stage
 20). Only then does ESPHome still mark a board that restarts unavailable, so the put-back sees it come
 back and turns its advertising off after the profile; from `homeassistant_stop` on it marks nothing
 unavailable, and closes its connections only at the close. Arming a board while Home Assistant stops is
 refused with `stopping`. A put-back that fails is kept in memory
-for that board until it is done: `key_reader_state` shows it as the board's `problem` `restore`, and it is
+for that board until it is done: `key_reader_state` shows it as the board's `problem` `restore` while the board still shows what it would change, and it is
 tried again at that board's next arming or at a disarm while the board is there (a restart of Home
 Assistant forgets it). A board that is offline is refused with `board_offline`; a board with no Status
 entity is online when any of its entities is. A key pasted from

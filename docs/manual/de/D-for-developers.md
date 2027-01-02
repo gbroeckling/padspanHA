@@ -260,13 +260,14 @@ jedem Handy Refresh BLE Identity (und schaltet das Advertising wieder an, falls 
 von Home Assistant stellen zurück, was es geändert hat, sobald das Board wieder da ist: sein Profil
 (noch ein Neustart, als `restarting` und online geführt wie oben), dann sein Advertising. Das Profil wird
 nur zurückgestellt, solange das Board noch Heart Sensor zeigt: Ein Board mit einem anderen Profil hat sein
-eigenes, schon zurückgestellt oder seitdem vom Besitzer gewählt, und bleibt, wie es ist. Ein Aufruf an
+eigenes, schon zurückgestellt oder seitdem vom Besitzer gewählt, und behält es; ein Advertising, das PadSpan
+eingeschaltet hat, geht trotzdem wieder aus. Ein Aufruf an
 eine nicht verfügbare Entität gilt nicht als erledigt. Wird das Board bereitgemacht, während sein
 Zurückstellen noch läuft, übernimmt das neue Warten es: nie als offline abgelehnt, wartet es auf einen
 Neustart, den das Zurückstellen begonnen hat, und übernimmt, was das Board vor PadSpans erster Änderung
 hatte, sodass sein eigenes Ende genau das zurückstellt, außer das Board zeigt bis dahin ein anderes Profil
 als Heart Sensor: Dann wird dieses zurückgestellt. Das Beenden von Home Assistant wartet in seiner ersten
-Stufe, seinen Shutdown-Jobs, vor `homeassistant_stop` auf das Zurückstellen: Das bereitgemachte Board wird
+Stufe, seinen Shutdown-Jobs (PadSpan fügt beim Start einen hinzu), vor `homeassistant_stop` auf das Zurückstellen: Das bereitgemachte Board wird
 zurückgestellt, wenn sein Warten endet, auf ein schon laufendes Zurückstellen wird gewartet, und jedes
 bekommt höchstens 15 Sekunden (Home Assistant gibt dieser Stufe 20). Nur dann meldet ESPHome ein Board,
 das neu startet, noch als nicht verfügbar, sodass das Zurückstellen sieht, wann es zurück ist, und nach
@@ -274,7 +275,7 @@ dem Profil sein Advertising ausschaltet; ab `homeassistant_stop` meldet es nicht
 verfügbar und schließt seine Verbindungen erst ganz am Ende. Ein Board bereitzumachen, während Home
 Assistant beendet wird, wird mit `stopping` abgelehnt. Ein Zurückstellen, das
 scheitert, bleibt für dieses Board im Speicher, bis es erledigt ist: `key_reader_state` zeigt es als
-`problem` `restore` des Boards, und es wird beim nächsten Warten mit dem Board oder bei einem Disarm, während
+`problem` `restore` des Boards, solange das Board noch zeigt, was es ändern würde, und es wird beim nächsten Warten mit dem Board oder bei einem Disarm, während
 das Board da ist, noch einmal versucht (ein Neustart von Home Assistant vergisst es). Ein Board, das
 offline ist, wird mit `board_offline` abgelehnt; ein Board ohne Status-Entität ist online, wenn irgendeine
 seiner Entitäten es ist. Ein

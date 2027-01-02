@@ -877,6 +877,7 @@ telemetry:payload_store_used_in
 telemetry:payload_vacation
 telemetry:note_moved
 telemetry:persist_counters
+telemetry:save_counters_now
 telemetry:positioning_now
 telemetry:reset_log_counts
 telemetry:reset_perf

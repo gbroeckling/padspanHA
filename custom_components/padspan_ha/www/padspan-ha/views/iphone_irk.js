@@ -456,7 +456,7 @@ function drawChoice(ctx, S, pathEl) {
       const ready = b.status === "restarting" ? " " + t("It's restarting after its last use: Start gets it ready.") : "";
       // What its last use changed and PadSpan couldn't put back (problem "restore": the board was away): the next
       // Start carries it over, and that arming's end puts it back (ws_key_reader._put_back).
-      const owed = b.problem === "restore" ? " " + t("PadSpan couldn't put its settings back after its last use. Use it and press Start: they go back when you're done.") : "";
+      const owed = b.problem === "restore" ? " " + t("PadSpan couldn't put the key reader's settings back after its last use. Use it and press Start: they go back when you're done.") : "";
       choice("reader", title, b === best, t("For any iPhone or Apple Watch, yours or a visitor's: it pairs with the key reader once.") + ready + owed, use);
     } else {
       const when = b.offline_since ? new Date(b.offline_since).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "";

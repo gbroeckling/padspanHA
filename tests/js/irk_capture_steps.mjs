@@ -193,7 +193,7 @@ const q = (path, k) => path && path.querySelector(`[data-capture="${k}"]`);
 {
   // A board whose last use PadSpan couldn't put back (problem "restore": it was away then): offered as usual, with
   // words that Start, and being done, puts its settings back (the server carries the put-back into that arming).
-  const words = /PadSpan couldn't put its settings back after its last use\. Use it and press Start: they go back when you're done\./;
+  const words = /PadSpan couldn't put the key reader's settings back after its last use\. Use it and press Start: they go back when you're done\./;
   const srv = server({ board: { ...BOARD, problem: "restore" } });
   const s = await opened(srv);
   const { path } = s.draw();
