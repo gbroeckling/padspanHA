@@ -18,7 +18,6 @@ import datetime as dt
 import logging
 import re
 import time
-from collections import deque
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional
 
@@ -337,6 +336,7 @@ class _Adv:
 # Two reads of one advert's time can differ by a few microseconds (it is
 # worked out from the wall clock and the monotonic clock each time).
 _SAME_ADVERT = dt.timedelta(milliseconds=50)
+_RSSI_SAMPLE_LIMIT = 32
 
 
 def _raw_adv(ble_device: Any, adv_data: Any) -> tuple:
@@ -357,9 +357,10 @@ class BluetoothLive:
         # Previously keyed only by address, which caused the second scanner callback to
         # overwrite the first — meaning only one radio's RSSI ever appeared per device.
         self._seen_by_source: Dict[str, Dict[str, _Adv]] = {}
-        # {addr: {source: deque[(seen_dt, rssi)]}} — recent raw samples from
-        # REAL callbacks (never the reseed path) for median-of-N filtering.
-        self._rssi_samples: Dict[str, Dict[str, Any]] = {}
+        # Replace a receiver's short sample tuple on each callback. A snapshot
+        # can then share it with the worker without copying every cached
+        # receiver's samples on the event loop, even for long-gone devices.
+        self._rssi_samples: Dict[str, Dict[str, tuple[tuple[dt.datetime, float], ...]]] = {}
         # {addr: "random" | "public"}: what any radio reported for the address,
         # kept per address while it is cached (the maker list reads it,
         # known_type). Not per report: HA's own adapter reports no type
@@ -609,9 +610,8 @@ class BluetoothLive:
             # reseed path replays cached readings and must not multiply them)
             _rs = rec.get("rssi")
             if _rs is not None:
-                self._rssi_samples.setdefault(addr, {}).setdefault(
-                    src, deque(maxlen=32)
-                ).append((seen, float(_rs)))
+                samples = self._rssi_samples.setdefault(addr, {})
+                samples[src] = (samples.get(src, ()) + ((seen, float(_rs)),))[-_RSSI_SAMPLE_LIMIT:]
             # Track when each radio last sent us anything (independent of age filtering)
             if src != "_unknown" and (src not in self._radio_last_heard or self._radio_last_heard[src] < seen):
                 self._radio_last_heard[src] = seen
@@ -981,7 +981,7 @@ class BluetoothLive:
 
             # Real scanners only: a receiver HA no longer lists has no mode.
             self._note_scan_mode_flips(radios)
-            readings = [(addr, src, a.record, a.seen, tuple(self._rssi_samples.get(addr, {}).get(src) or ()))
+            readings = [(addr, src, a.record, a.seen, self._rssi_samples.get(addr, {}).get(src, ()))
                         for addr, src_map in self._seen_by_source.items() for src, a in src_map.items()]
             diag["adv_cache_size"] = len(readings)
             taken = {"now": now, "radios": radios, "readings": readings, "diag": diag, "median_s": _median_s,
@@ -1010,6 +1010,7 @@ def _snapshot_from(taken: Dict[str, Any]) -> Dict[str, Any]:
         # out devices.
         addr_best_age: Dict[str, float] = {}  # addr → best (lowest) age_s
         addr_records: Dict[str, List[Dict[str, Any]]] = {}
+        cutoff = now - dt.timedelta(seconds=_median_s)
         for addr, src, record, seen, _sd in taken["readings"]:
             age_s = (now - seen).total_seconds()
             if max_age_s and age_s > max_age_s:
@@ -1022,12 +1023,10 @@ def _snapshot_from(taken: Dict[str, Any]) -> Dict[str, Any]:
             # (median_window_s) — BLE noise is heavy-tailed and the
             # median rejects multipath fade outliers the single
             # latest ad can't.
-            if _sd:
-                _fresh = sorted(
-                    r for (t, r) in _sd
-                    if (now - t).total_seconds() <= _median_s
-                )
+            if len(_sd) >= 3:
+                _fresh = [r for t, r in _sd if t >= cutoff]
                 if len(_fresh) >= 3:
+                    _fresh.sort()
                     _m = len(_fresh) // 2
                     rec["rssi"] = round(
                         _fresh[_m] if len(_fresh) % 2
