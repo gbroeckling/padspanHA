@@ -8,7 +8,8 @@ live in one place, the server's price list; tests/fixtures/catalogue.json is the
 
 Held here, on /, /de/ (as scripts/build_site_de.py builds it), /pro/ and /pro/de/:
 
-* each Buy link is one the server takes, for an item in the list;
+* each Buy link is one the server takes, for an item in the list; Pro for life's is its own box's (#pro-life), for good
+  from the list's standing window (the owner, 2026-12-31);
 * at each of the list's dates and each of the pages' own, a page shows a Buy link only for an item on sale then,
   beside the price the server charges then; the home page sells everything the list sells then; and every amount a
   page shows is a price the list still has;
@@ -46,10 +47,11 @@ pytestmark = pytest.mark.skipif(not (_SITE / "index.html").is_file(), reason="no
 _CAT = json.loads(_FIXTURE.read_text(encoding="utf-8"))["catalogue"]["items"]
 _GERMAN = ("/de/", "/pro/de/")
 _HOME = ("/", "/de/")
-# The pages hold from this moment on: the last date written into them for every reader (the Dec 1 tidy: Advanced map
-# creation and Robot vacuum on sale, Pro for life at its December price, with no script). Move it with each tidy that
-# writes a later date's words into the pages.
-_PAGES_FROM = "2026-12-01T08:00:00Z"
+# The pages hold from this moment on: the last date written into them for every reader. Since 2026-12-31 that is the
+# start of Pro for life's standing window, the one with no end (its box is in the page for every reader, with no
+# script): read from the list, so a pull that moves it moves this too. Move it with each tidy that writes a later date's
+# words into the pages.
+_PAGES_FROM = next(w["from"] for w in _CAT["padspan-pro-lifetime"]["windows"] if w["from"] and w["until"] is None)
 
 
 def _load(name: str):
@@ -91,32 +93,25 @@ def _still_priced(t: float) -> set[float]:
 
 
 # What switches a page by the visitor's clock: the December 16 switch's moment, the add-on sale's two, and the
-# specialty box's on-sale date (empty: not on sale, the box stays hidden).
+# specialty box's on-sale date (empty: not on sale, the box stays hidden). Boxing Day's box and its line went with F28
+# (2026-12-31), and their switch with them.
 _PASS_SWITCH = re.compile(r'<script>\(function\(\)\{if\(Date\.now\(\)<Date\.parse\("([^"]+)"\)\)return;')
 _HALF = re.compile(r'data-half-from="([^"]+)" data-half-until="([^"]+)"')
 _SPECIALTY = re.compile(r'<div class="ed" id="specialty" data-on-sale-from="([^"]*)"')
-# Pro for life's one day, December 26: the box's two moments, and from when a line tells it ahead.
-_LIFE_DAY = re.compile(r'<div id="pro-life-day" data-life-from="([^"]+)" data-life-until="([^"]+)"')
-_LIFE_AHEAD = re.compile(r'<p id="pro-life-ahead" data-ahead-from="([^"]+)"')
 
 
 def _shown(page: str, t: float) -> str:
     """The page as its own scripts leave it at moment t, scripts and comments out: the December 16 switch takes the
     data-until-pass blocks away and shows the data-from-pass ones; the #addons box shows each half price during the
-    sale and each normal price outside it; the #specialty box shows from its date; the Boxing Day box shows on its day,
-    and the line telling it ahead from its date until that day."""
+    sale and each normal price outside it; the #specialty box shows from its date."""
     switch, half, specialty = _PASS_SWITCH.search(page), _HALF.search(page), _SPECIALTY.search(page)
-    (day_from, day_until), ahead_from = map(_ts, _LIFE_DAY.search(page).groups()), _ts(_LIFE_AHEAD.search(page).group(1))
+    assert "pro-life-day" not in page and "pro-life-ahead" not in page, "a Boxing Day block is back: say when it shows"
     out = _without(page, "data-until-pass" if switch and t >= _ts(switch.group(1)) else "data-from-pass")
     if half:
         on = _ts(half.group(1)) <= t < _ts(half.group(2))
         out = _without(out, 'data-addon-price="normal' if on else 'data-addon-price="half')
     if specialty and not (specialty.group(1) and t >= _ts(specialty.group(1))):
         out = _without(out, 'id="specialty')
-    if not day_from <= t < day_until:
-        out = _without(out, 'id="pro-life-day')
-    if not ahead_from <= t < day_from:
-        out = _without(out, 'id="pro-life-ahead')
     return out
 
 
@@ -124,8 +119,7 @@ def _moments(pages: dict[str, str]) -> list[float]:
     """Each date of the list and of the pages from _PAGES_FROM on, a second before it and at it, and a day long after."""
     edges = {w[k] for it in _CAT.values() for w in it["windows"] for k in ("from", "until") if w[k]}
     for page in pages.values():
-        edges |= {m for found in (_PASS_SWITCH.findall(page), *_HALF.findall(page), _SPECIALTY.findall(page),
-                                    *_LIFE_DAY.findall(page), _LIFE_AHEAD.findall(page)) for m in found if m}
+        edges |= {m for found in (_PASS_SWITCH.findall(page), *_HALF.findall(page), _SPECIALTY.findall(page)) for m in found if m}
     start = _ts(_PAGES_FROM)
     times = {start, max(map(_ts, edges)) + 60 * 86400}
     for e in edges:
@@ -171,7 +165,9 @@ def _links(page: str) -> list[dict]:
 
 
 # An amount as a page writes it: "$6.45" in English, "6,45 CAD" in German. The euros and US dollars beside a price are
-# rounded guesses, "(about €64 / US$69)" (tests/test_site_price_about.py), never an amount charged.
+# rounded guesses, "(about €64 / US$69)" (tests/test_site_price_about.py), never an amount charged. PadSpan for
+# iPhone's own price is the App Store's, not the licence server's: each page marks it (data-app-store) and it is left
+# out of what is held to the list (tests/test_site_claims.py pins it).
 _AMOUNT = {False: re.compile(r"(?<!US)\$(\d+(?:\.\d\d)?)"), True: re.compile(r"(\d+(?:,\d\d)?)\s?CAD")}
 
 
@@ -226,7 +222,7 @@ def test_a_dump_of_every_window_is_cut_to_what_the_public_list_shows_then() -> N
 def test_every_buy_link_is_one_the_licence_server_takes(pages: dict, where: str) -> None:
     """Its address and nothing but action, item and from (and lang on a German page), each once; an item in the list
     (anything else is the server's "we don't sell this here" page); one link per item on a page, so a price has one
-    place (Pro for life's is its one day's box); written the way the German build and the deploy's checks read it; and never followed by a crawler, whose
+    place (Pro for life's is its own box, #pro-life); written the way the German build and the deploy's checks read it; and never followed by a crawler, whose
     visits the server would count as clicks from the site."""
     page, german = pages[where], where in _GERMAN
     links = _links(page)
@@ -241,7 +237,7 @@ def test_every_buy_link_is_one_the_licence_server_takes(pages: dict, where: str)
         assert "nofollow" in link["rel"], link["href"]
     items = [link["item"] for link in links]
     assert len(items) == len(set(items)) and "padspan-pro-lifetime" in items, items
-    assert "padspan-pro-lifetime" not in [link["item"] for link in _links(_without(page, 'id="pro-life-day'))], items
+    assert "padspan-pro-lifetime" not in [link["item"] for link in _links(_without(page, 'id="pro-life'))], items
     assert len(_load("build_site_de").buy_links(page)) == len(links) == page.count(_SERVER + "?action=buy&amp;"), where
     if where in _HOME:
         assert {name for name, it in _CAT.items() if it["windows"]} <= set(items), "the list sells an item the page has no button for"
@@ -271,16 +267,16 @@ def test_a_buy_link_keeps_the_buttons_look(pages: dict) -> None:
 
 
 def test_at_each_date_a_page_sells_what_the_list_sells_at_the_price_it_charges(pages: dict) -> None:
-    """At each date of the list and of the pages from December 16 on (the pages' own words since the December 16 tidy), a
-    second before it and at it: every Buy link a page shows is for an
+    """At each date of the list and of the pages from _PAGES_FROM on (the pages' own words since Pro for life's standing
+    window opened), a second before it and at it: every Buy link a page shows is for an
     item on sale then (never the server's "isn't on sale now" page), the first price in its box is what the server
     charges for that click, and the home page, English and German, shows a Buy link for every item the list sells
     then (an item put on sale in the list alone, or on the page alone, fails here). An add-on with a price for who
     holds its pair says that price in its box. And every amount a page shows then, the release history aside, is the
     price of a window that has not ended: a price that is over is never quoted."""
-    moments = [t for t in _moments(pages) if t >= _ts("2026-12-16T08:00:00Z")]
-    assert {_ts("2026-12-16T08:00:00Z"), _ts("2026-12-26T07:59:59Z"), _ts("2026-12-26T08:00:00Z"),
-            _ts("2026-12-27T08:00:00Z"), _ts("2027-01-02T08:00:00Z")} <= set(moments)
+    moments = _moments(pages)
+    assert {_ts(_PAGES_FROM), _ts("2027-01-02T07:59:59Z"), _ts("2027-01-02T08:00:00Z")} <= set(moments)
+    assert all(t >= _ts(_PAGES_FROM) for t in moments) and _price("padspan-pro-lifetime", _ts(_PAGES_FROM)) == 235
     for t in moments:
         listed = {item: float(_price(item, t)) for item in _CAT if _price(item, t) is not None}
         for where, page in pages.items():
@@ -295,7 +291,7 @@ def test_at_each_date_a_page_sells_what_the_list_sells_at_the_price_it_charges(p
             for link in links:
                 pair = [w["cad"] for w in _CAT[link["item"]]["windows"] if w["tag"] == "pair"]
                 assert set(pair) <= set(_box(link, german)), (_iso(t), where, link["item"], pair)
-            words = re.sub(r"<[^>]+>", "", _without(shown[shown.index("<body"):], 'id="whatsnew'))
+            words = re.sub(r"<[^>]+>", "", _without(_without(shown[shown.index("<body"):], 'id="whatsnew'), "data-app-store"))
             said = set(_amounts(words, german))
             assert said and said <= _still_priced(t), (_iso(t), where, sorted(said - _still_priced(t)))
             # No amount written the other language's way, which the line above would not have read.
@@ -306,16 +302,36 @@ def test_at_each_date_a_page_sells_what_the_list_sells_at_the_price_it_charges(p
 @pytest.mark.parametrize("lang", ["en", "de"])
 def test_pros_search_offer_is_a_price_of_the_list_for_its_days(lang: str) -> None:
     """/pro/'s structured data quotes each price with its first day (a Pacific day, as the site says dates): the list's
-    price for a year and for two years of Pro from that day's start, at every later date the list has, and another one
-    (the year) or none (the two years) a second before it."""
+    price for a year, for two years and for life from the moment in that day its window opens, at every later date the
+    list has, and another one (the year) or none (the two years, life) a second before it. Pro for life's window may open
+    during its day (the licence server's moment), so the moment is the list's, the day the page's."""
     page = (_SITE / "pro" / ("de" if lang == "de" else "") / "index.html").read_text(encoding="utf-8")
     [data] = [json.loads(b) for b in re.findall(r'<script type="application/ld\+json">(.*?)</script>', page, re.S)]
     ends = [_ts(w[k]) for item in _CAT.values() for w in item["windows"] for k in ("from", "until") if w[k]]
-    for item, offer in zip(("padspan-pro-annual", "padspan-pro-2year"), data["offers"], strict=True):
-        first = datetime.fromisoformat(offer["validFrom"]).replace(tzinfo=timezone(timedelta(hours=-8))).timestamp()
-        assert _price(item, first - 1) != float(offer["price"]) and "priceValidUntil" not in offer, item
-        assert {_price(item, t) for t in [first, *(t for t in ends if t > first)]} == {float(offer["price"])}, item
-    assert _price("padspan-pro-2year", first - 1) is None
+    items = ("padspan-pro-annual", "padspan-pro-2year", "padspan-pro-lifetime")
+    for item, offer in zip(items, data["offers"], strict=True):
+        day = datetime.fromisoformat(offer["validFrom"]).replace(tzinfo=timezone(timedelta(hours=-8))).timestamp()
+        price = float(offer["price"])
+        first = min(_ts(w["from"]) for w in _CAT[item]["windows"] if w["from"] and w["until"] is None and w["cad"] == price)
+        assert day <= first < day + 86400, (item, offer["validFrom"])
+        assert _price(item, first - 1) != price and "priceValidUntil" not in offer and offer["priceCurrency"] == "CAD", item
+        assert {_price(item, t) for t in [first, *(t for t in ends if t > first)]} == {price}, item
+        if item != "padspan-pro-annual":
+            assert _price(item, first - 1) is None, item
+
+
+def test_the_creators_kits_price_row_is_what_the_list_charges() -> None:
+    """/creators/'s Pro price row, for creators to quote (the owner, 2026-12-31): the year, two years and life, in that
+    order, at what the list charges for each from _PAGES_FROM on, and no other amount. It has no Buy link, so nothing
+    else holds it to the list."""
+    page = (_SITE / "creators" / "index.html").read_text(encoding="utf-8")
+    [row] = re.findall(r'<tr id="facts-price">(.*?)</tr>', page, re.S)
+    later = [t for t in {_ts(w[k]) for it in _CAT.values() for w in it["windows"] for k in ("from", "until") if w[k]}
+             if t > _ts(_PAGES_FROM)]
+    for t in [_ts(_PAGES_FROM), *later]:
+        want = [_price(item, t) for item in ("padspan-pro-annual", "padspan-pro-2year", "padspan-pro-lifetime")]
+        assert _amounts(re.sub(r"<[^>]+>", "", row), False) == want, (_iso(t), row)
+    assert "CAD" in row
 
 
 # --------------------------------------------------------------------- nothing pays PayPal from the page

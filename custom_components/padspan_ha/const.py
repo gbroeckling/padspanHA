@@ -19,7 +19,7 @@ Organisation:
 
 DOMAIN = "padspan_ha"
 NAME = "PadSpan HA"
-VERSION = "0.38.391"
+VERSION = "0.38.392"
 
 # ── Config-flow option keys ───────────────────────────────────────────────────
 CONF_ENABLE_CLOUD = "enable_cloud"
@@ -204,7 +204,9 @@ OUTDOOR_FLOOR_NAMES = frozenset({
 # longer sold, a year of Pro is $49, and a new tester gets one year instead of
 # two (the owner, 2026-11-24). The panel's editions.js PRO_PASS_FROM and the
 # licence server's PSPAN_LIFETIME_ENDS are the same moment
-# (tests/test_pricing_dec16.py holds them equal).
+# (tests/test_pricing_dec16.py holds them equal). Pro for life is sold again,
+# for good, from the panel's editions.js PRO_LIFETIME_FROM (the owner,
+# 2026-12-31); nothing in the backend says its price.
 PRO_PASS_FROM_TS = 1797408000  # 2026-12-16T08:00:00Z
 # The start of December 1, 2026 (BC): the free basics (exact placement, the
 # plain wall screen, the 3D house's basics) and the Advanced map creation and

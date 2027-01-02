@@ -39,6 +39,7 @@ function el(tag, attrs = {}, children = []) {
 const noop = () => el("span");
 const failures = [];
 const S = await import(pathToFileURL(join(VIEWS, "settings.js")).href);
+const ED = await import(pathToFileURL(join(VIEWS, "editions.js")).href);
 
 const KINDS = {
   nokey:    { tier: "free", pro_has_key: false },
@@ -58,7 +59,9 @@ const KINDS = {
               forensics_license_expires: "2026-10-01" },
 };
 const DAYS = { during: Date.parse("2026-10-15T12:00:00Z"), after: Date.parse("2026-12-01T09:00:00Z"),   // launch price, then $168
-               pass: Date.parse("2026-12-16T09:00:00Z") };   // lifetime ended: the two-year pass in its place
+               pass: Date.parse("2026-12-16T09:00:00Z"),     // lifetime ended: the two-year pass in its place
+               // Pro for life on sale again for good (the owner, 2026-12-31), a day in: below the pass, a line of its own.
+               standing: Date.parse(ED.PRO_LIFETIME_FROM) + 86400e3 };
 
 function renderFeatures(settings, extraState = {}) {
   const ctx = {
@@ -92,10 +95,13 @@ for (const [day, now] of Object.entries(DAYS)) {
         const buyA = links.find(a => /^(Buy|Renew) PadSpan Pro/.test(a.textContent));
         const buy = !!buyA;
         // The year's price on the button: $45 until the end of December 15, $49 from then.
-        if (buyA && !(day === "pass" ? /\$49 CAD\/year/ : /\$45 CAD\/year/).test(buyA.textContent))
+        if (buyA && !(day === "pass" || day === "standing" ? /\$49 CAD\/year/ : /\$45 CAD\/year/).test(buyA.textContent))
           failures.push(`${kind}_${day}: the buy button says ${buyA.textContent}`);
         const life = links.find(a => /for life|two years for/.test(a.textContent));
-        cases[`${kind}_${day}`] = { buy, lifetime: life ? { text: life.textContent, href: life.getAttribute("href") } : null };
+        const standingA = licenceCard(settings)._all().find(n => n.getAttribute && n.getAttribute("data-pro-life") === "standing");
+        const standing = standingA ? standingA._all().find(n => n.localName === "a") : null;
+        cases[`${kind}_${day}`] = { buy, lifetime: life ? { text: life.textContent, href: life.getAttribute("href") } : null,
+          standing: standing ? { text: standing.textContent, href: standing.getAttribute("href"), target: standing.getAttribute("target") } : null };
         // The status line under the title, the buy button's words, and the add-ons' one list.
         const all = licenceCard(settings)._all();
         const status = all.find(n => /margin:8px 0 10px/.test(n.getAttribute && n.getAttribute("style") || ""));

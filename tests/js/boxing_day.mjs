@@ -59,6 +59,11 @@ const TIMES = {
   dec26_0000: Date.parse("2026-12-26T08:00:00Z"),
   dec26_2359: Date.parse("2026-12-27T07:59:00Z"),
   dec27_0000: Date.parse("2026-12-27T08:00:00Z"),
+  // Pro for life on sale again for good (the owner, 2026-12-31): editions.js's own moment, a minute before it, and two
+  // months on. Read from editions.js, so the moment can move with the licence server's window.
+  life_from_minus: Date.parse(ED.PRO_LIFETIME_FROM) - 60e3,
+  life_from: Date.parse(ED.PRO_LIFETIME_FROM),
+  life_later: Date.parse(ED.PRO_LIFETIME_FROM) + 60 * 86400e3,
 };
 
 // ── editions.js: the window, the ahead days and lifetime's words ────────────
@@ -109,6 +114,10 @@ const LKIND = {
   lapsed: { tier: "free", pro_has_key: true, pro_active: false, license_tier: "pro", forensics_license_expires: "2026-09-01" },
   annual: { tier: "pro", pro_has_key: true, pro_active: true, license_tier: "pro", pro_days_left: 300, forensics_license_expires: "2027-10-20" },
   lifetime: { tier: "pro", pro_has_key: true, pro_active: true, license_tier: "pro", pro_days_left: 26000, forensics_license_expires: "2099-12-31" },
+  // An add-on key: offered Pro as a free install is (paid with its email, the key becomes Pro).
+  addons: { tier: "free", pro_has_key: true, addon_key: true, pro_active: true, license_tier: "free", license_addons: ["audio"],
+            license_addons_until: { audio: "2028-11-25 10:00:00" }, addons_licensed: ["audio"], pro_days_left: 700,
+            forensics_license_expires: "2028-11-25" },
 };
 function licenceCard(settings) {
   const ctx = {
@@ -129,12 +138,17 @@ function licenceCard(settings) {
   // On Boxing Day: lifetime's line of its own, below the pass's (a Buy link like it).
   const today = all.find(n => n.getAttribute && n.getAttribute("data-boxing-day") === "today");
   const todayA = today ? today._all().find(n => n.localName === "a") : null;
+  // From PRO_LIFETIME_FROM: lifetime's line of its own, below the pass's, for good.
+  const standing = all.find(n => n.getAttribute && n.getAttribute("data-pro-life") === "standing");
+  const standingA = standing ? standing._all().find(n => n.localName === "a") : null;
   // The buy button: the year's price.
   const buy = all.find(n => n.localName === "a" && /\$4[59] CAD/.test(n.textContent));
   return { life: life ? life.textContent : null, href: life ? life.getAttribute("href") : null, target: life ? life.getAttribute("target") : null,
     ahead: ahead ? ahead.textContent : null, buy: buy ? buy.textContent : null,
     today: today ? today.textContent : null, today_href: todayA ? todayA.getAttribute("href") : null,
-    today_target: todayA ? todayA.getAttribute("target") : null };
+    today_target: todayA ? todayA.getAttribute("target") : null,
+    standing: standing ? standing.textContent : null, standing_href: standingA ? standingA.getAttribute("href") : null,
+    standing_target: standingA ? standingA.getAttribute("target") : null };
 }
 // The paywall's buy line (views/trial_offer.js trialOfferCard, a house with no key): English in every language.
 function paywallLine() {
@@ -182,7 +196,17 @@ check("the licence card's line buys lifetime until December 15, then the two-yea
     && day[k].href === item(t === "dec15_2359" ? ED.PRO_ITEMS.lifetime : ED.PRO_ITEMS.pass))));
 check("a running paid key's card has no lifetime line and no ahead line",
   Object.values(out.licence).every(l => Object.values(l).every(day => ["annual", "lifetime"].every(k => day[k] && day[k].life === null
-    && day[k].ahead === null && day[k].today === null))));
+    && day[k].ahead === null && day[k].today === null && day[k].standing === null))));
+check("from PRO_LIFETIME_FROM, lifetime's own line buys lifetime in a new tab, for no key, a trial, a lapsed key and an add-on key",
+  ["life_from", "life_later"].every(t => ["nokey", "trial", "lapsed", "addons"].every(k => out.licence.en[t][k].standing_href === item(ED.PRO_ITEMS.lifetime)
+    && out.licence.en[t][k].standing_target === "_blank"))
+  && Object.entries(out.licence.en).every(([t, day]) => ["life_from", "life_later"].includes(t) || ["nokey", "trial", "lapsed", "addons"].every(k => day[k].standing === null)));
+check("lifetime's own line is for this key, and German in a German panel", (() => {
+  const real = Date.now, r = "0123456789abcdef0123"; Date.now = () => TIMES.life_from;
+  try { return licenceCard({ ...LKIND.trial, license_pay_ref: r }).standing_href === ED.buyLink({ license_pay_ref: r }, ED.PRO_ITEMS.lifetime, "en"); }
+  finally { Date.now = real; }
+})() && out.licence.de.life_from.nokey.standing_href === ED.buyLink({}, ED.PRO_ITEMS.lifetime, "de")
+  && out.licence.de.life_from.nokey.standing_href.includes("lang=de") && out.licence.de.life_from.nokey.standing_href.includes("from=app"));
 check("Boxing Day's lifetime line buys lifetime in a new tab",
   ["dec26_0000", "dec26_2359"].every(t => ["nokey", "trial", "lapsed"].every(k => out.licence.en[t][k].today_href === item(ED.PRO_ITEMS.lifetime)
     && out.licence.en[t][k].today_target === "_blank")));

@@ -4,6 +4,13 @@ All notable changes to PadSpan HA are documented here.
 
 ---
 
+## 0.38.392 — Pro for life at $235 (2027-01-01)
+
+### New
+- **PadSpan Pro for life is on sale again, at $235 CAD once, beside $49 a year and $85 for two years.**
+
+---
+
 ## 0.38.391 — People in building over the day, from Live Aboard's people chip (2026-12-31)
 
 ### New

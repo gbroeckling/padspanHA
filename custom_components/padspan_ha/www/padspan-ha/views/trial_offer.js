@@ -30,7 +30,7 @@
  * card takes a small host object: trialOfferFromCtx builds one from a panel
  * ctx. tests/js/trial_offer.mjs drives it.
  */
-const { buyUrl, proPrice, PRO_PASS_PRICE, withAbout, proLifetimeWords, proLifetimeOpen, proLifetimeLaunch, boxingDayOpen, proPassOpen, tierAtLeast, currentTier, currentEdition, freeBasics } =
+const { buyUrl, proPrice, PRO_PASS_PRICE, withAbout, proLifetimeWords, proLifetimeOpen, proLifetimeLaunch, boxingDayOpen, proPassOpen, PRO_LIFETIME_PRICE, proLifetimeStanding, tierAtLeast, currentTier, currentEdition, freeBasics } =
   await import(`./editions.js${new URL(import.meta.url).search}`);
 // At most 2 free offers in a row by email and home (the licence server's free_offers_used), in the panel's words. The
 // trial card never waits on pro_invite.js: if it can't load, the server's own message is shown instead.
@@ -74,11 +74,15 @@ export const TRIAL_SIDEBAR_LABEL = "✨ Pro · free trial";
  *  costs and until when, so a price can't read as lasting the whole trial.
  *  From December 1, $168 for life until December 15; from then the pass and
  *  the year (the owner, 2026-11-24); on Boxing Day lifetime again, today only
- *  (editions.js boxingDayOpen). */
+ *  (editions.js boxingDayOpen); from PRO_LIFETIME_FROM the year, the pass and
+ *  lifetime, each with about what it is in euros and US dollars (the owner,
+ *  2026-12-31; editions.js proLifetimeStanding). */
 export function trialLaunchLine(now = Date.now()) {
   const price = proLifetimeLaunch(now) ? "PadSpan Pro for life is " + proLifetimeWords(now) + "."
     : boxingDayOpen(now) ? "PadSpan Pro for life is " + proLifetimeWords(now) + "; after that it's $85 for two years or $49 a year."
-    : proLifetimeOpen(now) ? "PadSpan Pro for life is $168 until December 15; after that it's $85 for two years or $49 a year."
+    : !proPassOpen(now) ? "PadSpan Pro for life is $168 until December 15; after that it's $85 for two years or $49 a year."
+    : proLifetimeStanding(now) ? "PadSpan Pro is " + withAbout(proPrice(now)) + ", " + withAbout(PRO_PASS_PRICE) + " for two years, or "
+      + withAbout(PRO_LIFETIME_PRICE) + " for life."
     : "PadSpan Pro is $85 for two years or $49 a year.";
   return price + " Whenever you buy, everything you set up stays.";
 }
@@ -336,8 +340,8 @@ export function trialOfferCard(host, surface, opts = {}) {
     // is the offer and buying is a small grey link under it; the paywalls
     // keep the amber line.
     const quiet = _QUIET_SURFACES.includes(surface);
-    // The two-year pass while it is sold (from December 16), and lifetime while it is (until then, and on Boxing Day
-    // beside the pass). Each price with about what it is in euros and US dollars (editions.js withAbout; English,
+    // The two-year pass while it is sold (from December 16), and lifetime while it is (until then, on Boxing Day
+    // beside the pass, and beside it again from PRO_LIFETIME_FROM on). Each price with about what it is in euros and US dollars (editions.js withAbout; English,
     // as the line is; proLifetimeWords has its own).
     const buyText = "Or buy PadSpan Pro — " + withAbout(proPrice())
       + (proPassOpen() ? ", or " + withAbout(PRO_PASS_PRICE) + " for two years" : "")
